@@ -33,8 +33,9 @@ tools. The product repos are public: never copy a definition into their fixtures
 4. Merge. CI deploys it; there is no other step.
 
 The checks run at the product's released commit (`released` in `flows.json`) and at its `main`. A version
-that needs a newer engine than the released one is left out of the released run, which then proves that
-product can still pick an older version. `main` must accept every version. When a product releases, move
+that needs a newer engine than the released one is left out of the released run, which then proves the
+older versions still work there. `main` must accept every version. An existing flow always keeps its older
+versions; a new flow that needs a newer engine is simply unavailable in older products until they update. When a product releases, move
 `released` in a pull request.
 
 A tier takes flows once its product checks are wired in `flows.json` and `tools/check.py`.

@@ -25,9 +25,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from layout import FLOW_PATH, ROOT, Tree, commit_tree, git, load_layout, minimum, requires, semver, sha256  # noqa: E402
+from layout import FLOW_PATH, ROOT, Tree, commit_tree, git, load_layout, meets, requires, semver, sha256  # noqa: E402
 
 CHANNELS = ("staging", "production")
+MAX_INDEX, MAX_VERSION = 1 << 20, 4 << 20  # docs/STORE.md; readers cap what they read
 SIGN = str(Path(__file__).resolve().parent / "sign.mjs")
 
 
@@ -99,7 +100,7 @@ class R2Store:
             f = Path(tmp) / "object"
             code, out, err = self._aws("get-object", "--bucket", self.bucket, "--key", key, str(f))
             if code:
-                if "(NoSuchKey)" in err:
+                if "(NoSuchKey)" in err or "(NoSuchBucket)" in err:
                     return None
                 self._fail(f"cannot read {key}", err)
             return f.read_bytes(), json.loads(out)["ETag"]
@@ -109,7 +110,9 @@ class R2Store:
             f.write(data)
             f.flush()
             code, _, err = self._aws("put-object", "--bucket", self.bucket, "--key", key, "--body", f.name,
-                                     "--content-type", "application/json", *condition)
+                                     "--content-type", "application/json", "--cache-control",
+                                     "no-cache" if key.endswith("/index.json") else "public, max-age=31536000, immutable",
+                                     *condition)
         if code and "(PreconditionFailed)" in err:
             return False
         if code:
@@ -141,7 +144,7 @@ def r2_env() -> tuple[str, dict[str, str]]:
         raise Failed("Cloudflare does not accept the API token")
     env = {k: v for k, v in os.environ.items() if k not in ("CLOUDFLARE_API_TOKEN", "FLOWS_SIGNING_KEY")}
     env.update(AWS_ACCESS_KEY_ID=token_id, AWS_SECRET_ACCESS_KEY=hashlib.sha256(token.encode()).hexdigest(),
-               AWS_REGION="auto", AWS_REQUEST_CHECKSUM_CALCULATION="when_required",
+               AWS_REGION="auto", AWS_CLI_ERROR_FORMAT="legacy", AWS_REQUEST_CHECKSUM_CALCULATION="when_required",
                AWS_RESPONSE_CHECKSUM_VALIDATION="when_required", AWS_EC2_METADATA_DISABLED="true")
     return account, env
 
@@ -157,6 +160,8 @@ def build_flows(tree: Tree, sources) -> tuple[dict, dict[str, bytes]]:
         source, flow, version = m.groups()
         data = tree[m[0]]
         path = f"flows/{flow}/{version}.json"
+        if len(data) > MAX_VERSION:
+            raise Failed(f"{flow}@{version} is over {MAX_VERSION} bytes")
         entry = flows.setdefault(flow, {"source": source, "active": version, "versions": {}})
         if entry["source"] != source:
             raise Failed(f"{flow} is in both {entry['source']} and {source}")
@@ -197,7 +202,7 @@ def choose(flow: dict, product: dict[str, str], refused=frozenset()) -> str | No
     """
     fits = [v for v, d in flow["versions"].items()
             if v not in refused and semver(v) <= semver(flow["active"])
-            and all(k in product and semver(product[k]) >= minimum(need) for k, need in d["requires"].items())]
+            and meets(product, d["requires"])]
     return max(fits, key=semver, default=None)
 
 
@@ -214,6 +219,10 @@ def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, by
     before = store.get(index_key)
     new = {"schema": "tamma.flow-index.v1", "target": target, "channel": channel, "seq": seq, "commit": commit, "flows": flows}
     sealed = seal(new)
+    if open_index(sealed, keys) != new:  # before any write: an index no reader trusts must never get out
+        raise Failed("the signed index does not read back")
+    if len(sealed) > MAX_INDEX:
+        raise Failed(f"the index is over {MAX_INDEX} bytes")
     unchanged = False
     if before:
         old = open_index(before[0], keys)
@@ -242,9 +251,9 @@ def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, by
 
     # Read everything back; what the report calls active is what the store says.
     after = store.get(index_key)
-    live = open_index(after[0], keys) if after else None
-    if not live or live["flows"] != flows or (live["target"], live["channel"]) != (target, channel):
+    if not after or after[0] != (before[0] if unchanged else sealed):
         raise Failed("the index read back is not the one deployed")
+    live = open_index(after[0], keys)
     for entry in live["flows"].values():
         for v in entry["versions"].values():
             got = store.get(f"{channel}/{v['path']}")
@@ -270,11 +279,16 @@ def deploy_target(target: str, sources, tree: Tree, store, seq: int, commit: str
         try:
             flows, objects = build_flows(tree, sources)
             if not flows:
+                if store.get(f"{channel}/index.json"):
+                    raise Failed("this target has published flows, but none are in this commit")
                 stop = r["reason"] = "no flows for this target yet"
                 continue
             deploy_channel(target, channel, flows, objects, store, seq, commit, keys, r)
         except Failed as e:
             r.update(status="failed", reason=str(e))
+            stop = f"{channel} failed"
+        except Exception as e:  # its text could hold content
+            r.update(status="failed", reason=f"unexpected {type(e).__name__}")
             stop = f"{channel} failed"
         r["at"] = now()
     return results
@@ -289,7 +303,7 @@ def main(argv: list[str] | None = None) -> int:
     layout = load_layout()
     commit = git(ROOT, "rev-parse", "HEAD").decode().strip()
     if git(ROOT, "rev-parse", "--is-shallow-repository").strip() != b"false":
-        raise SystemExit("a full clone is needed: the index number is the count of merges on main")
+        raise SystemExit("a full clone is needed: the index number counts the commits on main")
     seq = int(git(ROOT, "rev-list", "--count", "--first-parent", "HEAD"))
     tree = commit_tree(ROOT, "HEAD")
 
@@ -311,8 +325,9 @@ def main(argv: list[str] | None = None) -> int:
                 if any(p.startswith(tuple(s + "/" for s in t["sources"])) for p in tree):
                     store.ensure()
             results += deploy_target(target, t["sources"], tree, store, seq, commit, a.keys)
-        except Failed as e:  # one target never hides or stops another
-            results += [{"target": target, "channel": c, "status": "failed", "at": now(), "reason": str(e),
+        except Exception as e:  # one target never hides or stops another
+            reason = str(e) if isinstance(e, Failed) else f"unexpected {type(e).__name__}"
+            results += [{"target": target, "channel": c, "status": "failed", "at": now(), "reason": reason,
                          "seq": None, "commit": None, "active": None, "written": []} for c in CHANNELS]
     run = os.environ.get("GITHUB_RUN_ID")
     report = {"schema": "tamma.flow-deploy-report.v1", "commit": commit, "seq": seq,

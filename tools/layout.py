@@ -9,6 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = ("shared", "local", "brain", "lite")
+TARGETS = {"desktop": ["shared", "local"], "lite": ["lite"], "brain": ["brain"]}
 ID = r"[a-z0-9]+(?:[._-][a-z0-9]+)*"
 NUM = r"(?:0|[1-9][0-9]*)"
 VERSION = rf"{NUM}\.{NUM}\.{NUM}"
@@ -26,9 +27,16 @@ def semver(text: str) -> tuple[int, ...]:
 
 def load_layout(root: Path = ROOT) -> dict:
     layout = json.loads((root / "flows.json").read_text("utf-8"))
+    check_layout(layout)
+    return layout
+
+
+def check_layout(layout: dict) -> None:
     if layout["layout_version"] != 1 or any(layout["sources"][s]["path"] != s for s in SOURCES):
         raise SystemExit("flows.json: unknown layout")
-    return layout
+    # A target that lost its sources would look like one with nothing to deploy.
+    if {t: d["sources"] for t, d in layout["targets"].items()} != TARGETS:
+        raise SystemExit("flows.json: targets and sources must be the ones tools/layout.py lists")
 
 
 def identity(source: str, doc: dict):
@@ -57,10 +65,22 @@ def requires(source: str, doc: dict) -> dict[str, str]:
 
 
 def minimum(need: str) -> tuple[int, ...]:
+    """Comparable with `offered`: numbers part by part, a missing part counting as 0."""
     m = re.fullmatch(r">=([0-9]+(?:\.[0-9]+)*)", need)
     if not m:
         raise ValueError(f"{need!r} is not >=N")
-    return semver(m[1])
+    return offered(m[1])
+
+
+def offered(version: str) -> tuple[int, ...]:
+    nums = list(semver(version))
+    while nums and nums[-1] == 0:
+        nums.pop()
+    return tuple(nums)
+
+
+def meets(product: dict[str, str], needs: dict[str, str]) -> bool:
+    return all(k in product and offered(product[k]) >= minimum(need) for k, need in needs.items())
 
 
 def git(root: Path, *args: str) -> bytes:

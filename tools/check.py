@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -27,7 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from layout import (  # noqa: E402
-    FLOW_PATH, ROOT, SOURCES, Tree, commit_tree, git, identity, load_layout, minimum, requires, semver, sha256, work_tree,
+    FLOW_PATH, ROOT, SOURCES, Tree, commit_tree, git, check_layout, identity, load_layout, meets, minimum, requires, semver, sha256, work_tree,
 )
 
 
@@ -74,6 +75,8 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
         if tier not in tiers:
             out.append(f"{path}: {tier} has no product checks in flows.json yet, so it takes no flows")
             continue
+        if re.fullmatch(r"con|prn|aux|nul|com[0-9]|lpt[0-9]", flow.split(".")[0]):
+            out.append(f"{path}: Windows cannot store a folder named {flow}")
         if tier != "shared" and flow in shared:
             out.append(f"{path}: {flow} is also a shared flow; a shared id is used nowhere else")
         if (tier, flow) in newest and version <= newest[tier, flow]:
@@ -155,21 +158,27 @@ def check_lite(clone: Path, base: Tree, head: Tree) -> None:
 CHECKS = {"brain": check_brain, "lite": check_lite}
 
 
-def engine_of(tier: str, clone: Path) -> int:
-    """The flow engine version of a product checkout, from its exported catalog."""
+def offer_of(tier: str, clone: Path) -> dict[str, str]:
+    """What a product checkout offers to `requires`, from its exported catalog and release manifests."""
     if tier == "brain":
         doc = json.loads((clone / "apps/tamma-elsa/flows/brain/catalog/activity-catalog.json").read_text("utf-8"))
-        return doc["engine_version"]
+        return {"engine": str(doc["engine_version"])}
     doc = json.loads((clone / "schemas/flows/v1/lite-catalog.json").read_text("utf-8"))
-    return doc["engine"]["current"]
+    gateways = [p.stem for p in (clone / "deploy/lite/releases").glob("*.json")]
+    return {"engine": str(doc["engine"]["current"]), "gateway": max(gateways, key=semver)}
 
 
-def runnable(tree: Tree, tier: str, engine: int) -> Tree:
-    """Without the versions that need a newer engine: that product never picks them."""
+def runnable(tree: Tree, tier: str, offer: dict[str, str]) -> Tree:
+    """Without the versions this product never picks, because they need a newer one."""
     def fits(path: str) -> bool:
-        need = requires(tier, json.loads(tree[path])).get("engine", ">=1")
-        return minimum(need) <= (engine,)
-    return {p: d for p, d in tree.items() if not (parts(p) and parts(p)[0] == tier) or fits(p)}
+        p = parts(path)
+        return not p or p[0] != tier or meets(offer, requires(tier, json.loads(tree[path])))
+    return {p: d for p, d in tree.items() if fits(p)}
+
+
+def runs(released: str, main: str) -> list[tuple[str, str]]:
+    """The checkouts to check at. main is always one: it is the run that sees every version."""
+    return ([("released", released)] if released != main else []) + [("main", main)]
 
 
 def product_check(tier: str, source: Path, commit: str, released: bool, base: Tree, head: Tree) -> bool:
@@ -180,8 +189,8 @@ def product_check(tier: str, source: Path, commit: str, released: bool, base: Tr
             run(["git", "checkout", "-q", "--detach", commit], clone)
             if released:
                 # It must still be able to pick an older version. main has to take every version.
-                engine = engine_of(tier, clone)
-                base, head = runnable(base, tier, engine), runnable(head, tier, engine)
+                offer = offer_of(tier, clone)
+                base, head = runnable(base, tier, offer), runnable(head, tier, offer)
             CHECKS[tier](clone, base, head)
             return True
         except subprocess.CalledProcessError as e:
@@ -207,7 +216,9 @@ def main(argv: list[str] | None = None) -> int:
     base, head = commit_tree(ROOT, a.base), work_tree(ROOT)
     applies = changed_tiers(base, head, tiers)
     if a.only:
-        applies = [t for t in applies if t == a.only]
+        if a.only not in applies:
+            ap.error(f"--only {a.only}: no check of it applies to this change")
+        applies = [a.only]
     if a.changed_tiers:
         print(json.dumps(applies))
         return 0
@@ -216,12 +227,12 @@ def main(argv: list[str] | None = None) -> int:
     checks = []
     for tier in applies:
         tool = layout["sources"][tier]["tooling"]
-        commits = {"released": tool["released"]}
         if tier in tooling:
             main_commit = git(Path(tooling[tier]), "rev-parse", "refs/remotes/origin/main").decode().strip()
-            if main_commit != tool["released"]:
-                commits["main"] = main_commit
-        for product, commit in commits.items():
+            todo = runs(tool["released"], main_commit)
+        else:
+            todo = [("released", tool["released"])]
+        for product, commit in todo:
             status = "not_run"
             # No point in running a product's checks on files already known to be wrong.
             if not a.structure_only and tier in tooling and not found:
@@ -243,7 +254,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{'ok' if ok else 'FAILED'}: {len(flows)} flow versions, "
           f"{sum(f['state'] == 'new' for f in flows)} new", file=sys.stderr)
     if a.json:
-        print(json.dumps({"report_version": 1, "ok": ok, "base": a.base, "flows": flows,
+        print(json.dumps({"report_version": 1, "ok": ok, "partial": bool(a.only or a.structure_only), "base": a.base, "flows": flows,
                           "problems": found, "product_checks": checks}, indent=2))
     return 0 if ok else 1
 

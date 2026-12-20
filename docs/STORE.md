@@ -5,7 +5,7 @@ run time. Nothing else writes to a store.
 
 | Target | Bucket | Holds | Read by |
 |---|---|---|---|
-| `desktop` | `tamma-flows-desktop` | `shared/` and `local/` | the Desktop app |
+| `desktop` | `tamma-flows-desktop` | `shared/` and `local/` | the Desktop app, at a public read-only address with no listing |
 | `lite` | `tamma-flows-lite` | `lite/` | Tamma's Lite gateway, through a bucket binding |
 | `brain` | `tamma-flows-brain` | `brain/` | Brain cells, with a read-only credential |
 
@@ -44,31 +44,43 @@ The signature covers the bytes `tamma-flow-index.v1\n` followed by the decoded p
    "1.1.0": {"path": "flows/<id>/1.1.0.json", "sha256": "<hex>", "size": 1250, "requires": {"engine": ">=2"}}}}}}
 ```
 
-- `seq` only goes up (it is the number of merges on `main`, so it can skip). It changes only when the
+- `seq` only goes up (it counts the commits on `main`, first parents only, so it can skip; the history of
+  `main` is never rewritten). It changes only when the
   flows or the signing keys do.
 - `active` is the newest version. Going back to an older flow is a new version with the old content.
 - Every version ever published stays listed. There is no draining or retired state.
 - `requires` is copied from the file: `engine`, and for Lite also `gateway`. `{}` means the file
   declares none.
 - In the `lite` store a flow is a whole pack, and its version the pack's.
-- Unknown fields are allowed and ignored. A change a reader must understand gets a new `schema`.
+- Unknown fields are allowed and ignored. Any change that would break a reader gets a new `schema`; a
+  reader refuses a `schema` it doesn't know. The same goes for the report and for `layout_version`.
+- `index.json` is at most 1 MiB and a version at most 4 MiB; the deploy refuses more. Today's indexes are
+  a few KiB. Cap what you read before verifying it.
 
 ## What a reader does
 
 **Refreshing the index**
 1. Verify the signature with a built-in public key from [`keys.json`](../keys.json). Trust both keys there,
    `current` and `next`. Then check `schema`, `target` and `channel`.
-2. Refuse a `seq` lower than the highest it has trusted; remember that number durably. The same `seq` is
-   the same index.
+2. Remember the highest `seq` it has trusted and that payload's sha256, durably, for each target and
+   channel. Refuse a lower `seq`. Refuse the same `seq` with a different payload. Either way keep the
+   trusted index.
 3. If anything fails (network, signature, `seq`, a hash), keep using the last index and files that were
-   good, and say so in the log. With none yet, flows are unavailable: refuse to start, with that reason.
+   good, and say so in the log. With none yet, flows are
+   unavailable: the product still starts, and refuses only a run that needs a flow, with that reason.
 
 Lite and Brain verify the signature too. Their buckets are private, but the Cloudflare token other
 Tamma repos use in CI can write to them; only this repository can sign.
 
+**Comparing versions.** Flow versions are `major.minor.patch` and compare as three numbers. A `requires`
+value is always `>=` and dot-separated numbers; they compare one by one, and a missing part counts as 0,
+so `3` meets `>=3.0`.
+
 **Choosing a version** for a new run: the newest version that is not newer than `active`, whose every
 `requires` the product meets, and that it can load. A `requires` key it doesn't know counts as not met.
-A version it cannot load is skipped and logged; it never makes the whole index unusable. If none is left,
+A version it cannot load (its bytes match the index but, say, fail the schema) is skipped and logged; it
+never makes the whole index unusable. Bytes that don't match the index are a bad download, not a version
+to skip: retry, and don't start that run meanwhile. If none is left,
 the flow is unavailable. `choose` in [`tools/deploy.py`](../tools/deploy.py) is the reference.
 
 **Getting a version**: fetch `path` when first needed, check `size` and `sha256`, then keep it. It never
@@ -108,6 +120,13 @@ The lasting record is a GitHub deployment per target and channel, in the environ
 `<target>-<channel>`. Its `payload` is that target's entry, with `run_id` and `run_attempt`. For what is
 active now, take the newest one whose state is `success`; for the last attempt, the newest one:
 `GET /repos/Tam-ma/flows/deployments?environment=lite-production`.
+
+## Known limits
+
+- **No expiry.** Someone who controls what a reader downloads can hold it on an index that is old but
+  still valid, also on a first install, which has no `seq` to compare with. They can't make a reader go
+  back. A product that ships with a copy of the store starts from that copy's `seq`.
+- **No remote revoke.** Trusted keys are built into each product, so dropping one takes a release of it.
 
 ## Keys
 

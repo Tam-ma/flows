@@ -110,11 +110,58 @@ class Deploy(unittest.TestCase):
         self.assertEqual((got[0]["status"], got[1]["status"]), ("failed", "skipped"))
         self.assertFalse((self.dir / "staging/index.json").exists())
 
-    def test_an_index_signed_by_someone_else_fails(self):
+    def test_a_wrong_signing_key_writes_nothing_and_the_right_one_then_works(self):
         os.environ["FLOWS_SIGNING_KEY"] = OTHER_KEY
         self.assertEqual(self.deploy()[0]["status"], "failed")
+        self.assertEqual(list(self.dir.rglob("*.json")), [])
         os.environ["FLOWS_SIGNING_KEY"] = TEST_KEY
-        self.assertEqual(self.deploy()[0]["status"], "failed")
+        self.assertEqual(self.deploy()[1]["status"], "deployed")
+
+    def test_an_index_in_the_store_signed_by_someone_else_fails(self):
+        self.deploy()
+        f = self.dir / "staging/index.json"
+        doc = json.loads(f.read_bytes())
+        doc["signatures"][0]["sig"] = "A" * 86
+        f.write_text(json.dumps(doc))
+        self.assertEqual(self.deploy(seq=2)[0]["status"], "failed")
+
+    def test_a_write_that_did_not_stick_fails(self):
+        self.deploy()
+
+        class Lost(dp.FolderStore):
+            def replace(self, key, data, tag):
+                return True
+        old, dp.key_ids = dp.key_ids, lambda data: [str(len(data)), os.urandom(4).hex()]  # as in a key rotation
+        self.addCleanup(setattr, dp, "key_ids", old)
+        got = self.deploy(seq=2, store=Lost(self.dir))
+        self.assertEqual(got[0]["status"], "failed")
+
+    def test_any_error_is_a_failed_target_without_its_text(self):
+        class Broken(dp.FolderStore):
+            def create(self, key, data):
+                raise ValueError("secret-definition")
+        got = self.deploy(store=Broken(self.dir))
+        self.assertEqual((got[0]["status"], got[0]["reason"]), ("failed", "unexpected ValueError"))
+
+    def test_the_report_is_written_and_other_targets_run_when_one_breaks(self):
+        old = dp.FolderStore
+        self.addCleanup(setattr, dp, "FolderStore", old)
+        report = self.dir / "report.json"
+        made = []
+
+        def make(root):
+            made.append(root.name)
+            if root.name == "tamma-flows-lite":
+                raise OSError("x")
+            return old(root)
+        dp.FolderStore = make
+        code = dp.main(["--report", str(report), "--folder", str(self.dir / "s"), "--keys", str(KEYS)])
+        got = json.loads(report.read_text())
+        self.assertEqual((code, got["ok"]), (1, False))
+        self.assertEqual(len(made), 3)
+        by = {(r["target"], r["channel"]): r["status"] for r in got["targets"]}
+        self.assertEqual(by["lite", "production"], "failed")
+        self.assertNotEqual(by["brain", "production"], "failed")
 
     def test_an_index_for_another_target_or_channel_is_refused(self):
         self.deploy()
@@ -142,6 +189,44 @@ class Deploy(unittest.TestCase):
         got = self.deploy({"brain/other/1.0.0.json": b"{}"})
         self.assertEqual([r["status"] for r in got], ["skipped", "skipped"])
 
+    def test_a_target_that_had_flows_cannot_become_empty(self):
+        self.deploy()
+        self.assertEqual(self.deploy({}, 2)[0]["status"], "failed")
+
+    def test_aws_answers(self):
+        s = dp.R2Store("b", "acct", {})
+
+        def says(code, err="", out="{}"):
+            s._aws = lambda *a: (code, out, err)
+        says(254, "An error occurred (NoSuchKey) when calling the GetObject operation: The specified key does not exist.")
+        self.assertIsNone(s.get("k"))
+        says(254, "An error occurred (PreconditionFailed) when calling the PutObject operation: At least one of the pre-conditions")
+        self.assertFalse(s.create("k", b""))
+        self.assertFalse(s.replace("k", b"", "t"))
+        says(0)
+        self.assertTrue(s.create("k", b""))
+        for err in ("An error occurred (AccessDenied) when calling X: Access Denied", "Could not connect to the endpoint URL", "",
+                    "An error occurred (ConditionalRequestConflict) when calling the PutObject operation: x"):
+            says(254, err)
+            for call in (lambda: s.get("k"), lambda: s.create("k", b""), s.ensure):
+                with self.assertRaises(dp.Failed):
+                    call()
+        calls = []
+
+        def aws(*a):
+            calls.append(a[0])
+            return (254, "", "An error occurred (404) when calling the HeadBucket operation: Not Found") if a[0] == "head-bucket" else (0, "", "")
+        s._aws = aws
+        s.ensure()
+        self.assertEqual(calls, ["head-bucket", "create-bucket"])
+
+    def test_sizes_readers_rely_on(self):
+        big = {**BASE, "local/chat/1.0.1.json": flow("chat", "1.0.1", note="x" * dp.MAX_VERSION)}
+        self.assertEqual(self.deploy(big)[0]["status"], "failed")
+        old, dp.MAX_INDEX = dp.MAX_INDEX, 10
+        self.addCleanup(setattr, dp, "MAX_INDEX", old)
+        self.assertEqual(self.deploy()[0]["status"], "failed")
+
     def test_choosing_a_version(self):
         f = {"active": "1.10.0", "versions": {"1.0.0": {"requires": {}}, "1.9.0": {"requires": {"engine": ">=1"}},
                                                   "1.10.0": {"requires": {"engine": ">=2"}}, "1.11.0": {"requires": {}}}}
@@ -149,6 +234,10 @@ class Deploy(unittest.TestCase):
         self.assertEqual(dp.choose(f, {"engine": "1"}), "1.9.0")
         self.assertEqual(dp.choose(f, {"engine": "1"}, refused={"1.9.0"}), "1.0.0")
         f["versions"] = {"1.10.0": {"requires": {"engine": ">=2"}}}
+        self.assertIsNone(dp.choose(f, {"engine": "1"}))
+        for have, need, ok in (("3", ">=3.0", True), ("0.10.0", ">=0.9.1", True), ("0.2", ">=0.2.1", False), ("10", ">=9", True)):
+            f["versions"] = {"1.0.0": {"requires": {"gateway": need}}}
+            self.assertEqual(dp.choose(f, {"gateway": have}), "1.0.0" if ok else None, (have, need))
         self.assertIsNone(dp.choose(f, {"engine": "1"}))
 
     def test_the_published_example_is_current(self):

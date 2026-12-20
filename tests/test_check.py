@@ -66,8 +66,28 @@ class CheckRepo(unittest.TestCase):
         def doc(v, n):
             return json.dumps({"definitionId": "alpha", "customProperties": {"tamma:flowVersion": v}, "requires": {"engine": f">={n}"}}).encode()
         tree = {"brain/alpha/1.0.0.json": doc("1.0.0", 1), "brain/alpha/1.1.0.json": doc("1.1.0", 2), "lite/pack/1.0.0.json": lite()}
-        self.assertEqual(sorted(cr.runnable(tree, "brain", 1)), ["brain/alpha/1.0.0.json", "lite/pack/1.0.0.json"])
-        self.assertEqual(cr.runnable(tree, "brain", 2), tree)
+        self.assertEqual(sorted(cr.runnable(tree, "brain", {"engine": "1"})), ["brain/alpha/1.0.0.json", "lite/pack/1.0.0.json"])
+        self.assertEqual(cr.runnable(tree, "brain", {"engine": "2"}), tree)
+        pack = {"pack_id": "pack", "version": "1.1.0", "workflows": [{"requires": {"engine": ">=3", "gateway": ">=0.3.0"}}]}
+        tree = {"lite/pack/1.0.0.json": lite(), "lite/pack/1.1.0.json": json.dumps(pack).encode()}
+        self.assertEqual(sorted(cr.runnable(tree, "lite", {"engine": "3", "gateway": "0.2.0"})), ["lite/pack/1.0.0.json"])
+
+    def test_every_version_reaches_the_products_main(self):
+        self.assertEqual(cr.runs("a", "a"), [("main", "a")])
+        self.assertEqual(cr.runs("a", "b"), [("released", "a"), ("main", "b")])
+
+    def test_names_windows_cannot_store(self):
+        for id in ("con", "nul", "com1", "aux.x"):
+            self.bad({}, {f"brain/{id}/1.0.0.json": brain(id)}, "Windows")
+
+    def test_every_source_has_one_target(self):
+        layout = cr.load_layout()
+        cr.check_layout(layout)
+        for change in ({"desktop": {"sources": [], "bucket": "b"}}, {"lite": {"sources": ["lite", "brain"], "bucket": "b"}}):
+            with self.assertRaises(SystemExit):
+                cr.check_layout({**layout, "targets": {**layout["targets"], **change}})
+        with self.assertRaises(SystemExit):
+            cr.check_layout({**layout, "targets": {k: v for k, v in layout["targets"].items() if k != "lite"}})
 
     def test_a_shared_id_is_used_nowhere_else(self):
         head = {"shared/alpha/1.0.0.json": b"{}", "brain/alpha/1.0.0.json": brain()}
