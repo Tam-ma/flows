@@ -378,6 +378,10 @@ def runs(released: str, main: str) -> list[tuple[str, str]]:
     return ([("released", released)] if released != main else []) + [("main", main)]
 
 
+def remote_main(repository: str) -> str:
+    return git(ROOT, "ls-remote", "--exit-code", f"https://github.com/{repository}", "refs/heads/main").decode().split()[0]
+
+
 def product_check(tier: str, source: Path, commit: str, released: bool, base: Tree, head: Tree, **options) -> dict:
     """The status of a product's checks, for the report."""
     with tempfile.TemporaryDirectory(prefix="flows-check-", ignore_cleanup_errors=True) as tmp:
@@ -396,16 +400,17 @@ def product_check(tier: str, source: Path, commit: str, released: bool, base: Tr
             return {"status": "failed", "only_results_differ": isinstance(e, ResultsDiffer)}
 
 
-def ci_jobs(tiers: list[str], head: Tree) -> list[dict]:
-    """The product checks that apply, split so that they can run side by side: the runs of each Brain version, and the rest."""
-    jobs = []
+def ci_jobs(tiers: list[str], head: Tree, mains: dict[str, str]) -> list[dict]:
+    """The product checks that apply, split so that they can run side by side: the runs of each Brain version, and the
+    rest. Each names its product's main commit, so that all of them, and a later re-run, check the same one."""
+    jobs: list[dict] = []
     for tier in tiers:
         jobs.append({"tier": tier, "product": "released", "part": ""})
         jobs.append({"tier": tier, "product": "main", "part": "checks" if tier == "brain" else ""})
         if tier == "brain":
             found = sorted(p for p in map(parts, head) if p and p[0] == tier)
             jobs += [{"tier": tier, "product": "main", "part": f"{flow}@{'.'.join(map(str, v))}"} for _, flow, v in found]
-    return [{"n": n, **job} for n, job in enumerate(jobs)]
+    return [{"n": n, **job, "main": mains[job["tier"]]} for n, job in enumerate(jobs)]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -418,12 +423,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--record", action="store_true", help="rewrite expected/brain/ from what the flows do at tamma's main")
     ap.add_argument("--only", choices=sorted(CHECKS), help="run one tier's product checks (for CI, which splits them)")
     ap.add_argument("--product", choices=("released", "main"), help="with --only: check at this commit alone (for CI)")
+    ap.add_argument("--main", default="", metavar="COMMIT", help="with --only: the product's main, instead of its clone's origin/main (for CI)")
     ap.add_argument("--part", default="", help="with --only brain --product main: the runs of one version, as id@version, or \"checks\" for the rest (for CI)")
     ap.add_argument("--jobs", action="store_true", help="print the product checks that apply, as the jobs CI runs side by side")
     a = ap.parse_args(argv)
     tooling = dict(t.partition("=")[::2] for t in a.tooling)
     if a.product and not (a.only and a.only in tooling):
         ap.error("--product needs --only TIER and its --tooling")
+    if a.main and not a.only:
+        ap.error("--main needs --only TIER")
     if a.part and (a.only, a.product) != ("brain", "main"):
         ap.error("--part needs --only brain --product main")
     if a.record:
@@ -441,10 +449,10 @@ def main(argv: list[str] | None = None) -> int:
         if a.only not in applies and not a.record:
             ap.error(f"--only {a.only}: no check of it applies to this change")
         applies = [a.only]
-    if a.part not in ("", *(j["part"] for j in ci_jobs(["brain"], head))):
+    if a.part not in ("", *(j["part"] for j in ci_jobs(["brain"], head, {"brain": ""}))):
         ap.error(f"--part {a.part}: no such version")
     if a.jobs:
-        print(json.dumps(ci_jobs(applies, head)))
+        print(json.dumps(ci_jobs(applies, head, {t: remote_main(layout["sources"][t]["tooling"]["repository"]) for t in applies})))
         return 0
 
     found = problems(base, head, tiers) + beyond_a_publish(a.branch, base, head, changed_modes(ROOT, a.base))
@@ -452,7 +460,7 @@ def main(argv: list[str] | None = None) -> int:
     for tier in applies:
         tool = layout["sources"][tier]["tooling"]
         if tier in tooling:
-            main_commit = git(Path(tooling[tier]), "rev-parse", "refs/remotes/origin/main").decode().strip()
+            main_commit = a.main or git(Path(tooling[tier]), "rev-parse", "refs/remotes/origin/main").decode().strip()
             todo = runs(tool["released"], main_commit)
         else:
             todo = [("released", tool["released"])]

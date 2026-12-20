@@ -71,9 +71,10 @@ is wanted, commit the new results; the difference in the pull request is what to
 them as its artifact `brain-results`, as files to copy over `expected/brain/`. `--record` makes the same files locally, but slowly: outside CI only two
 runs go at a time. The same check makes sure that every flow tamma starts is here.
 
-CI runs each Brain version in a job of its own. When a product check ran, the artifact `check-report` holds
+CI runs each Brain version in a job of its own, and a version only other flows start in the jobs of those. When a product check ran, the artifact `check-report` holds
 `check-report.json` (`tamma.flow-check-report.v1`): `ok`, each job, and `only_results_differ`, which is true when
-the only thing wrong is that expected results are missing or different. Without that artifact, something else
+the only thing wrong is that expected results are missing or different. `results` lists the files in
+`brain-results`. Without that artifact, something else
 failed. `check.py --json` has the same field.
 
 ## Calling other flows

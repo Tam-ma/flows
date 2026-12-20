@@ -5,7 +5,7 @@
 
 DIR/check-part-<n> is from job n of `check.py --jobs`: report.json is what it printed with --json, actual/brain its new results;
 the others are the results of the jobs that are not product checks. Writes OUT/check-report.json and
-OUT/brain-results/. Exit 0 also when checks failed: the report says so.
+OUT/brain-results/. The report lists those files under `results`. Exit 0 also when checks failed: the report says so.
 """
 import argparse
 import json
@@ -30,7 +30,8 @@ def combine(jobs: list[dict], parts: Path, others: list[str], out: Path) -> dict
     fine = all(o == "success" for o in others)
     ok = fine and all(r["ok"] for r in rows)
     report = {"schema": "tamma.flow-check-report.v1", "ok": ok,
-              "only_results_differ": fine and not ok and all(r["ok"] or r["only_results_differ"] for r in rows), "jobs": rows}
+              "only_results_differ": fine and not ok and all(r["ok"] or r["only_results_differ"] for r in rows), "jobs": rows,
+              "results": sorted(f.relative_to(out / "brain-results").as_posix() for f in (out / "brain-results").rglob("*.json"))}
     (out / "check-report.json").write_text(json.dumps(report, indent=2) + "\n", "utf-8")
     return report
 

@@ -130,6 +130,11 @@ class Scenarios(unittest.TestCase):
         self.assertIn("belongs to no flow version", self.check(part="checks"))
         self.assertEqual(self.check(part="alpha@1.0.0"), "")
 
+    def test_a_part_that_runs_nothing_says_why(self):
+        self.put(flow(), id="child")
+        self.assertEqual(self.check(part="child@1.0.0"), "")
+        self.assertIn("does not list it", self.check(part="child@2.0.0"))
+
     def test_different_results_are_told_from_what_is_wrong(self):
         self.put(flow(text="Other."), version="1.1.0")
         self.put(flow(stuck=True))

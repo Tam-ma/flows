@@ -278,10 +278,11 @@ class CheckRepo(unittest.TestCase):
 
     def test_jobs(self):
         head = {"brain/alpha/1.0.0.json": brain(), "brain/alpha/1.1.0.json": brain(v="1.1.0"), "lite/pack/1.0.0.json": lite()}
-        jobs = [(j["n"], j["tier"], j["product"], j["part"]) for j in cr.ci_jobs(["brain", "lite"], head)]
+        jobs = [(j["n"], j["tier"], j["product"], j["part"]) for j in cr.ci_jobs(["brain", "lite"], head, {"brain": "b", "lite": "l"})]
         self.assertEqual(jobs, [(0, "brain", "released", ""), (1, "brain", "main", "checks"), (2, "brain", "main", "alpha@1.0.0"),
                                 (3, "brain", "main", "alpha@1.1.0"), (4, "lite", "released", ""), (5, "lite", "main", "")])
-        self.assertEqual(cr.ci_jobs([], head), [])
+        self.assertEqual(cr.ci_jobs([], head, {}), [])
+        self.assertEqual({j["main"] for j in cr.ci_jobs(["lite"], head, {"lite": "l"})}, {"l"})
 
     def test_different_results_are_reported_apart_from_failures(self):
         for error, only in ((cr.ResultsDiffer(1, "x"), True), (subprocess.CalledProcessError(1, "x"), False)):

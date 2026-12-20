@@ -24,6 +24,7 @@ class Report(unittest.TestCase):
             out = Path(tmp) / "out"
             got = ci_report.combine(jobs, Path(tmp), list(others), out)
             self.assertEqual(json.loads((out / "check-report.json").read_text()), got)
+            self.assertEqual(sorted(Path(x).name for x in got["results"]), sorted(f.name for f in out.rglob("brain-results/**/*.json")))
             return got["ok"], got["only_results_differ"], sorted(f.name for f in out.rglob("brain-results/**/*.json"))
 
     def test_only_different_results(self):

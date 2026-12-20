@@ -283,6 +283,11 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
     known = {"pools.json"} | {f"{flow}/{version}.json" for flow, version in versions}
     if part:
         versions = [v for v in versions if "@".join(v) == part]
+        flow, _, version = part.partition("@")
+        if not whole and version not in pools.get(flow, {}):
+            wrong.append(f"{part}: the runner does not list it")
+        elif not whole and not versions:
+            print(f"{part}: only other flows start it, so it runs in their jobs", file=sys.stderr)
     with ThreadPoolExecutor(WORKERS) as pool, ThreadPoolExecutor(max(1, len(versions))) as flows:
         def one(job: tuple[str, str]) -> dict | str:
             flow, version = job

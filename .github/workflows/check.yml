@@ -50,6 +50,18 @@ jobs:
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
+      # Until this job says otherwise it failed. That also replaces what an earlier attempt of it said.
+      - env:
+          PART: parts/check-part-${{ matrix.n }}
+        run: |
+          mkdir -p "$PART"
+          echo '{"ok": false, "only_results_differ": false}' > "$PART/report.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-part-${{ matrix.n }}
+          path: parts
+          overwrite: true
+          retention-days: 3
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -79,18 +91,22 @@ jobs:
           TIER: ${{ matrix.tier }}
           PRODUCT: ${{ matrix.product }}
           PART: ${{ matrix.part }}
+          MAIN: ${{ matrix.main }}
+          REPORT: ../parts/check-part-${{ matrix.n }}/report.json
         run: |
-          mkdir ../part
           python3 tools/check.py --base HEAD^1 --only "$TIER" --product "$PRODUCT" --part "$PART" \
-            --tooling "$TIER=../product" --json > ../part/report.json
+            --main "$MAIN" --tooling "$TIER=../product" --json > "$REPORT.new"
       - if: always()
-        run: if [ -d flows/actual ]; then mv flows/actual part/; fi
+        env:
+          PART: parts/check-part-${{ matrix.n }}
+        run: |
+          if [ -s "$PART/report.json.new" ]; then mv "$PART/report.json.new" "$PART/report.json"; fi
+          if [ -d flows/actual ]; then mv flows/actual "$PART/"; fi
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: check-part-${{ matrix.n }}
-          path: part
-          if-no-files-found: ignore
+          path: parts
           overwrite: true
           retention-days: 3
 
@@ -108,10 +124,13 @@ jobs:
         with:
           pattern: check-part-*
           path: parts
+          merge-multiple: true
       - env:
           JOBS: ${{ needs.structure.outputs.jobs }}
           WINDOWS: ${{ needs.windows.result }}
-        run: python3 tools/ci_report.py --jobs "$JOBS" --parts parts --others "$WINDOWS" --out out
+          # A cancelled job may never have started, and then says nothing about this attempt.
+          CANCELLED: ${{ contains(needs.*.result, 'cancelled') && 'cancelled' || 'success' }}
+        run: python3 tools/ci_report.py --jobs "$JOBS" --parts parts --others "$WINDOWS" "$CANCELLED" --out out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: check-report
@@ -135,7 +154,8 @@ jobs:
           STRUCTURE: ${{ needs.structure.result }}
           WINDOWS: ${{ needs.windows.result }}
           PRODUCT: ${{ needs.product.result }}
+          REPORT: ${{ needs.report.result }}
           JOBS: ${{ needs.structure.outputs.jobs }}
         run: |
           [ "$STRUCTURE" = success ] && [ "$WINDOWS" = success ] || exit 1
-          [ "$PRODUCT" = success ] || { [ "$PRODUCT" = skipped ] && [ "$JOBS" = '[]' ]; }
+          { [ "$PRODUCT" = success ] && [ "$REPORT" = success ]; } || { [ "$PRODUCT" = skipped ] && [ "$JOBS" = '[]' ]; }
