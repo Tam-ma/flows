@@ -250,14 +250,32 @@ def check_lite(clone: Path, base: Tree, head: Tree, released: bool) -> None:
     run([*flows, "validate"], clone)
     run([*flows, "versions", "--base", "HEAD"], clone)
     if (clone / "crates/tamma-brain-flows/src/store.rs").is_file():  # since tamma-brain #52
-        # The store this change would deploy, read with the Worker's own code. The key is the examples' throwaway.
-        keys, store = ROOT / "examples/keys.json", clone / "flow-store"
-        os.environ["FLOWS_SIGNING_KEY"] = EXAMPLE_KEY
-        for r in deploy.deploy_target("lite", ("lite",), head, deploy.FolderStore(store), 1, "0" * 40, keys):
-            if r["status"] != "deployed":
-                print(f"lite: no {r['channel']} store to check: {r['reason']}", file=sys.stderr)
-                raise subprocess.CalledProcessError(1, "store")
-            run([*flows, "store", str(store), "--channel", r["channel"], "--keys", str(keys)], clone)
+        check_lite_store(flows, clone, head)
+
+
+def check_lite_store(flows: list[str], clone: Path, head: Tree) -> None:
+    """Build the store this change would deploy and read it with the gateway's own code."""
+    keys, store = ROOT / "examples/keys.json", clone / "flow-store"
+    before = os.environ.get("FLOWS_SIGNING_KEY")
+    os.environ["FLOWS_SIGNING_KEY"] = EXAMPLE_KEY
+    try:
+        results = deploy.deploy_target("lite", ("lite",), head, deploy.FolderStore(store), 1, "0" * 40, keys)
+    finally:
+        del os.environ["FLOWS_SIGNING_KEY"]
+        if before is not None:
+            os.environ["FLOWS_SIGNING_KEY"] = before
+    for r in results:
+        if r["status"] != "deployed":
+            print(f"lite: no {r['channel']} store to check: {r['reason']}", file=sys.stderr)
+            raise subprocess.CalledProcessError(1, "store")
+        out = subprocess.run([*flows, "store", str(store), "--channel", r["channel"], "--keys", str(keys)],
+                             cwd=clone, stdout=subprocess.PIPE, check=True).stdout
+        starts = json.loads(out)["packs"]
+        print(f"lite {r['channel']} store: new runs start on {starts}", file=sys.stderr)
+        # The gateway falls back to an older version it can run. Versions this one is too old for are not in `head`.
+        if starts != r["active"]:
+            print(f"lite: the newest versions are {r['active']}, but the gateway does not start them", file=sys.stderr)
+            raise subprocess.CalledProcessError(1, "store")
 
 
 CHECKS = {"brain": check_brain, "lite": check_lite}

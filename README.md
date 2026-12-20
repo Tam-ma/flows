@@ -51,7 +51,7 @@ A tier takes flows once its product checks are wired in `flows.json` and `tools/
 A flow names the flows it starts in `requires.flows`, by id and version range. An id means a flow of the
 same tier, or else a shared one; a shared id is used in no other folder. Brain flows do not call shared
 flows by id yet. Lite's `spawn` names playbooks in the same pack, and a
-playbook id is used in one pack only.
+playbook that a person can start is in one pack only.
 
 ## Deploying
 

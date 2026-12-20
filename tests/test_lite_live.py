@@ -1,3 +1,4 @@
+import http.client
 import io
 import json
 import sys
@@ -30,16 +31,20 @@ class LiteLive(unittest.TestCase):
 
     def test_waits_for_the_deployed_index(self):
         gone = urllib.error.HTTPError(lite_live.URL, 503, "", None, None)
-        for answers in ([self.at(7)], [self.at(8)], [self.at(6), gone, b"<html>", self.at(7)]):
+        for answers in ([self.at(7)], [self.at(8)], [self.at(6), gone, b"<html>", http.client.IncompleteRead(b""), self.at(7)]):
             with self.subTest(answers=answers):
                 self.assertTrue(self.wait(*answers)[0])
+        self.assertTrue(self.wait(self.at(7), status="unchanged")[0])
+        self.assertFalse(self.wait(self.at(6), status="unchanged")[0])
 
     def test_fails_when_it_never_gets_there(self):
-        for answer in (self.at(6), self.at(7, "staging"), b"[]", b"no", urllib.error.URLError("x")):
+        for answer in (self.at(6), self.at(7, "staging"), b"[]", b"no", {**self.at(7), "seq": 7.5}, {**self.at(7), "packs": "private"},
+                       {**self.at(7), "packs": {}}, {**self.at(7), "packs": {"private text": "1.0.0"}}, urllib.error.URLError("x")):
             with self.subTest(answer=answer):
                 ok, what = self.wait(answer)
                 self.assertFalse(ok)
                 self.assertIn("number 7 after 300 s", what)
+                self.assertNotIn("private", what)
 
     def test_waits_for_nothing_that_was_not_deployed(self):
         self.assertTrue(self.wait(b"", status="failed")[0])

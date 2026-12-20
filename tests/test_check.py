@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -125,6 +126,38 @@ class CheckRepo(unittest.TestCase):
             self.assertIsNone(diff(1, *status), status)
         self.assertIsNone(diff(134, "finished", "finished"))
         self.assertIsNone(cr.replay_differences(1, b""))
+
+    def test_the_gateway_has_to_start_the_newest_lite_packs(self):
+        head = {f"lite/p/{v}.json": json.dumps({"pack_id": "p", "version": v, "workflows": []}).encode() for v in ("1.0.0", "1.1.0")}
+        real, calls = subprocess.run, []
+
+        def check(starts):
+            def run(cmd, **kw):
+                if cmd[0] != "tool":
+                    return real(cmd, **kw)
+                calls.append(cmd[cmd.index("--channel") + 1])
+                self.assertTrue((Path(cmd[2]) / calls[-1] / "index.json").is_file())
+                self.assertEqual(os.environ.get("FLOWS_SIGNING_KEY"), "mine:x")
+                return subprocess.CompletedProcess(cmd, 0, json.dumps({"packs": starts}).encode())
+            with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(cr.subprocess, "run", run), \
+                    unittest.mock.patch.dict(os.environ, FLOWS_SIGNING_KEY="mine:x"):
+                cr.check_lite_store(["tool"], Path(tmp), head)
+        check({"p": "1.1.0"})
+        self.assertEqual(calls, ["staging", "production"])
+        for starts in ({"p": "1.0.0"}, {}):
+            with self.assertRaises(subprocess.CalledProcessError):
+                check(starts)
+
+    def test_lite_stores_are_checked_where_the_product_can(self):
+        for has in (True, False):
+            with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(cr, "run"), \
+                    unittest.mock.patch.object(cr, "check_lite_store") as store:
+                f = Path(tmp) / "crates/tamma-brain-flows/src/store.rs"
+                if has:
+                    f.parent.mkdir(parents=True)
+                    f.touch()
+                cr.check_lite(Path(tmp), {}, {}, False)
+                self.assertEqual(store.called, has)
 
     def test_names_windows_cannot_store(self):
         for id in ("con", "nul", "com1", "aux.x"):
