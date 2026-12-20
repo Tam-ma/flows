@@ -188,6 +188,16 @@ def replay_differences(code: int, events: bytes) -> int | None:
     return summary.get("differences")
 
 
+# A run like this fans out whatever labels the flow sets, and for work that isn't code, which goes to another
+# sub-flow than code does. With the plain run, every kind of sub-flow the product has gets started.
+FAN_OUT = ("--label", "fanout:2", "--label", "docs")
+
+
+def started(events: bytes) -> set[str]:
+    lines = [json.loads(x) for x in events.splitlines() if x.startswith(b"{")]
+    return {e["run_flow_id"] for e in lines if e.get("type") == "bridge.directive" and e.get("run_flow_id")}
+
+
 def dry_run(clone: Path, definitions: Path, old: str | None, new: str) -> None:
     def runner(what: str, *args: str) -> subprocess.CompletedProcess:
         cmd = ["dotnet", str(clone / "runner/Tamma.FlowRunner.dll"), *args]
@@ -213,6 +223,18 @@ def dry_run(clone: Path, definitions: Path, old: str | None, new: str) -> None:
     if not end:
         failed(what, r)
     print(f"{what}: {end} ({last_event(r.stdout, 'run.finished').get('detail')})", file=sys.stderr)
+    if end == "finished":
+        fanned = f"{what}, fanned out"
+        f = runner(fanned, "dry-run", "--definition", file(new), *FAN_OUT)
+        if dry_run_end(f.returncode, f.stdout) != "finished":
+            failed(fanned, f)
+        print(f"{fanned}: finished", file=sys.stderr)
+        listed = set((json.loads(Path(file(new)).read_bytes()).get("requires") or {}).get("flows") or {})
+        ran = (started(r.stdout) | started(f.stdout)) - {new.split("/")[1]}
+        if ran != listed:  # a cell refuses the first kind; the second is untested, or should not be listed
+            print(f"{what}: started but not in requires.flows: {sorted(ran - listed)}; listed but never started: "
+                  f"{sorted(listed - ran)}", file=sys.stderr)
+            raise subprocess.CalledProcessError(1, "dry-run")
     if not old or end == "not_a_root":
         return
     what = f"replay {old} against {new}"

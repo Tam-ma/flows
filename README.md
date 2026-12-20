@@ -40,6 +40,8 @@ versions; a new flow that needs a newer engine is simply unavailable in older pr
 
 Brain flows are also dry-run: each new version, or the newest of every flow when only the tooling changed.
 A dry run has to end at `complete`, not at an escalation.
+Each flow is run a second time fanned out. The sub-flows those runs start have to be exactly the ones the flow
+lists in `requires.flows`, and each listed range has to match a version here.
 A new version is replayed against the one before it, and the log says how many steps differ.
 
 Lite packs are also signed into a throwaway store, which tamma-brain then reads with the gateway's own code.
