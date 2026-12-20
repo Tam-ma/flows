@@ -28,10 +28,12 @@ tools. The product repos are public: never copy a definition into their fixtures
    Fetch the product clones first; they are not modified. Only tiers with a change need one. `--json`
    prints a report; the exit code is 0 only when every check that applies ran and passed. In the report
    each version is `published` (on `origin/main`) or `new`.
-3. Open a pull request. Branch `flow/<folder>-<id>-<version>`, title
+3. For a Brain flow, commit what the new version does with it, and read the difference. See
+   [Expected results](#expected-results-of-the-brain-flows).
+4. Open a pull request. Branch `flow/<folder>-<id>-<version>`, title
    `<folder>/<id>@<version>: <what changes>`. The first paragraph of the body is the changelog note; a
    Lite playbook also carries its own `changelog`. One review by someone (or a model) other than the author.
-4. Merge. CI deploys it; there is no other step.
+5. Merge. CI deploys it; there is no other step.
 
 The checks run at the product's released commit (`released` in `flows.json`) and at its `main`. A version
 that needs a newer engine than the released one is left out of the released run, which then proves the
@@ -48,6 +50,22 @@ A new version is replayed against the one before it, and the log says how many s
 Lite packs are also signed into a throwaway store, which tamma-brain then reads with the gateway's own code.
 
 A tier takes flows once its product checks are wired in `flows.json` and `tools/check.py`.
+
+### Expected results of the Brain flows
+
+`expected/brain/<id>/<version>.json` holds what a version does when tamma's engine runs it with a
+stubbed client: on protocols v1, v2 and full v3; with every step passing, failing, blocked or denied; with one
+step at a time failing or rejecting; with sub-flows; and with each other answer to, and the expiry of, every
+question it asks on v3. It lists each directive once, with its texts, limits and options, and each receipt, and
+then each run up to the way it ended. Normal runs also have their run events and active-run view. `expected/brain/<id>/cases.json` adds
+runs that need particular answers, as the runner's stub steps. `expected/brain/pools.json` has the pools each
+version lists.
+
+The run at tamma's `main` compares all of it, for every published version. A difference fails the check, whether
+a flow or tamma caused it. A new version of a flow that others start also changes what those do. If the change
+is wanted, commit the new results; the difference in the pull request is what to review. The failed CI run has
+them as its artifact `brain-results`. `--record` makes the same files locally, but slowly: outside CI only two
+runs go at a time. The same check makes sure that every flow tamma starts is here.
 
 ## Calling other flows
 
