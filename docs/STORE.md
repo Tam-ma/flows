@@ -55,7 +55,7 @@ The signature covers the bytes `tamma-flow-index.v1\n` followed by the decoded p
 - `active` is the newest version. Going back to an older flow is a new version with the old content.
 - Every version ever published stays listed. There is no draining or retired state.
 - `requires` is copied from the file: `engine`, and for Lite also `gateway`. `{}` means the file
-  declares none.
+  declares none. `requires.flows`, the flows a flow starts, is not copied: read it from the file.
 - In the `lite` store a flow is a whole pack, and its version the pack's.
 - Unknown fields are allowed and ignored. Any change that would break a reader gets a new `schema`; a
   reader refuses a `schema` it doesn't know. The same goes for the report and for `layout_version`.

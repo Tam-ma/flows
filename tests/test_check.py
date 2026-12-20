@@ -60,6 +60,14 @@ class CheckRepo(unittest.TestCase):
         for tier in ("shared", "local"):
             self.bad({}, {f"{tier}/a/1.0.0.json": b"{}"}, "no product checks")
 
+    def test_desktop_ids_have_a_dot(self):
+        for tier in ("shared", "local"):
+            for flow, count in (("note", 1), ("sample.note", 0)):
+                doc = json.dumps({"id": flow, "version": "1.0.0", "requires": {"engine": ">=2", "flows": {"repo.find": "^1.2"}}}).encode()
+                found = cr.problems({}, {f"{tier}/{flow}/1.0.0.json": doc}, ("shared", "local"))
+                self.assertEqual(sum("has a dot" in p for p in found), count)
+                self.assertEqual(len(found), count, found)
+
     def test_requires(self):
         pack = {"pack_id": "pack", "version": "1.0.0", "workflows": [
             {"requires": {"engine": ">=2", "gateway": ">=0.10.0"}}, {"requires": {"engine": ">=10", "gateway": ">=0.9.0"}}, {}]}
