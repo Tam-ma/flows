@@ -129,16 +129,102 @@ def place(tree: Tree, tier: str, target: Path, name=lambda flow, version: f"{flo
             f.write_bytes(data)
 
 
-def check_brain(clone: Path, base: Tree, head: Tree) -> None:
+def check_brain(clone: Path, base: Tree, head: Tree, released: bool) -> None:
     definitions = clone / "apps/tamma-elsa/flows/brain/definitions"
     shutil.rmtree(definitions, ignore_errors=True)
     place(head, "brain", definitions)
     # The update switch only rewrites files generated from the flows; every rule still runs.
     run(["dotnet", "test", "apps/tamma-elsa/tests/Tamma.Activities.Tests", "--nologo", "--filter",
          "FullyQualifiedName~Tamma.Activities.Tests.BrainCell.BrainFlows"], clone, TAMMA_UPDATE_BRAIN_FLOWS="1")
+    runner = clone / "apps/tamma-elsa/tools/Tamma.FlowRunner"
+    if released and not runner.is_dir():
+        print("brain: this release has no flow runner; dry runs at main only", file=sys.stderr)
+        return
+    run(["dotnet", "build", str(runner), "--nologo", "-v", "quiet", "-c", "Release", "-o", str(clone / "runner")], clone)
+    for old, new in to_run(base, head, "brain"):
+        dry_run(clone, definitions, old, new)
 
 
-def check_lite(clone: Path, base: Tree, head: Tree) -> None:
+def to_run(base: Tree, head: Tree, tier: str) -> list[tuple[str | None, str]]:
+    """(the version before it, version) for each new version; the newest of every flow when none is new."""
+    flows: dict = {}
+    for path in head:
+        p = parts(path)
+        if p and p[0] == tier:
+            flows.setdefault(p[1], []).append((p[2], path))
+    pairs = []
+    for versions in flows.values():
+        ordered = [path for _, path in sorted(versions)]
+        pairs += zip([None, *ordered], ordered)
+    new = sorted((pair for pair in pairs if pair[1] not in base), key=lambda pair: pair[1])
+    return new or sorted((pair for pair in pairs if pair[1] in {max(v)[1] for v in flows.values()}), key=lambda pair: pair[1])
+
+
+def last_event(lines: bytes, kind: str) -> dict:
+    events = [json.loads(x) for x in lines.splitlines() if x.startswith(b"{")]
+    return next((e for e in reversed(events) if e.get("type") == kind), {})
+
+
+def dry_run_end(code: int, events: bytes) -> str | None:
+    """How a good dry run ended, or None. An escalation is `finished`; a sub-flow is `not_a_root` and runs
+    inside the flows that start it. The status and the exit code have to agree."""
+    end = last_event(events, "run.finished").get("status")
+    return end if (end, code) in (("finished", 0), ("not_a_root", 2)) else None
+
+
+def replay_differences(code: int, events: bytes) -> int | None:
+    """How many steps differ, or None when the replay itself failed. The runner exits 1 for differences even
+    when a run broke, so the run statuses decide. `client_stopped` is the new version asking for a reply the
+    recording does not have, which is a difference like any other."""
+    summary = last_event(events, "replay.summary")
+    old, new = summary.get("run_status") or (None, None)
+    if old != "finished" or new not in ("finished", "client_stopped") or code not in (0, 1, 4):
+        return None
+    return summary.get("differences")
+
+
+def dry_run(clone: Path, definitions: Path, old: str | None, new: str) -> None:
+    def runner(what: str, *args: str) -> subprocess.CompletedProcess:
+        cmd = ["dotnet", str(clone / "runner/Tamma.FlowRunner.dll"), *args]
+        try:
+            return subprocess.run(cmd, cwd=clone, capture_output=True, timeout=300)
+        except subprocess.TimeoutExpired:
+            print(f"{what}: no end after 300 s", file=sys.stderr)
+            raise subprocess.CalledProcessError(1, args[0]) from None
+
+    def failed(what: str, r: subprocess.CompletedProcess):
+        print(f"{what}: failed with exit {r.returncode}, {last_event(r.stdout, 'run.finished').get('status')}", file=sys.stderr)
+        print(r.stderr.decode(errors="replace")[-2000:], file=sys.stderr)
+        raise subprocess.CalledProcessError(r.returncode or 1, what.split()[0])
+
+    def file(path: str) -> str:
+        return str(definitions / path.partition("/")[2])
+
+    what = f"dry run {new}"
+    r = runner(what, "dry-run", "--definition", file(new))
+    end = dry_run_end(r.returncode, r.stdout)
+    if not end:
+        failed(what, r)
+    print(f"{what}: {end} ({last_event(r.stdout, 'run.finished').get('detail')})", file=sys.stderr)
+    if not old or end == "not_a_root":
+        return
+    what = f"replay {old} against {new}"
+    r = runner(what, "dry-run", "--definition", file(old))
+    if dry_run_end(r.returncode, r.stdout) != "finished":
+        # Nothing to compare with. The new version may be the fix for exactly this, so it is not held back.
+        print(f"{what}: not possible, {old} does not finish a dry run itself", file=sys.stderr)
+        return
+    recording = clone / "recording.jsonl"
+    recording.write_bytes(r.stdout)
+    r = runner(what, "replay", "--definition", file(old), "--recording", str(recording), "--against", file(new))
+    differences = replay_differences(r.returncode, r.stdout)
+    if differences is None:
+        failed(what, r)
+    # A new version may well behave differently, so differences are shown and do not fail the check.
+    print(f"{what}: {differences} differences", file=sys.stderr)
+
+
+def check_lite(clone: Path, base: Tree, head: Tree, released: bool) -> None:
     packs = clone / "crates/tamma-brain-core/packs"
 
     def name(pack: str, version: str) -> str:  # 1.0.0 predates versioned names there
@@ -191,7 +277,7 @@ def product_check(tier: str, source: Path, commit: str, released: bool, base: Tr
                 # It must still be able to pick an older version. main has to take every version.
                 offer = offer_of(tier, clone)
                 base, head = runnable(base, tier, offer), runnable(head, tier, offer)
-            CHECKS[tier](clone, base, head)
+            CHECKS[tier](clone, base, head, released)
             return True
         except subprocess.CalledProcessError as e:
             print(f"{tier}: failed with exit {e.returncode}", file=sys.stderr)
@@ -205,9 +291,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--structure-only", action="store_true")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--only", choices=sorted(CHECKS), help="run one tier's product checks (for CI, which splits them)")
+    ap.add_argument("--product", choices=("released", "main"), help="with --only: check at this commit alone (for CI)")
     ap.add_argument("--changed-tiers", action="store_true", help="print the tiers whose product checks apply (for CI)")
     a = ap.parse_args(argv)
     tooling = dict(t.partition("=")[::2] for t in a.tooling)
+    if a.product and not (a.only and a.only in tooling):
+        ap.error("--product needs --only TIER and its --tooling")
     if not tooling.keys() <= CHECKS.keys():
         ap.error(f"--tooling takes {', '.join(CHECKS)}")
 
@@ -232,6 +321,10 @@ def main(argv: list[str] | None = None) -> int:
             todo = runs(tool["released"], main_commit)
         else:
             todo = [("released", tool["released"])]
+        if a.product:
+            todo = [t for t in todo if t[0] == a.product]
+            if not todo:
+                print(f"{tier}: the released commit is main, which has its own run", file=sys.stderr)
         for product, commit in todo:
             status = "not_run"
             # No point in running a product's checks on files already known to be wrong.

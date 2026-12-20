@@ -76,6 +76,32 @@ class CheckRepo(unittest.TestCase):
         self.assertEqual(cr.runs("a", "a"), [("main", "a")])
         self.assertEqual(cr.runs("a", "b"), [("released", "a"), ("main", "b")])
 
+    def test_dry_runs_cover_every_new_version_or_the_newest_of_each_flow(self):
+        a, b, c = (f"brain/alpha/1.{n}.0.json" for n in (0, 9, 10))
+        tree = dict.fromkeys((a, b, c, "brain/beta/1.0.0.json", "lite/pack/1.0.0.json"), b"")
+        self.assertEqual(cr.to_run({a: b""}, {a: b"", b: b"", c: b""}, "brain"), [(b, c), (a, b)])
+        self.assertEqual(cr.to_run(tree, tree, "brain"), [(b, c), (None, "brain/beta/1.0.0.json")])
+
+    def test_how_a_dry_run_may_end(self):
+        def end(code, status):
+            return cr.dry_run_end(code, json.dumps({"type": "run.finished", "status": status}).encode() + b"\n")
+        self.assertEqual(end(0, "finished"), "finished")
+        self.assertEqual(end(2, "not_a_root"), "not_a_root")
+        for code, status in ((4, "client_stopped"), (4, "bridge_error"), (4, "max_interactions"), (3, "needs_newer_cell"),
+                             (1, "finished"), (0, "not_a_root"), (0, "aborted")):
+            self.assertIsNone(end(code, status), (code, status))
+        self.assertIsNone(cr.dry_run_end(0, b""))
+
+    def test_a_replay_that_broke_is_not_a_difference(self):
+        def diff(code, *status):
+            return cr.replay_differences(code, json.dumps({"type": "replay.summary", "differences": 3, "run_status": status}).encode())
+        self.assertEqual(diff(1, "finished", "finished"), 3)
+        self.assertEqual(diff(1, "finished", "client_stopped"), 3)
+        for status in (("finished", "bridge_error"), ("bridge_error", "finished"), ("client_stopped", "finished"), ("finished", "max_interactions")):
+            self.assertIsNone(diff(1, *status), status)
+        self.assertIsNone(diff(134, "finished", "finished"))
+        self.assertIsNone(cr.replay_differences(1, b""))
+
     def test_names_windows_cannot_store(self):
         for id in ("con", "nul", "com1", "aux.x"):
             self.bad({}, {f"brain/{id}/1.0.0.json": brain(id)}, "Windows")
