@@ -141,6 +141,14 @@ class CheckRepo(unittest.TestCase):
         with self.assertRaises(SystemExit):
             cr.check_layout({**layout, "targets": {k: v for k, v in layout["targets"].items() if k != "lite"}})
 
+    def test_a_playbook_is_in_one_pack_only(self):
+        def pack(id, v, *playbooks):
+            return json.dumps({"pack_id": id, "version": v, "workflows": [{"workflow_id": p} for p in playbooks]}).encode()
+        head = {"lite/a/1.0.0.json": pack("a", "1.0.0", "x"), "lite/a/1.0.1.json": pack("a", "1.0.1", "x", "y"),
+                "lite/b/1.0.0.json": pack("b", "1.0.0", "z")}
+        self.ok({}, head)
+        self.bad({}, {**head, "lite/b/1.0.0.json": pack("b", "1.0.0", "y")}, "playbook y is in more than one pack: a, b")
+
     def test_a_shared_id_is_used_nowhere_else(self):
         head = {"shared/alpha/1.0.0.json": b"{}", "brain/alpha/1.0.0.json": brain()}
         found = cr.problems({}, head, ("shared", "brain"))

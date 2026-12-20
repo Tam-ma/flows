@@ -100,7 +100,21 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
                 minimum(need)
         except (ValueError, TypeError, AttributeError) as e:
             out.append(f"{path}: bad requires ({e})")
-    return out
+    return out + shared_playbooks(head)
+
+
+def shared_playbooks(head: Tree) -> list[str]:
+    """Lite serves every pack, and for a playbook id in two packs it takes the pack that sorts first."""
+    packs: dict[str, set[str]] = {}
+    for path, data in head.items():
+        p = parts(path)
+        if p and p[0] == "lite":
+            try:
+                for playbook in json.loads(data).get("workflows") or []:
+                    packs.setdefault(playbook["workflow_id"], set()).add(p[1])
+            except (ValueError, TypeError, KeyError, AttributeError):
+                continue  # not a pack: problems() or the product's schema says so
+    return [f"lite: playbook {i} is in more than one pack: {', '.join(sorted(p))}" for i, p in sorted(packs.items()) if len(p) > 1]
 
 
 def changed_tiers(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
