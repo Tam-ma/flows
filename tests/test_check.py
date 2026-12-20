@@ -98,6 +98,33 @@ class CheckRepo(unittest.TestCase):
         self.assertIsNone(end(0, "finished", "escalate:needs_person"))
         self.assertIsNone(end(0, "finished", "complete", {"type": "stub.undeclared", "stage_id": "x"}))
 
+    def test_a_flow_that_fans_out_is_run_that_way_too(self):
+        done = {"type": "run.finished", "status": "finished", "detail": "complete"}
+        flow = {"requires": {"flows": {"b": "^1.0.0"}}, "fanOutLabelsJson": {"expression": {"value": '["wide"]'}}}
+
+        def check(second):
+            calls = []
+
+            def run(cmd, **_):
+                calls.append(cmd[3:])
+                code, event = (0, done) if len(calls) == 1 else second
+                return subprocess.CompletedProcess(cmd, code, json.dumps(event).encode(), b"")
+            with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(cr.subprocess, "run", run):
+                (Path(tmp) / "a").mkdir()
+                (Path(tmp) / "a/1.0.0.json").write_text(json.dumps(flow))
+                cr.dry_run(Path(tmp), Path(tmp), None, "brain/a/1.0.0.json")
+            return calls
+        self.assertEqual(check((0, done))[1][-4:], ["--label", "wide", "--label", "docs"])
+        with self.assertRaises(subprocess.CalledProcessError):  # as the runner answers for an unlisted sub-flow
+            check((4, {"type": "run.finished", "status": "bridge_error", "detail": "500 fan_out_failed"}))
+
+    def test_fan_out_label_comes_from_the_flow(self):
+        def flow(value):
+            return {"root": {"activities": [{"id": "x"}, {"fanOutLabelsJson": {"expression": {"type": "Literal", "value": value}}}]}}
+        self.assertEqual(cr.fan_out_label(flow('["wide", "epic"]')), "wide")
+        for value in ("[]", "", None):
+            self.assertIsNone(cr.fan_out_label(flow(value)))
+
     def test_a_new_version_is_replayed_against_one_that_escalated(self):
         def out(code, **event):
             return subprocess.CompletedProcess([], code, json.dumps(event).encode(), b"")
@@ -111,6 +138,9 @@ class CheckRepo(unittest.TestCase):
                     return out(1, type="replay.summary", differences=2, run_status=["finished", "finished"])
                 return old if len(calls) == 2 else out(0, type="run.finished", status="finished", detail="complete")
             with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(cr.subprocess, "run", run):
+                (Path(tmp) / "a").mkdir()
+                for v in ("1.0.0", "1.0.1"):
+                    (Path(tmp) / f"a/{v}.json").write_text("{}")
                 cr.dry_run(Path(tmp), Path(tmp), "brain/a/1.0.0.json", "brain/a/1.0.1.json")
             return calls.count("replay")
         self.assertEqual(replays(out(0, type="run.finished", status="finished", detail="escalate:x")), 1)
