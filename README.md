@@ -29,7 +29,10 @@ tools. The product repos are public: never copy a definition into their fixtures
    each version is `published` (on `origin/main`) or `new`.
 3. Open a pull request. Branch `flow/<folder>-<id>-<version>`, title
    `<folder>/<id>@<version>: <what changes>`. The first paragraph of the body is the changelog note; a
-   Lite playbook also carries its own `changelog`. One review by someone (or a model) other than the author.
+   Lite playbook also carries its own `changelog`. A `flow/*` branch changes only flow versions and their
+   expected results in `expected/brain/`; the check refuses anything else there. The flow editor has a model review
+   the change before it opens the pull request, puts the result in the body, and merges for the person once every
+   check is green. Without the editor: one review by someone (or a model) other than the author.
 4. Merge. CI deploys it; there is no other step.
 
 The checks run at the product's released commit (`released` in `flows.json`) and at its `main`. A version

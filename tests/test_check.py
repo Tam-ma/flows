@@ -235,6 +235,18 @@ class CheckRepo(unittest.TestCase):
                     f.touch()
                 self.assertEqual(sorted(cr.work_tree(Path(tmp))), sorted([".gitignore", "brain/a/notes.txt", *flows]))
 
+    def test_a_flow_branch_changes_only_flows(self):
+        base = {"brain/alpha/1.0.0.json": brain(), "README.md": b"x", "expected/brain/alpha/cases.json": b"{}"}
+        good = {**base, "brain/alpha/1.0.1.json": brain(v="1.0.1"), "expected/brain/alpha/1.0.1.json": b"{}",
+                "expected/brain/alpha/1.0.0.json": b"{}", "expected/brain/pools.json": b"{}"}
+        self.assertEqual(cr.beyond_a_publish("flow/brain-alpha-1.0.1", base, good), [])
+        for other in ("README.md", "flows.json", "tools/x.py", ".github/workflows/check.yml", "keys.json",
+                      "expected/brain/alpha/cases.json", "brain/alpha/notes.txt"):
+            head = {**good, other: b"new"}
+            self.assertEqual(len(cr.beyond_a_publish("flow/brain-alpha-1.0.1", base, head)), 1, other)
+            self.assertEqual(cr.beyond_a_publish("flows-tooling", base, head), [])
+        self.assertEqual(len(cr.beyond_a_publish("flow/x", base, {k: v for k, v in good.items() if k != "README.md"})), 1)
+
     def test_changed_tiers(self):
         base = {"brain/alpha/1.0.0.json": brain()}
         self.assertEqual(cr.changed_tiers(base, {**base, "lite/pack/1.0.0.json": lite()}), ["lite"])

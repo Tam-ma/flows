@@ -2,7 +2,7 @@
 """The one check for a change to this repository. CI and the flow editor both run it.
 
   check.py [--base REV] [--tooling TIER=DIR]... [--json]
-  check.py --structure-only [--base REV] [--json]
+  check.py --structure-only [--base REV] [--branch NAME] [--json]
 
 1. Structure: paths, identity, and that nothing published (= on the base, by
    default origin/main) changed or went away.
@@ -102,6 +102,17 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
         except (ValueError, TypeError, AttributeError) as e:
             out.append(f"{path}: bad requires ({e})")
     return out
+
+
+def beyond_a_publish(branch: str, base: Tree, head: Tree) -> list[str]:
+    """What a flow/* branch changes besides flow versions and their expected results. The flow editor merges
+    those on its own, so everything else has to go through another branch and its review."""
+    if not branch.startswith("flow/"):
+        return []
+    results = re.compile(r"expected/brain/(pools\.json|[^/]+/[0-9]+\.[0-9]+\.[0-9]+\.json)")
+    changed = sorted(p for p in base.keys() | head.keys() if base.get(p) != head.get(p))
+    return [f"{p}: a flow/* branch changes only flow versions and their expected results" for p in changed
+            if not FLOW_PATH.fullmatch(p) and not results.fullmatch(p)]
 
 
 def changed_tiers(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
@@ -344,6 +355,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--base", default="origin/main")
     ap.add_argument("--tooling", action="append", default=[], metavar="TIER=DIR")
+    ap.add_argument("--branch", default="", help="the branch this is for; one named flow/* may only change flows")
     ap.add_argument("--structure-only", action="store_true")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--only", choices=sorted(CHECKS), help="run one tier's product checks (for CI, which splits them)")
@@ -368,7 +380,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(applies))
         return 0
 
-    found = problems(base, head, tiers)
+    found = problems(base, head, tiers) + beyond_a_publish(a.branch, base, head)
     checks = []
     for tier in applies:
         tool = layout["sources"][tier]["tooling"]
