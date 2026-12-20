@@ -216,8 +216,8 @@ def dry_run(clone: Path, definitions: Path, old: str | None, new: str) -> None:
         return
     what = f"replay {old} against {new}"
     r = runner(what, "dry-run", "--definition", file(old))
-    if dry_run_end(r.returncode, r.stdout) != "finished":
-        # Nothing to compare with. The new version may be the fix for exactly this, so it is not held back.
+    if (r.returncode, last_event(r.stdout, "run.finished").get("status")) != (0, "finished"):
+        # No full recording to compare with. (One that ended at an escalation is full.) The new version may be the fix for exactly this, so it is not held back.
         print(f"{what}: not possible, {old} does not finish a dry run itself", file=sys.stderr)
         return
     recording = clone / "recording.jsonl"

@@ -1,6 +1,9 @@
 import json
+import subprocess
 import sys
+import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
@@ -94,6 +97,24 @@ class CheckRepo(unittest.TestCase):
         self.assertIsNone(cr.dry_run_end(0, b""))
         self.assertIsNone(end(0, "finished", "escalate:needs_person"))
         self.assertIsNone(end(0, "finished", "complete", {"type": "stub.undeclared", "stage_id": "x"}))
+
+    def test_a_new_version_is_replayed_against_one_that_escalated(self):
+        def out(code, **event):
+            return subprocess.CompletedProcess([], code, json.dumps(event).encode(), b"")
+
+        def replays(old):
+            calls = []
+
+            def run(cmd, **_):
+                calls.append(cmd[2])
+                if cmd[2] == "replay":
+                    return out(1, type="replay.summary", differences=2, run_status=["finished", "finished"])
+                return old if len(calls) == 2 else out(0, type="run.finished", status="finished", detail="complete")
+            with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(cr.subprocess, "run", run):
+                cr.dry_run(Path(tmp), Path(tmp), "brain/a/1.0.0.json", "brain/a/1.0.1.json")
+            return calls.count("replay")
+        self.assertEqual(replays(out(0, type="run.finished", status="finished", detail="escalate:x")), 1)
+        self.assertEqual(replays(out(4, type="run.finished", status="bridge_error", detail="x")), 0)
 
     def test_a_replay_that_broke_is_not_a_difference(self):
         def diff(code, *status):
