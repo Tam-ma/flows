@@ -1,0 +1,132 @@
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+import brain_scenarios as b  # noqa: E402
+
+# A stand-in for tamma's runner: a flow that works in "build" until it passes or its limit is reached, then asks.
+RUNNER = r'''
+import json, pathlib, sys, uuid
+def option(name): return sys.argv[sys.argv.index(name) + 1]
+def say(**e): print(json.dumps(e))
+if sys.argv[1] == "manifest":
+    files = sorted(pathlib.Path(option("--flows")).glob("*/*.json"))
+    flows = [{"flow_id": f.parent.name, "version": f.stem, "pools": json.loads(f.read_text())["pools"]} for f in files]
+    root = {"workflow_id": "w", "flow_id": "alpha"}
+    say(flows=flows, roots=[root], children=[])
+    sys.exit()
+flow = json.loads(pathlib.Path(option("--definition")).read_text())
+steps = json.loads(pathlib.Path(option("--stubs")).read_text())["steps"]
+seen = {}
+def answer(stage):
+    entry = steps.get(stage, steps.get("*", {"receipt": {}}))
+    entry = entry if isinstance(entry, list) else [entry]
+    seen[stage] = seen.get(stage, -1) + 1
+    return entry[min(seen[stage], len(entry) - 1)]
+def hand_out(kind, stage, **more):
+    say(type="bridge.directive", root=True, decision={"kind": kind, "body": {"stage_id": stage, "run_id": uuid.uuid4().hex, **more}})
+say(type="run.started", protocol_version=option("--protocol"))
+if flow.get("hangs"):
+    sys.exit("no end")
+for _ in range(flow["limit"]):
+    hand_out("stage", "build", text=flow["text"])
+    receipt = {"status": "succeeded", "tests_passed": True, **answer("build").get("receipt", {})}
+    say(type="client.reply", root=True, kind="receipt", stage_id="build", receipt=receipt)
+    if receipt["status"] == "succeeded":
+        break
+hand_out("await_human", "approve", options=[{"id": "yes"}, {"id": "no"}])
+a = answer("approve")
+expired = a.get("expired") and flow["wait"]["timeoutSeconds"]["expression"]["type"] == "Literal"
+say(type="client.reply", root=True, kind="answer", stage_id="approve", **({"expired": True} if expired else {"choice": a.get("choice", "yes")}))
+say(type="bridge.active", response={"runs": [{"run_id": "0123456789abcdef", "started_at": uuid.uuid4().hex, "state": "done"}]})
+say(type="run.finished", status="finished", detail="expired" if expired else a.get("choice", "yes"))
+'''
+
+
+def flow(**changes) -> dict:
+    wait = {"type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+            "timeoutSeconds": {"expression": {"type": "Variable", "value": {}}}}
+    return {"pools": ["desktop"], "limit": 2, "text": "Build it.", "wait": wait, **changes}
+
+
+class Scenarios(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.expected, self.actual, self.definitions = (Path(tmp.name) / x for x in ("expected", "actual", "definitions"))
+        (Path(tmp.name) / "runner.py").write_text(RUNNER)
+        self.runner = [sys.executable, str(Path(tmp.name) / "runner.py")]
+        self.put(flow())
+
+    def put(self, doc: dict, id="alpha", version="1.0.0"):
+        f = self.definitions / id / f"{version}.json"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(doc))
+
+    def check(self, record=False) -> str:
+        return "\n".join(b.check(self.runner, self.definitions, self.expected, self.actual, record))
+
+    def test_recorded_results_match_the_next_run(self):
+        self.assertIn("does not exist", self.check())
+        found = {f.name: f.read_bytes() for f in self.actual.rglob("*.json")}
+        self.assertEqual(self.check(record=True), "")
+        self.assertEqual({f.name: f.read_bytes() for f in self.expected.rglob("*.json")}, found)
+        self.assertEqual(self.check(), "")
+
+    def test_runs(self):
+        self.check(record=True)
+        runs = json.loads((self.expected / "alpha/1.0.0.json").read_text())["runs"]
+        ends = {name: lines[-1] for name, lines in runs.items()}
+        for p in ("v1", "v2", "v3"):
+            self.assertEqual(runs[f"{p}, pass"][0], f"started as {p}")
+            self.assertLessEqual({f"{p}, {x}" for x in b.PROFILES}, runs.keys())
+        self.assertEqual(ends["v3, pass, approve answered no"], "finished: no")
+        self.assertEqual(ends["v3, pass, approve expired"], "finished: expired")  # the flow itself has no deadline
+        self.assertEqual(sum("build #" in str(x) for x in runs["v3, build fails"]), 2)
+        self.assertIn({"bridge.active": {"runs": [{"state": "done"}]}}, runs["v3, pass"])
+
+    def test_every_kind_of_change_is_found(self):
+        self.check(record=True)
+        for change, shows in (({"text": "Build it!"}, "Build it!"), ({"limit": 3}, '+   "  -> failed"'), ({"pools": ["saas"]}, "saas")):
+            with self.subTest(change):
+                self.put(flow(**change))
+                self.assertIn(shows, self.check())
+
+    def test_every_published_version_runs(self):
+        self.put(flow(text="New."), version="1.1.0")
+        self.check(record=True)
+        self.put(flow(text="Old changed."))
+        self.assertIn("1.0.0.json (expected)", self.check())
+
+    def test_a_flow_the_bridge_starts_has_to_be_here(self):
+        self.put(flow(), id="beta")
+        (self.definitions / "alpha/1.0.0.json").unlink()
+        self.assertIn("the bridge starts w", self.check(record=True))
+
+    def test_a_run_without_an_end_is_never_recorded(self):
+        self.put(flow(hangs=True))
+        self.assertIn("no end", self.check(record=True))
+        self.assertFalse((self.expected / "alpha/1.0.0.json").exists())
+
+    def test_results_of_no_version(self):
+        self.check(record=True)
+        (self.expected / "alpha/0.9.0.json").write_text("{}")
+        self.assertIn("belongs to no flow version", self.check())
+
+    def test_an_answer_goes_to_the_question_that_offers_it(self):
+        steps = b.with_answer({"*": b.FAILED}, "ask", 1, {"choice": "later"})
+        self.assertNotIn("choice", steps["ask"][0])
+        self.assertEqual(steps["ask"][1], {**b.FAILED, "choice": "later"})
+        self.assertEqual(steps["ask"][2], b.FAILED)
+
+    def test_ids_are_numbered_and_the_same_directive_keeps_its_name(self):
+        t = b.Trace()
+        def ask(text, run): return {"kind": "stage", "body": {"stage_id": "s", "text": text, "run_id": run, "ref": "ab" * 10}}
+        self.assertEqual([t.name(ask("a", "1")), t.name(ask("b", "1")), t.name(ask("a", "2"))], ["s #1", "s #2", "s #1"])
+
+
+if __name__ == "__main__":
+    unittest.main()
