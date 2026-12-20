@@ -29,7 +29,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import deploy  # noqa: E402
 from layout import (  # noqa: E402
-    FLOW_PATH, ROOT, SOURCES, Tree, commit_tree, git, check_layout, identity, load_layout, meets, minimum, requires, semver, sha256, work_tree,
+    FLOW_PATH, ID, ROOT, SOURCES, VERSION, Tree, commit_tree, git, check_layout, identity, load_layout, meets, minimum, requires, semver, sha256, work_tree,
 )
 
 
@@ -104,15 +104,21 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
     return out
 
 
-def beyond_a_publish(branch: str, base: Tree, head: Tree) -> list[str]:
+def beyond_a_publish(branch: str, base: Tree, head: Tree, modes: dict[str, str]) -> list[str]:
     """What a flow/* branch changes besides flow versions and their expected results. The flow editor merges
     those on its own, so everything else has to go through another branch and its review."""
     if not branch.startswith("flow/"):
         return []
-    results = re.compile(r"expected/brain/(pools\.json|[^/]+/[0-9]+\.[0-9]+\.[0-9]+\.json)")
-    changed = sorted(p for p in base.keys() | head.keys() if base.get(p) != head.get(p))
-    return [f"{p}: a flow/* branch changes only flow versions and their expected results" for p in changed
-            if not FLOW_PATH.fullmatch(p) and not results.fullmatch(p)]
+    results = re.compile(rf"expected/brain/(pools|{ID}/{VERSION})\.json")
+    changed = {p for p in base.keys() | head.keys() if base.get(p) != head.get(p)} | modes.keys()
+    return [f"{p}: a flow/* branch changes only flow versions and their expected results, as plain files" for p in sorted(changed)
+            if not (FLOW_PATH.fullmatch(p) or results.fullmatch(p)) or modes.get(p, "100644") not in ("100644", "000000")]
+
+
+def changed_modes(root: Path, base: str) -> dict[str, str]:
+    """The git mode now (000000: gone) of each tracked path that differs from `base`, links and submodules too."""
+    raw = git(root, "diff", "--raw", "-z", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", base, "--").decode("utf-8").split("\0")
+    return {path: meta.split()[1] for meta, path in zip(raw[::2], raw[1::2])}
 
 
 def changed_tiers(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
@@ -380,7 +386,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(applies))
         return 0
 
-    found = problems(base, head, tiers) + beyond_a_publish(a.branch, base, head)
+    found = problems(base, head, tiers) + beyond_a_publish(a.branch, base, head, changed_modes(ROOT, a.base))
     checks = []
     for tier in applies:
         tool = layout["sources"][tier]["tooling"]

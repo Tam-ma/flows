@@ -239,13 +239,34 @@ class CheckRepo(unittest.TestCase):
         base = {"brain/alpha/1.0.0.json": brain(), "README.md": b"x", "expected/brain/alpha/cases.json": b"{}"}
         good = {**base, "brain/alpha/1.0.1.json": brain(v="1.0.1"), "expected/brain/alpha/1.0.1.json": b"{}",
                 "expected/brain/alpha/1.0.0.json": b"{}", "expected/brain/pools.json": b"{}"}
-        self.assertEqual(cr.beyond_a_publish("flow/brain-alpha-1.0.1", base, good), [])
+        self.assertEqual(cr.beyond_a_publish("flow/brain-alpha-1.0.1", base, good, {}), [])
         for other in ("README.md", "flows.json", "tools/x.py", ".github/workflows/check.yml", "keys.json",
-                      "expected/brain/alpha/cases.json", "brain/alpha/notes.txt"):
+                      "expected/brain/alpha/cases.json", "brain/alpha/notes.txt", "expected/brain/Alpha/1.0.0.json",
+                      "expected/brain/alpha/01.0.0.json"):
             head = {**good, other: b"new"}
-            self.assertEqual(len(cr.beyond_a_publish("flow/brain-alpha-1.0.1", base, head)), 1, other)
-            self.assertEqual(cr.beyond_a_publish("flows-tooling", base, head), [])
-        self.assertEqual(len(cr.beyond_a_publish("flow/x", base, {k: v for k, v in good.items() if k != "README.md"})), 1)
+            self.assertEqual(len(cr.beyond_a_publish("flow/brain-alpha-1.0.1", base, head, {})), 1, other)
+            self.assertEqual(cr.beyond_a_publish("flows-tooling", base, head, {}), [])
+        self.assertEqual(len(cr.beyond_a_publish("flow/x", base, {k: v for k, v in good.items() if k != "README.md"}, {})), 1)
+
+    def test_a_flow_branch_changes_no_modes_links_or_submodules(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def g(*args): subprocess.run(["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *args], check=True, capture_output=True)
+            g("init", "-q")
+            (root / "README.md").write_text("x")
+            g("add", "-A"); g("commit", "-q", "-m", "base")
+            (root / "brain/alpha").mkdir(parents=True)
+            (root / "brain/alpha/1.0.0.json").write_bytes(brain())
+            g("add", "-A")
+            def found(): return cr.beyond_a_publish("flow/x", cr.commit_tree(root, "HEAD"), cr.work_tree(root), cr.changed_modes(root, "HEAD"))
+            self.assertEqual(found(), [])
+            # Set in the index and committed, as the files are in CI.
+            g("update-index", "--chmod=+x", "README.md", "brain/alpha/1.0.0.json")
+            g("update-index", "--add", "--cacheinfo", "160000," + "1" * 40 + ",vendor/foo")
+            g("commit", "-q", "-m", "head")
+            g("checkout", "-q", "-f", "HEAD")
+            self.assertEqual([p.split(":")[0] for p in cr.beyond_a_publish("flow/x", {}, {}, cr.changed_modes(root, "HEAD^"))],
+                             ["README.md", "brain/alpha/1.0.0.json", "vendor/foo"])
 
     def test_changed_tiers(self):
         base = {"brain/alpha/1.0.0.json": brain()}
