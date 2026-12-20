@@ -149,6 +149,13 @@ class Scenarios(unittest.TestCase):
         self.assertEqual(steps["ask"][1], {**b.FAILED, "choice": "later"})
         self.assertEqual(steps["ask"][2], b.FAILED)
 
+    def test_generated_ids_of_any_length_are_left_out(self):
+        for wait in ("wait-e54720fb14b", "wait-e54720fb1"):
+            self.assertEqual(b.clean({"wait_id": wait, "elsa_instance_id": "4f5a1bbaffab11"}, {}, {}),
+                             {"wait_id": "<generated>", "elsa_instance_id": "<id 1>"})
+        for wait in ("wait-design-1", "wait-triage.mark-2"):
+            self.assertEqual(b.clean({"wait_id": wait}, {}, {}), {"wait_id": wait})
+
     def test_the_same_directive_keeps_its_name(self):
         t = b.Trace()
         def ask(text, run): return {"kind": "stage", "body": {"stage_id": "s", "text": text, "run_id": run, "ref": "ab" * 10}}

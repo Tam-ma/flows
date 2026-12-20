@@ -194,7 +194,7 @@ def clean(value, ids: dict[str, str], asked: dict[str, int]):
             def number(i): return ids.setdefault(i, f"<id {len(ids) + 1}>")
             v = [number(i) for i in v] if isinstance(v, list) else number(v) if v else v
         elif k == "wait_id" and v:
-            v = re.sub(r"^wait-[0-9a-f]{11}$", "<generated>", v)
+            v = re.sub(r"^wait-[0-9a-f]{6,16}$", "<generated>", v)  # shorter when the random id starts with zeros
         elif k == "expires_at_ms":  # to the nearest 10 s, as asking takes a moment
             k, v = "expires", f"after {round((v - asked[value['wait_id']]) / 10_000) * 10} s" if v else "never"
         else:
