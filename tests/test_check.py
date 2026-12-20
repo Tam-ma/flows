@@ -238,6 +238,7 @@ class CheckRepo(unittest.TestCase):
     def test_changed_tiers(self):
         base = {"brain/alpha/1.0.0.json": brain()}
         self.assertEqual(cr.changed_tiers(base, {**base, "lite/pack/1.0.0.json": lite()}), ["lite"])
+        self.assertEqual(cr.changed_tiers(base, {**base, "expected/brain/alpha/1.0.0.json": b""}), ["brain"])
         self.assertEqual(cr.changed_tiers(base, {**base, "docs/x.md": b""}), [])
         # A change to the checks themselves runs every product's checks.
         self.assertEqual(cr.changed_tiers(base, {**base, "tools/x.py": b""}), ["brain", "lite"])
