@@ -9,8 +9,9 @@ import brain_scenarios as b  # noqa: E402
 
 # A stand-in for tamma's runner: a flow that works in "build" until it passes or its limit is reached, then asks.
 RUNNER = r'''
-import json, pathlib, sys, uuid
+import json, pathlib, sys, time, uuid
 def option(name): return sys.argv[sys.argv.index(name) + 1]
+now = int(time.time() * 1000)
 def say(**e): print(json.dumps(e))
 if sys.argv[1] == "manifest":
     files = sorted(pathlib.Path(option("--flows")).glob("*/*.json"))
@@ -31,17 +32,23 @@ def hand_out(kind, stage, **more):
 say(type="run.started", protocol_version=option("--protocol"))
 if flow.get("hangs"):
     sys.exit("no end")
+if flow.get("stuck"):
+    say(type="run.finished", status="max_interactions", detail="200")
+    sys.exit(4)
 for _ in range(flow["limit"]):
     hand_out("stage", "build", text=flow["text"])
-    receipt = {"status": "succeeded", "tests_passed": True, **answer("build").get("receipt", {})}
+    receipt = {"status": "succeeded", "tests_passed": True, **flow.get("receipt", {}), **answer("build").get("receipt", {})}
     say(type="client.reply", root=True, kind="receipt", stage_id="build", receipt=receipt)
     if receipt["status"] == "succeeded":
         break
-hand_out("await_human", "approve", options=[{"id": "yes"}, {"id": "no"}])
+wait_id, deadline = "wait-" + uuid.uuid4().hex[:11], flow["wait"]["timeoutSeconds"]["expression"]
+deadline = deadline["value"] if deadline["type"] == "Literal" else 0
+hand_out("await_human", "approve", options=[{"id": "yes"}, {"id": "no"}], wait_id=wait_id, expires_at_ms=deadline and now + deadline * 1000 + 70)
+say(type="bridge.events", response={"events": [{"kind": "run.awaiting_human", "wait_id": wait_id, "at_ms": now}]})
 a = answer("approve")
-expired = a.get("expired") and flow["wait"]["timeoutSeconds"]["expression"]["type"] == "Literal"
+expired = a.get("expired") and deadline
 say(type="client.reply", root=True, kind="answer", stage_id="approve", **({"expired": True} if expired else {"choice": a.get("choice", "yes")}))
-say(type="bridge.active", response={"runs": [{"run_id": "0123456789abcdef", "started_at": uuid.uuid4().hex, "state": "done"}]})
+say(type="bridge.active", response={"runs": [{"run_id": "0123456789abcdef", "started_at_ms": now, "state": "done"}]})
 say(type="run.finished", status="finished", detail="expired" if expired else a.get("choice", "yes"))
 '''
 
@@ -50,6 +57,10 @@ def flow(**changes) -> dict:
     wait = {"type": "Tamma.BrainCell.WaitForHumanResponseActivity",
             "timeoutSeconds": {"expression": {"type": "Variable", "value": {}}}}
     return {"pools": ["desktop"], "limit": 2, "text": "Build it.", "wait": wait, **changes}
+
+
+def deadline(seconds: int) -> dict:
+    return {**flow()["wait"], "timeoutSeconds": {"expression": {"type": "Literal", "value": seconds}}}
 
 
 class Scenarios(unittest.TestCase):
@@ -86,11 +97,14 @@ class Scenarios(unittest.TestCase):
         self.assertEqual(ends["v3, pass, approve answered no"], "finished: no")
         self.assertEqual(ends["v3, pass, approve expired"], "finished: expired")  # the flow itself has no deadline
         self.assertEqual(sum("build #" in str(x) for x in runs["v3, build fails"]), 2)
+        self.assertIn("v3, build fails, approve expired", runs)  # every run's own question, not only the first
         self.assertIn({"bridge.active": {"runs": [{"state": "done"}]}}, runs["v3, pass"])
 
     def test_every_kind_of_change_is_found(self):
         self.check(record=True)
-        for change, shows in (({"text": "Build it!"}, "Build it!"), ({"limit": 3}, '+   "  -> failed"'), ({"pools": ["saas"]}, "saas")):
+        for change, shows in (({"text": "Build it!"}, "Build it!"), ({"limit": 3}, '+   "  -> build failed #1"'), ({"pools": ["saas"]}, "saas"),
+                              ({"text": "See " + "ab" * 20}, "ab" * 20), ({"receipt": {"lint_passed": True}}, "lint_passed"),
+                              ({"wait": deadline(7200)}, "after 7200 s")):
             with self.subTest(change):
                 self.put(flow(**change))
                 self.assertIn(shows, self.check())
@@ -111,6 +125,19 @@ class Scenarios(unittest.TestCase):
         self.assertIn("no end", self.check(record=True))
         self.assertFalse((self.expected / "alpha/1.0.0.json").exists())
 
+    def test_a_run_that_stops_early_is_never_recorded(self):
+        self.put(flow(stuck=True))
+        self.assertIn("exit 4, max_interactions", self.check(record=True))
+
+    def test_results_of_an_earlier_check_go_away(self):
+        self.check(record=True)
+        self.put(flow(text="Other."))
+        self.check()
+        self.assertTrue(self.actual.exists())
+        self.put(flow())
+        self.assertEqual(self.check(), "")
+        self.assertFalse(self.actual.exists())
+
     def test_results_of_no_version(self):
         self.check(record=True)
         (self.expected / "alpha/0.9.0.json").write_text("{}")
@@ -122,10 +149,10 @@ class Scenarios(unittest.TestCase):
         self.assertEqual(steps["ask"][1], {**b.FAILED, "choice": "later"})
         self.assertEqual(steps["ask"][2], b.FAILED)
 
-    def test_ids_are_numbered_and_the_same_directive_keeps_its_name(self):
+    def test_the_same_directive_keeps_its_name(self):
         t = b.Trace()
         def ask(text, run): return {"kind": "stage", "body": {"stage_id": "s", "text": text, "run_id": run, "ref": "ab" * 10}}
-        self.assertEqual([t.name(ask("a", "1")), t.name(ask("b", "1")), t.name(ask("a", "2"))], ["s #1", "s #2", "s #1"])
+        self.assertEqual([t.directive(ask(*x), {}) for x in (("a", "1"), ("b", "1"), ("a", "2"))], ["s #1", "s #2", "s #1"])
 
 
 if __name__ == "__main__":

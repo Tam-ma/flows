@@ -55,8 +55,8 @@ A tier takes flows once its product checks are wired in `flows.json` and `tools/
 `expected/brain/<id>/<version>.json` holds what a version does when tamma's engine runs it with a
 stubbed client: on protocols v1, v2 and full v3; with every step passing, failing, blocked or denied; with one
 step at a time failing or rejecting; with sub-flows; and with each other answer to, and the expiry of, every
-question it asks. It lists each directive once, with its texts, limits and options, and then each run up to the
-way it ended. Normal runs also have their run events and active-run view. `expected/brain/<id>/cases.json` adds
+question it asks on v3. It lists each directive once, with its texts, limits and options, and each receipt, and
+then each run up to the way it ended. Normal runs also have their run events and active-run view. `expected/brain/<id>/cases.json` adds
 runs that need particular answers, as the runner's stub steps. `expected/brain/pools.json` has the pools each
 version lists.
 

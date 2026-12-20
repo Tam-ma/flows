@@ -2,25 +2,23 @@
 
 Every version a person can start runs on tamma's flow runner with a stubbed client: on each protocol with every
 step passing, failing, blocked, and recovering after trouble; with sub-flows; and once for each other answer to,
-and the expiry of, every question those runs ask. check.py calls this at the product's main.
+and the expiry of, each question a v3 run asks. check.py calls this at the product's main.
 
-An expected file lists each directive once under "directives" (texts, limits, options), and under "runs" what
-happened in order, by the directive's name. `check.py --record` rewrites the files, and a check that finds a
+An expected file lists each directive once under "directives" (texts, limits, options) and each receipt under
+"receipts", and under "runs" what happened in order, by those names. `check.py --record` rewrites the files, and a check that finds a
 difference leaves what it got in actual/brain/ (an artifact of the CI run). Review the difference.
 """
 from __future__ import annotations
 
 import difflib
 import json
-import math
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
-import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
 # What a client that could not do a step reports, over the step's normal outputs.
@@ -32,15 +30,17 @@ DENIED = {"receipt": {**TROUBLE, "status": "failed", "action_outcome": "denied"}
 REVISE = {"receipt": {**TROUBLE, "status": "needs_revision"}}
 PROFILES = {"pass": [{"receipt": {}}], "fail": FAILED, "blocked": BLOCKED, "denied": DENIED, "recover": [REVISE, FAILED, {"receipt": {}}]}
 PROTOCOLS = {"v1": ["--protocol", "v1"], "v2": ["--protocol", "v2"], "v3": ["--protocol", "v3", "--capability", "full_v3"]}
-SUB_FLOWS = {"two sub-flows": ["--label", "fanout:2"], "two sub-flows, docs": ["--label", "fanout:2", "--label", "docs"]}
+SUB_FLOWS = {"sub-flows": ["--label", "fanout"], "sub-flows, docs": ["--label", "fanout", "--label", "docs"]}
 # Each run is a process of its own. Only CI, which has the machine to itself, uses every core.
 WORKERS = (os.cpu_count() or 2) if os.environ.get("CI") else 2
 # Different in every run, or the number the engine gives a version.
-UNSTABLE = {"bookmark_token", "run_id", "wait_id", "workflow_version", "seq", "event_id"}
+UNSTABLE = {"bookmark_token", "run_id", "workflow_version", "seq", "event_id", "at_ms", "started_at_ms", "updated_at_ms"}
+INSTANCES = {"elsa_instance_id", "child_instance_ids"}
+REFUSED = ("bridge_error", "422 protocol_v2_required")  # how a flow that needs v2 answers a v1 client
 
 
 class Broken(Exception):
-    """A run that did not end by itself, which is never an expected result."""
+    """A run that did not work, which is never an expected result."""
 
 
 def scenarios(has_sub_flows: bool) -> list[tuple[str, list[str], dict]]:
@@ -75,19 +75,14 @@ def questions(events: list[dict]) -> list[tuple[str, int, dict, str | None]]:
     return [tuple(q) for q in out]
 
 
-def follow_ups(name: str, args: list[str], steps: dict, events: list[dict], seen: set[str]):
-    """The same run again for each other answer to a question it met, and for the expiry of each kind of question."""
+def follow_ups(name: str, args: list[str], steps: dict, events: list[dict]):
+    """The same run again for each other answer to each question it met, and for the expiry of the question."""
     for stage, n, question, given in questions(events):
-        options = [o["id"] for o in question.get("options") or []]
-        asked = json.dumps(clean(question, {}), sort_keys=True)
-        again = f" (time {n + 1})" if n else ""
-        for option in options:
-            if option != given and (key := f"{option} {asked}") not in seen:
-                seen.add(key)
-                yield f"{name}, {stage}{again} answered {option}", args, with_answer(steps, stage, n, {"choice": option})
-        if (key := f"expired {options}") not in seen:
-            seen.add(key)
-            yield f"{name}, {stage}{again} expired", args, with_answer(steps, stage, n, {"expired": True})
+        again = f"{name}, {stage}" + (f" (time {n + 1})" if n else "")
+        for option in question.get("options") or []:
+            if option["id"] != given:
+                yield f"{again} answered {option['id']}", args, with_answer(steps, stage, n, {"choice": option["id"]})
+        yield f"{again} expired", args, with_answer(steps, stage, n, {"expired": True})
 
 
 def with_answer(steps: dict, stage: str, n: int, answer: dict) -> dict:
@@ -118,66 +113,94 @@ def with_deadlines(definitions: Path, target: Path) -> None:
         out.write_text(json.dumps(doc), "utf-8")
 
 
-def waits(value, now: float):
-    """Deadlines as the minutes left, rounded up: a run takes seconds."""
-    if isinstance(value, dict):
-        return {("expires" if k == "expires_at_ms" else k):
-                ((f"in {math.ceil((v / 1000 - now) / 60)} min" if v else "never") if k == "expires_at_ms" else waits(v, now))
-                for k, v in value.items()}
-    return [waits(v, now) for v in value] if isinstance(value, list) else value
-
-
 class Trace:
     """The events of the runs of one flow version, without what differs between two runs of the same thing."""
 
     def __init__(self):
         self.directives: dict[str, object] = {}
+        self.receipts: dict[str, object] = {}
 
-    def name(self, decision: dict) -> str:
-        """A short name for a directive; the same content always has the same one."""
-        body = clean(decision, {})
-        what = decision.get("body", {}).get("stage_id") or decision["kind"]
+    @staticmethod
+    def name(known: dict[str, object], what: str, content) -> str:
+        """A short name for this content; the same content always has the same one."""
         n = 1
-        while self.directives.setdefault(name := f"{what} #{n}", body) != body:
+        while known.setdefault(name := f"{what} #{n}", content) != content:
             n += 1
         return name
 
-    def named(self, value, ids: dict):
+    def directive(self, decision: dict, asked: dict[str, int]) -> str:
+        return self.name(self.directives, decision.get("body", {}).get("stage_id") or decision["kind"], clean(decision, {}, asked))
+
+    def named(self, value, asked: dict[str, int]):
         if isinstance(value, dict):
-            return {k: self.name(v) if k == "decision" and isinstance(v, dict) else self.named(v, ids) for k, v in value.items()}
-        return [self.named(v, ids) for v in value] if isinstance(value, list) else value
+            return {k: self.directive(v, asked) if k == "decision" and isinstance(v, dict) else self.named(v, asked) for k, v in value.items()}
+        return [self.named(v, asked) for v in value] if isinstance(value, list) else value
 
     def lines(self, events: list[dict], views: bool) -> list:
         ids: dict[str, str] = {}
+        asked = asked_at(events)
         out = []
         for e in events:
             kind = e["type"]
-            who = "" if e.get("root", not e.get("child")) else "child: "
             if kind == "run.started":
                 out.append(f"started as {e['protocol_version']}")
             elif kind == "bridge.directive":
-                out.append(f"{who}{self.name(e['decision'])}" if e.get("decision") else {"error": e["error"]})
+                who = "" if e["root"] else f"{e['run_flow_id']}@{e['run_flow_version']}: "
+                out.append(f"{who}{self.directive(e['decision'], asked)}" if e.get("decision") else {"error": e["error"]})
+            elif kind == "client.reply" and e["kind"] == "receipt":
+                name = self.name(self.receipts, f"{e['stage_id']} {e['receipt']['status']}", clean(e["receipt"], {}, asked))
+                out.append(f"  -> {name}")
             elif kind == "client.reply":
-                said = e["receipt"]["status"] if e["kind"] == "receipt" else "expired" if e.get("expired") else e.get("choice") or e.get("answer")
-                out.append(f"{who}  -> {said}")
+                out.append(f"  -> {'expired' if e.get('expired') else e.get('choice') or e.get('answer')}")
             elif kind == "bridge.fan_in":
-                out.append({"sub-flows ended": clean(e["children"], ids)})
+                out.append({"sub-flows ended": clean(e["children"], ids, asked)})
             elif kind in ("bridge.active", "bridge.events") and (views or "error" in e):
-                out.append({kind: clean(self.named(e.get("response", e.get("error")), ids), ids)})
+                out.append({kind: clean(self.named(e.get("response", e.get("error")), asked), ids, asked)})
             elif kind == "run.finished":
                 out.append(f"{e['status']}: {e.get('detail')}")
         return out
 
 
-def clean(value, ids: dict):
-    if isinstance(value, dict):
-        return {k: clean(v, ids) for k, v in value.items()
-                if k not in UNSTABLE and not k.endswith(("_at", "_at_ms", "at_ms"))}
+def asked_at(value) -> dict[str, int]:
+    """When each question was asked, in ms, by its wait id: the earliest time any view gives it."""
+    out: dict[str, int] = {}
+
+    def note(wait, at) -> None:
+        if wait and at:
+            out[wait] = min(at, out.get(wait, at))
+
+    def walk(v) -> None:
+        if isinstance(v, dict):
+            note(v.get("wait_id"), v.get("at_ms"))
+            if isinstance(v.get("decision"), dict):
+                note((v["decision"].get("body") or {}).get("wait_id"), v.get("updated_at_ms"))
+        for x in v.values() if isinstance(v, dict) else v if isinstance(v, list) else ():
+            walk(x)
+    walk(value)
+    return out
+
+
+def clean(value, ids: dict[str, str], asked: dict[str, int]):
+    """Without what differs in every run. Only named fields, so that every text, hash and reference is compared."""
     if isinstance(value, list):
-        return [clean(v, ids) for v in value]
-    if isinstance(value, str):
-        return re.sub(r"\b[0-9a-f]{15,}\b", lambda m: ids.setdefault(m[0], f"<id {len(ids) + 1}>"), value)
-    return value
+        return [clean(v, ids, asked) for v in value]
+    if not isinstance(value, dict):
+        return value
+    out = {}
+    for k, v in value.items():
+        if k in UNSTABLE:
+            continue
+        if k in INSTANCES:
+            def number(i): return ids.setdefault(i, f"<id {len(ids) + 1}>")
+            v = [number(i) for i in v] if isinstance(v, list) else number(v) if v else v
+        elif k == "wait_id" and v:
+            v = re.sub(r"^wait-[0-9a-f]{11}$", "<generated>", v)
+        elif k == "expires_at_ms":  # to the nearest 10 s, as asking takes a moment
+            k, v = "expires", f"after {round((v - asked[value['wait_id']]) / 10_000) * 10} s" if v else "never"
+        else:
+            v = clean(v, ids, asked)
+        out[k] = v
+    return out
 
 
 def run_version(runner: list[str], definitions: Path, flow: str, version: str, cases: dict, pool: ThreadPoolExecutor) -> dict:
@@ -197,27 +220,36 @@ def run_version(runner: list[str], definitions: Path, flow: str, version: str, c
                                 "--stubs", str(f), *args],
                                cwd=tmp, capture_output=True, timeout=300)  # it leaves lock files where it runs
             events = [json.loads(x) for x in r.stdout.splitlines() if x.startswith(b"{")]
-            if not events or events[-1]["type"] != "run.finished":
-                raise Broken(f"{name}: exit {r.returncode}: {r.stderr.decode(errors='replace')[-1000:]}")
-            return waits(events, time.time())
+            end = events[-1] if events else {}
+            worked = (end.get("status"), r.returncode) == ("finished", 0) or (
+                name.startswith("v1") and (end.get("status"), end.get("detail"), r.returncode) == (*REFUSED, 4))
+            if end.get("type") != "run.finished" or not worked or any(e["type"] == "stub.undeclared" for e in events):
+                raise Broken(f"{name}: exit {r.returncode}, {end.get('status')} ({end.get('detail')}): "
+                             f"{r.stderr.decode(errors='replace')[-1000:]}")
+            return events
 
         def run_all(jobs: list) -> None:
-            done.update(zip([name for name, *_ in jobs], list(pool.map(run, enumerate(jobs, len(done))))))
+            running = [pool.submit(run, job) for job in enumerate(jobs, len(done))]
+            wait(running)  # all of them, also when one fails: they use the temp folder
+            done.update((job[0], f.result()) for job, f in zip(jobs, running))
 
-        jobs = scenarios(bool(requires.get("flows")))
+        sub_flows = bool(requires.get("flows"))
+        jobs = scenarios(sub_flows)
         run_all(jobs)
         # v1 has limits of its own, but some flows refuse it.
         protocols = [p for p in ("v1", "v3") if done[f"{p}, pass"][-1]["status"] == "finished"]
         more = [(f"{p}, {name}", PROTOCOLS[p], steps) for p in protocols for name, steps in cases.items()]
+        if sub_flows:
+            more += [(f"{p}, {name}, {what}", PROTOCOLS[p] + labels, steps)
+                     for p in protocols for what, labels in SUB_FLOWS.items() for name, steps in cases.items()]
         more += one_bad_step(done["v3, pass"])
         run_all(more)
-        seen: set[str] = set()
         run_all([again for name, args, steps in jobs + more if name.startswith("v3")
-                 for again in follow_ups(name, args, steps, done[name], seen)])
+                 for again in follow_ups(name, args, steps, done[name])])
     trace = Trace()
-    runs = {name: trace.lines(events, views=re.fullmatch(r"v[123], pass(, two sub-flows)?", name) is not None)
+    runs = {name: trace.lines(events, views=re.fullmatch(r"v[123], pass(, sub-flows)?", name) is not None)
             for name, events in done.items()}
-    return {"directives": trace.directives, "runs": runs}
+    return {"directives": trace.directives, "receipts": trace.receipts, "runs": runs}
 
 
 def text(result: dict) -> str:
@@ -244,6 +276,7 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
         return [f"manifest: exit {r.returncode}: {r.stderr.decode(errors='replace')[-1000:]}"]
     pools, roots, wrong = flow_list(json.loads(r.stdout))
     results = {"pools.json": pools}
+    shutil.rmtree(actual, ignore_errors=True)  # an earlier check's
     versions = [(flow, version) for flow in sorted(set(roots) & set(pools)) for version in pools[flow]]
     with ThreadPoolExecutor(WORKERS) as pool, ThreadPoolExecutor(max(1, len(versions))) as flows:
         def one(job: tuple[str, str]) -> dict | str:
