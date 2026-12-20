@@ -3,12 +3,16 @@
 
   check.py [--base REV] [--tooling TIER=DIR]... [--json]
   check.py --structure-only [--base REV] [--branch NAME] [--json]
+  check.py --record --tooling brain=DIR
 
 1. Structure: paths, identity, and that nothing published (= on the base, by
    default origin/main) changed or went away.
 2. For each tier with a change, that product's own checks, at its released
    commit (flows.json) and at its main. --tooling names a local clone of the
    product, fetched; it is cloned to a temp folder, never modified.
+
+--record rewrites the expected results of the Brain flows (expected/brain/) from
+runs at tamma's main. Review that difference like code.
 
 --json prints a report on stdout; everything else goes to stderr. Exit 0 only
 when every check that applies ran and passed. Python 3.10+, git, and the
@@ -27,6 +31,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import brain_scenarios  # noqa: E402
 import deploy  # noqa: E402
 from layout import (  # noqa: E402
     FLOW_PATH, ID, ROOT, SOURCES, VERSION, Tree, commit_tree, git, check_layout, identity, load_layout, meets, minimum, requires, semver, sha256, work_tree,
@@ -125,7 +130,7 @@ def changed_tiers(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
     changed = {p for p in base.keys() | head.keys() if base.get(p) != head.get(p)}
     if any(p == "flows.json" or p.startswith(("tools/", ".github/")) for p in changed):
         return list(tiers)
-    return [t for t in tiers if any(p.startswith(t + "/") for p in changed)]
+    return [t for t in tiers if any(p.startswith((t + "/", f"expected/{t}/")) for p in changed)]
 
 
 # --- product checks -----------------------------------------------------------
@@ -147,7 +152,7 @@ def place(tree: Tree, tier: str, target: Path) -> None:
             f.write_bytes(data)
 
 
-def check_brain(clone: Path, base: Tree, head: Tree, released: bool) -> None:
+def check_brain(clone: Path, base: Tree, head: Tree, released: bool, record: bool = False) -> None:
     definitions = clone / "apps/tamma-elsa/flows/brain/definitions"
     shutil.rmtree(definitions, ignore_errors=True)
     place(head, "brain", definitions)
@@ -162,6 +167,16 @@ def check_brain(clone: Path, base: Tree, head: Tree, released: bool) -> None:
     run(["dotnet", "build", str(runner), "--nologo", "-v", "quiet", "-c", "Release", "-o", str(clone / "runner")], clone)
     for old, new in to_run(base, head, "brain"):
         dry_run(clone, definitions, old, new)
+    if released:  # the expected results are those of main; another commit's engine may word things differently
+        return
+    wrong = brain_scenarios.check(["dotnet", str(clone / "runner/Tamma.FlowRunner.dll")], definitions, ROOT / "expected/brain",
+                                  ROOT / "actual/brain", record)
+    for w in wrong:
+        print(w, file=sys.stderr)
+    if wrong:
+        print("brain: not as expected. If the change is wanted, commit the new results: copy actual/brain/ "
+              "(in CI, the artifact brain-results) over expected/brain/, or run check.py --record.", file=sys.stderr)
+        raise subprocess.CalledProcessError(1, "scenarios")
 
 
 def to_run(base: Tree, head: Tree, tier: str) -> list[tuple[str | None, str]]:
@@ -340,7 +355,7 @@ def runs(released: str, main: str) -> list[tuple[str, str]]:
     return ([("released", released)] if released != main else []) + [("main", main)]
 
 
-def product_check(tier: str, source: Path, commit: str, released: bool, base: Tree, head: Tree) -> bool:
+def product_check(tier: str, source: Path, commit: str, released: bool, base: Tree, head: Tree, **options: bool) -> bool:
     with tempfile.TemporaryDirectory(prefix="flows-check-", ignore_cleanup_errors=True) as tmp:
         clone = Path(tmp).resolve() / "product"  # macOS temp folders are links, and .NET mixes up the two names
         try:
@@ -350,7 +365,7 @@ def product_check(tier: str, source: Path, commit: str, released: bool, base: Tr
                 # It must still be able to pick an older version. main has to take every version.
                 offer = offer_of(tier, clone)
                 base, head = runnable(base, tier, offer), runnable(head, tier, offer)
-            CHECKS[tier](clone, base, head, released)
+            CHECKS[tier](clone, base, head, released, **options)
             return True
         except subprocess.CalledProcessError as e:
             print(f"{tier}: failed with exit {e.returncode}", file=sys.stderr)
@@ -364,6 +379,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--branch", default="", help="the branch this is for; one named flow/* may only change flows")
     ap.add_argument("--structure-only", action="store_true")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--record", action="store_true", help="rewrite expected/brain/ from what the flows do at tamma's main")
     ap.add_argument("--only", choices=sorted(CHECKS), help="run one tier's product checks (for CI, which splits them)")
     ap.add_argument("--product", choices=("released", "main"), help="with --only: check at this commit alone (for CI)")
     ap.add_argument("--changed-tiers", action="store_true", help="print the tiers whose product checks apply (for CI)")
@@ -371,6 +387,10 @@ def main(argv: list[str] | None = None) -> int:
     tooling = dict(t.partition("=")[::2] for t in a.tooling)
     if a.product and not (a.only and a.only in tooling):
         ap.error("--product needs --only TIER and its --tooling")
+    if a.record:
+        if a.structure_only or a.only or list(tooling) != ["brain"]:
+            ap.error("--record goes with --tooling brain=DIR alone")
+        a.only, a.product = "brain", "main"
     if not tooling.keys() <= CHECKS.keys():
         ap.error(f"--tooling takes {', '.join(CHECKS)}")
 
@@ -379,7 +399,7 @@ def main(argv: list[str] | None = None) -> int:
     base, head = commit_tree(ROOT, a.base), work_tree(ROOT)
     applies = changed_tiers(base, head, tiers)
     if a.only:
-        if a.only not in applies:
+        if a.only not in applies and not a.record:
             ap.error(f"--only {a.only}: no check of it applies to this change")
         applies = [a.only]
     if a.changed_tiers:
@@ -403,7 +423,8 @@ def main(argv: list[str] | None = None) -> int:
             status = "not_run"
             # No point in running a product's checks on files already known to be wrong.
             if not a.structure_only and tier in tooling and not found:
-                ok = product_check(tier, Path(tooling[tier]), commit, product == "released", base, head)
+                ok = product_check(tier, Path(tooling[tier]), commit, product == "released", base, head,
+                                   **({"record": True} if a.record else {}))
                 status = "passed" if ok else "failed"
             checks.append({"source": tier, "repository": tool["repository"], "product": product,
                            "commit": commit, "status": status})
