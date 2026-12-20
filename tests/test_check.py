@@ -207,6 +207,16 @@ class CheckRepo(unittest.TestCase):
         layout = cr.load_layout()
         self.assertEqual(set(layout["sources"]), set(cr.SOURCES))
 
+    def test_files_left_by_the_system_or_the_editor_are_not_flows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-q", tmp], check=True)
+            (Path(tmp) / ".gitignore").write_bytes((cr.ROOT / ".gitignore").read_bytes())
+            for name in (".DS_Store", "Thumbs.db", "desktop.ini", ".flow-editor/1.0.0.json", "1.0.0.json", "notes.txt"):
+                f = Path(tmp) / "brain/a" / name
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.touch()
+            self.assertEqual(sorted(cr.work_tree(Path(tmp))), [".gitignore", "brain/a/1.0.0.json", "brain/a/notes.txt"])
+
     def test_changed_tiers(self):
         base = {"brain/alpha/1.0.0.json": brain()}
         self.assertEqual(cr.changed_tiers(base, {**base, "lite/pack/1.0.0.json": lite()}), ["lite"])
