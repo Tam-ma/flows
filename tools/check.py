@@ -136,7 +136,8 @@ def check_brain(clone: Path, base: Tree, head: Tree, released: bool) -> None:
     place(head, "brain", definitions)
     # The update switch only rewrites files generated from the flows; every rule still runs.
     run(["dotnet", "test", "apps/tamma-elsa/tests/Tamma.Activities.Tests", "--nologo", "--filter",
-         "FullyQualifiedName~Tamma.Activities.Tests.BrainCell.BrainFlows"], clone, TAMMA_UPDATE_BRAIN_FLOWS="1")
+         "FullyQualifiedName~Tamma.Activities.Tests.BrainCell.BrainFlows"], clone,
+        TAMMA_UPDATE_BRAIN_FLOWS="1", TAMMA_FLOW_DEFINITIONS=str(definitions))  # named, the folder has to have flows
     runner = clone / "apps/tamma-elsa/tools/Tamma.FlowRunner"
     if released and not runner.is_dir():
         print("brain: this release has no flow runner; dry runs at main only", file=sys.stderr)
@@ -328,7 +329,7 @@ def runs(released: str, main: str) -> list[tuple[str, str]]:
 
 def product_check(tier: str, source: Path, commit: str, released: bool, base: Tree, head: Tree) -> bool:
     with tempfile.TemporaryDirectory(prefix="flows-check-", ignore_cleanup_errors=True) as tmp:
-        clone = Path(tmp) / "product"
+        clone = Path(tmp).resolve() / "product"  # macOS temp folders are links, and .NET mixes up the two names
         try:
             run(["git", "clone", "-q", "--no-checkout", str(source.resolve()), str(clone)], ROOT)
             run(["git", "checkout", "-q", "--detach", commit], clone)
