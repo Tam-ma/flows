@@ -276,6 +276,18 @@ class CheckRepo(unittest.TestCase):
             self.assertEqual([p.split(":")[0] for p in cr.beyond_a_publish("flow/x", {}, {}, cr.changed_modes(root, "HEAD^"))],
                              ["README.md", "brain/alpha/1.0.0.json", "vendor/foo"])
 
+    def test_jobs(self):
+        head = {"brain/alpha/1.0.0.json": brain(), "brain/alpha/1.1.0.json": brain(v="1.1.0"), "lite/pack/1.0.0.json": lite()}
+        jobs = [(j["n"], j["tier"], j["product"], j["part"]) for j in cr.ci_jobs(["brain", "lite"], head)]
+        self.assertEqual(jobs, [(0, "brain", "released", ""), (1, "brain", "main", "checks"), (2, "brain", "main", "alpha@1.0.0"),
+                                (3, "brain", "main", "alpha@1.1.0"), (4, "lite", "released", ""), (5, "lite", "main", "")])
+        self.assertEqual(cr.ci_jobs([], head), [])
+
+    def test_different_results_are_reported_apart_from_failures(self):
+        for error, only in ((cr.ResultsDiffer(1, "x"), True), (subprocess.CalledProcessError(1, "x"), False)):
+            with unittest.mock.patch.object(cr, "run"), unittest.mock.patch.dict(cr.CHECKS, brain=unittest.mock.Mock(side_effect=error)):
+                self.assertEqual(cr.product_check("brain", Path("."), "0" * 40, False, {}, {}), {"status": "failed", "only_results_differ": only})
+
     def test_changed_tiers(self):
         base = {"brain/alpha/1.0.0.json": brain()}
         self.assertEqual(cr.changed_tiers(base, {**base, "lite/pack/1.0.0.json": lite()}), ["lite"])

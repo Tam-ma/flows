@@ -266,18 +266,23 @@ def flow_list(manifest: dict) -> tuple[dict[str, dict[str, list[str]]], list[str
     return pools, [r["flow_id"] for r in manifest["roots"]], missing
 
 
-def check(runner: list[str], definitions: Path, expected: Path, actual: Path, record: bool) -> list[str]:
-    """What differs from the expected results, as text to show; the new ones go to `actual`. With `record` the
-    expected ones are rewritten instead."""
+def check(runner: list[str], definitions: Path, expected: Path, actual: Path, record: bool, part: str = "") -> tuple[list[str], list[str]]:
+    """(what is wrong, what differs from the expected results or has none yet), as text to show. The new results go to
+    `actual`; with `record` the expected ones are rewritten instead. `part` is one version to run, as id@version, or
+    "checks" for all but the runs; without it, everything."""
     if not os.environ.get("CI") and shutil.which("nice"):
         runner = ["nice", "-n", "15", *runner]
     r = subprocess.run([*runner, "manifest", "--flows", str(definitions)], capture_output=True, timeout=300)
     if r.returncode:
-        return [f"manifest: exit {r.returncode}: {r.stderr.decode(errors='replace')[-1000:]}"]
+        return [f"manifest: exit {r.returncode}: {r.stderr.decode(errors='replace')[-1000:]}"], []
     pools, roots, wrong = flow_list(json.loads(r.stdout))
-    results = {"pools.json": pools}
+    whole = part in ("", "checks")
+    results = {"pools.json": pools} if whole else {}
     shutil.rmtree(actual, ignore_errors=True)  # an earlier check's
     versions = [(flow, version) for flow in sorted(set(roots) & set(pools)) for version in pools[flow]]
+    known = {"pools.json"} | {f"{flow}/{version}.json" for flow, version in versions}
+    if part:
+        versions = [v for v in versions if "@".join(v) == part]
     with ThreadPoolExecutor(WORKERS) as pool, ThreadPoolExecutor(max(1, len(versions))) as flows:
         def one(job: tuple[str, str]) -> dict | str:
             flow, version = job
@@ -293,6 +298,7 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
                 continue
             results[f"{flow}/{version}.json"] = result
             print(f"{flow}@{version}: {len(result['runs'])} scenarios", file=sys.stderr, flush=True)
+    different = []
     for name, result in results.items():
         f, got = expected / name, text(result)
         want = f.read_text("utf-8") if f.exists() else None
@@ -304,11 +310,11 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
         if record:
             continue
         if want is None:
-            wrong.append(f"{f} does not exist; record it")
+            different.append(f"{f} does not exist; record it")
         else:
             lines = difflib.unified_diff(want.splitlines(), got.splitlines(), f"{f} (expected)", "this run", lineterm="", n=2)
-            wrong.append("\n".join(list(lines)[:80]))
-    known = {expected / name for name in results} | set(expected.glob("*/cases.json"))
-    if not wrong:  # a flow that did not run has no result, and its file is not stale
-        wrong += [f"{f} belongs to no flow version" for f in sorted(set(expected.rglob("*.json")) - known)]
-    return wrong
+            different.append("\n".join(list(lines)[:80]))
+    if whole:
+        kept = {expected / name for name in known} | set(expected.glob("*/cases.json"))
+        wrong += [f"{f} belongs to no flow version" for f in sorted(set(expected.rglob("*.json")) - kept)]
+    return wrong, different

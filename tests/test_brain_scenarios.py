@@ -77,8 +77,9 @@ class Scenarios(unittest.TestCase):
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(json.dumps(doc))
 
-    def check(self, record=False) -> str:
-        return "\n".join(b.check(self.runner, self.definitions, self.expected, self.actual, record))
+    def check(self, record=False, part="") -> str:
+        wrong, different = b.check(self.runner, self.definitions, self.expected, self.actual, record, part)
+        return "\n".join(wrong + different)
 
     def test_recorded_results_match_the_next_run(self):
         self.assertIn("does not exist", self.check())
@@ -114,6 +115,26 @@ class Scenarios(unittest.TestCase):
         self.check(record=True)
         self.put(flow(text="Old changed."))
         self.assertIn("1.0.0.json (expected)", self.check())
+
+    def test_the_parts_together_do_what_the_whole_does(self):
+        self.put(flow(text="New."), version="1.1.0")
+        self.check()
+        whole = {f.name: f.read_bytes() for f in self.actual.rglob("*.json")}
+        together = {}
+        for part in ("checks", "alpha@1.0.0", "alpha@1.1.0"):
+            self.assertIn("does not exist", self.check(part=part))
+            together |= {f.name: f.read_bytes() for f in self.actual.rglob("*.json")}
+        self.assertEqual(together, whole)
+        self.check(record=True)
+        (self.expected / "alpha/0.9.0.json").write_text("{}")
+        self.assertIn("belongs to no flow version", self.check(part="checks"))
+        self.assertEqual(self.check(part="alpha@1.0.0"), "")
+
+    def test_different_results_are_told_from_what_is_wrong(self):
+        self.put(flow(text="Other."), version="1.1.0")
+        self.put(flow(stuck=True))
+        wrong, different = b.check(self.runner, self.definitions, self.expected, self.actual, False)
+        self.assertEqual((len(wrong), len(different)), (1, 2))  # the stuck run; the new version and pools.json
 
     def test_a_flow_the_bridge_starts_has_to_be_here(self):
         self.put(flow(), id="beta")

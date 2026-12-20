@@ -5,6 +5,8 @@
   check.py --structure-only [--base REV] [--branch NAME] [--json]
   check.py --record --tooling brain=DIR
 
+CI splits the checks into the jobs that --jobs lists, each with --only, --product and --part.
+
 1. Structure: paths, identity, and that nothing published (= on the base, by
    default origin/main) changed or went away.
 2. For each tier with a change, that product's own checks, at its released
@@ -14,7 +16,9 @@
 --record rewrites the expected results of the Brain flows (expected/brain/) from
 runs at tamma's main. Review that difference like code.
 
---json prints a report on stdout; everything else goes to stderr. Exit 0 only
+--json prints a report on stdout. Its only_results_differ is true when nothing is
+wrong except that expected results are missing or different: commit the new ones
+if they are right, and the check passes. With --json, everything else goes to stderr. Exit 0 only
 when every check that applies ran and passed. Python 3.10+, git, and the
 product's toolchain (.NET 8 for brain, Rust for lite). No Docker.
 """
@@ -154,10 +158,21 @@ def place(tree: Tree, tier: str, target: Path) -> None:
             f.write_bytes(data)
 
 
-def check_brain(clone: Path, base: Tree, head: Tree, released: bool, record: bool = False) -> None:
+class ResultsDiffer(subprocess.CalledProcessError):
+    """Nothing is wrong except that expected results are missing or different."""
+
+
+def build_runner(clone: Path) -> None:
+    run(["dotnet", "build", "apps/tamma-elsa/tools/Tamma.FlowRunner", "--nologo", "-v", "quiet", "-c", "Release", "-o", str(clone / "runner")], clone)
+
+
+def check_brain(clone: Path, base: Tree, head: Tree, released: bool, record: bool = False, part: str = "") -> None:
     definitions = clone / "apps/tamma-elsa/flows/brain/definitions"
     shutil.rmtree(definitions, ignore_errors=True)
     place(head, "brain", definitions)
+    if part not in ("", "checks"):
+        build_runner(clone)
+        return check_brain_results(clone, definitions, record, part)
     # The update switch only rewrites files generated from the flows; every rule still runs.
     run(["dotnet", "test", "apps/tamma-elsa/tests/Tamma.Activities.Tests", "--nologo", "--filter",
          "FullyQualifiedName~Tamma.Activities.Tests.BrainCell.BrainFlows"], clone,
@@ -166,19 +181,25 @@ def check_brain(clone: Path, base: Tree, head: Tree, released: bool, record: boo
     if released and not runner.is_dir():
         print("brain: this release has no flow runner; dry runs at main only", file=sys.stderr)
         return
-    run(["dotnet", "build", str(runner), "--nologo", "-v", "quiet", "-c", "Release", "-o", str(clone / "runner")], clone)
+    build_runner(clone)
     for old, new in to_run(base, head, "brain"):
         dry_run(clone, definitions, old, new)
-    if released:  # the expected results are those of main; another commit's engine may word things differently
-        return
-    wrong = brain_scenarios.check(["dotnet", str(clone / "runner/Tamma.FlowRunner.dll")], definitions, ROOT / "expected/brain",
-                                  ROOT / "actual/brain", record)
-    for w in wrong:
+    if not released:  # the expected results are those of main; another commit's engine may word things differently
+        check_brain_results(clone, definitions, record, part)
+
+
+def check_brain_results(clone: Path, definitions: Path, record: bool, part: str) -> None:
+    wrong, different = brain_scenarios.check(["dotnet", str(clone / "runner/Tamma.FlowRunner.dll")], definitions, ROOT / "expected/brain",
+                                             ROOT / "actual/brain", record, part)
+    for w in wrong + different:
         print(w, file=sys.stderr)
-    if wrong:
+    if different:
         print("brain: not as expected. If the change is wanted, commit the new results: copy actual/brain/ "
               "(in CI, the artifact brain-results) over expected/brain/, or run check.py --record.", file=sys.stderr)
+    if wrong:
         raise subprocess.CalledProcessError(1, "scenarios")
+    if different:
+        raise ResultsDiffer(1, "scenarios")
 
 
 def to_run(base: Tree, head: Tree, tier: str) -> list[tuple[str | None, str]]:
@@ -357,7 +378,8 @@ def runs(released: str, main: str) -> list[tuple[str, str]]:
     return ([("released", released)] if released != main else []) + [("main", main)]
 
 
-def product_check(tier: str, source: Path, commit: str, released: bool, base: Tree, head: Tree, **options: bool) -> bool:
+def product_check(tier: str, source: Path, commit: str, released: bool, base: Tree, head: Tree, **options) -> dict:
+    """The status of a product's checks, for the report."""
     with tempfile.TemporaryDirectory(prefix="flows-check-", ignore_cleanup_errors=True) as tmp:
         clone = Path(tmp).resolve() / "product"  # macOS temp folders are links, and .NET mixes up the two names
         try:
@@ -368,10 +390,22 @@ def product_check(tier: str, source: Path, commit: str, released: bool, base: Tr
                 offer = offer_of(tier, clone)
                 base, head = runnable(base, tier, offer), runnable(head, tier, offer)
             CHECKS[tier](clone, base, head, released, **options)
-            return True
+            return {"status": "passed", "only_results_differ": False}
         except subprocess.CalledProcessError as e:
             print(f"{tier}: failed with exit {e.returncode}", file=sys.stderr)
-            return False
+            return {"status": "failed", "only_results_differ": isinstance(e, ResultsDiffer)}
+
+
+def ci_jobs(tiers: list[str], head: Tree) -> list[dict]:
+    """The product checks that apply, split so that they can run side by side: the runs of each Brain version, and the rest."""
+    jobs = []
+    for tier in tiers:
+        jobs.append({"tier": tier, "product": "released", "part": ""})
+        jobs.append({"tier": tier, "product": "main", "part": "checks" if tier == "brain" else ""})
+        if tier == "brain":
+            found = sorted(p for p in map(parts, head) if p and p[0] == tier)
+            jobs += [{"tier": tier, "product": "main", "part": f"{flow}@{'.'.join(map(str, v))}"} for _, flow, v in found]
+    return [{"n": n, **job} for n, job in enumerate(jobs)]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -384,11 +418,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--record", action="store_true", help="rewrite expected/brain/ from what the flows do at tamma's main")
     ap.add_argument("--only", choices=sorted(CHECKS), help="run one tier's product checks (for CI, which splits them)")
     ap.add_argument("--product", choices=("released", "main"), help="with --only: check at this commit alone (for CI)")
-    ap.add_argument("--changed-tiers", action="store_true", help="print the tiers whose product checks apply (for CI)")
+    ap.add_argument("--part", default="", help="with --only brain --product main: the runs of one version, as id@version, or \"checks\" for the rest (for CI)")
+    ap.add_argument("--jobs", action="store_true", help="print the product checks that apply, as the jobs CI runs side by side")
     a = ap.parse_args(argv)
     tooling = dict(t.partition("=")[::2] for t in a.tooling)
     if a.product and not (a.only and a.only in tooling):
         ap.error("--product needs --only TIER and its --tooling")
+    if a.part and (a.only, a.product) != ("brain", "main"):
+        ap.error("--part needs --only brain --product main")
     if a.record:
         if a.structure_only or a.only or list(tooling) != ["brain"]:
             ap.error("--record goes with --tooling brain=DIR alone")
@@ -404,8 +441,10 @@ def main(argv: list[str] | None = None) -> int:
         if a.only not in applies and not a.record:
             ap.error(f"--only {a.only}: no check of it applies to this change")
         applies = [a.only]
-    if a.changed_tiers:
-        print(json.dumps(applies))
+    if a.part not in ("", *(j["part"] for j in ci_jobs(["brain"], head))):
+        ap.error(f"--part {a.part}: no such version")
+    if a.jobs:
+        print(json.dumps(ci_jobs(applies, head)))
         return 0
 
     found = problems(base, head, tiers) + beyond_a_publish(a.branch, base, head, changed_modes(ROOT, a.base))
@@ -422,15 +461,15 @@ def main(argv: list[str] | None = None) -> int:
             if not todo:
                 print(f"{tier}: the released commit is main, which has its own run", file=sys.stderr)
         for product, commit in todo:
-            status = "not_run"
+            result = {"status": "not_run", "only_results_differ": False}
             # No point in running a product's checks on files already known to be wrong.
             if not a.structure_only and tier in tooling and not found:
-                ok = product_check(tier, Path(tooling[tier]), commit, product == "released", base, head,
-                                   **({"record": True} if a.record else {}))
-                status = "passed" if ok else "failed"
+                result = product_check(tier, Path(tooling[tier]), commit, product == "released", base, head,
+                                       **({"record": a.record, "part": a.part} if tier == "brain" else {}))
             checks.append({"source": tier, "repository": tool["repository"], "product": product,
-                           "commit": commit, "status": status})
+                           "commit": commit, **result})
     ok = not found and (a.structure_only or all(c["status"] == "passed" for c in checks))
+    only_results = not found and not ok and all(c["status"] == "passed" or c["only_results_differ"] for c in checks)
 
     flows = []
     for path in sorted(p for p in head if parts(p)):
@@ -444,7 +483,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{'ok' if ok else 'FAILED'}: {len(flows)} flow versions, "
           f"{sum(f['state'] == 'new' for f in flows)} new", file=sys.stderr)
     if a.json:
-        print(json.dumps({"report_version": 1, "ok": ok, "partial": bool(a.only or a.structure_only), "base": a.base, "flows": flows,
+        print(json.dumps({"report_version": 1, "ok": ok, "only_results_differ": only_results, "partial": bool(a.only or a.structure_only), "base": a.base, "flows": flows,
                           "problems": found, "product_checks": checks}, indent=2))
     return 0 if ok else 1
 
