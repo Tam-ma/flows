@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
-      tiers: ${{ steps.tiers.outputs.tiers }}
+      jobs: ${{ steps.jobs.outputs.jobs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -19,9 +19,11 @@ jobs:
           persist-credentials: false
       - run: python3 tests/run.py
       # HEAD is GitHub's merge of this PR into main, so its first parent is main.
-      - run: python3 tools/check.py --structure-only --base HEAD^1
-      - id: tiers
-        run: echo "tiers=$(python3 tools/check.py --changed-tiers --base HEAD^1)" >> "$GITHUB_OUTPUT"
+      - env:
+          BRANCH: ${{ github.head_ref }}
+        run: python3 tools/check.py --structure-only --base HEAD^1 --branch "$BRANCH"
+      - id: jobs
+        run: echo "jobs=$(python3 tools/check.py --jobs --base HEAD^1)" >> "$GITHUB_OUTPUT"
 
   # The flow editor runs these on Windows.
   windows:
@@ -36,18 +38,30 @@ jobs:
       - run: python tools/check.py --structure-only --base HEAD^1
 
   product:
+    name: product (${{ matrix.tier }}, ${{ matrix.product }}${{ matrix.part && ', ' }}${{ matrix.part }})
     needs: structure
-    if: needs.structure.outputs.tiers != '[]'
+    if: needs.structure.outputs.jobs != '[]'
     strategy:
       fail-fast: false
       matrix:
-        tier: ${{ fromJSON(needs.structure.outputs.tiers) }}
-        commit: [released, main]
+        include: ${{ fromJSON(needs.structure.outputs.jobs) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
+      # Until this job says otherwise it failed. That also replaces what an earlier attempt of it said.
+      - env:
+          PART: parts/check-part-${{ matrix.n }}
+        run: |
+          mkdir -p "$PART"
+          echo '{"ok": false, "only_results_differ": false}' > "$PART/report.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-part-${{ matrix.n }}
+          path: parts
+          overwrite: true
+          retention-days: 3
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -75,20 +89,64 @@ jobs:
       - working-directory: flows
         env:
           TIER: ${{ matrix.tier }}
-          PRODUCT: ${{ matrix.commit }}
-        run: python3 tools/check.py --base HEAD^1 --only "$TIER" --product "$PRODUCT" --tooling "$TIER=../product"
-      # What the Brain flows did, when that is not what expected/brain/ says.
-      - if: failure() && matrix.tier == 'brain'
+          PRODUCT: ${{ matrix.product }}
+          PART: ${{ matrix.part }}
+          MAIN: ${{ matrix.main }}
+          REPORT: ../parts/check-part-${{ matrix.n }}/report.json
+        run: |
+          python3 tools/check.py --base HEAD^1 --only "$TIER" --product "$PRODUCT" --part "$PART" \
+            --main "$MAIN" --tooling "$TIER=../product" --json > "$REPORT.new"
+      - if: always()
+        env:
+          PART: parts/check-part-${{ matrix.n }}
+        run: |
+          if [ -s "$PART/report.json.new" ]; then mv "$PART/report.json.new" "$PART/report.json"; fi
+          if [ -d flows/actual ]; then mv flows/actual "$PART/"; fi
+      - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          name: check-part-${{ matrix.n }}
+          path: parts
+          overwrite: true
+          retention-days: 3
+
+  # check-report says what failed; brain-results has what the Brain flows did where expected/brain/ says otherwise.
+  report:
+    if: always() && needs.structure.result == 'success' && needs.structure.outputs.jobs != '[]'
+    needs: [structure, windows, product]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: check-part-*
+          path: parts
+          merge-multiple: true
+      - env:
+          JOBS: ${{ needs.structure.outputs.jobs }}
+          WINDOWS: ${{ needs.windows.result }}
+          # A cancelled job may never have started, and then says nothing about this attempt.
+          CANCELLED: ${{ contains(needs.*.result, 'cancelled') && 'cancelled' || 'success' }}
+        run: python3 tools/ci_report.py --jobs "$JOBS" --parts parts --others "$WINDOWS" "$CANCELLED" --out out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-report
+          path: out/check-report.json
+          overwrite: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
           name: brain-results
-          path: flows/actual/brain
+          path: out/brain-results
           if-no-files-found: ignore
           overwrite: true
 
+  # The one required check. It waits for the report, so that the report is there when this is red.
   ok:
     if: always()
-    needs: [structure, windows, product]
+    needs: [structure, windows, product, report]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -96,7 +154,8 @@ jobs:
           STRUCTURE: ${{ needs.structure.result }}
           WINDOWS: ${{ needs.windows.result }}
           PRODUCT: ${{ needs.product.result }}
-          TIERS: ${{ needs.structure.outputs.tiers }}
+          REPORT: ${{ needs.report.result }}
+          JOBS: ${{ needs.structure.outputs.jobs }}
         run: |
           [ "$STRUCTURE" = success ] && [ "$WINDOWS" = success ] || exit 1
-          [ "$PRODUCT" = success ] || { [ "$PRODUCT" = skipped ] && [ "$TIERS" = '[]' ]; }
+          { [ "$PRODUCT" = success ] && [ "$REPORT" = success ]; } || { [ "$PRODUCT" = skipped ] && [ "$JOBS" = '[]' ]; }

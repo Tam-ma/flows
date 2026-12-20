@@ -60,6 +60,14 @@ class CheckRepo(unittest.TestCase):
         for tier in ("shared", "local"):
             self.bad({}, {f"{tier}/a/1.0.0.json": b"{}"}, "no product checks")
 
+    def test_desktop_ids_have_a_dot(self):
+        for tier in ("shared", "local"):
+            for flow, count in (("note", 1), ("sample.note", 0)):
+                doc = json.dumps({"id": flow, "version": "1.0.0", "requires": {"engine": ">=2", "flows": {"repo.find": "^1.2"}}}).encode()
+                found = cr.problems({}, {f"{tier}/{flow}/1.0.0.json": doc}, ("shared", "local"))
+                self.assertEqual(sum("has a dot" in p for p in found), count)
+                self.assertEqual(len(found), count, found)
+
     def test_requires(self):
         pack = {"pack_id": "pack", "version": "1.0.0", "workflows": [
             {"requires": {"engine": ">=2", "gateway": ">=0.10.0"}}, {"requires": {"engine": ">=10", "gateway": ">=0.9.0"}}, {}]}
@@ -234,6 +242,52 @@ class CheckRepo(unittest.TestCase):
                     f.parent.mkdir(parents=True, exist_ok=True)
                     f.touch()
                 self.assertEqual(sorted(cr.work_tree(Path(tmp))), sorted([".gitignore", "brain/a/notes.txt", *flows]))
+
+    def test_a_flow_branch_changes_only_flows(self):
+        base = {"brain/alpha/1.0.0.json": brain(), "README.md": b"x", "expected/brain/alpha/cases.json": b"{}"}
+        good = {**base, "brain/alpha/1.0.1.json": brain(v="1.0.1"), "expected/brain/alpha/1.0.1.json": b"{}",
+                "expected/brain/alpha/1.0.0.json": b"{}", "expected/brain/pools.json": b"{}"}
+        self.assertEqual(cr.beyond_a_publish("flow/brain-alpha-1.0.1", base, good, {}), [])
+        for other in ("README.md", "flows.json", "tools/x.py", ".github/workflows/check.yml", "keys.json",
+                      "expected/brain/alpha/cases.json", "brain/alpha/notes.txt", "expected/brain/Alpha/1.0.0.json",
+                      "expected/brain/alpha/01.0.0.json"):
+            head = {**good, other: b"new"}
+            self.assertEqual(len(cr.beyond_a_publish("flow/brain-alpha-1.0.1", base, head, {})), 1, other)
+            self.assertEqual(cr.beyond_a_publish("flows-tooling", base, head, {}), [])
+        self.assertEqual(len(cr.beyond_a_publish("flow/x", base, {k: v for k, v in good.items() if k != "README.md"}, {})), 1)
+
+    def test_a_flow_branch_changes_no_modes_links_or_submodules(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def g(*args): subprocess.run(["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *args], check=True, capture_output=True)
+            g("init", "-q")
+            (root / "README.md").write_text("x")
+            g("add", "-A"); g("commit", "-q", "-m", "base")
+            (root / "brain/alpha").mkdir(parents=True)
+            (root / "brain/alpha/1.0.0.json").write_bytes(brain())
+            g("add", "-A")
+            def found(): return cr.beyond_a_publish("flow/x", cr.commit_tree(root, "HEAD"), cr.work_tree(root), cr.changed_modes(root, "HEAD"))
+            self.assertEqual(found(), [])
+            # Set in the index and committed, as the files are in CI.
+            g("update-index", "--chmod=+x", "README.md", "brain/alpha/1.0.0.json")
+            g("update-index", "--add", "--cacheinfo", "160000," + "1" * 40 + ",vendor/foo")
+            g("commit", "-q", "-m", "head")
+            g("checkout", "-q", "-f", "HEAD")
+            self.assertEqual([p.split(":")[0] for p in cr.beyond_a_publish("flow/x", {}, {}, cr.changed_modes(root, "HEAD^"))],
+                             ["README.md", "brain/alpha/1.0.0.json", "vendor/foo"])
+
+    def test_jobs(self):
+        head = {"brain/alpha/1.0.0.json": brain(), "brain/alpha/1.1.0.json": brain(v="1.1.0"), "lite/pack/1.0.0.json": lite()}
+        jobs = [(j["n"], j["tier"], j["product"], j["part"]) for j in cr.ci_jobs(["brain", "lite"], head, {"brain": "b", "lite": "l"})]
+        self.assertEqual(jobs, [(0, "brain", "released", ""), (1, "brain", "main", "checks"), (2, "brain", "main", "alpha@1.0.0"),
+                                (3, "brain", "main", "alpha@1.1.0"), (4, "lite", "released", ""), (5, "lite", "main", "")])
+        self.assertEqual(cr.ci_jobs([], head, {}), [])
+        self.assertEqual({j["main"] for j in cr.ci_jobs(["lite"], head, {"lite": "l"})}, {"l"})
+
+    def test_different_results_are_reported_apart_from_failures(self):
+        for error, only in ((cr.ResultsDiffer(1, "x"), True), (subprocess.CalledProcessError(1, "x"), False)):
+            with unittest.mock.patch.object(cr, "run"), unittest.mock.patch.dict(cr.CHECKS, brain=unittest.mock.Mock(side_effect=error)):
+                self.assertEqual(cr.product_check("brain", Path("."), "0" * 40, False, {}, {}), {"status": "failed", "only_results_differ": only})
 
     def test_changed_tiers(self):
         base = {"brain/alpha/1.0.0.json": brain()}

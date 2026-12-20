@@ -10,7 +10,8 @@ catalogs, validators and runners stay in the product repos.
 | `brain/` | Full | Tam-ma/tamma | `brain` |
 | `lite/` | Lite packs. A pack stays one file. | Tam-ma/tamma-brain | `lite` |
 
-A file is `<folder>/<id>/<major.minor.patch>.json`. [`flows.json`](flows.json) describes this layout for
+A file is `<folder>/<id>/<major.minor.patch>.json`. An id in `shared/` or `local/` has a dot, like
+`project.repos.discover`; Desktop loads no other. [`flows.json`](flows.json) describes this layout for
 tools. The product repos are public: never copy a definition into their fixtures, pull requests or logs.
 
 ## Changing a flow
@@ -31,7 +32,11 @@ tools. The product repos are public: never copy a definition into their fixtures
    [Expected results](#expected-results-of-the-brain-flows).
 4. Open a pull request. Branch `flow/<folder>-<id>-<version>`, title
    `<folder>/<id>@<version>: <what changes>`. The first paragraph of the body is the changelog note; a
-   Lite playbook also carries its own `changelog`. One review by someone (or a model) other than the author.
+   Lite playbook also carries its own `changelog`. A `flow/*` branch changes only flow versions and their
+   expected results in `expected/brain/`; CI refuses anything else there, and `check.py --branch <name>` does
+   locally. The flow editor has a model review the change before it opens the pull request, puts the result in the
+   body, and merges for the person once every check is green. Without the editor: one review by someone (or a
+   model) other than the author.
 5. Merge. CI deploys it; there is no other step.
 
 The checks run at the product's released commit (`released` in `flows.json`) and at its `main`. A version
@@ -63,8 +68,14 @@ version lists.
 The run at tamma's `main` compares all of it, for every published version. A difference fails the check, whether
 a flow or tamma caused it. A new version of a flow that others start also changes what those do. If the change
 is wanted, commit the new results; the difference in the pull request is what to review. The failed CI run has
-them as its artifact `brain-results`. `--record` makes the same files locally, but slowly: outside CI only two
+them as its artifact `brain-results`, as files to copy over `expected/brain/`. `--record` makes the same files locally, but slowly: outside CI only two
 runs go at a time. The same check makes sure that every flow tamma starts is here.
+
+CI runs each Brain version in a job of its own, and a version only other flows start in the jobs of those. When a product check ran, the artifact `check-report` holds
+`check-report.json` (`tamma.flow-check-report.v1`): `ok`, each job, and `only_results_differ`, which is true when
+the only thing wrong is that expected results are missing or different. `results` lists the files in
+`brain-results`. Without that artifact, something else
+failed. `check.py --json` has the same field.
 
 ## Calling other flows
 
