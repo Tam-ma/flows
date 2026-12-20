@@ -76,6 +76,12 @@ class CheckRepo(unittest.TestCase):
         self.assertEqual(cr.runs("a", "a"), [("main", "a")])
         self.assertEqual(cr.runs("a", "b"), [("released", "a"), ("main", "b")])
 
+    def test_dry_runs_cover_every_new_version_or_the_newest_of_each_flow(self):
+        a, b, c = (f"brain/alpha/1.{n}.0.json" for n in (0, 9, 10))
+        tree = dict.fromkeys((a, b, c, "brain/beta/1.0.0.json", "lite/pack/1.0.0.json"), b"")
+        self.assertEqual(cr.to_run({a: b""}, {a: b"", b: b"", c: b""}, "brain"), [(b, c), (a, b)])
+        self.assertEqual(cr.to_run(tree, tree, "brain"), [(b, c), (None, "brain/beta/1.0.0.json")])
+
     def test_names_windows_cannot_store(self):
         for id in ("con", "nul", "com1", "aux.x"):
             self.bad({}, {f"brain/{id}/1.0.0.json": brain(id)}, "Windows")
