@@ -263,9 +263,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--structure-only", action="store_true")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--only", choices=sorted(CHECKS), help="run one tier's product checks (for CI, which splits them)")
+    ap.add_argument("--product", choices=("released", "main"), help="with --only: check at this commit alone (for CI)")
     ap.add_argument("--changed-tiers", action="store_true", help="print the tiers whose product checks apply (for CI)")
     a = ap.parse_args(argv)
     tooling = dict(t.partition("=")[::2] for t in a.tooling)
+    if a.product and not (a.only and a.only in tooling):
+        ap.error("--product needs --only TIER and its --tooling")
     if not tooling.keys() <= CHECKS.keys():
         ap.error(f"--tooling takes {', '.join(CHECKS)}")
 
@@ -290,6 +293,10 @@ def main(argv: list[str] | None = None) -> int:
             todo = runs(tool["released"], main_commit)
         else:
             todo = [("released", tool["released"])]
+        if a.product:
+            todo = [t for t in todo if t[0] == a.product]
+            if not todo:
+                print(f"{tier}: the released commit is main, which has its own run", file=sys.stderr)
         for product, commit in todo:
             status = "not_run"
             # No point in running a product's checks on files already known to be wrong.
