@@ -240,6 +240,12 @@ class Deploy(unittest.TestCase):
             self.assertEqual(dp.choose(f, {"gateway": have}), "1.0.0" if ok else None, (have, need))
         self.assertIsNone(dp.choose(f, {"engine": "1"}))
 
+    def test_the_flows_a_flow_starts_are_not_in_the_index(self):
+        doc = {"id": "a.b", "version": "1.0.0", "requires": {"engine": ">=2", "flows": {"repo.find": "^1.2"}}}
+        flows, _ = dp.build_flows({"shared/a.b/1.0.0.json": json.dumps(doc).encode()}, ("shared",))
+        self.assertEqual(flows["a.b"]["versions"]["1.0.0"]["requires"], {"engine": ">=2"})
+        self.assertEqual(dp.choose(flows["a.b"], {"engine": "2"}), "1.0.0")
+
     def test_the_published_example_is_current(self):
         """examples/store is what products test their readers against."""
         tree = {p.relative_to(ROOT / "examples/flows").as_posix(): p.read_bytes()

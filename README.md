@@ -10,7 +10,8 @@ catalogs, validators and runners stay in the product repos.
 | `brain/` | Full | Tam-ma/tamma | `brain` |
 | `lite/` | Lite packs. A pack stays one file. | Tam-ma/tamma-brain | `lite` |
 
-A file is `<folder>/<id>/<major.minor.patch>.json`. [`flows.json`](flows.json) describes this layout for
+A file is `<folder>/<id>/<major.minor.patch>.json`. An id in `shared/` or `local/` has a dot, like
+`project.repos.discover`; Desktop loads no other. [`flows.json`](flows.json) describes this layout for
 tools. The product repos are public: never copy a definition into their fixtures, pull requests or logs.
 
 ## Changing a flow

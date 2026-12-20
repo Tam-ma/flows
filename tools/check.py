@@ -83,6 +83,8 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
             continue
         if re.fullmatch(r"con|prn|aux|nul|com[0-9]|lpt[0-9]", flow.split(".")[0]):
             out.append(f"{path}: Windows cannot store a folder named {flow}")
+        if tier in ("shared", "local") and "." not in flow:
+            out.append(f"{path}: Desktop only loads a flow whose id has a dot, like project.repos.discover")
         if tier != "shared" and flow in shared:
             out.append(f"{path}: {flow} is also a shared flow; a shared id is used nowhere else")
         if (tier, flow) in newest and version <= newest[tier, flow]:
