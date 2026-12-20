@@ -1,13 +1,17 @@
 # The flow stores
 
-After a merge to `main`, CI sends every flow to its target's R2 bucket. Products read their own store at
-run time. Nothing else writes to a store.
+After a merge to `main`, CI sends every flow to its target's R2 bucket. A product that reads its store does so
+at run time. Nothing else writes to a store.
 
-| Target | Bucket | Holds | Read by |
+**Published is not always live.** Today only Lite's gateway reads its store. Brain's servers run a pinned image:
+a new Brain version reaches the store, not the running servers. No released Desktop app reads the store yet.
+`read_by_product` in [`flows.json`](../flows.json) says this per target.
+
+| Target | Bucket | Holds | Made for |
 |---|---|---|---|
 | `desktop` | `tamma-flows-desktop` | `shared/` and `local/` | the Desktop app, at a public read-only address with no listing |
 | `lite` | `tamma-flows-lite` | `lite/` | Tamma's Lite gateway, through a bucket binding |
-| `brain` | `tamma-flows-brain` | `brain/` | Brain cells, with a read-only credential |
+| `brain` | `tamma-flows-brain` | `brain/` | Brain cells, with a read-only credential. They don't read it today |
 
 ## Objects
 
@@ -117,7 +121,7 @@ Every run leaves the artifact `flow-deploy-report` with `flow-deploy-report.json
 ```
 
 - `status` is `deployed`, `unchanged`, `failed` or `skipped` (no flows yet, or the channel before it
-  failed); `reason` says why for the last two.
+  failed); `reason` says why for the last two. `deployed` means it is in the store, which is not always live (above).
 - `active`, `seq` and `commit` are read back from the store. They are `null` when that was not reached.
   A product whose engine is older than `active` needs runs the version chosen by the rule above.
 - A re-run has the same `run_id` and a higher `run_attempt`. A rollback is an ordinary new version.

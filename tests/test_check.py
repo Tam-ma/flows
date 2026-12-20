@@ -217,6 +217,15 @@ class CheckRepo(unittest.TestCase):
                 cr.check_layout({**layout, "targets": {**layout["targets"], **change}})
         with self.assertRaises(SystemExit):
             cr.check_layout({**layout, "targets": {k: v for k, v in layout["targets"].items() if k != "lite"}})
+        for said, good in (({"read_by_product": True, "note": None}, True), ({"read_by_product": False, "note": "Not yet."}, True),
+                           ({"read_by_product": False, "note": None}, False), ({"read_by_product": True, "note": "Not yet."}, False),
+                           ({"read_by_product": "no", "note": "Not yet."}, False), ({"read_by_product": None, "note": None}, False)):
+            changed = {**layout, "targets": {**layout["targets"], "brain": {**layout["targets"]["brain"], **said}}}
+            if good:
+                cr.check_layout(changed)
+            else:
+                with self.assertRaises(SystemExit):
+                    cr.check_layout(changed)
 
     def test_a_shared_id_is_used_nowhere_else(self):
         head = {"shared/alpha/1.0.0.json": b"{}", "brain/alpha/1.0.0.json": brain()}
