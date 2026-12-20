@@ -187,23 +187,14 @@ def replay_differences(code: int, events: bytes) -> int | None:
     return summary.get("differences")
 
 
-NOT_CODE = "docs"  # code tasks go to the coding sub-flow; other work that fans out goes to the general one
+# A run like this fans out whatever labels the flow sets, and for work that isn't code, which goes to another
+# sub-flow than code does. With the plain run, every kind of sub-flow the product has gets started.
+FAN_OUT = ("--label", "fanout:2", "--label", "docs")
 
 
 def started(events: bytes) -> set[str]:
     lines = [json.loads(x) for x in events.splitlines() if x.startswith(b"{")]
     return {e["run_flow_id"] for e in lines if e.get("type") == "bridge.directive" and e.get("run_flow_id")}
-
-
-def fan_out_label(node) -> str | None:
-    """A label that makes this flow fan out, from the flow itself."""
-    children = node.values() if isinstance(node, dict) else node if isinstance(node, list) else ()
-    if isinstance(node, dict) and isinstance(node.get("fanOutLabelsJson"), dict):
-        value = (node["fanOutLabelsJson"].get("expression") or {}).get("value")
-        labels = json.loads(value) if isinstance(value, str) and value else []
-        if labels:
-            return labels[0]
-    return next(filter(None, map(fan_out_label, children)), None)
 
 
 def dry_run(clone: Path, definitions: Path, old: str | None, new: str) -> None:
@@ -232,19 +223,17 @@ def dry_run(clone: Path, definitions: Path, old: str | None, new: str) -> None:
         failed(what, r)
     print(f"{what}: {end} ({last_event(r.stdout, 'run.finished').get('detail')})", file=sys.stderr)
     if end == "finished":
-        # The runner, like a cell, refuses a sub-flow that requires.flows does not list, so each kind has to start.
-        doc, ran = json.loads(Path(file(new)).read_bytes()), started(r.stdout)
-        label = fan_out_label(doc)
-        if label:
-            fanned = f"{what}, labels {label} and {NOT_CODE}"
-            f = runner(fanned, "dry-run", "--definition", file(new), "--label", label, "--label", NOT_CODE)
-            if dry_run_end(f.returncode, f.stdout) != "finished":
-                failed(fanned, f)
-            print(f"{fanned}: finished", file=sys.stderr)
-            ran |= started(f.stdout)
-        idle = ((doc.get("requires") or {}).get("flows") or {}).keys() - ran
-        if idle:
-            print(f"{what}: note: no dry run started {', '.join(sorted(idle))}", file=sys.stderr)
+        fanned = f"{what}, fanned out"
+        f = runner(fanned, "dry-run", "--definition", file(new), *FAN_OUT)
+        if dry_run_end(f.returncode, f.stdout) != "finished":
+            failed(fanned, f)
+        print(f"{fanned}: finished", file=sys.stderr)
+        listed = set((json.loads(Path(file(new)).read_bytes()).get("requires") or {}).get("flows") or {})
+        ran = (started(r.stdout) | started(f.stdout)) - {new.split("/")[1]}
+        if ran != listed:  # a cell refuses the first kind; the second is untested, or should not be listed
+            print(f"{what}: started but not in requires.flows: {sorted(ran - listed)}; listed but never started: "
+                  f"{sorted(listed - ran)}", file=sys.stderr)
+            raise subprocess.CalledProcessError(1, "dry-run")
     if not old or end == "not_a_root":
         return
     what = f"replay {old} against {new}"
