@@ -1,0 +1,92 @@
+name: Check
+on:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  structure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tiers: ${{ steps.tiers.outputs.tiers }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 tests/run.py
+      # HEAD is GitHub's merge of this PR into main, so its first parent is main.
+      - run: python3 tools/check.py --structure-only --base HEAD^1
+      - id: tiers
+        run: echo "tiers=$(python3 tools/check.py --changed-tiers --base HEAD^1)" >> "$GITHUB_OUTPUT"
+
+  # The flow editor runs these on Windows.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python tests/run.py
+      - run: python tools/check.py --structure-only --base HEAD^1
+
+  product:
+    needs: structure
+    if: needs.structure.outputs.tiers != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: ${{ fromJSON(needs.structure.outputs.tiers) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          path: flows
+      - id: tool
+        env:
+          TIER: ${{ matrix.tier }}
+        run: echo "repository=$(jq -r '.sources[env.TIER].tooling.repository' flows/flows.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.tool.outputs.repository }}
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+          path: product
+      - if: matrix.tier == 'brain'
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 8.0.x
+      - if: matrix.tier == 'lite'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: product -> ../target
+      - working-directory: flows
+        env:
+          TIER: ${{ matrix.tier }}
+        run: python3 tools/check.py --base HEAD^1 --only "$TIER" --tooling "$TIER=../product"
+
+  ok:
+    if: always()
+    needs: [structure, windows, product]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          STRUCTURE: ${{ needs.structure.result }}
+          WINDOWS: ${{ needs.windows.result }}
+          PRODUCT: ${{ needs.product.result }}
+          TIERS: ${{ needs.structure.outputs.tiers }}
+        run: |
+          [ "$STRUCTURE" = success ] && [ "$WINDOWS" = success ] || exit 1
+          [ "$PRODUCT" = success ] || { [ "$PRODUCT" = skipped ] && [ "$TIERS" = '[]' ]; }

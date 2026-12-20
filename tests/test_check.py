@@ -1,0 +1,110 @@
+import json
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+import check as cr  # noqa: E402
+
+
+def brain(id="alpha", v="1.0.0"):
+    return json.dumps({"definitionId": id, "customProperties": {"tamma:flowVersion": v}}).encode()
+
+
+def lite(id="pack", v="1.0.0"):
+    return json.dumps({"pack_id": id, "version": v}).encode()
+
+
+class CheckRepo(unittest.TestCase):
+    def ok(self, base, head):
+        self.assertEqual(cr.problems(base, head), [])
+
+    def bad(self, base, head, text):
+        found = cr.problems(base, head)
+        self.assertTrue(any(text in p for p in found), found)
+
+    def test_good(self):
+        base = {"brain/alpha/1.0.0.json": brain()}
+        self.ok({}, {**base, "lite/pack/1.0.0.json": lite(), "README.md": b"x"})
+        self.ok(base, {**base, "brain/alpha/1.0.1.json": brain(v="1.0.1")})
+
+    def test_published_versions_never_change_or_go(self):
+        base = {"brain/alpha/1.0.0.json": brain()}
+        self.bad(base, {"brain/alpha/1.0.0.json": brain() + b"\n"}, "was published and must not change")
+        self.bad(base, {}, "was published and must not be removed")
+
+    def test_new_version_must_be_the_newest(self):
+        base = {"brain/alpha/1.10.0.json": brain(v="1.10.0")}
+        self.bad(base, {**base, "brain/alpha/1.9.0.json": brain(v="1.9.0")}, "not newer than")
+
+    def test_path_and_content_agree(self):
+        self.bad({}, {"brain/alpha/1.0.0.json": brain("beta")}, "says it is")
+        self.bad({}, {"brain/alpha/1.0.0.json": brain(v="1.0.1")}, "says it is")
+        self.bad({}, {"lite/pack/1.0.0.json": lite(v="2.0.0")}, "says it is")
+
+    def test_bad_files(self):
+        for path in ("brain/alpha.json", "brain/alpha/v1.json", "brain/Alpha/1.0.0.json", "brain/a/b/1.0.0.json",
+                     "brain/alpha/01.0.0.json", "lite/notes.txt"):
+            with self.subTest(path=path):
+                self.bad({}, {path: brain()}, "<id>/<major.minor.patch>.json")
+        self.bad({}, {"brain/alpha/1.0.0.json": b"{"}, "not valid JSON")
+        self.bad({}, {"brain/alpha/1.0.0.json": b"[]"}, "not a JSON object")
+        self.bad({}, {"brain/alpha/1.0.0.json": brain().replace(b"}", b"}\r\n")}, "line endings")
+        self.bad({}, {"brain/alpha/1.0.0.json": b'{"definitionId":"x","definitionId":"alpha"}'}, "duplicate key")
+
+    def test_a_tier_without_product_checks_takes_no_flows(self):
+        for tier in ("shared", "local"):
+            self.bad({}, {f"{tier}/a/1.0.0.json": b"{}"}, "no product checks")
+
+    def test_requires(self):
+        pack = {"pack_id": "pack", "version": "1.0.0", "workflows": [
+            {"requires": {"engine": ">=2", "gateway": ">=0.10.0"}}, {"requires": {"engine": ">=10", "gateway": ">=0.9.0"}}, {}]}
+        self.assertEqual(cr.requires("lite", pack), {"engine": ">=10", "gateway": ">=0.10.0"})
+        self.bad({}, {"lite/pack/1.0.0.json": json.dumps({**pack, "workflows": [{"requires": {"engine": "3"}}]}).encode()}, "bad requires")
+
+    def test_a_released_product_is_not_offered_versions_it_cannot_run(self):
+        def doc(v, n):
+            return json.dumps({"definitionId": "alpha", "customProperties": {"tamma:flowVersion": v}, "requires": {"engine": f">={n}"}}).encode()
+        tree = {"brain/alpha/1.0.0.json": doc("1.0.0", 1), "brain/alpha/1.1.0.json": doc("1.1.0", 2), "lite/pack/1.0.0.json": lite()}
+        self.assertEqual(sorted(cr.runnable(tree, "brain", {"engine": "1"})), ["brain/alpha/1.0.0.json", "lite/pack/1.0.0.json"])
+        self.assertEqual(cr.runnable(tree, "brain", {"engine": "2"}), tree)
+        pack = {"pack_id": "pack", "version": "1.1.0", "workflows": [{"requires": {"engine": ">=3", "gateway": ">=0.3.0"}}]}
+        tree = {"lite/pack/1.0.0.json": lite(), "lite/pack/1.1.0.json": json.dumps(pack).encode()}
+        self.assertEqual(sorted(cr.runnable(tree, "lite", {"engine": "3", "gateway": "0.2.0"})), ["lite/pack/1.0.0.json"])
+
+    def test_every_version_reaches_the_products_main(self):
+        self.assertEqual(cr.runs("a", "a"), [("main", "a")])
+        self.assertEqual(cr.runs("a", "b"), [("released", "a"), ("main", "b")])
+
+    def test_names_windows_cannot_store(self):
+        for id in ("con", "nul", "com1", "aux.x"):
+            self.bad({}, {f"brain/{id}/1.0.0.json": brain(id)}, "Windows")
+
+    def test_every_source_has_one_target(self):
+        layout = cr.load_layout()
+        cr.check_layout(layout)
+        for change in ({"desktop": {"sources": [], "bucket": "b"}}, {"lite": {"sources": ["lite", "brain"], "bucket": "b"}}):
+            with self.assertRaises(SystemExit):
+                cr.check_layout({**layout, "targets": {**layout["targets"], **change}})
+        with self.assertRaises(SystemExit):
+            cr.check_layout({**layout, "targets": {k: v for k, v in layout["targets"].items() if k != "lite"}})
+
+    def test_a_shared_id_is_used_nowhere_else(self):
+        head = {"shared/alpha/1.0.0.json": b"{}", "brain/alpha/1.0.0.json": brain()}
+        found = cr.problems({}, head, ("shared", "brain"))
+        self.assertTrue(any("also a shared flow" in p for p in found), found)
+
+    def test_this_repository_is_consistent(self):
+        layout = cr.load_layout()
+        self.assertEqual(set(layout["sources"]), set(cr.SOURCES))
+
+    def test_changed_tiers(self):
+        base = {"brain/alpha/1.0.0.json": brain()}
+        self.assertEqual(cr.changed_tiers(base, {**base, "lite/pack/1.0.0.json": lite()}), ["lite"])
+        self.assertEqual(cr.changed_tiers(base, {**base, "docs/x.md": b""}), [])
+        # A change to the checks themselves runs every product's checks.
+        self.assertEqual(cr.changed_tiers(base, {**base, "tools/x.py": b""}), ["brain", "lite"])
+
+
+if __name__ == "__main__":
+    unittest.main()

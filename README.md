@@ -1,2 +1,51 @@
 # flows
-Tamma flow definitions for every tier: shared, Local, Lite and Full
+
+Every Tamma flow definition, for every tier. This is the only place they live. Engines, schemas,
+catalogs, validators and runners stay in the product repos.
+
+| Folder | Flows | Checked with | Deployed to |
+|---|---|---|---|
+| `shared/` | Local flows any Desktop tier can call | Tam-ma/tamma-desktop (not wired yet) | `desktop` |
+| `local/` | Desktop's Local tier | Tam-ma/tamma-desktop (not wired yet) | `desktop` |
+| `brain/` | Full | Tam-ma/tamma | `brain` |
+| `lite/` | Lite packs. A pack stays one file. | Tam-ma/tamma-brain | `lite` |
+
+A file is `<folder>/<id>/<major.minor.patch>.json`. [`flows.json`](flows.json) describes this layout for
+tools. The product repos are public: never copy a definition into their fixtures, pull requests or logs.
+
+## Changing a flow
+
+1. Copy the flow's newest file to the next version and edit the copy. **A version on `main` is
+   published: it never changes and is never removed.** Patch for a fix, minor for a compatible addition,
+   major for a contract change; the product's checks work out the smallest bump. A rollback is a new
+   version with the old content.
+2. Run the check. It needs Python 3.10+, git, Node, and .NET 8 (Brain) or Rust (Lite). No Docker.
+   ```
+   git fetch origin
+   python3 tools/check.py --tooling brain=<clone of Tam-ma/tamma> --tooling lite=<clone of Tam-ma/tamma-brain>
+   ```
+   Fetch the product clones first; they are not modified. Only tiers with a change need one. `--json`
+   prints a report; the exit code is 0 only when every check that applies ran and passed. In the report
+   each version is `published` (on `origin/main`) or `new`.
+3. Open a pull request. Branch `flow/<folder>-<id>-<version>`, title
+   `<folder>/<id>@<version>: <what changes>`. The first paragraph of the body is the changelog note; a
+   Lite playbook also carries its own `changelog`. One review by someone (or a model) other than the author.
+4. Merge. CI deploys it; there is no other step.
+
+The checks run at the product's released commit (`released` in `flows.json`) and at its `main`. A version
+that needs a newer engine than the released one is left out of the released run, which then proves the
+older versions still work there. `main` must accept every version. An existing flow always keeps its older
+versions; a new flow that needs a newer engine is simply unavailable in older products until they update. When a product releases, move
+`released` in a pull request.
+
+A tier takes flows once its product checks are wired in `flows.json` and `tools/check.py`.
+
+## Calling other flows
+
+A flow names the flows it starts in `requires.flows`, by id and version range. An id means a flow of the
+same tier, or else a shared one; a shared id is used in no other folder. Brain flows do not call shared
+flows by id yet. Lite's `spawn` names playbooks in the same pack.
+
+## Deploying
+
+See [docs/STORE.md](docs/STORE.md) for the store contract, the reader rules and the deploy report.

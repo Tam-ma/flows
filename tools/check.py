@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""The one check for a change to this repository. CI and the flow editor both run it.
+
+  check.py [--base REV] [--tooling TIER=DIR]... [--json]
+  check.py --structure-only [--base REV] [--json]
+
+1. Structure: paths, identity, and that nothing published (= on the base, by
+   default origin/main) changed or went away.
+2. For each tier with a change, that product's own checks, at its released
+   commit (flows.json) and at its main. --tooling names a local clone of the
+   product, fetched; it is cloned to a temp folder, never modified.
+
+--json prints a report on stdout; everything else goes to stderr. Exit 0 only
+when every check that applies ran and passed. Python 3.10+, git, and the
+product's toolchain (.NET 8 for brain, Rust for lite). No Docker.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from layout import (  # noqa: E402
+    FLOW_PATH, ROOT, SOURCES, Tree, commit_tree, git, check_layout, identity, load_layout, meets, minimum, requires, semver, sha256, work_tree,
+)
+
+
+def wired(layout: dict) -> tuple[str, ...]:
+    return tuple(s for s in SOURCES if layout["sources"][s]["tooling"])
+
+
+# --- structure -------------------------------------------------------------
+
+def no_duplicates(pairs):
+    d = dict(pairs)
+    if len(d) != len(pairs):
+        raise ValueError("duplicate key")
+    return d
+
+
+def parts(path: str):
+    """(tier, id, (major, minor, patch)), or None for a path that is not a flow version."""
+    m = FLOW_PATH.fullmatch(path)
+    return m and (m[1], m[2], semver(m[3]))
+
+
+def in_tier(path: str) -> bool:
+    return path.split("/")[0] in SOURCES
+
+
+def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
+    out = []
+    for path in sorted(p for p in base if parts(p)):
+        if path not in head:
+            out.append(f"{path} was published and must not be removed")
+        elif head[path] != base[path]:
+            out.append(f"{path} was published and must not change; add a new version")
+    newest: dict = {}
+    for tier, flow, version in filter(None, map(parts, base)):
+        newest[tier, flow] = max(version, newest.get((tier, flow), version))
+    shared = {p[1] for p in map(parts, head) if p and p[0] == "shared"}
+    for path in sorted(p for p in head if in_tier(p) and p not in base):
+        p = parts(path)
+        if not p:
+            out.append(f"{path}: only <id>/<major.minor.patch>.json files belong in a tier folder")
+            continue
+        tier, flow, version = p
+        if tier not in tiers:
+            out.append(f"{path}: {tier} has no product checks in flows.json yet, so it takes no flows")
+            continue
+        if re.fullmatch(r"con|prn|aux|nul|com[0-9]|lpt[0-9]", flow.split(".")[0]):
+            out.append(f"{path}: Windows cannot store a folder named {flow}")
+        if tier != "shared" and flow in shared:
+            out.append(f"{path}: {flow} is also a shared flow; a shared id is used nowhere else")
+        if (tier, flow) in newest and version <= newest[tier, flow]:
+            out.append(f"{path} is not newer than the published {'.'.join(map(str, newest[tier, flow]))}")
+        if b"\r" in head[path]:
+            out.append(f"{path}: line endings must be LF")
+        try:
+            doc = json.loads(head[path].decode("utf-8"), object_pairs_hook=no_duplicates)
+        except ValueError as e:
+            out.append(f"{path}: not valid JSON ({e})")
+            continue
+        if not isinstance(doc, dict):
+            out.append(f"{path}: not a JSON object")
+            continue
+        says = identity(tier, doc)
+        want = (flow, ".".join(map(str, version)))
+        if says != want:
+            out.append(f"{path}: the file says it is {says[0]}@{says[1]}")
+        try:
+            for need in requires(tier, doc).values():
+                minimum(need)
+        except (ValueError, TypeError, AttributeError) as e:
+            out.append(f"{path}: bad requires ({e})")
+    return out
+
+
+def changed_tiers(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
+    changed = {p for p in base.keys() | head.keys() if base.get(p) != head.get(p)}
+    if any(p == "flows.json" or p.startswith(("tools/", ".github/")) for p in changed):
+        return list(tiers)
+    return [t for t in tiers if any(p.startswith(t + "/") for p in changed)]
+
+
+# --- product checks -----------------------------------------------------------
+
+def run(cmd: list[str], cwd: Path, **env: str) -> None:
+    print("+", " ".join(cmd), file=sys.stderr, flush=True)
+    exe = shutil.which(cmd[0])
+    if not exe:
+        raise SystemExit(f"{cmd[0]} is not installed")
+    subprocess.run([exe, *cmd[1:]], cwd=cwd, env={**os.environ, **env}, stdout=sys.stderr, check=True)
+
+
+def place(tree: Tree, tier: str, target: Path, name=lambda flow, version: f"{flow}/{version}.json") -> None:
+    for path, data in tree.items():
+        m = FLOW_PATH.fullmatch(path)
+        if m and m[1] == tier:
+            f = target / name(m[2], m[3])
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(data)
+
+
+def check_brain(clone: Path, base: Tree, head: Tree) -> None:
+    definitions = clone / "apps/tamma-elsa/flows/brain/definitions"
+    shutil.rmtree(definitions, ignore_errors=True)
+    place(head, "brain", definitions)
+    # The update switch only rewrites files generated from the flows; every rule still runs.
+    run(["dotnet", "test", "apps/tamma-elsa/tests/Tamma.Activities.Tests", "--nologo", "--filter",
+         "FullyQualifiedName~Tamma.Activities.Tests.BrainCell.BrainFlows"], clone, TAMMA_UPDATE_BRAIN_FLOWS="1")
+
+
+def check_lite(clone: Path, base: Tree, head: Tree) -> None:
+    packs = clone / "crates/tamma-brain-core/packs"
+
+    def name(pack: str, version: str) -> str:  # 1.0.0 predates versioned names there
+        return f"{pack}/pack.json" if (pack, version) == ("reference", "1.0.0") else f"{pack}/pack-{version}.json"
+
+    # Over tamma-brain's own packs, which its code still names: they go when it reads the store.
+    place(base, "lite", packs, name)
+    run(["git", "add", "-A", "crates/tamma-brain-core/packs"], clone)
+    run(["git", "-c", "user.name=check", "-c", "user.email=check@example.invalid", "-c", "commit.gpgsign=false",
+         "commit", "-q", "--allow-empty", "-m", "base"], clone)
+    place(head, "lite", packs, name)
+    flows = ["cargo", "run", "-q", "--locked", "-p", "tamma-brain-flows", "--"]
+    run([*flows, "validate"], clone)
+    run([*flows, "versions", "--base", "HEAD"], clone)
+
+
+CHECKS = {"brain": check_brain, "lite": check_lite}
+
+
+def offer_of(tier: str, clone: Path) -> dict[str, str]:
+    """What a product checkout offers to `requires`, from its exported catalog and release manifests."""
+    if tier == "brain":
+        doc = json.loads((clone / "apps/tamma-elsa/flows/brain/catalog/activity-catalog.json").read_text("utf-8"))
+        return {"engine": str(doc["engine_version"])}
+    doc = json.loads((clone / "schemas/flows/v1/lite-catalog.json").read_text("utf-8"))
+    gateways = [p.stem for p in (clone / "deploy/lite/releases").glob("*.json")]
+    return {"engine": str(doc["engine"]["current"]), "gateway": max(gateways, key=semver)}
+
+
+def runnable(tree: Tree, tier: str, offer: dict[str, str]) -> Tree:
+    """Without the versions this product never picks, because they need a newer one."""
+    def fits(path: str) -> bool:
+        p = parts(path)
+        return not p or p[0] != tier or meets(offer, requires(tier, json.loads(tree[path])))
+    return {p: d for p, d in tree.items() if fits(p)}
+
+
+def runs(released: str, main: str) -> list[tuple[str, str]]:
+    """The checkouts to check at. main is always one: it is the run that sees every version."""
+    return ([("released", released)] if released != main else []) + [("main", main)]
+
+
+def product_check(tier: str, source: Path, commit: str, released: bool, base: Tree, head: Tree) -> bool:
+    with tempfile.TemporaryDirectory(prefix="flows-check-", ignore_cleanup_errors=True) as tmp:
+        clone = Path(tmp) / "product"
+        try:
+            run(["git", "clone", "-q", "--no-checkout", str(source.resolve()), str(clone)], ROOT)
+            run(["git", "checkout", "-q", "--detach", commit], clone)
+            if released:
+                # It must still be able to pick an older version. main has to take every version.
+                offer = offer_of(tier, clone)
+                base, head = runnable(base, tier, offer), runnable(head, tier, offer)
+            CHECKS[tier](clone, base, head)
+            return True
+        except subprocess.CalledProcessError as e:
+            print(f"{tier}: failed with exit {e.returncode}", file=sys.stderr)
+            return False
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--base", default="origin/main")
+    ap.add_argument("--tooling", action="append", default=[], metavar="TIER=DIR")
+    ap.add_argument("--structure-only", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--only", choices=sorted(CHECKS), help="run one tier's product checks (for CI, which splits them)")
+    ap.add_argument("--changed-tiers", action="store_true", help="print the tiers whose product checks apply (for CI)")
+    a = ap.parse_args(argv)
+    tooling = dict(t.partition("=")[::2] for t in a.tooling)
+    if not tooling.keys() <= CHECKS.keys():
+        ap.error(f"--tooling takes {', '.join(CHECKS)}")
+
+    layout = load_layout(ROOT)
+    tiers = wired(layout)
+    base, head = commit_tree(ROOT, a.base), work_tree(ROOT)
+    applies = changed_tiers(base, head, tiers)
+    if a.only:
+        if a.only not in applies:
+            ap.error(f"--only {a.only}: no check of it applies to this change")
+        applies = [a.only]
+    if a.changed_tiers:
+        print(json.dumps(applies))
+        return 0
+
+    found = problems(base, head, tiers)
+    checks = []
+    for tier in applies:
+        tool = layout["sources"][tier]["tooling"]
+        if tier in tooling:
+            main_commit = git(Path(tooling[tier]), "rev-parse", "refs/remotes/origin/main").decode().strip()
+            todo = runs(tool["released"], main_commit)
+        else:
+            todo = [("released", tool["released"])]
+        for product, commit in todo:
+            status = "not_run"
+            # No point in running a product's checks on files already known to be wrong.
+            if not a.structure_only and tier in tooling and not found:
+                ok = product_check(tier, Path(tooling[tier]), commit, product == "released", base, head)
+                status = "passed" if ok else "failed"
+            checks.append({"source": tier, "repository": tool["repository"], "product": product,
+                           "commit": commit, "status": status})
+    ok = not found and (a.structure_only or all(c["status"] == "passed" for c in checks))
+
+    flows = []
+    for path in sorted(p for p in head if parts(p)):
+        tier, flow, version = FLOW_PATH.fullmatch(path).groups()
+        flows.append({"source": tier, "id": flow, "version": version, "path": path,
+                      "state": "published" if path in base else "new", "sha256": sha256(head[path])})
+    for p in found:
+        print(f"FAIL  {p}", file=sys.stderr)
+    for c in checks:
+        print(f"{c['status']:8} {c['source']} checks of {c['repository']} {c['product']} {c['commit'][:12]}", file=sys.stderr)
+    print(f"{'ok' if ok else 'FAILED'}: {len(flows)} flow versions, "
+          f"{sum(f['state'] == 'new' for f in flows)} new", file=sys.stderr)
+    if a.json:
+        print(json.dumps({"report_version": 1, "ok": ok, "partial": bool(a.only or a.structure_only), "base": a.base, "flows": flows,
+                          "problems": found, "product_checks": checks}, indent=2))
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
