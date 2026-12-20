@@ -9,7 +9,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = ("shared", "local", "brain", "lite")
-TARGETS = {"desktop": ["shared", "local"], "lite": ["lite"], "brain": ["brain"]}
+# Spelled out again here, so one wrong line in flows.json cannot drop a store or make a private one public.
+TARGETS = {
+    "desktop": {"sources": ["shared", "local"], "bucket": "tamma-flows-desktop", "public": "flows.tamma.dev"},
+    "lite": {"sources": ["lite"], "bucket": "tamma-flows-lite"},
+    "brain": {"sources": ["brain"], "bucket": "tamma-flows-brain"},
+}
 ID = r"[a-z0-9]+(?:[._-][a-z0-9]+)*"
 NUM = r"(?:0|[1-9][0-9]*)"
 VERSION = rf"{NUM}\.{NUM}\.{NUM}"
@@ -34,9 +39,8 @@ def load_layout(root: Path = ROOT) -> dict:
 def check_layout(layout: dict) -> None:
     if layout["layout_version"] != 1 or any(layout["sources"][s]["path"] != s for s in SOURCES):
         raise SystemExit("flows.json: unknown layout")
-    # A target that lost its sources would look like one with nothing to deploy.
-    if {t: d["sources"] for t, d in layout["targets"].items()} != TARGETS:
-        raise SystemExit("flows.json: targets and sources must be the ones tools/layout.py lists")
+    if layout["targets"] != TARGETS:
+        raise SystemExit("flows.json: targets must be the ones tools/layout.py lists")
 
 
 def identity(source: str, doc: dict):
