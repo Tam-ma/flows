@@ -172,16 +172,28 @@ class CheckRepo(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 check(starts)
 
-    def test_lite_stores_are_checked_where_the_product_can(self):
-        for has in (True, False):
-            with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(cr, "run"), \
-                    unittest.mock.patch.object(cr, "check_lite_store") as store:
-                f = Path(tmp) / "crates/tamma-brain-flows/src/store.rs"
-                if has:
-                    f.parent.mkdir(parents=True)
-                    f.touch()
-                cr.check_lite(Path(tmp), {}, {}, False)
-                self.assertEqual(store.called, has)
+    def test_lite_packs_are_checked_against_the_base_and_as_a_store(self):
+        new = {"lite/audit.log/1.0.0.json": b"old", "lite/audit.log/1.1.0.json": b"new", "brain/b/1.0.0.json": b"{}"}
+        tool = ["cargo", "run", "-q", "--locked", "-p", "tamma-brain-flows", "--"]
+        for base, first in ({"lite/audit.log/1.0.0.json": b"old"}, []), ({"brain/b/1.0.0.json": b"{}"}, ["--first"]):
+            calls = []
+            with self.subTest(base=base), tempfile.TemporaryDirectory() as tmp:
+                clone = Path(tmp)
+                subprocess.run(["git", "init", "-q", tmp], check=True)
+                (clone / ".gitignore").write_text("*.log\n")  # as tamma-brain's
+
+                def run(cmd, cwd):
+                    if cmd[0] == "git":
+                        return subprocess.run(cmd, cwd=cwd, check=True, capture_output=True)
+                    calls.append(cmd)
+                    self.assertEqual(cr.commit_tree(clone, "HEAD"), {p: d for p, d in base.items() if p.startswith("lite/")})
+                    self.assertEqual({p.relative_to(clone).as_posix(): p.read_bytes() for p in (clone / "lite").rglob("*.json")},
+                                     {p: d for p, d in new.items() if p.startswith("lite/")})
+                with unittest.mock.patch.object(cr, "run", run), unittest.mock.patch.object(cr, "check_lite_store") as store:
+                    cr.check_lite(clone, base, new, False)
+                self.assertEqual(calls, [[*tool, "validate", "--packs", "lite"],
+                                         [*tool, "versions", "--packs", "lite", "--base", "HEAD", *first]])
+                self.assertIs(store.call_args.args[2], new)
 
     def test_names_windows_cannot_store(self):
         for id in ("con", "nul", "com1", "aux.x"):

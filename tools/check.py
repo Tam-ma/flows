@@ -121,11 +121,11 @@ def run(cmd: list[str], cwd: Path, **env: str) -> None:
     subprocess.run([exe, *cmd[1:]], cwd=cwd, env={**os.environ, **env}, stdout=sys.stderr, check=True)
 
 
-def place(tree: Tree, tier: str, target: Path, name=lambda flow, version: f"{flow}/{version}.json") -> None:
+def place(tree: Tree, tier: str, target: Path) -> None:
     for path, data in tree.items():
         m = FLOW_PATH.fullmatch(path)
         if m and m[1] == tier:
-            f = target / name(m[2], m[3])
+            f = target / m[2] / f"{m[3]}.json"
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_bytes(data)
 
@@ -136,7 +136,8 @@ def check_brain(clone: Path, base: Tree, head: Tree, released: bool) -> None:
     place(head, "brain", definitions)
     # The update switch only rewrites files generated from the flows; every rule still runs.
     run(["dotnet", "test", "apps/tamma-elsa/tests/Tamma.Activities.Tests", "--nologo", "--filter",
-         "FullyQualifiedName~Tamma.Activities.Tests.BrainCell.BrainFlows"], clone, TAMMA_UPDATE_BRAIN_FLOWS="1")
+         "FullyQualifiedName~Tamma.Activities.Tests.BrainCell.BrainFlows"], clone,
+        TAMMA_UPDATE_BRAIN_FLOWS="1", TAMMA_FLOW_DEFINITIONS=str(definitions))  # named, the folder has to have flows
     runner = clone / "apps/tamma-elsa/tools/Tamma.FlowRunner"
     if released and not runner.is_dir():
         print("brain: this release has no flow runner; dry runs at main only", file=sys.stderr)
@@ -257,22 +258,18 @@ EXAMPLE_KEY = "example-only:" + "A" * 42 + "E"  # signs nothing real
 
 
 def check_lite(clone: Path, base: Tree, head: Tree, released: bool) -> None:
-    packs = clone / "crates/tamma-brain-core/packs"
-
-    def name(pack: str, version: str) -> str:  # 1.0.0 predates versioned names there
-        return f"{pack}/pack.json" if (pack, version) == ("reference", "1.0.0") else f"{pack}/pack-{version}.json"
-
-    # Over tamma-brain's own packs, which its code still names: they go when it reads the store.
-    place(base, "lite", packs, name)
-    run(["git", "add", "-A", "crates/tamma-brain-core/packs"], clone)
+    folder, published = clone / "lite", any(p.startswith("lite/") for p in base)
+    if published:
+        place(base, "lite", folder)
+        run(["git", "add", "-f", "-A", "--", "lite"], clone)  # -f: the product may ignore a name that is a valid id
     run(["git", "-c", "user.name=check", "-c", "user.email=check@example.invalid", "-c", "commit.gpgsign=false",
          "commit", "-q", "--allow-empty", "-m", "base"], clone)
-    place(head, "lite", packs, name)
+    shutil.rmtree(folder, ignore_errors=True)
+    place(head, "lite", folder)
     flows = ["cargo", "run", "-q", "--locked", "-p", "tamma-brain-flows", "--"]
-    run([*flows, "validate"], clone)
-    run([*flows, "versions", "--base", "HEAD"], clone)
-    if (clone / "crates/tamma-brain-flows/src/store.rs").is_file():  # since tamma-brain #52
-        check_lite_store(flows, clone, head)
+    run([*flows, "validate", "--packs", "lite"], clone)
+    run([*flows, "versions", "--packs", "lite", "--base", "HEAD", *([] if published else ["--first"])], clone)
+    check_lite_store(flows, clone, head)
 
 
 def check_lite_store(flows: list[str], clone: Path, head: Tree) -> None:
@@ -328,7 +325,7 @@ def runs(released: str, main: str) -> list[tuple[str, str]]:
 
 def product_check(tier: str, source: Path, commit: str, released: bool, base: Tree, head: Tree) -> bool:
     with tempfile.TemporaryDirectory(prefix="flows-check-", ignore_cleanup_errors=True) as tmp:
-        clone = Path(tmp) / "product"
+        clone = Path(tmp).resolve() / "product"  # macOS temp folders are links, and .NET mixes up the two names
         try:
             run(["git", "clone", "-q", "--no-checkout", str(source.resolve()), str(clone)], ROOT)
             run(["git", "checkout", "-q", "--detach", commit], clone)
