@@ -126,6 +126,9 @@ The lasting record is a GitHub deployment per target and channel, in the environ
 active now, take the newest one whose state is `success`; for the last attempt, the newest one:
 `GET /repos/Tam-ma/flows/deployments?environment=lite-production`.
 
+After a Lite deploy, CI also waits until `https://brain.tamma.dev/v1/lite/flows` answers with the new
+`seq`. If it never does, the run fails, although the store itself is already updated.
+
 ## Known limits
 
 - **No expiry.** Someone who controls what a reader downloads can hold it on an index that is old but

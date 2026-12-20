@@ -27,6 +27,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import deploy  # noqa: E402
 from layout import (  # noqa: E402
     FLOW_PATH, ROOT, SOURCES, Tree, commit_tree, git, check_layout, identity, load_layout, meets, minimum, requires, semver, sha256, work_tree,
 )
@@ -230,6 +231,9 @@ def dry_run(clone: Path, definitions: Path, old: str | None, new: str) -> None:
     print(f"{what}: {differences} differences", file=sys.stderr)
 
 
+EXAMPLE_KEY = "example-only:" + "A" * 42 + "E"  # signs nothing real
+
+
 def check_lite(clone: Path, base: Tree, head: Tree, released: bool) -> None:
     packs = clone / "crates/tamma-brain-core/packs"
 
@@ -245,6 +249,15 @@ def check_lite(clone: Path, base: Tree, head: Tree, released: bool) -> None:
     flows = ["cargo", "run", "-q", "--locked", "-p", "tamma-brain-flows", "--"]
     run([*flows, "validate"], clone)
     run([*flows, "versions", "--base", "HEAD"], clone)
+    if (clone / "crates/tamma-brain-flows/src/store.rs").is_file():  # since tamma-brain #52
+        # The store this change would deploy, read with the Worker's own code. The key is the examples' throwaway.
+        keys, store = ROOT / "examples/keys.json", clone / "flow-store"
+        os.environ["FLOWS_SIGNING_KEY"] = EXAMPLE_KEY
+        for r in deploy.deploy_target("lite", ("lite",), head, deploy.FolderStore(store), 1, "0" * 40, keys):
+            if r["status"] != "deployed":
+                print(f"lite: no {r['channel']} store to check: {r['reason']}", file=sys.stderr)
+                raise subprocess.CalledProcessError(1, "store")
+            run([*flows, "store", str(store), "--channel", r["channel"], "--keys", str(keys)], clone)
 
 
 CHECKS = {"brain": check_brain, "lite": check_lite}
