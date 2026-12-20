@@ -39,8 +39,13 @@ def load_layout(root: Path = ROOT) -> dict:
 def check_layout(layout: dict) -> None:
     if layout["layout_version"] != 1 or any(layout["sources"][s]["path"] != s for s in SOURCES):
         raise SystemExit("flows.json: unknown layout")
-    if layout["targets"] != TARGETS:
+    said = ("read_by_product", "note")  # not settings: what the flow editor tells a person after a publish
+    if {t: {k: v for k, v in d.items() if k not in said} for t, d in layout["targets"].items()} != TARGETS:
         raise SystemExit("flows.json: targets must be the ones tools/layout.py lists")
+    for t, d in layout["targets"].items():
+        read, note = (d.get(k) for k in said)
+        if not (read is True and "note" in d and note is None or read is False and isinstance(note, str) and note.strip()):
+            raise SystemExit(f"flows.json: {t} needs read_by_product, and a note exactly when it is false")
 
 
 def identity(source: str, doc: dict):

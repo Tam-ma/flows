@@ -37,7 +37,12 @@ tools. The product repos are public: never copy a definition into their fixtures
    locally. The flow editor has a model review the change before it opens the pull request, puts the result in the
    body, and merges for the person once every check is green. Without the editor: one review by someone (or a
    model) other than the author.
-5. Merge. CI deploys it; there is no other step.
+5. Merge. CI deploys it to the target's store; there is no other step here.
+
+**Published is not always live.** A version is live only where a running product reads its store. In `flows.json`
+each target has `read_by_product`, and a `note` when that is false. Today only Lite's gateway reads its store.
+Brain's servers run a pinned image, so a new Brain version reaches the store but not the running servers. No
+released Desktop app reads the store yet. Change the field when a product starts or stops reading.
 
 The checks run at the product's released commit (`released` in `flows.json`) and at its `main`. A version
 that needs a newer engine than the released one is left out of the released run, which then proves the
