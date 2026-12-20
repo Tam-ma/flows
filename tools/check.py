@@ -121,11 +121,11 @@ def run(cmd: list[str], cwd: Path, **env: str) -> None:
     subprocess.run([exe, *cmd[1:]], cwd=cwd, env={**os.environ, **env}, stdout=sys.stderr, check=True)
 
 
-def place(tree: Tree, tier: str, target: Path, name=lambda flow, version: f"{flow}/{version}.json") -> None:
+def place(tree: Tree, tier: str, target: Path) -> None:
     for path, data in tree.items():
         m = FLOW_PATH.fullmatch(path)
         if m and m[1] == tier:
-            f = target / name(m[2], m[3])
+            f = target / m[2] / f"{m[3]}.json"
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_bytes(data)
 
@@ -258,22 +258,16 @@ EXAMPLE_KEY = "example-only:" + "A" * 42 + "E"  # signs nothing real
 
 
 def check_lite(clone: Path, base: Tree, head: Tree, released: bool) -> None:
-    packs = clone / "crates/tamma-brain-core/packs"
-
-    def name(pack: str, version: str) -> str:  # 1.0.0 predates versioned names there
-        return f"{pack}/pack.json" if (pack, version) == ("reference", "1.0.0") else f"{pack}/pack-{version}.json"
-
-    # Over tamma-brain's own packs, which its code still names: they go when it reads the store.
-    place(base, "lite", packs, name)
-    run(["git", "add", "-A", "crates/tamma-brain-core/packs"], clone)
+    place(base, "lite", clone / "lite")
+    run(["git", "add", "-A", "lite"], clone)
     run(["git", "-c", "user.name=check", "-c", "user.email=check@example.invalid", "-c", "commit.gpgsign=false",
-         "commit", "-q", "--allow-empty", "-m", "base"], clone)
-    place(head, "lite", packs, name)
+         "commit", "-q", "-m", "base"], clone)
+    shutil.rmtree(clone / "lite")
+    place(head, "lite", clone / "lite")
     flows = ["cargo", "run", "-q", "--locked", "-p", "tamma-brain-flows", "--"]
-    run([*flows, "validate"], clone)
-    run([*flows, "versions", "--base", "HEAD"], clone)
-    if (clone / "crates/tamma-brain-flows/src/store.rs").is_file():  # since tamma-brain #52
-        check_lite_store(flows, clone, head)
+    run([*flows, "validate", "--packs", "lite"], clone)
+    run([*flows, "versions", "--packs", "lite", "--base", "HEAD"], clone)
+    check_lite_store(flows, clone, head)
 
 
 def check_lite_store(flows: list[str], clone: Path, head: Tree) -> None:

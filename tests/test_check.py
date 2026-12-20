@@ -172,16 +172,20 @@ class CheckRepo(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 check(starts)
 
-    def test_lite_stores_are_checked_where_the_product_can(self):
-        for has in (True, False):
-            with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(cr, "run"), \
-                    unittest.mock.patch.object(cr, "check_lite_store") as store:
-                f = Path(tmp) / "crates/tamma-brain-flows/src/store.rs"
-                if has:
-                    f.parent.mkdir(parents=True)
-                    f.touch()
-                cr.check_lite(Path(tmp), {}, {}, False)
-                self.assertEqual(store.called, has)
+    def test_lite_packs_are_checked_against_the_base_and_as_a_store(self):
+        old, new = {"lite/p/1.0.0.json": b"old"}, {"lite/p/1.0.0.json": b"old", "lite/p/1.1.0.json": b"new", "brain/b/1.0.0.json": b"{}"}
+        seen = []
+
+        def run(cmd, cwd):
+            seen.append((cmd, sorted(p.name for p in (cwd / "lite").rglob("*") if p.is_file())))
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(cr, "run", run), \
+                unittest.mock.patch.object(cr, "check_lite_store") as store:
+            cr.check_lite(Path(tmp), old, new, False)
+        self.assertEqual([files for cmd, files in seen if cmd[0] == "git"], [["1.0.0.json"]] * 2)
+        self.assertEqual([(cmd[7], cmd[-2:], files) for cmd, files in seen if cmd[0] == "cargo"],
+                         [("validate", ["--packs", "lite"], ["1.0.0.json", "1.1.0.json"]),
+                          ("versions", ["--base", "HEAD"], ["1.0.0.json", "1.1.0.json"])])
+        self.assertIs(store.call_args.args[2], new)
 
     def test_names_windows_cannot_store(self):
         for id in ("con", "nul", "com1", "aux.x"):
