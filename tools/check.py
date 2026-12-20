@@ -166,10 +166,14 @@ def last_event(lines: bytes, kind: str) -> dict:
 
 
 def dry_run_end(code: int, events: bytes) -> str | None:
-    """How a good dry run ended, or None. An escalation is `finished`; a sub-flow is `not_a_root` and runs
-    inside the flows that start it. The status and the exit code have to agree."""
-    end = last_event(events, "run.finished").get("status")
-    return end if (end, code) in (("finished", 0), ("not_a_root", 2)) else None
+    """How a good dry run ended, or None. Good is: finished as complete, not at an escalation, with no step
+    the stubs could not answer. A sub-flow is `not_a_root` and runs inside the flows that start it. The
+    status and the exit code have to agree."""
+    finished = last_event(events, "run.finished")
+    end = finished.get("status")
+    if (end, code) == ("finished", 0) and finished.get("detail") == "complete" and not last_event(events, "stub.undeclared"):
+        return end
+    return end if (end, code) == ("not_a_root", 2) else None
 
 
 def replay_differences(code: int, events: bytes) -> int | None:
@@ -193,7 +197,9 @@ def dry_run(clone: Path, definitions: Path, old: str | None, new: str) -> None:
             raise subprocess.CalledProcessError(1, args[0]) from None
 
     def failed(what: str, r: subprocess.CompletedProcess):
-        print(f"{what}: failed with exit {r.returncode}, {last_event(r.stdout, 'run.finished').get('status')}", file=sys.stderr)
+        finished, undeclared = (last_event(r.stdout, e) for e in ("run.finished", "stub.undeclared"))
+        print(f"{what}: failed with exit {r.returncode}, {finished.get('status')} ({finished.get('detail')})"
+              + (f", no stub for {undeclared.get('stage_id')}" if undeclared else ""), file=sys.stderr)
         print(r.stderr.decode(errors="replace")[-2000:], file=sys.stderr)
         raise subprocess.CalledProcessError(r.returncode or 1, what.split()[0])
 

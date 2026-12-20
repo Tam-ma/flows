@@ -39,6 +39,7 @@ versions; a new flow that needs a newer engine is simply unavailable in older pr
 `released` in a pull request.
 
 Brain flows are also dry-run: each new version, or the newest of every flow when only the tooling changed.
+A dry run has to end at `complete`, not at an escalation.
 A new version is replayed against the one before it, and the log says how many steps differ.
 
 A tier takes flows once its product checks are wired in `flows.json` and `tools/check.py`.

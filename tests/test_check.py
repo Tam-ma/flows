@@ -83,14 +83,17 @@ class CheckRepo(unittest.TestCase):
         self.assertEqual(cr.to_run(tree, tree, "brain"), [(b, c), (None, "brain/beta/1.0.0.json")])
 
     def test_how_a_dry_run_may_end(self):
-        def end(code, status):
-            return cr.dry_run_end(code, json.dumps({"type": "run.finished", "status": status}).encode() + b"\n")
+        def end(code, status, detail="complete", *before):
+            lines = [*before, {"type": "run.finished", "status": status, "detail": detail}]
+            return cr.dry_run_end(code, b"\n".join(json.dumps(x).encode() for x in lines))
         self.assertEqual(end(0, "finished"), "finished")
         self.assertEqual(end(2, "not_a_root"), "not_a_root")
         for code, status in ((4, "client_stopped"), (4, "bridge_error"), (4, "max_interactions"), (3, "needs_newer_cell"),
                              (1, "finished"), (0, "not_a_root"), (0, "aborted")):
             self.assertIsNone(end(code, status), (code, status))
         self.assertIsNone(cr.dry_run_end(0, b""))
+        self.assertIsNone(end(0, "finished", "escalate:needs_person"))
+        self.assertIsNone(end(0, "finished", "complete", {"type": "stub.undeclared", "stage_id": "x"}))
 
     def test_a_replay_that_broke_is_not_a_difference(self):
         def diff(code, *status):
