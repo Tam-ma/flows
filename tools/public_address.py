@@ -77,8 +77,9 @@ def served(domain: str, store, fetch=None) -> str:
     there = store.get("production/index.json")
     if not there:
         return "no index to serve yet"
+    req = urllib.request.Request(f"https://{domain}/production/index.json", headers={"User-Agent": "tamma-flows-deploy"})
     try:
-        with (fetch or urllib.request.urlopen)(f"https://{domain}/production/index.json", timeout=60) as r:
+        with (fetch or urllib.request.urlopen)(req, timeout=60) as r:
             data = r.read()
     except (urllib.error.URLError, OSError) as e:
         raise Failed(f"https://{domain} does not answer ({getattr(e, 'code', type(e).__name__)})") from None
