@@ -79,7 +79,7 @@ The signature covers the bytes `tamma-flow-index.v1\n` followed by the decoded p
    good, and say so in the log. With none yet, flows are
    unavailable: the product still starts, and refuses only a run that needs a flow, with that reason.
 
-Lite and Brain verify the signature too. Their buckets are private, but the Cloudflare token other
+A reader of the Lite or Brain store must verify the signature too. Their buckets are private, but the Cloudflare token other
 Tamma repos use in CI can write to them; only this repository can sign.
 
 **Comparing versions.** Flow versions are `major.minor.patch` and compare as three numbers. A `requires`
@@ -127,8 +127,9 @@ Every run leaves the artifact `flow-deploy-report` with `flow-deploy-report.json
 - A re-run has the same `run_id` and a higher `run_attempt`. A rollback is an ordinary new version.
 
 The lasting record is a GitHub deployment per target and channel, in the environment
-`<target>-<channel>`. Its `payload` is that target's entry, with `run_id` and `run_attempt`. For what is
-active now, take the newest one whose state is `success`; for the last attempt, the newest one:
+`<target>-<channel>`. Its `payload` is that target's entry, with `run_id` and `run_attempt`. For the
+version the store has as `active`, take the newest one whose state is `success`. It does not say what a product
+runs. For the last attempt, take the newest one:
 `GET /repos/Tam-ma/flows/deployments?environment=lite-production`.
 
 After a Lite deploy, CI also waits until `https://brain.tamma.dev/v1/lite/flows` answers with the new
