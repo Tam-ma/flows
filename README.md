@@ -44,13 +44,16 @@ Each flow is run a second time fanned out. The sub-flows those runs start have t
 lists in `requires.flows`, and each listed range has to match a version here.
 A new version is replayed against the one before it, and the log says how many steps differ.
 
+Lite packs are also signed into a throwaway store, which tamma-brain then reads with the gateway's own code.
+
 A tier takes flows once its product checks are wired in `flows.json` and `tools/check.py`.
 
 ## Calling other flows
 
 A flow names the flows it starts in `requires.flows`, by id and version range. An id means a flow of the
 same tier, or else a shared one; a shared id is used in no other folder. Brain flows do not call shared
-flows by id yet. Lite's `spawn` names playbooks in the same pack.
+flows by id yet. Lite's `spawn` names playbooks in the same pack, and a
+playbook that a person can start is in one pack only.
 
 ## Deploying
 
