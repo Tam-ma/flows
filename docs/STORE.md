@@ -21,6 +21,10 @@ can read a local folder the same way. [`examples/store`](../examples/store) is s
 flows and the throwaway key in [`examples/keys.json`](../examples/keys.json). Product repos may copy
 `examples/` for their tests.
 
+Desktop's production store is at `https://flows.tamma.dev/production/`. Anyone can read an object there by
+its exact name, so every shared and Local flow is readable by anyone; nothing can be listed or written. The
+Lite and Brain stores have no public address.
+
 A version object is written once. It is never overwritten or deleted. The index is written last, after
 every object it names.
 
