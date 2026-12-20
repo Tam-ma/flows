@@ -1,0 +1,89 @@
+"""What is where in this repository: paths, identity and engine requirements of a flow version."""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SOURCES = ("shared", "local", "brain", "lite")
+ID = r"[a-z0-9]+(?:[._-][a-z0-9]+)*"
+NUM = r"(?:0|[1-9][0-9]*)"
+VERSION = rf"{NUM}\.{NUM}\.{NUM}"
+FLOW_PATH = re.compile(rf"({'|'.join(SOURCES)})/({ID})/({VERSION})\.json")
+Tree = dict[str, bytes]
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def semver(text: str) -> tuple[int, ...]:
+    return tuple(map(int, text.split(".")))
+
+
+def load_layout(root: Path = ROOT) -> dict:
+    layout = json.loads((root / "flows.json").read_text("utf-8"))
+    if layout["layout_version"] != 1 or any(layout["sources"][s]["path"] != s for s in SOURCES):
+        raise SystemExit("flows.json: unknown layout")
+    return layout
+
+
+def identity(source: str, doc: dict):
+    if source == "brain":
+        return doc.get("definitionId"), (doc.get("customProperties") or {}).get("tamma:flowVersion")
+    if source == "lite":
+        return doc.get("pack_id"), doc.get("version")
+    return doc.get("id"), doc.get("version")
+
+
+def requires(source: str, doc: dict) -> dict[str, str]:
+    """`{"engine": ">=3"}`: the lowest product versions that can run it. Empty when the file declares none.
+
+    A Lite pack needs the highest of what its playbooks need.
+    """
+    if source != "lite":
+        engine = (doc.get("requires") or {}).get("engine")
+        return {"engine": engine} if engine else {}
+    flows = doc.get("workflows") or []
+    best: dict[str, str] = {}
+    for flow in flows.values() if isinstance(flows, dict) else flows:
+        for what, need in (flow.get("requires") or {}).items():
+            if what not in best or minimum(need) > minimum(best[what]):
+                best[what] = need
+    return best
+
+
+def minimum(need: str) -> tuple[int, ...]:
+    m = re.fullmatch(r">=([0-9]+(?:\.[0-9]+)*)", need)
+    if not m:
+        raise ValueError(f"{need!r} is not >=N")
+    return semver(m[1])
+
+
+def git(root: Path, *args: str) -> bytes:
+    r = subprocess.run(["git", "-C", str(root), *args], capture_output=True)
+    if r.returncode:
+        raise SystemExit(f"git {' '.join(args)}: {r.stderr.decode(errors='replace').strip()}")
+    return r.stdout
+
+
+def _names(raw: bytes) -> list[str]:
+    return [n for n in raw.decode("utf-8").split("\0") if n]
+
+
+def commit_tree(root: Path, rev: str) -> Tree:
+    return {p: git(root, "show", f"{rev}:{p}") for p in _names(git(root, "ls-tree", "-rz", "--name-only", rev))}
+
+
+def work_tree(root: Path) -> Tree:
+    tree = {}
+    for p in _names(git(root, "ls-files", "-coz", "--exclude-standard")):
+        f = root / p
+        if f.is_symlink():
+            raise SystemExit(f"{p}: symbolic links are not allowed here")
+        if f.is_file():
+            tree[p] = f.read_bytes()
+    return tree
