@@ -258,15 +258,17 @@ EXAMPLE_KEY = "example-only:" + "A" * 42 + "E"  # signs nothing real
 
 
 def check_lite(clone: Path, base: Tree, head: Tree, released: bool) -> None:
-    place(base, "lite", clone / "lite")
-    run(["git", "add", "-A", "lite"], clone)
+    folder, published = clone / "lite", any(p.startswith("lite/") for p in base)
+    if published:
+        place(base, "lite", folder)
+        run(["git", "add", "-f", "-A", "--", "lite"], clone)  # -f: the product may ignore a name that is a valid id
     run(["git", "-c", "user.name=check", "-c", "user.email=check@example.invalid", "-c", "commit.gpgsign=false",
-         "commit", "-q", "-m", "base"], clone)
-    shutil.rmtree(clone / "lite")
-    place(head, "lite", clone / "lite")
+         "commit", "-q", "--allow-empty", "-m", "base"], clone)
+    shutil.rmtree(folder, ignore_errors=True)
+    place(head, "lite", folder)
     flows = ["cargo", "run", "-q", "--locked", "-p", "tamma-brain-flows", "--"]
     run([*flows, "validate", "--packs", "lite"], clone)
-    run([*flows, "versions", "--packs", "lite", "--base", "HEAD"], clone)
+    run([*flows, "versions", "--packs", "lite", "--base", "HEAD", *([] if published else ["--first"])], clone)
     check_lite_store(flows, clone, head)
 
 
