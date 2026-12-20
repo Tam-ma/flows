@@ -133,8 +133,10 @@ class CheckRepo(unittest.TestCase):
     def test_every_source_has_one_target(self):
         layout = cr.load_layout()
         cr.check_layout(layout)
-        for change in ({"desktop": {"sources": [], "bucket": "b"}}, {"lite": {"sources": ["lite", "brain"], "bucket": "b"}}):
-            with self.assertRaises(SystemExit):
+        desktop, lite = layout["targets"]["desktop"], layout["targets"]["lite"]
+        for change in ({"desktop": {**desktop, "sources": []}}, {"desktop": {**desktop, "bucket": lite["bucket"]}},
+                       {"lite": {**lite, "public": "flows.tamma.dev"}}, {"lite": {**lite, "sources": ["lite", "brain"]}}):
+            with self.subTest(change=change), self.assertRaises(SystemExit):
                 cr.check_layout({**layout, "targets": {**layout["targets"], **change}})
         with self.assertRaises(SystemExit):
             cr.check_layout({**layout, "targets": {k: v for k, v in layout["targets"].items() if k != "lite"}})

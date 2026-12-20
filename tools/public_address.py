@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -18,6 +19,7 @@ from deploy import Failed, R2Store, r2_env  # noqa: E402
 from layout import load_layout  # noqa: E402
 
 API = "https://api.cloudflare.com/client/v4"
+WAITS = [5, 10] + [15] * 19  # seconds between looks: 5 minutes in all, for a new certificate
 
 
 def call(method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
@@ -35,30 +37,54 @@ def call(method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
         raise Failed(f"Cloudflare did not answer ({type(e).__name__})") from None
 
 
-def explain(code: int, answer: dict) -> str:
-    return f"HTTP {code} " + "; ".join(f"{e.get('code')} {e.get('message')}" for e in answer.get("errors") or [])
+def explain(code: int, answer: dict, account: str) -> str:
+    text = f"HTTP {code} " + "; ".join(f"{e.get('code')} {e.get('message')}" for e in answer.get("errors") or [])
+    return text.replace(account, "<account>")
 
 
-def ensure(account: str, bucket: str, domain: str, call=call) -> str:
-    """Returns the address's state. Raises when it is not there and cannot be made."""
+def ensure(account: str, bucket: str, domain: str, call=call, sleep=time.sleep) -> str:
+    """Returns once the address is active. Raises when it is not there and cannot be made, or stays inactive."""
     base = f"/accounts/{account}/r2/buckets/{bucket}/domains/custom"
-    code, got = call("GET", f"{base}/{domain}")
-    if code == 404:
-        zone = domain.split(".", 1)[1]
-        code, zones = call("GET", f"/zones?name={zone}&account.id={account}")
-        if code != 200 or not zones.get("result"):
-            raise Failed(f"cannot find the zone {zone}: {explain(code, zones)}")
-        code, made = call("POST", base, {"domain": domain, "zoneId": zones["result"][0]["id"], "enabled": True, "minTLS": "1.2"})
+    added = False
+    for wait in WAITS:
+        code, got = call("GET", base)
         if code != 200:
-            raise Failed(f"cannot add {domain}: {explain(code, made)}")
-        return "added"
-    if code != 200:
-        raise Failed(f"cannot read {domain}: {explain(code, got)}")
-    d = got["result"]
-    if not d.get("enabled"):
-        raise Failed(f"{domain} is switched off in Cloudflare; someone did that, so it stays off")
-    status = d.get("status") or {}
-    return f"ownership {status.get('ownership')}, certificate {status.get('ssl')}"
+            raise Failed(f"cannot list the addresses of {bucket}: {explain(code, got, account)}")
+        d = next((d for d in got["result"]["domains"] if d["domain"] == domain), None)
+        if d:
+            if not d.get("enabled"):
+                raise Failed(f"{domain} is switched off in Cloudflare; someone did that, so it stays off")
+            state = {k: (d.get("status") or {}).get(k) for k in ("ownership", "ssl")}
+            if set(state.values()) == {"active"}:
+                return "added and active" if added else "active"
+            if set(state.values()) & {"blocked", "error", "deactivated"}:
+                raise Failed(f"{domain} does not work: ownership {state['ownership']}, certificate {state['ssl']}")
+        elif not added:
+            zone = domain.split(".", 1)[1]
+            code, zones = call("GET", f"/zones?name={zone}&account.id={account}")
+            if code != 200 or not zones.get("result"):
+                raise Failed(f"cannot find the zone {zone}: {explain(code, zones, account)}")
+            code, made = call("POST", base, {"domain": domain, "zoneId": zones["result"][0]["id"], "enabled": True, "minTLS": "1.2"})
+            if code != 200:
+                raise Failed(f"cannot add {domain}: {explain(code, made, account)}")
+            added = True
+        sleep(wait)
+    raise Failed(f"{domain} is still not active after {sum(WAITS) // 60} minutes; run the deploy again later")
+
+
+def served(domain: str, store, fetch=None) -> str:
+    """Compare the production index at the public address with the store's."""
+    there = store.get("production/index.json")
+    if not there:
+        return "no index to serve yet"
+    try:
+        with (fetch or urllib.request.urlopen)(f"https://{domain}/production/index.json", timeout=60) as r:
+            data = r.read()
+    except (urllib.error.URLError, OSError) as e:
+        raise Failed(f"https://{domain} does not answer ({getattr(e, 'code', type(e).__name__)})") from None
+    if data != there[0]:
+        raise Failed(f"https://{domain} serves another index than the store holds")
+    return "serves the store's index"
 
 
 def main() -> int:
@@ -68,8 +94,9 @@ def main() -> int:
             continue
         try:
             account, env = r2_env()
-            R2Store(t["bucket"], account, env).ensure()
-            print(f"{target}: {t['public']}: {ensure(account, t['bucket'], t['public'])}")
+            store = R2Store(t["bucket"], account, env)
+            store.ensure()
+            print(f"{target}: {t['public']}: {ensure(account, t['bucket'], t['public'])}, {served(t['public'], store)}")
         except Failed as e:
             ok = False
             print(f"{target}: {t['public']}: FAILED: {e}")
