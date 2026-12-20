@@ -160,40 +160,68 @@ def to_run(base: Tree, head: Tree, tier: str) -> list[tuple[str | None, str]]:
     return new or sorted((pair for pair in pairs if pair[1] in {max(v)[1] for v in flows.values()}), key=lambda pair: pair[1])
 
 
-# client_stopped: the runner's stub client stops at an escalation, which is a legitimate end.
-# not_a_root: a sub-flow; it runs inside the flows that start it.
-DRY_RUN_ENDS = ("finished", "client_stopped", "not_a_root")
-
-
 def last_event(lines: bytes, kind: str) -> dict:
     events = [json.loads(x) for x in lines.splitlines() if x.startswith(b"{")]
     return next((e for e in reversed(events) if e.get("type") == kind), {})
 
 
+def dry_run_end(code: int, events: bytes) -> str | None:
+    """How a good dry run ended, or None. An escalation is `finished`; a sub-flow is `not_a_root` and runs
+    inside the flows that start it. The status and the exit code have to agree."""
+    end = last_event(events, "run.finished").get("status")
+    return end if (end, code) in (("finished", 0), ("not_a_root", 2)) else None
+
+
+def replay_differences(code: int, events: bytes) -> int | None:
+    """How many steps differ, or None when the replay itself failed. The runner exits 1 for differences even
+    when a run broke, so the run statuses decide. `client_stopped` is the new version asking for a reply the
+    recording does not have, which is a difference like any other."""
+    summary = last_event(events, "replay.summary")
+    old, new = summary.get("run_status") or (None, None)
+    if old != "finished" or new not in ("finished", "client_stopped") or code not in (0, 1, 4):
+        return None
+    return summary.get("differences")
+
+
 def dry_run(clone: Path, definitions: Path, old: str | None, new: str) -> None:
-    def runner(*args: str) -> subprocess.CompletedProcess:
+    def runner(what: str, *args: str) -> subprocess.CompletedProcess:
         cmd = ["dotnet", str(clone / "runner/Tamma.FlowRunner.dll"), *args]
-        return subprocess.run(cmd, cwd=clone, capture_output=True, timeout=300)
+        try:
+            return subprocess.run(cmd, cwd=clone, capture_output=True, timeout=300)
+        except subprocess.TimeoutExpired:
+            print(f"{what}: no end after 300 s", file=sys.stderr)
+            raise subprocess.CalledProcessError(1, args[0]) from None
+
+    def failed(what: str, r: subprocess.CompletedProcess):
+        print(f"{what}: failed with exit {r.returncode}, {last_event(r.stdout, 'run.finished').get('status')}", file=sys.stderr)
+        print(r.stderr.decode(errors="replace")[-2000:], file=sys.stderr)
+        raise subprocess.CalledProcessError(r.returncode or 1, what.split()[0])
 
     def file(path: str) -> str:
         return str(definitions / path.partition("/")[2])
 
-    r = runner("dry-run", "--definition", file(new))
-    finished = last_event(r.stdout, "run.finished")
-    end = finished.get("status")
-    print(f"dry run {new}: {end or f'exit {r.returncode}'} ({finished.get('detail')})", file=sys.stderr)
-    if end not in DRY_RUN_ENDS:
-        print(r.stderr.decode(errors="replace")[-2000:], file=sys.stderr)
-        raise subprocess.CalledProcessError(r.returncode or 1, "dry-run")
+    what = f"dry run {new}"
+    r = runner(what, "dry-run", "--definition", file(new))
+    end = dry_run_end(r.returncode, r.stdout)
+    if not end:
+        failed(what, r)
+    print(f"{what}: {end} ({last_event(r.stdout, 'run.finished').get('detail')})", file=sys.stderr)
     if not old or end == "not_a_root":
         return
+    what = f"replay {old} against {new}"
+    r = runner(what, "dry-run", "--definition", file(old))
+    if dry_run_end(r.returncode, r.stdout) != "finished":
+        # Nothing to compare with. The new version may be the fix for exactly this, so it is not held back.
+        print(f"{what}: not possible, {old} does not finish a dry run itself", file=sys.stderr)
+        return
     recording = clone / "recording.jsonl"
-    recording.write_bytes(runner("dry-run", "--definition", file(old)).stdout)
-    r = runner("replay", "--definition", file(old), "--recording", str(recording), "--against", file(new))
-    # A new version may well behave differently: show how much, and fail only when the replay itself did.
-    print(f"replay {old} against {new}: {last_event(r.stdout, 'replay.summary').get('differences')} differences", file=sys.stderr)
-    if r.returncode not in (0, 1):
-        raise subprocess.CalledProcessError(r.returncode, "replay")
+    recording.write_bytes(r.stdout)
+    r = runner(what, "replay", "--definition", file(old), "--recording", str(recording), "--against", file(new))
+    differences = replay_differences(r.returncode, r.stdout)
+    if differences is None:
+        failed(what, r)
+    # A new version may well behave differently, so differences are shown and do not fail the check.
+    print(f"{what}: {differences} differences", file=sys.stderr)
 
 
 def check_lite(clone: Path, base: Tree, head: Tree, released: bool) -> None:
