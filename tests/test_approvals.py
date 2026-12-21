@@ -1,0 +1,195 @@
+import json
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+import approvals as a  # noqa: E402
+import check  # noqa: E402
+
+# A made-up slice of Desktop's action matrix: id -> (level, group).
+MATRIX = a.Matrix({
+    "forge.pr.create": (65, "source-control-write"),
+    "forge.pr.merge.default": (95, "source-control-write"),
+    "deploy.dev": (70, "deploy-control"),
+    "deploy.staging": (85, "deploy-control"),
+    "forge.pr.merge.non_default": (80, "source-control-write"),
+    "deploy.production": (101, "deploy-control"),
+    "message.send.team": (85, "external-comms"),
+    "cloud.read.production": (60, "code-read"),
+    "doc.accept.plan": (45, "review-and-acceptance"),
+    "orc.answer.scope": (90, "planning-and-analysis"),
+})
+
+
+def ai(sid, tools=(), ask=None, title="Do the work", brief=None):
+    s = {"stage_id": sid, "title": title, "role": "developer", "kind": "work", "allowed_tools": list(tools)}
+    if brief:
+        s["brief"] = brief
+    if ask:
+        s["human_approval_action"] = ask
+    return s
+
+
+def gate(sid, key):
+    return {"stage_id": sid, "title": "Approve", "role": "orchestrator", "kind": "gate", "human_approval_action": key}
+
+
+def bk(sid, key, ask=None):
+    s = {"stage_id": sid, "title": "Book", "role": "orchestrator", "kind": "bookkeeping", "action_key": key}
+    if ask:
+        s["human_approval_action"] = ask
+    return s
+
+
+def flow(*stages, fid="made-up", version="1.0.0"):
+    return {"definitionId": fid, "customProperties": {"tamma:flowVersion": version,
+                                                      "tamma:catalogSpec": {"workflow_id": fid, "stages": list(stages)}}}
+
+
+def brain(*stages):
+    return a.brain_findings(flow(*stages), MATRIX)
+
+
+class Rules(unittest.TestCase):
+    def test_a_gate_needs_a_later_step_that_does_what_it_approves(self):
+        fail, _ = brain(ai("build"), gate("merge_gate", "forge.pr.merge.default"))
+        self.assertEqual(fail, ["merge_gate: approves forge.pr.merge.default, and no later step does it"])
+        self.assertEqual(brain(gate("merge_gate", "forge.pr.merge.default"), bk("merge", "forge.pr.merge.default")), ([], []))
+
+    def test_an_ai_step_with_the_tool_does_what_a_gate_approved(self):
+        self.assertEqual(brain(gate("ok", "deploy.production"), ai("deploy", ["read", "deploy_production"])), ([], []))
+
+    def test_a_step_before_the_gate_does_not_count(self):
+        fail, _ = brain(bk("merge", "forge.pr.merge.default"), gate("merge_gate", "forge.pr.merge.default"))
+        self.assertIn("merge_gate: approves forge.pr.merge.default, and no later step does it", fail)
+        self.assertIn("merge: does forge.pr.merge.default before a later step asks to approve it", fail)
+
+    def test_a_decision_gate_needs_no_step_after_it(self):
+        self.assertEqual(brain(ai("plan"), gate("accept", "doc.accept.plan")), ([], []))
+        self.assertEqual(brain(ai("assess"), gate("scope", "orc.answer.scope"), bk("record", "forge.pr.create")), ([], []))
+
+    def test_a_gate_on_a_key_desktop_does_not_know_fails(self):
+        fail, warn = brain(gate("go", "made.up.key"), bk("merge", "forge.pr.merge.default"))
+        self.assertIn("go: approves made.up.key, which is not in Desktop's action matrix, so no step can do it", fail)
+        self.assertEqual(warn, ["go: made.up.key is not an action in Desktop's action matrix"])
+
+    def test_an_unknown_key_on_a_step_only_warns(self):
+        self.assertEqual(brain(ai("wire", ask="made.up.key")),
+                         ([], ["wire: made.up.key is not an action in Desktop's action matrix"]))
+
+    def test_an_ai_step_that_acts_needs_an_approval(self):
+        fail, _ = brain(ai("deploy", ["read", "deploy_dev"]))
+        self.assertEqual(fail, ["deploy: an AI turn does deploy.dev with no approval for it"])
+        self.assertEqual(brain(ai("deploy", ["read", "deploy_dev"], ask="deploy.dev")), ([], []))
+
+    def test_a_read_is_not_an_act(self):
+        self.assertEqual(brain(ai("look", ["read", "cloud_read_production", "unknown_tool"])), ([], []))
+
+    def test_an_earlier_gate_only_approves_its_own_action(self):
+        fail, _ = brain(gate("ok", "deploy.production"), ai("deploy", ["deploy_production", "message_send_team"]))
+        self.assertEqual(fail, ["deploy: an AI turn does message.send.team with no approval for it"])
+
+    def test_an_ai_step_does_not_say_it_publishes_without_doing_it_properly(self):
+        fail, _ = brain(ai("notes", ["read", "write"], title="Publish the notes"))
+        self.assertEqual(fail, ["notes: an AI turn's title or brief starts with \"publish\"; that is a bookkeeping step with "
+                                "its action key, or an approved step"])
+        self.assertEqual(len(brain(ai("pr", ["forge_read"], title="Prepare", brief="Opens the pull request."))[0]), 1)
+        self.assertEqual(brain(ai("notes", ["read", "write"], title="Write the notes", brief="Openly list what changed.")), ([], []))
+        self.assertEqual(brain(bk("post", "message.send.team", ask="message.send.team")), ([], []))
+
+    def test_an_approval_covers_only_its_own_kind_of_action(self):
+        fail, _ = brain(ai("deploy", ["deploy_production"], ask="doc.accept.plan"))
+        self.assertEqual(fail, ["deploy: an AI turn does deploy.production with no approval for it"])
+        self.assertEqual(brain(ai("deploy", ["deploy_dev", "deploy_staging"], ask="deploy.staging")), ([], []))
+        fail, _ = brain(ai("deploy", ["deploy_dev", "deploy_staging"], ask="deploy.dev"))
+        self.assertEqual(fail, ["deploy: an AI turn does deploy.staging with no approval for it"])
+
+    def test_a_bookkeeping_step_desktop_would_not_run_unasked_has_an_approval(self):
+        fail, _ = brain(bk("send", "message.send.team"))
+        self.assertEqual(fail, ["send: does message.send.team, which Desktop's matrix keeps from running unasked, with no approval for it"])
+        self.assertEqual(brain(bk("pr", "forge.pr.create")), ([], []))
+        self.assertEqual(len(brain(bk("ship", "deploy.dev"))[0]), 1)  # deploy control, below the dial too
+        self.assertEqual(brain(gate("ok", "deploy.dev"), bk("ship", "deploy.dev")), ([], []))
+
+    def test_a_tool_with_an_underscore_in_its_action_is_found(self):
+        fail, _ = brain(ai("merge", ["forge_pr_merge_non_default"]), gate("g", "forge.pr.merge.non_default"),
+                        bk("m", "forge.pr.merge.non_default"))
+        self.assertIn("merge: does forge.pr.merge.non_default before a later step asks to approve it", fail)
+
+    def test_a_spec_that_cannot_be_read_fails(self):
+        self.assertEqual(a.brain_findings({"customProperties": {"tamma:catalogSpec": "{"}}, MATRIX)[0], ["its catalog spec is not JSON"])
+        self.assertEqual(a.brain_findings({"customProperties": {"tamma:catalogSpec": {"stages": "x"}}}, MATRIX)[0],
+                         ["its catalog spec has no list of stages"])
+
+    def test_an_approval_after_the_act_fails(self):
+        fail, _ = brain(bk("send", "message.send.team"), ai("later", ask="message.send.team"))
+        self.assertEqual(fail, ["send: does message.send.team before a later step asks to approve it"])
+
+    def test_a_step_that_asks_twice_for_one_action_is_fine(self):
+        self.assertEqual(brain(bk("rotate", "deploy.dev", ask="deploy.dev"), ai("verify"), bk("retire", "deploy.dev", ask="deploy.dev")), ([], []))
+
+    def test_a_flow_without_a_catalog_spec_has_its_own_code(self):
+        self.assertEqual(a.brain_findings({"definitionId": "x", "customProperties": {}}, MATRIX), ([], []))
+
+    def test_a_lite_ai_turn_does_not_say_it_merges(self):
+        doc = {"workflows": [{"workflow_id": "w", "stages": [
+            {"stage_id": "work", "kind": "work", "title": "Merge the branch", "exact_calls": [{"type": "provider_turn"}]},
+            {"stage_id": "ship", "kind": "deliver", "title": "Merge the branch", "exact_calls": [{"type": "provider_turn"}]},
+            {"stage_id": "plan", "kind": "work", "title": "Plan the merge", "exact_calls": [{"type": "provider_turn"}]}]}]}
+        fail, _ = a.findings("lite", doc, MATRIX)
+        self.assertEqual(len(fail), 1)
+        self.assertTrue(fail[0].startswith("w/work: "))
+
+    def test_findings_name_no_brief(self):
+        secret = "SECRET-BRIEF-TEXT"
+        fail, warn = brain(ai("x", ["deploy_dev"], title="Deploy " + secret, brief=secret), gate("g", "made.up.key"),
+                           gate("Some " + secret, "Any " + secret), ai("y", ask="ask " + secret))
+        self.assertTrue(fail and warn)
+        self.assertNotIn("SECRET", json.dumps([fail, warn]))
+
+
+class InTheCheck(unittest.TestCase):
+    def tree(self, *flows):
+        return {f"brain/{d['definitionId']}/{d['customProperties']['tamma:flowVersion']}.json": json.dumps(d).encode() for d in flows}
+
+    def test_a_new_version_fails_and_a_published_one_is_listed(self):
+        bad = flow(gate("g", "forge.pr.merge.default"), fid="bad")
+        good = flow(gate("g", "forge.pr.merge.default"), bk("m", "forge.pr.merge.default"), fid="good")
+        base = self.tree(bad)
+        head = {**base, **self.tree(good, flow(bk("m", "forge.pr.merge.default"), gate("g", "forge.pr.merge.default"), fid="new-bad"))}
+        fail, notes = check.approval_problems(base, head, MATRIX)
+        self.assertEqual(fail, ["brain/new-bad/1.0.0.json: m: does forge.pr.merge.default before a later step asks to approve it",
+                                "brain/new-bad/1.0.0.json: g: approves forge.pr.merge.default, and no later step does it"])
+        self.assertEqual(notes, ["brain/bad/1.0.0.json (published): g: approves forge.pr.merge.default, and no later step does it"])
+
+    def test_a_published_version_with_a_fix_is_not_listed(self):
+        bad = flow(gate("g", "forge.pr.merge.default"), fid="f")
+        fixed = flow(bk("m", "forge.pr.merge.default", ask="forge.pr.merge.default"), fid="f", version="1.1.0")
+        base = self.tree(bad)
+        self.assertEqual(check.approval_problems(base, {**base, **self.tree(fixed)}, MATRIX), ([], []))
+        self.assertEqual(check.approval_problems({**base, **self.tree(fixed)}, {**base, **self.tree(fixed)}, MATRIX), ([], []))
+
+    def test_every_new_version_is_checked_not_only_the_newest(self):
+        bad = flow(gate("g", "forge.pr.merge.default"), fid="f")
+        fixed = flow(bk("m", "forge.pr.merge.default", ask="forge.pr.merge.default"), fid="f", version="1.1.0")
+        fail, _ = check.approval_problems({}, self.tree(bad, fixed), MATRIX)
+        self.assertEqual(len(fail), 1)
+        self.assertTrue(fail[0].startswith("brain/f/1.0.0.json: "))
+
+    def test_a_file_that_is_not_json_is_left_to_the_structure_check(self):
+        self.assertEqual(check.approval_problems({}, {"brain/f/1.0.0.json": b"{"}, MATRIX), ([], []))
+
+    def test_a_file_of_another_shape_fails(self):
+        fail, _ = check.approval_problems({}, {"brain/f/1.0.0.json": b'{"customProperties": [1]}'}, MATRIX)
+        self.assertEqual(fail, ["brain/f/1.0.0.json: its shape is not one this check can read"])
+
+
+    def test_ci_runs_the_approval_check(self):
+        ci = (Path(__file__).resolve().parent.parent / ".github/workflows/check.yml").read_text()
+        self.assertIn("tools/check.py --structure-only --base HEAD^1 --branch \"$BRANCH\" --desktop review/out/desktop", ci)
+        self.assertIn("/" + a.MATRIX.as_posix(), ci)
+
+
+if __name__ == "__main__":
+    unittest.main()

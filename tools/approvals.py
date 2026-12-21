@@ -1,0 +1,180 @@
+"""Approvals that do what they say: the rules a Brain flow's catalog stages and a Lite playbook's stages follow.
+
+A Brain catalog flow runs its stages in order, and a declined approval ends the run as not_delivered: it does not
+branch. A stage does an action when it is a bookkeeping stage with that `action_key`, or an AI stage given the
+tool for it (tool `deploy_dev` is the action `deploy.dev`, as in tools/flow_review.py). An action acts on the
+world when it is not a read and Desktop's matrix puts it in deploy control, external communication, secrets or
+platform automation, or above the default dial of 75. So:
+
+1. A `gate` approves an action that a later stage does. A gate that takes a decision (an action in the
+   matrix's review-and-acceptance or planning-and-analysis group) is the decision itself and needs none. A gate
+   on a key the matrix lacks fails too: no step can be shown to do it.
+2. A stage does not do an action before a later stage asks to approve it.
+3. An AI turn that acts on the world has an approval for each action it can do: on the stage itself, or an earlier
+   gate for that action. A step's approval covers its other tools of the same matrix group at no higher level
+   (deploying to staging covers dev); it never covers another group. A bookkeeping step whose action
+   Desktop would not run unasked (deploy control, secrets, or above the dial) has its approval too.
+   An AI turn without an approval does not say it opens, merges, publishes, sends, posts, pushes, deploys or
+   announces something either: that is a bookkeeping stage with the action key, or an approved step.
+4. A key a stage names that is not in the matrix is a warning: Desktop asks for an unknown action at every
+   level, but nobody can tell what the approval allows.
+
+A Lite playbook asks for approval on the deliver stage that requests the action, and a run whose every action
+was denied ends as not_delivered, so only the wording part of rule 3 applies there.
+
+Findings name stage ids and action keys, never a brief or another value from the file.
+"""
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10
+    tomllib = None
+
+MATRIX = Path("crates/tamma-decide/src/matrix/action-matrix-v2.toml")  # in a tamma-desktop clone
+DECISIONS = {"review-and-acceptance", "planning-and-analysis"}
+ACTING = {"deploy-control", "external-comms", "secrets", "platform-automation"}
+DIAL = 75
+ACTS = re.compile(r"(open|merge|publish|send|post|push|deploy|announce)(s|es)?\b", re.I)
+
+
+class Matrix(dict):
+    """Action id -> (level, group)."""
+
+    def acts(self, key: str) -> bool:
+        """An AI step with this action's tool acts on the world."""
+        if key not in self or "read" in key.split("."):
+            return False
+        level, group = self[key]
+        return group in ACTING or level > DIAL
+
+    def asks(self, key: str) -> bool:
+        """A bookkeeping step doing this action needs an approval in the flow."""
+        if key not in self:
+            return False
+        level, group = self[key]
+        return group in ("deploy-control", "secrets") or level > DIAL
+
+    def decision(self, key: str) -> bool:
+        return key in self and self[key][1] in DECISIONS
+
+    def covers(self, asked: str | None, key: str) -> bool:
+        """An AI step's approval of `asked` also covers its tool for `key`: same group, and no higher level."""
+        return asked in self and key in self and self[asked][1] == self[key][1] and self[key][0] <= self[asked][0]
+
+    def tool(self, name: str) -> str | None:
+        """The action of a tool: `forge_pr_merge_non_default` is `forge.pr.merge.non_default`."""
+        if not hasattr(self, "_tools"):
+            self._tools = {k.replace(".", "_"): k for k in self}
+        return self._tools.get(name)
+
+
+def load_matrix(desktop: Path) -> Matrix:
+    if tomllib is None:
+        raise SystemExit("reading Desktop's action matrix needs Python 3.11 or later")
+    with open(desktop / MATRIX, "rb") as f:
+        return Matrix({a["id"]: (int(a["level"]), a["traits"]["group"]) for a in tomllib.load(f)["action"]})
+
+
+def catalog_spec(doc: dict) -> dict | None:
+    spec = (doc.get("customProperties") or {}).get("tamma:catalogSpec")
+    return json.loads(spec) if isinstance(spec, str) else spec
+
+
+def name(x) -> str:
+    """A stage id or key as it may appear in a log: an identifier, or nothing of it."""
+    return x if isinstance(x, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}", x) else "(not an identifier)"
+
+
+def does(stage: dict, matrix: Matrix) -> set[str]:
+    """The actions a stage does that act on the world."""
+    if stage.get("kind") == "bookkeeping":
+        return {stage["action_key"]} if stage.get("action_key") else set()
+    if stage.get("kind") in ("work", "review_vote"):
+        return {k for k in map(matrix.tool, stage.get("allowed_tools") or []) if k and matrix.acts(k)}
+    return set()
+
+
+def said(stage: dict) -> str | None:
+    """The acting verb an AI stage's title or brief starts with (one of ACTS, never other text)."""
+    for text in (stage.get("title"), stage.get("brief")):
+        m = ACTS.match((text or "").strip()) if isinstance(text, str) else None
+        if m:
+            return m[1].lower()
+    return None
+
+
+def brain_findings(doc: dict, matrix: Matrix) -> tuple[list[str], list[str]]:
+    """(failures, warnings)"""
+    try:
+        spec = catalog_spec(doc)
+    except ValueError:
+        return ["its catalog spec is not JSON"], []
+    if not spec:
+        return [], []  # not a catalog flow: its own code decides what follows an answer
+    stages = spec.get("stages") if isinstance(spec, dict) else None
+    if not isinstance(stages, list) or not all(isinstance(s, dict) for s in stages):
+        return ["its catalog spec has no list of stages"], []
+    out, warn = [], []
+    approved: set[str] = set()  # by a gate so far
+    for i, st in enumerate(stages):
+        sid, kind, later = name(st.get("stage_id")), st.get("kind"), stages[i + 1:]
+        asks = st.get("human_approval_action")
+        done = does(st, matrix)
+        for key in filter(None, (asks, st.get("action_key"))):
+            if key not in matrix:
+                warn.append(f"{sid}: {name(key)} is not an action in Desktop's action matrix")
+        if kind == "gate" and asks and not matrix.decision(asks):
+            if asks not in matrix:
+                out.append(f"{sid}: approves {name(asks)}, which is not in Desktop's action matrix, so no step can do it")
+            elif not any(asks in does(s, matrix) for s in later):
+                out.append(f"{sid}: approves {asks}, and no later step does it")
+        mine = approved | ({asks} if asks else set())
+        for key in sorted(k for k in done - mine if not (kind in ("work", "review_vote") and matrix.covers(asks, k))):
+            if any(s.get("human_approval_action") == key for s in later):
+                out.append(f"{sid}: does {key} before a later step asks to approve it")
+            elif kind in ("work", "review_vote"):
+                out.append(f"{sid}: an AI turn does {key} with no approval for it")
+            elif kind == "bookkeeping" and matrix.asks(key):
+                out.append(f"{sid}: does {key}, which Desktop's matrix keeps from running unasked, with no approval for it")
+        if kind in ("work", "review_vote") and not asks and not done and said(st):
+            out.append(f"{sid}: an AI turn's title or brief starts with \"{said(st)}\"; that is a bookkeeping step "
+                       "with its action key, or an approved step")
+        if kind == "gate" and asks:
+            approved.add(asks)
+    return out, warn
+
+
+def lite_findings(doc: dict) -> list[str]:
+    out = []
+    for w in doc.get("workflows") or []:
+        for st in w.get("stages") or []:
+            turn = any(c.get("type") == "provider_turn" for c in st.get("exact_calls") or [])
+            if st.get("kind") != "deliver" and turn and said(st):
+                out.append(f"{w.get('workflow_id')}/{st.get('stage_id')}: an AI turn's title or brief starts with "
+                           f"\"{said(st)}\"; that is a deliver stage")
+    return out
+
+
+def findings(tier: str, doc: dict, matrix: Matrix) -> tuple[list[str], list[str]]:
+    """(failures, warnings) of one flow file of a tier."""
+    if tier == "brain":
+        return brain_findings(doc, matrix)
+    if tier == "lite":
+        return lite_findings(doc), []
+    return [], []
+
+
+if __name__ == "__main__":  # approvals.py DESKTOP FILE...: the findings of each file
+    m = load_matrix(Path(sys.argv[1]))
+    for name in sys.argv[2:]:
+        fail, warn = findings(Path(name).parts[-3], json.loads(Path(name).read_bytes()), m)
+        for f in fail:
+            print(f"{name}: {f}")
+        for w in warn:
+            print(f"{name}: warning: {w}")
