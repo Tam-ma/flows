@@ -10,7 +10,7 @@ import brain_scenarios as b  # noqa: E402
 # A stand-in for tamma's runner: a flow that works in "build" until it passes or its limit is reached, then asks.
 RUNNER = r'''
 import json, pathlib, sys, time, uuid
-def option(name): return sys.argv[sys.argv.index(name) + 1]
+def option(name, default=None): return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
 now = int(time.time() * 1000)
 def say(**e): print(json.dumps(e))
 if sys.argv[1] == "manifest":
@@ -20,7 +20,10 @@ if sys.argv[1] == "manifest":
     say(flows=flows, roots=[root], children=[])
     sys.exit()
 flow = json.loads(pathlib.Path(option("--definition")).read_text())
-steps = json.loads(pathlib.Path(option("--stubs")).read_text())["steps"]
+if flow.get("child"):
+    say(type="run.finished", status="not_a_root", detail="only started by another flow")
+    sys.exit(2)
+steps = json.loads(pathlib.Path(option("--stubs")).read_text())["steps"] if "--stubs" in sys.argv else {}
 seen = {}
 def answer(stage):
     entry = steps.get(stage, steps.get("*", {"receipt": {}}))
@@ -29,7 +32,7 @@ def answer(stage):
     return entry[min(seen[stage], len(entry) - 1)]
 def hand_out(kind, stage, **more):
     say(type="bridge.directive", root=True, decision={"kind": kind, "body": {"stage_id": stage, "run_id": uuid.uuid4().hex, **more}})
-say(type="run.started", protocol_version=option("--protocol"))
+say(type="run.started", protocol_version=option("--protocol", "v3"))
 if flow.get("hangs"):
     sys.exit("no end")
 if flow.get("stuck"):
@@ -131,9 +134,18 @@ class Scenarios(unittest.TestCase):
         self.assertEqual(self.check(part="alpha@1.0.0"), "")
 
     def test_a_part_that_runs_nothing_says_why(self):
-        self.put(flow(), id="child")
+        self.put(flow(child=True), id="child")
         self.assertEqual(self.check(part="child@1.0.0"), "")
         self.assertIn("does not list it", self.check(part="child@2.0.0"))
+
+    def test_a_flow_the_manifest_does_not_list_runs_when_it_starts_alone(self):
+        self.put(flow(text="Catalog."), id="catalog")
+        self.put(flow(child=True), id="child")
+        self.check(record=True)
+        self.assertEqual(sorted(f.parent.name for f in self.expected.glob("*/1.0.0.json")), ["alpha", "catalog"])
+        self.assertIn("Catalog.", (self.expected / "catalog/1.0.0.json").read_text())
+        self.assertEqual(self.check(part="catalog@1.0.0"), "")
+        self.assertEqual(self.check(part="child@1.0.0"), "")
 
     def test_different_results_are_told_from_what_is_wrong(self):
         self.put(flow(text="Other."), version="1.1.0")
