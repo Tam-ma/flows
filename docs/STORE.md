@@ -1,13 +1,17 @@
 # The flow stores
 
-After a merge to `main`, CI sends every flow to its target's R2 bucket. Products read their own store at
-run time. Nothing else writes to a store.
+After a merge to `main`, CI sends every flow to its target's R2 bucket. A product that reads its store does so
+at run time. Nothing else writes to a store.
 
-| Target | Bucket | Holds | Read by |
+**Published is not always live.** Today only Lite's gateway reads its store. Brain's servers run a pinned image:
+a new Brain version reaches the store, not the running servers. No released Desktop app reads the store yet.
+`read_by_product` in [`flows.json`](../flows.json) says this per target.
+
+| Target | Bucket | Holds | Made for |
 |---|---|---|---|
 | `desktop` | `tamma-flows-desktop` | `shared/` and `local/` | the Desktop app, at a public read-only address with no listing |
 | `lite` | `tamma-flows-lite` | `lite/` | Tamma's Lite gateway, through a bucket binding |
-| `brain` | `tamma-flows-brain` | `brain/` | Brain cells, with a read-only credential |
+| `brain` | `tamma-flows-brain` | `brain/` | Brain cells, with a read-only credential. They don't read it today |
 
 ## Objects
 
@@ -20,6 +24,11 @@ run time. Nothing else writes to a store.
 can read a local folder the same way. [`examples/store`](../examples/store) is such a folder, with made-up
 flows and the throwaway key in [`examples/keys.json`](../examples/keys.json). Product repos may copy
 `examples/` for their tests.
+
+Desktop's production store is at `https://flows.tamma.dev/production/`. Anyone can read an object there by
+its exact name, so every shared and Local flow is readable by anyone: the index gives the names. The
+`staging/` folder is just as public, including a version that fails there and never reaches production. The
+bucket can't be listed or written through the address. The Lite and Brain stores have no public address.
 
 A version object is written once. It is never overwritten or deleted. The index is written last, after
 every object it names.
@@ -50,7 +59,8 @@ The signature covers the bytes `tamma-flow-index.v1\n` followed by the decoded p
 - `active` is the newest version. Going back to an older flow is a new version with the old content.
 - Every version ever published stays listed. There is no draining or retired state.
 - `requires` is copied from the file: `engine`, and for Lite also `gateway`. `{}` means the file
-  declares none.
+  declares none. `requires.flows`, the flows a Desktop or Brain flow starts, is not copied: read it
+  from the file. A Lite pack has none; the check refuses it.
 - In the `lite` store a flow is a whole pack, and its version the pack's.
 - Unknown fields are allowed and ignored. Any change that would break a reader gets a new `schema`; a
   reader refuses a `schema` it doesn't know. The same goes for the report and for `layout_version`.
@@ -69,7 +79,7 @@ The signature covers the bytes `tamma-flow-index.v1\n` followed by the decoded p
    good, and say so in the log. With none yet, flows are
    unavailable: the product still starts, and refuses only a run that needs a flow, with that reason.
 
-Lite and Brain verify the signature too. Their buckets are private, but the Cloudflare token other
+A reader of the Lite or Brain store must verify the signature too. Their buckets are private, but the Cloudflare token other
 Tamma repos use in CI can write to them; only this repository can sign.
 
 **Comparing versions.** Flow versions are `major.minor.patch` and compare as three numbers. A `requires`
@@ -111,15 +121,19 @@ Every run leaves the artifact `flow-deploy-report` with `flow-deploy-report.json
 ```
 
 - `status` is `deployed`, `unchanged`, `failed` or `skipped` (no flows yet, or the channel before it
-  failed); `reason` says why for the last two.
+  failed); `reason` says why for the last two. `deployed` means it is in the store, which is not always live (above).
 - `active`, `seq` and `commit` are read back from the store. They are `null` when that was not reached.
   A product whose engine is older than `active` needs runs the version chosen by the rule above.
 - A re-run has the same `run_id` and a higher `run_attempt`. A rollback is an ordinary new version.
 
 The lasting record is a GitHub deployment per target and channel, in the environment
-`<target>-<channel>`. Its `payload` is that target's entry, with `run_id` and `run_attempt`. For what is
-active now, take the newest one whose state is `success`; for the last attempt, the newest one:
+`<target>-<channel>`. Its `payload` is that target's entry, with `run_id` and `run_attempt`. For the
+version the store has as `active`, take the newest one whose state is `success`. It does not say what a product
+runs. For the last attempt, take the newest one:
 `GET /repos/Tam-ma/flows/deployments?environment=lite-production`.
+
+After a Lite deploy, CI also waits until `https://brain.tamma.dev/v1/lite/flows` answers with the new
+`seq`. If it never does, the run fails, although the store itself is already updated.
 
 ## Known limits
 

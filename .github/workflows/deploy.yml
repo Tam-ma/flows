@@ -34,6 +34,15 @@ jobs:
           path: flow-deploy-report.json
           overwrite: true
       - if: always() && hashFiles('flow-deploy-report.json') != ''
+        name: Record the deploys
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/record_deploys.py flow-deploy-report.json
+      # These come last, so a problem with them never hides what was deployed.
+      - env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: python3 tools/public_address.py
+      - if: always() && hashFiles('flow-deploy-report.json') != ''
+        name: Wait for the live Lite gateway
+        run: python3 tools/lite_live.py flow-deploy-report.json

@@ -10,7 +10,8 @@ catalogs, validators and runners stay in the product repos.
 | `brain/` | Full | Tam-ma/tamma | `brain` |
 | `lite/` | Lite packs. A pack stays one file. | Tam-ma/tamma-brain | `lite` |
 
-A file is `<folder>/<id>/<major.minor.patch>.json`. [`flows.json`](flows.json) describes this layout for
+A file is `<folder>/<id>/<major.minor.patch>.json`. An id in `shared/` or `local/` has a dot, like
+`project.repos.discover`; Desktop loads no other. [`flows.json`](flows.json) describes this layout for
 tools. The product repos are public: never copy a definition into their fixtures, pull requests or logs.
 
 ## Changing a flow
@@ -19,7 +20,7 @@ tools. The product repos are public: never copy a definition into their fixtures
    published: it never changes and is never removed.** Patch for a fix, minor for a compatible addition,
    major for a contract change; the product's checks work out the smallest bump. A rollback is a new
    version with the old content.
-2. Run the check. It needs Python 3.10+, git, Node, and .NET 8 (Brain) or Rust (Lite). No Docker.
+2. Run the check. It needs Python 3.10+, git, Node, and .NET 8 (Brain) or Rust 1.89+ (Lite). No Docker.
    ```
    git fetch origin
    python3 tools/check.py --tooling brain=<clone of Tam-ma/tamma> --tooling lite=<clone of Tam-ma/tamma-brain>
@@ -27,10 +28,21 @@ tools. The product repos are public: never copy a definition into their fixtures
    Fetch the product clones first; they are not modified. Only tiers with a change need one. `--json`
    prints a report; the exit code is 0 only when every check that applies ran and passed. In the report
    each version is `published` (on `origin/main`) or `new`.
-3. Open a pull request. Branch `flow/<folder>-<id>-<version>`, title
+3. For a Brain flow, commit what the new version does with it, and read the difference. See
+   [Expected results](#expected-results-of-the-brain-flows).
+4. Open a pull request. Branch `flow/<folder>-<id>-<version>`, title
    `<folder>/<id>@<version>: <what changes>`. The first paragraph of the body is the changelog note; a
-   Lite playbook also carries its own `changelog`. One review by someone (or a model) other than the author.
-4. Merge. CI deploys it; there is no other step.
+   Lite playbook also carries its own `changelog`. A `flow/*` branch changes only flow versions and their
+   expected results in `expected/brain/`; CI refuses anything else there, and `check.py --branch <name>` does
+   locally. The flow editor has a model review the change before it opens the pull request, puts the result in the
+   body, and merges for the person once every check is green. Without the editor: one review by someone (or a
+   model) other than the author.
+5. Merge. CI deploys it to the target's store; there is no other step here.
+
+**Published is not always live.** A version is live only where a running product reads its store. In `flows.json`
+each target has `read_by_product`, and a `note` when that is false. Today only Lite's gateway reads its store.
+Brain's servers run a pinned image, so a new Brain version reaches the store but not the running servers. No
+released Desktop app reads the store yet. Change the field when a product starts or stops reading.
 
 The checks run at the product's released commit (`released` in `flows.json`) and at its `main`. A version
 that needs a newer engine than the released one is left out of the released run, which then proves the
@@ -40,15 +52,42 @@ versions; a new flow that needs a newer engine is simply unavailable in older pr
 
 Brain flows are also dry-run: each new version, or the newest of every flow when only the tooling changed.
 A dry run has to end at `complete`, not at an escalation.
+Each flow is run a second time fanned out. The sub-flows those runs start have to be exactly the ones the flow
+lists in `requires.flows`, and each listed range has to match a version here.
 A new version is replayed against the one before it, and the log says how many steps differ.
 
+Lite packs are also signed into a throwaway store, which tamma-brain then reads with the gateway's own code.
+
 A tier takes flows once its product checks are wired in `flows.json` and `tools/check.py`.
+
+### Expected results of the Brain flows
+
+`expected/brain/<id>/<version>.json` holds what a version does when tamma's engine runs it with a
+stubbed client: on protocols v1, v2 and full v3; with every step passing, failing, blocked or denied; with one
+step at a time failing or rejecting; with sub-flows; and with each other answer to, and the expiry of, every
+question it asks on v3. It lists each directive once, with its texts, limits and options, and each receipt, and
+then each run up to the way it ended. Normal runs also have their run events and active-run view. `expected/brain/<id>/cases.json` adds
+runs that need particular answers, as the runner's stub steps. `expected/brain/pools.json` has the pools each
+version lists.
+
+The run at tamma's `main` compares all of it, for every published version. A difference fails the check, whether
+a flow or tamma caused it. A new version of a flow that others start also changes what those do. If the change
+is wanted, commit the new results; the difference in the pull request is what to review. The failed CI run has
+them as its artifact `brain-results`, as files to copy over `expected/brain/`. `--record` makes the same files locally, but slowly: outside CI only two
+runs go at a time. The same check makes sure that every flow tamma starts is here.
+
+CI runs each Brain version in a job of its own, and a version only other flows start in the jobs of those. When a product check ran, the artifact `check-report` holds
+`check-report.json` (`tamma.flow-check-report.v1`): `ok`, each job, and `only_results_differ`, which is true when
+the only thing wrong is that expected results are missing or different. `results` lists the files in
+`brain-results`. Without that artifact, something else
+failed. `check.py --json` has the same field.
 
 ## Calling other flows
 
 A flow names the flows it starts in `requires.flows`, by id and version range. An id means a flow of the
 same tier, or else a shared one; a shared id is used in no other folder. Brain flows do not call shared
-flows by id yet. Lite's `spawn` names playbooks in the same pack.
+flows by id yet. Lite's `spawn` names playbooks in the same pack, and a
+playbook that a person can start is in one pack only.
 
 ## Deploying
 
