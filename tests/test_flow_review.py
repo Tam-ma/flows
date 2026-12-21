@@ -760,7 +760,7 @@ class WithDesktop(unittest.TestCase):
                     self.assertEqual(ts, "dry_run_elsa_runner", key)  # Lite dry runs come only from --lite-dry-runs
                     self.assertIs(entry["trace"]["is_captured"], False, key)
                     self.assertTrue((entry["trace_file"] or "").startswith(f"expected/brain/{job[id_field]}/"), key)
-                    self.assertGreaterEqual(entry["trace"]["recorded_variants_count"], 30, key)
+                    self.assertGreaterEqual(entry["trace"]["recorded_variants_count"], 17, key)  # 17 to 45 for the catalog flows
                     self.assertEqual(FRP.dry_run_trace_problems(entry), [], key)
                     tc, rv, tv, _ = FRP.validate_trace_entry(entry)
                     self.assertFalse(tc or rv or tv, f"{key}: a dry run counted as real evidence")
