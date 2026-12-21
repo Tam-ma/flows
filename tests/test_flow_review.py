@@ -8,9 +8,9 @@ The trace bundle is built from the catalog and this repository's HEAD, never rea
 The flows are private: a failing assertion names ids, never prints a definition or a page.
 
 Verifies:
-  1. Zero synthetic receipts/traces: every tier entry is either a real captured runner trace
-     (`captured_elsa_runner` from expected/brain/) or explicitly `trace_source: "pending_real_run"` with
-     `trace: None`.
+  1. Zero synthetic receipts/traces: every tier entry carries a real run (none exist yet), a dry run labelled as
+     one (`dry_run_elsa_runner` from the expected/brain/ recordings, `dry_run_lite_runner` from
+     --lite-dry-runs), or `trace_source: "pending_real_run"` with `trace: None`. A dry run is never a real run.
   2. The Local 17-flow Rust parser matches the catalog 1-to-1.
   3. Strictly 120 Lawh HTML sections and strictly 120 decisions (1 per job), self-contained dark/light HTML,
      zero external CDNs, zero secrets or personal machine paths.
@@ -349,6 +349,231 @@ class WithoutDesktop(unittest.TestCase):
         self.assertIn("Python 3.11+", str(caught.exception.code))
 
 
+def _dry_run_lines(workflow_id: str = "wf-x", mode: str = "dry-run", outcome: str = "succeeded") -> list[dict]:
+    """A small made-up `tamma-brain-flows run dry-run` output: two stages, the second visited twice."""
+    common = {"schema": "tamma.flow-runner.v1", "engine": 4, "flow_id": workflow_id, "flow_version": "1.0.0", "run_id": "run-1"}
+
+    def started(sid: str, visit: int, role: str, turn: bool) -> dict:
+        calls = [{"type": "provider_turn", "role": role, "allowed_tools": ["read_file"]}] if turn else []
+        return {**common, "type": "stage.started", "stage_id": sid, "kind": "work", "title": f"T {sid}", "visit": visit,
+                "inputs": {"role": role, "exact_calls": calls}}
+
+    def finished(sid: str, visit: int = 1, decision: str = "execute") -> dict:
+        return {**common, "type": "stage.finished", "stage_id": sid, "visit": visit, "outcome": "pass",
+                "decision": decision, "source": "stub", "receipt": {"status": "succeeded", "documents": []}}
+
+    return [
+        {**common, "type": "run.started", "mode": mode, "title": "X"},
+        {**common, "type": "engine.event", "event": {"kind": "run.started"}},
+        started("draft", 1, "implementer", True),
+        finished("draft"),
+        started("review", 1, "reviewer", True),
+        finished("review"),
+        started("review", 2, "reviewer", True),
+        finished("review", 2, "complete"),
+        {**common, "type": "run.finished", "outcome": outcome, "steps": 3, "unused_receipts": []},
+    ]
+
+
+def _write_jsonl(path: Path, lines: list[dict]) -> Path:
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+    return path
+
+
+def _lite_wf(workflow_id: str = "wf-x") -> dict:
+    return {
+        "workflow_id": workflow_id,
+        "title": "X",
+        "stages": [
+            {"stage_id": "draft", "role": "implementer", "exact_calls": [{"type": "provider_turn", "allowed_tools": ["read_file"]}]},
+            {"stage_id": "review", "role": "reviewer", "exact_calls": [{"type": "provider_turn"}]},
+        ],
+    }
+
+
+def _catalog_brain_doc() -> dict:
+    """A made-up catalog Brain flow: two AI stages and a human gate."""
+    activities = [{"type": f"Tamma.BrainCell.{t}"} for t in ("InitCatalogFlow", "PrepareCatalogStep", "FinishCatalogFlow")]
+    return {
+        "name": "Flow Y",
+        "description": "Y",
+        "root": {"activities": activities},
+        "customProperties": {
+            "tamma:catalogSpec": {
+                "max_steps": 9,
+                "stages": [
+                    {"stage_id": "draft_y", "title": "Draft Y", "role": "architect", "kind": "work", "allowed_tools": ["fs_read"]},
+                    {"stage_id": "accept_y", "title": "Accept Y", "role": "orchestrator", "kind": "gate",
+                     "human_approval_action": "doc.accept.design", "human_approval_question": "Accept?"},
+                    {"stage_id": "store_y", "title": "Store Y", "role": "orchestrator", "kind": "bookkeeping"},
+                ],
+            }
+        },
+    }
+
+
+def _recording() -> dict:
+    """A made-up expected/brain/ recording of the flow above, in the shape Tamma.FlowRunner writes."""
+    active = {"bridge.active": {"runs": []}}
+    return {
+        "directives": {
+            "draft_y #1": {"kind": "execute", "body": {"stage_id": "draft_y", "role": "architect",
+                                                       "exact_calls": [{"type": "provider_turn", "allowed_tools": ["read_file"]}]}},
+            "accept_y #1": {"kind": "await_human", "body": {"stage_id": "accept_y", "question": "Accept?"}},
+            "store_y #1": {"kind": "execute", "body": {"stage_id": "store_y", "exact_calls": []}},
+            "complete #1": {"kind": "complete"},
+        },
+        "receipts": {
+            "draft_y succeeded #1": {"status": "succeeded", "executed_role": "architect"},
+            "store_y succeeded #1": {"status": "succeeded", "action_outcome": "done"},
+        },
+        "runs": {
+            "v1, pass": ["started as v1", "finished: complete"],
+            "v3, pass": [
+                "started as v3",
+                "draft_y #1", active, "  -> draft_y succeeded #1",
+                "accept_y #1", active, "  -> approve",
+                "store_y #1", active, "  -> store_y succeeded #1",
+                "complete #1", active, {"bridge.events": {}}, "finished: complete",
+            ],
+        },
+    }
+
+
+class DryRuns(unittest.TestCase):
+    """Dry runs (a stubbed client, nothing executed) are shown, labelled, and never count as real runs."""
+
+    JOB = {"job_id": "y", "title": "Y", "area": "code_and_test", "implemented_tiers": ["lite", "full"],
+           "lite_id": "wf-x", "full_id": "flow-y", "pool": "Both", "reach": ["O"]}
+
+    def _bundle(self) -> dict:
+        with tempfile.TemporaryDirectory() as tmp:
+            _write_jsonl(Path(tmp) / "wf-x.jsonl", _dry_run_lines())
+            lite = FRP.build_lite_entry(self.JOB, _lite_wf(), "abc1234", {}, lite_dry_runs=Path(tmp))
+        full = FRP.build_full_entry_from_catalog_spec(
+            self.JOB, _catalog_brain_doc(), ["desktop"], "abc1234", {}, expected_doc=_recording(), version="1.1.0"
+        )
+        return {"flows_commit": "abc1234", "entries": {"lite:wf-x": lite, "full:flow-y": full}}
+
+    def test_a_dry_run_jsonl_becomes_a_lite_dry_run_trace(self) -> None:
+        trace = FRP.lite_dry_run_trace(_dry_run_lines(), "wf-x")
+        self.assertEqual(trace["run_id"], "run-1")
+        self.assertIs(trace["is_captured"], False)
+        self.assertIs(trace["dry_run"], True)
+        self.assertEqual([d["stage_id"] for d in trace["directives"]], ["draft", "review", "review"])
+        self.assertEqual([r["stage_id"] for r in trace["receipts"]], ["draft", "review", "review"])
+        self.assertEqual([d["role"] for d in trace["directives"]], ["developer", "reviewer", "reviewer"])
+        self.assertTrue(all(r["executed_role"] is None for r in trace["receipts"]))
+        self.assertEqual(trace["executed_roles"], [])
+        self.assertEqual(trace["terminal_end"], "completed")
+        events = trace["events"]
+        self.assertEqual(events[0]["eventType"], "RUN.STARTED")
+        self.assertEqual([e["terminal"] for e in events].count(True), 1)
+        self.assertEqual((events[-1]["eventType"], events[-1]["status"]), ("RUN.COMPLETED", "completed"))
+        self.assertEqual(FRP.lite_dry_run_trace(_dry_run_lines(outcome="failed"), "wf-x")["terminal_end"], "failed")
+        self.assertEqual(FRP.lite_dry_run_trace(_dry_run_lines(outcome="paused"), "wf-x")["terminal_end"], "halted")
+
+        entry = self._bundle()["entries"]["lite:wf-x"]
+        self.assertEqual(entry["trace_source"], "dry_run_lite_runner")
+        self.assertEqual(entry["trace_file"], "wf-x.jsonl")
+        self.assertEqual(FRP.dry_run_trace_problems(entry), [])
+
+    def test_a_run_that_is_not_a_dry_run_or_not_this_flow_is_refused(self) -> None:
+        with self.assertRaisesRegex(ValueError, "dry-run"):
+            FRP.lite_dry_run_trace(_dry_run_lines(mode="live"), "wf-x")
+        with self.assertRaisesRegex(ValueError, "dry-run"):
+            FRP.lite_dry_run_trace(_dry_run_lines()[1:], "wf-x")
+        with self.assertRaisesRegex(ValueError, "flow_id"):
+            FRP.lite_dry_run_trace(_dry_run_lines("wf-other"), "wf-x")
+        with tempfile.TemporaryDirectory() as tmp:
+            _write_jsonl(Path(tmp) / "wf-x.jsonl", _dry_run_lines(mode="live"))
+            with self.assertRaises(ValueError):
+                FRP.build_lite_entry(self.JOB, _lite_wf(), "abc1234", {}, lite_dry_runs=Path(tmp))
+            # No file for a playbook: its real run, and its dry run, are pending.
+            entry = FRP.build_lite_entry(self.JOB, _lite_wf("wf-z"), "abc1234", {}, lite_dry_runs=Path(tmp))
+            self.assertEqual((entry["trace_source"], entry["trace"]), (FRP.PENDING_TRACE_SOURCE, None))
+
+    def test_dry_runs_never_count_as_real_runs(self) -> None:
+        bundle = self._bundle()
+        self.assertEqual(FRP.DRY_RUN_TRACE_SOURCES, frozenset({"dry_run_elsa_runner", "dry_run_lite_runner"}))
+        self.assertFalse(FRP.DRY_RUN_TRACE_SOURCES & FRP.CAPTURED_TRACE_SOURCES)
+        for entry in bundle["entries"].values():
+            tc, rv, tv, errs = FRP.validate_trace_entry(entry)
+            self.assertEqual((tc, rv, tv), (False, False, False))
+            self.assertTrue(any("dry run only; real run pending" in e for e in errs), errs)
+        # Even a dry-run trace that says it was captured is not.
+        forged = copy.deepcopy(bundle)
+        for entry in forged["entries"].values():
+            entry["trace"]["is_captured"] = True
+        approvals = [[_verified_lawh_approval("y")]]
+        for b in (bundle, forged):
+            state = FRP.sync_review_status({"jobs": [self.JOB]}, b, approvals)
+            row = state["jobs"]["y"]
+            self.assertFalse(row["traces_captured"] or row["executed_roles_valid"] or row["terminal_ends_valid"])
+            self.assertEqual(row["status"], "blocked_invalid_evidence")
+            self.assertFalse(state["epic_exit_ready"])
+            self.assertFalse(FRP.init_review_status({"jobs": [self.JOB]}, b)["jobs"]["y"]["traces_captured"])
+
+    def test_pages_say_dry_run_never_real_run(self) -> None:
+        bundle = self._bundle()
+        page = FRP.render_html([self.JOB], bundle, {}, title="T", subtitle="S")
+        boxes = re.findall(r'<details class="trace-box trace-dry">.*?</details>', page, re.S)
+        self.assertEqual(len(boxes), 2)
+        for box in boxes:
+            self.assertTrue(box.startswith('<details class="trace-box trace-dry"><summary>Dry run (stubbed client, not a real run) · '))
+            self.assertFalse(re.search(r"(?i)captured|real run trace|real captured", box), "a dry run is called a real run")
+        self.assertFalse("trace-captured" in page, "a dry run is shown as captured")
+        self.assertFalse(re.search(r"(?i)real captured", page), "the page claims real captured traces")
+        self.assertTrue("<strong>2</strong> dry runs" in page, "the stats line does not count the dry runs")
+        self.assertTrue("<strong>0</strong> real runs" in page, "the stats line does not say no real runs exist")
+        [dec] = FRP.build_decisions_for_jobs([self.JOB], bundle)
+        self.assertEqual(dec["key"], "job-y")
+        self.assertFalse(re.search(r"(?i)captured", json.dumps(dec)), "the decision claims captured traces")
+        self.assertTrue("Dry runs: 2/2" in dec["context"])
+
+    def test_the_newest_full_version_is_used(self) -> None:
+        paths = [
+            "brain/a/1.0.0.json", "brain/a/1.1.0.json", "brain/a/1.0.1.json",
+            "brain/b/1.0.0.json", "brain/b/1.0.1.json", "brain/c/1.0.0.json", "brain/d/1.9.0.json", "brain/d/1.10.0.json",
+            "expected/brain/a/1.1.0.json", "expected/brain/a/1.0.0.json", "expected/brain/b/1.0.0.json",
+            "expected/brain/a/cases.json", "expected/brain/pools.json", "brain/a/README.md",
+        ]
+        got = FRP.pick_full_versions(paths)
+        self.assertEqual(got["a"], {"version": "1.1.0", "recording": True})
+        self.assertEqual(got["b"], {"version": "1.0.1", "recording": False})
+        self.assertEqual(got["c"], {"version": "1.0.0", "recording": False})
+        self.assertEqual(got["d"]["version"], "1.10.0")
+
+    def test_a_catalog_flow_keeps_its_spec_stages_and_gets_the_recordings_trace(self) -> None:
+        entry = self._bundle()["entries"]["full:flow-y"]
+        self.assertEqual([s["stage_id"] for s in entry["stages"]], ["draft_y", "accept_y", "store_y"])
+        self.assertEqual([s["title"] for s in entry["stages"]], ["Draft Y", "Accept Y", "Store Y"])
+        self.assertEqual(entry["human_gates"], [{"stage_id": "accept_y", "action": "doc.accept.design", "question": "Accept?"}])
+        self.assertEqual(entry["limits"]["max_steps"], 9)
+        self.assertEqual(entry["trace_source"], "dry_run_elsa_runner")
+        self.assertEqual(entry["trace_file"], "expected/brain/flow-y/1.1.0.json")
+        self.assertTrue(entry["source"].endswith(":brain/flow-y/1.1.0.json"), entry["source"])
+        trace = entry["trace"]
+        self.assertIs(trace["is_captured"], False)
+        self.assertEqual(trace["run_scenario"], "v3, pass")
+        self.assertEqual([d["stage_id"] for d in trace["directives"]], ["draft_y", "accept_y", "store_y"])
+        self.assertEqual([r["stage_id"] for r in trace["receipts"]], ["draft_y", "accept_y", "store_y"])
+        self.assertEqual(trace["receipts"][1]["outcome"], "approve")
+        self.assertIsNone(trace["receipts"][1]["executed_role"])
+        self.assertEqual(trace["terminal_end"], "completed")
+        self.assertEqual(FRP.dry_run_trace_problems(entry), [])
+        # A recording whose stages are not the spec's does not bind.
+        unbound = _recording()
+        unbound["directives"]["draft_y #1"]["body"]["stage_id"] = "elsewhere"
+        other = FRP.build_full_entry_from_catalog_spec(
+            self.JOB, _catalog_brain_doc(), ["desktop"], "abc1234", {}, expected_doc=unbound, version="1.1.0"
+        )
+        self.assertTrue(any("elsewhere" in p for p in FRP.dry_run_trace_problems(other)))
+        # Without a recording the spec flow's runs are pending.
+        bare = FRP.build_full_entry_from_catalog_spec(self.JOB, _catalog_brain_doc(), ["desktop"], "abc1234", {})
+        self.assertEqual((bare["trace_source"], bare["trace"]), (FRP.PENDING_TRACE_SOURCE, None))
+
+
 class WithDesktop(unittest.TestCase):
     def setUp(self) -> None:
         shared = _shared()
@@ -367,9 +592,11 @@ class WithDesktop(unittest.TestCase):
         self.assertEqual(counts["total_tier_entries"], 177)
         self.assertEqual(len(self.bundle["entries"]), 177)
         self.assertEqual(counts["captured_traces"] + counts["pending_real_runs"], 177)
+        self.assertLessEqual(counts["dry_run_traces"], counts["pending_real_runs"])
         self.assertEqual(self.bundle["flows_ref"], "HEAD")
 
         captured_seen = 0
+        dry_seen = 0
         pending_seen = 0
         for job in self.catalog["jobs"]:
             for tier, id_field in (("local", "local_id"), ("lite", "lite_id"), ("full", "full_id")):
@@ -391,12 +618,19 @@ class WithDesktop(unittest.TestCase):
                             self.assertTrue(ak["key"] in self.matrix, f"{key}: {ak['key']} is not in the action matrix")
 
                 ts = entry["trace_source"]
-                if ts in FRP.CAPTURED_TRACE_SOURCES:
+                if ts in FRP.DRY_RUN_TRACE_SOURCES:
+                    dry_seen += 1
+                    self.assertEqual(ts, "dry_run_elsa_runner", key)  # Lite dry runs come only from --lite-dry-runs
+                    self.assertIs(entry["trace"]["is_captured"], False, key)
+                    self.assertTrue((entry["trace_file"] or "").startswith(f"expected/brain/{job[id_field]}/"), key)
+                    self.assertGreaterEqual(entry["trace"]["recorded_variants_count"], 30, key)
+                    self.assertEqual(FRP.dry_run_trace_problems(entry), [], key)
+                    tc, rv, tv, _ = FRP.validate_trace_entry(entry)
+                    self.assertFalse(tc or rv or tv, f"{key}: a dry run counted as real evidence")
+                elif ts in FRP.CAPTURED_TRACE_SOURCES:
                     captured_seen += 1
                     self.assertIsInstance(entry["trace"], dict)
                     self.assertTrue(entry["trace"]["is_captured"])
-                    if ts == "captured_elsa_runner" and "expected/brain/" in entry.get("source", ""):
-                        self.assertGreaterEqual(entry["trace"]["captured_variants_count"], 30, key)
                     tc, _, term_ok, errs = FRP.validate_trace_entry(
                         entry,
                         expected_job_id=job["job_id"],
@@ -415,9 +649,11 @@ class WithDesktop(unittest.TestCase):
                     self.assertFalse(tv)
 
         self.assertEqual(captured_seen, counts["captured_traces"])
-        self.assertEqual(pending_seen, counts["pending_real_runs"])
-        # At least the 7 real Tamma.FlowRunner captures from expected/brain/ must be present
-        self.assertGreaterEqual(captured_seen, 7)
+        self.assertEqual(dry_seen, counts["dry_run_traces"])
+        self.assertEqual(pending_seen + dry_seen, counts["pending_real_runs"])
+        # No real run exists yet; every expected/brain/ recording of a flow's newest version is a dry run.
+        self.assertEqual(captured_seen, 0)
+        self.assertGreaterEqual(dry_seen, 7)
 
         # Even if all 120 Lawh decisions are approved, pending_real_run MUST block epic_exit_ready
         all_120 = [_verified_lawh_approval(j["job_id"]) for j in self.catalog["jobs"]]
