@@ -20,7 +20,7 @@ tools. The product repos are public: never copy a definition into their fixtures
    published: it never changes and is never removed.** Patch for a fix, minor for a compatible addition,
    major for a contract change; the product's checks work out the smallest bump. A rollback is a new
    version with the old content.
-2. Run the check. It needs Python 3.10+, git, Node, and .NET 8 (Brain) or Rust (Lite). No Docker.
+2. Run the check. It needs Python 3.10+, git, Node, and .NET 8 (Brain) or Rust 1.89+ (Lite). No Docker.
    ```
    git fetch origin
    python3 tools/check.py --tooling brain=<clone of Tam-ma/tamma> --tooling lite=<clone of Tam-ma/tamma-brain>
