@@ -306,6 +306,47 @@ class CheckRepo(unittest.TestCase):
         # A change to the checks themselves runs every product's checks.
         self.assertEqual(cr.changed_tiers(base, {**base, "tools/x.py": b""}), ["brain", "lite"])
 
+    def test_one_desktop_check_covers_shared_and_local(self):
+        desktop = ("shared", "local", "brain")
+        self.assertEqual(cr.changed_tiers({}, {"local/a.b/1.0.0.json": b""}, desktop), ["local"])
+        self.assertEqual(cr.changed_tiers({}, {"local/a.b/1.0.0.json": b"", "shared/c.d/1.0.0.json": b""}, desktop), ["shared"])
+        self.assertEqual(cr.changed_tiers({}, {"tools/x.py": b""}, desktop), ["shared", "brain"])
+        # The samples are checked with the app's rules too.
+        self.assertEqual(cr.changed_tiers({}, {"examples/flows/local/a.b/1.0.0.json": b""}, desktop), ["shared", "brain"])
+
+    def test_a_released_desktop_is_not_offered_versions_it_cannot_run(self):
+        def doc(i, v, n):
+            return json.dumps({"id": i, "version": v, "requires": {"engine": f">={n}"}}).encode()
+        tree = {"shared/a.b/1.0.0.json": doc("a.b", "1.0.0", 1), "local/c.d/1.0.0.json": doc("c.d", "1.0.0", 2), "brain/alpha/1.0.0.json": brain()}
+        self.assertEqual(sorted(cr.runnable(tree, "shared", {"engine": "1"})), ["brain/alpha/1.0.0.json", "shared/a.b/1.0.0.json"])
+
+    def test_tamma_flow_check(self):
+        sha = lambda d: cr.sha256(d)  # noqa: E731
+        one = json.dumps({"id": "a.b", "version": "1.0.0", "requires": {"engine": ">=1"}}).encode()
+        new = json.dumps({"id": "a.b", "version": "1.1.0", "requires": {"engine": ">=9"}}).encode()
+        files = cr.desktop_files({"shared/a.b/1.0.0.json": one, "local/a.b/1.1.0.json": new, "brain/x/1.0.0.json": brain()})
+        self.assertEqual(sorted(files), [("a.b", "1.0.0"), ("a.b", "1.1.0")])
+        ok = {"id": "a.b", "version": "1.0.0", "sha256": sha(one)}
+        too_new = {"code": "engine_too_new", "flow": "a.b", "version": "1.1.0", "needs": ">=9"}
+
+        def run(code, report, files=files, offer=None):
+            out = unittest.mock.Mock(returncode=code, stdout=report if isinstance(report, bytes) else json.dumps(report).encode())
+            with unittest.mock.patch.object(cr.subprocess, "run", return_value=out):
+                cr.desktop_check(Path("."), [], files, offer)
+
+        both = {("a.b", "1.0.0"): files["a.b", "1.0.0"]}
+        run(0, {"checked": [ok], "findings": []}, both)
+        run(1, {"checked": [ok], "findings": [too_new]}, files, {"engine": "1"})
+        for code, report, fs in (
+            (1, {"checked": [ok], "findings": [too_new]}, files),  # without an offer, too new is a finding
+            (1, {"checked": [], "findings": [{"code": "schema", "flow": "a.b", "version": "1.0.0", "at": "/stages"}]}, both),
+            (0, {"checked": [], "findings": []}, both),  # not checked at all
+            (0, {"checked": [{**ok, "sha256": "0" * 64}], "findings": []}, both),  # checked something else
+            (1, {"checked": [ok], "findings": []}, both),  # an exit code that does not agree
+            (2, b"", both), (0, b"not json", both)):
+            with self.subTest(report=report), self.assertRaises(subprocess.CalledProcessError):
+                run(code, report, fs)
+
 
 if __name__ == "__main__":
     unittest.main()
