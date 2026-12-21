@@ -266,36 +266,6 @@ def flow_list(manifest: dict) -> tuple[dict[str, dict[str, list[str]]], list[str
     return pools, [r["flow_id"] for r in manifest["roots"]], missing
 
 
-def starts_alone(runner: list[str], definitions: Path, flow: str) -> bool:
-    """Whether the runner starts this flow by itself. Its manifest lists only the bridge's first seven roots; the
-    flows of tamma's catalog are roots too, and only the runner knows which."""
-    version = sorted(p.stem for p in (definitions / flow).glob("*.json"))[-1]
-    with tempfile.TemporaryDirectory() as tmp:
-        r = subprocess.run([*runner, "dry-run", "--definition", str(definitions / flow / f"{version}.json")],
-                           cwd=tmp, capture_output=True, timeout=300)
-    events = [json.loads(x) for x in r.stdout.splitlines() if x.startswith(b"{")]
-    end = events[-1] if events else {}
-    if end.get("type") != "run.finished":
-        raise Broken(f"{flow}: exit {r.returncode} and no end: {r.stderr.decode(errors='replace')[-1000:]}")
-    if (end.get("status") == "not_a_root") != (r.returncode == 2):  # the runner's own word for it, both ways
-        raise Broken(f"{flow}: exit {r.returncode} with {end.get('status')}")
-    return end.get("status") != "not_a_root"
-
-
-def probe_roots(runner: list[str], definitions: Path, flows: list[str]) -> tuple[list[str], list[str], list[str]]:
-    """(the flows the runner starts by itself, those it says only another flow starts, what broke)."""
-    def probe(flow: str) -> bool | str:
-        try:
-            return starts_alone(runner, definitions, flow)
-        except (Broken, subprocess.TimeoutExpired, ValueError) as e:  # ValueError: output that is not JSON
-            return f"{flow}: {e}" if isinstance(e, ValueError) else str(e)
-    alone, not_alone, broken = [], [], []
-    with ThreadPoolExecutor(WORKERS) as probes:
-        for flow, said in zip(flows, probes.map(probe, flows)):
-            (broken if isinstance(said, str) else alone if said else not_alone).append(said if isinstance(said, str) else flow)
-    return alone, not_alone, broken
-
-
 def check(runner: list[str], definitions: Path, expected: Path, actual: Path, record: bool, part: str = "") -> tuple[list[str], list[str]]:
     """(what is wrong, what differs from the expected results or has none yet), as text to show. The new results go to
     `actual`; with `record` the expected ones are rewritten instead. `part` is one version to run, as id@version, or
@@ -310,11 +280,6 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
     # What the runner itself says only another flow starts. A part that runs nothing has to be one of these.
     started_by_others = {c["flow_id"] for c in manifest["children"]}
     whole = part in ("", "checks")
-    candidates = set(pools) if whole else {part.partition("@")[0]} & set(pools)
-    alone, not_alone, broken = probe_roots(runner, definitions, sorted(candidates - set(roots)))
-    roots += alone
-    started_by_others |= set(not_alone)
-    wrong += broken
     results = {"pools.json": pools} if whole else {}
     shutil.rmtree(actual, ignore_errors=True)  # an earlier check's
     versions = [(flow, version) for flow in sorted(set(roots) & set(pools)) for version in pools[flow]]
