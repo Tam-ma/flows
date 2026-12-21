@@ -18,12 +18,16 @@ if sys.argv[1] == "manifest":
     files = sorted(pathlib.Path(option("--flows")).glob("*/*.json"))
     flows = [{"flow_id": f.parent.name, "version": f.stem, "pools": json.loads(f.read_text())["pools"]} for f in files]
     root = {"workflow_id": "w", "flow_id": "alpha"}
-    say(flows=flows, roots=[root], children=[])
+    children = [{"workflow_id": f.parent.name, "flow_id": f.parent.name} for f in files if json.loads(f.read_text()).get("listed_child")]
+    say(flows=flows, roots=[root], children=children)
     sys.exit()
 flow = json.loads(pathlib.Path(option("--definition")).read_text())
+if flow.get("garbage"):
+    print("{not json")
+    sys.exit(1)
 if flow.get("child"):
     say(type="run.finished", status="not_a_root", detail="only started by another flow")
-    sys.exit(2)
+    sys.exit(flow.get("child_exit", 2))
 steps = json.loads(pathlib.Path(option("--stubs")).read_text())["steps"] if "--stubs" in sys.argv else {}
 seen = {}
 def answer(stage):
@@ -147,6 +151,28 @@ class Scenarios(unittest.TestCase):
         self.assertIn("Catalog.", (self.expected / "catalog/1.0.0.json").read_text())
         self.assertEqual(self.check(part="catalog@1.0.0"), "")
         self.assertEqual(self.check(part="child@1.0.0"), "")
+
+    def test_a_probe_has_to_be_the_runner_s_clear_word(self):
+        self.put(flow(child=True, child_exit=1), id="crash")
+        self.assertIn("exit 1 with not_a_root", self.check(part="crash@1.0.0"))
+        self.put(flow(garbage=True), id="garbage")
+        wrong = self.check(part="checks")
+        self.assertIn("garbage", wrong)  # reported with the rest, not a crash of the whole check
+        self.assertIn("crash", wrong)
+
+    def test_a_probe_that_times_out_is_wrong(self):
+        self.put(flow(), id="slow")
+        with unittest.mock.patch.object(b, "starts_alone", side_effect=b.subprocess.TimeoutExpired("dry-run", 300)):
+            self.assertIn("timed out", self.check(part="slow@1.0.0"))
+
+    def test_a_child_the_manifest_lists_runs_nothing_and_passes(self):
+        self.put(flow(child=True, listed_child=True), id="kid")
+        self.assertEqual(self.check(part="kid@1.0.0"), "")
+
+    def test_the_checks_part_knows_the_probed_roots(self):
+        self.put(flow(text="Catalog."), id="catalog")
+        self.check(record=True)
+        self.assertEqual(self.check(part="checks"), "")  # its recorded file belongs to a version
 
     def test_a_part_runs_something_unless_the_runner_says_why_not(self):
         self.put(flow(), id="other")

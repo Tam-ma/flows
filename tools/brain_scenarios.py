@@ -274,9 +274,11 @@ def starts_alone(runner: list[str], definitions: Path, flow: str) -> bool:
         r = subprocess.run([*runner, "dry-run", "--definition", str(definitions / flow / f"{version}.json")],
                            cwd=tmp, capture_output=True, timeout=300)
     events = [json.loads(x) for x in r.stdout.splitlines() if x.startswith(b"{")]
-    end = next((e for e in reversed(events) if e.get("type") == "run.finished"), None)
-    if end is None:
+    end = events[-1] if events else {}
+    if end.get("type") != "run.finished":
         raise Broken(f"{flow}: exit {r.returncode} and no end: {r.stderr.decode(errors='replace')[-1000:]}")
+    if (end.get("status") == "not_a_root") != (r.returncode == 2):  # the runner's own word for it, both ways
+        raise Broken(f"{flow}: exit {r.returncode} with {end.get('status')}")
     return end.get("status") != "not_a_root"
 
 
@@ -285,8 +287,8 @@ def probe_roots(runner: list[str], definitions: Path, flows: list[str]) -> tuple
     def probe(flow: str) -> bool | str:
         try:
             return starts_alone(runner, definitions, flow)
-        except (Broken, subprocess.TimeoutExpired) as e:
-            return str(e)
+        except (Broken, subprocess.TimeoutExpired, ValueError) as e:  # ValueError: output that is not JSON
+            return f"{flow}: {e}" if isinstance(e, ValueError) else str(e)
     alone, not_alone, broken = [], [], []
     with ThreadPoolExecutor(WORKERS) as probes:
         for flow, said in zip(flows, probes.map(probe, flows)):
