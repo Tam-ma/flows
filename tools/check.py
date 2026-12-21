@@ -2,7 +2,7 @@
 """The one check for a change to this repository. CI and the flow editor both run it.
 
   check.py [--base REV] [--tooling TIER=DIR]... [--json]
-  check.py --structure-only [--base REV] [--branch NAME] [--json]
+  check.py --structure-only [--base REV] [--branch NAME] [--desktop DIR] [--json]
   check.py --record --tooling brain=DIR
 
 CI splits the checks into the jobs that --jobs lists, each with --only, --product and --part.
@@ -12,6 +12,10 @@ CI splits the checks into the jobs that --jobs lists, each with --only, --produc
 2. For each tier with a change, that product's own checks, at its released
    commit (flows.json) and at its main. --tooling names a local clone of the
    product, fetched; it is cloned to a temp folder, never modified.
+3. Approvals (tools/approvals.py), when --desktop names a tamma-desktop clone (or
+   --tooling names one for shared or local): every new flow version's approvals
+   are for what its steps do. CI always runs it. The newest published version of
+   each flow that breaks the rules is listed, and fails nothing.
 
 --record rewrites the expected results of the Brain flows (expected/brain/) from
 runs at tamma's main. Review that difference like code.
@@ -35,6 +39,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import approvals  # noqa: E402
 import brain_scenarios  # noqa: E402
 import deploy  # noqa: E402
 from layout import (  # noqa: E402
@@ -114,6 +119,29 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
         except (ValueError, TypeError, AttributeError):
             out.append(f"{path}: bad requires: each one is \">=N\"")
     return out
+
+
+def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple[list[str], list[str]]:
+    """(failures of new versions, notes): the notes are warnings of new versions, and what the newest published
+    version of each flow that has no new one breaks."""
+    out, notes, newest = [], [], {}
+    for path in head:
+        p = parts(path)
+        if p and ((p[0], p[1]) not in newest or p[2] > parts(newest[p[0], p[1]])[2]):
+            newest[p[0], p[1]] = path
+    for path in sorted(p for p in head if parts(p) and (p not in base or p in newest.values())):
+        if path in base and any(q not in base for q in head if parts(q) and parts(q)[:2] == parts(path)[:2]):
+            continue  # a new version of it is checked instead
+        try:
+            fail, warn = approvals.findings(parts(path)[0], json.loads(head[path]), matrix)
+        except (ValueError, AttributeError, TypeError, KeyError):
+            continue  # problems() says what is wrong with the file
+        if path in base:
+            notes += [f"{path} (published): {f}" for f in fail]
+        else:
+            out += [f"{path}: {f}" for f in fail]
+            notes += [f"{path}: warning: {w}" for w in warn]
+    return out, notes
 
 
 def beyond_a_publish(branch: str, base: Tree, head: Tree, modes: dict[str, str]) -> list[str]:
@@ -503,6 +531,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--product", choices=("released", "main"), help="with --only: check at this commit alone (for CI)")
     ap.add_argument("--main", default="", metavar="COMMIT", help="with --only: the product's main, instead of its clone's origin/main (for CI)")
     ap.add_argument("--part", default="", help="with --only brain --product main: the runs of one version, as id@version, or \"checks\" for the rest (for CI)")
+    ap.add_argument("--desktop", default="", metavar="DIR", help="a tamma-desktop clone: check approvals against its action matrix")
     ap.add_argument("--jobs", action="store_true", help="print the product checks that apply, as the jobs CI runs side by side")
     a = ap.parse_args(argv)
     tooling = dict(t.partition("=")[::2] for t in a.tooling)
@@ -539,6 +568,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     found = problems(base, head, tiers) + beyond_a_publish(a.branch, base, head, changed_modes(ROOT, a.base))
+    desktop = a.desktop or next((tooling[t] for t in DESKTOP if t in tooling), "")
+    if desktop:
+        failed, notes = approval_problems(base, head, approvals.load_matrix(Path(desktop)))
+        found += failed
+        for n in notes:
+            print(f"note  {n}", file=sys.stderr)
     checks = []
     for tier in applies:
         tool = layout["sources"][tier]["tooling"]
