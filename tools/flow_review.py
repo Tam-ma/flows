@@ -696,7 +696,8 @@ def _load_external_captured_trace(
             trace_source = str(doc.get("trace_source") or source_map[tier])
             trace_obj = doc.get("trace") if isinstance(doc.get("trace"), dict) else doc
             trace_copy = dict(trace_obj)
-            trace_copy["is_captured"] = trace_source in CAPTURED_TRACE_SOURCES
+            # A trace that says it was not captured stays that way, whatever its source says.
+            trace_copy["is_captured"] = trace_source in CAPTURED_TRACE_SOURCES and trace_obj.get("is_captured", True) is True
             return trace_source, trace_copy, str(path.name)
     return PENDING_TRACE_SOURCE, None, None
 
@@ -2390,7 +2391,8 @@ def sync_review_status(
         row = state["jobs"][jid]
         lawh_status, choice, ts_iso, note = _extract_verified_lawh_answer(item)
         row["lawh_status"] = lawh_status
-        row["notes"] = note
+        # The note itself stays in Lawh: it is free text, and this file is committed.
+        row["notes"] = "see the note in Lawh" if note else None
         if lawh_status != "answered" or not choice:
             row["decision"] = None
             row["status"] = "pending"

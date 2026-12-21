@@ -280,6 +280,25 @@ class WithoutDesktop(unittest.TestCase):
         self.assertEqual(back["jobs"], state["jobs"])
         self.assertEqual(back["changes_requested_count"], 1)
 
+    def test_a_lawh_note_is_not_copied_into_the_status_file(self) -> None:
+        jobs = [{"job_id": "a-b", "title": "T", "area": "code_and_test", "implemented_tiers": ["full"], "full_id": "y"}]
+        item = _verified_lawh_approval("a-b", "request-changes")
+        item["answer"]["notes"] = "see /Users/someone/secret-flow.json"
+        state = FRP.sync_review_status({"jobs": jobs}, {"entries": {}}, [[item]])
+        self.assertEqual(state["jobs"]["a-b"]["notes"], "see the note in Lawh")
+        self.assertNotIn("secret-flow", FRP.dump_review_status_yaml(state))
+
+    def test_a_trace_that_says_it_was_not_captured_stays_so(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "lite").mkdir()
+            for captured, want in ((False, False), (True, True), (None, True)):
+                trace = {"run_id": "r1", "events": []}
+                if captured is not None:
+                    trace["is_captured"] = captured
+                (Path(tmp) / "lite" / "x.json").write_text(json.dumps({"trace_source": "captured_lite_runner", "trace": trace}), encoding="utf-8")
+                source, got, _ = FRP._load_external_captured_trace(Path(tmp), "lite", "x")
+                self.assertEqual(got["is_captured"], want, captured)
+
     def test_only_verified_lawh_answers_count(self) -> None:
         ok = _verified_lawh_approval("x")
         self.assertEqual(FRP._extract_verified_lawh_answer(ok)[:3], ("answered", "approve", "2026-12-22T00:40:00Z"))
@@ -448,7 +467,7 @@ class WithDesktop(unittest.TestCase):
                 self.assertIsNone(re.search(pattern, html_text), f"page loads something external: {pattern}")
             for name, text in (("index.html", html_text), ("decisions.json", decisions_text)):
                 m = SECRET_OR_PATH_RE.search(text)
-                self.assertIsNone(m, f"{name} holds a personal path or secret: {m and m.group(0)[:12]}...")
+                self.assertIsNone(m, f"{name} holds a personal path or secret")
                 self.assertFalse(str(self.desktop) in text, f"{name} holds the Desktop clone's path")
                 self.assertFalse(str(REPO_ROOT) in text, f"{name} holds this repository's path")
 
@@ -641,18 +660,18 @@ class WithDesktop(unittest.TestCase):
 
         expected_done = 0
         expected_chg = 0
+        # The same evidence rules a sync uses, the checks across entries (a trace used twice) included.
+        evidence = FRP.init_review_status(self.catalog, self.bundle)["jobs"]
         for jid, row in state["jobs"].items():
-            job_meta = next(j for j in self.catalog["jobs"] if j["job_id"] == jid)
-            tier_entries = FRP._tier_entries_for_job(job_meta, self.bundle)
-            tc = all(FRP.validate_trace_entry(te)[0] for te in tier_entries)
-            rv = all(FRP.validate_trace_entry(te)[1] for te in tier_entries)
-            tv = all(FRP.validate_trace_entry(te)[2] for te in tier_entries)
+            fresh = evidence[jid]
+            tc, rv, tv = fresh["traces_captured"], fresh["executed_roles_valid"], fresh["terminal_ends_valid"]
             self.assertTrue(tc or not row["traces_captured"], f"{jid} claims traces_captured without evidence")
             self.assertTrue(rv or not row["executed_roles_valid"], f"{jid} claims executed_roles_valid without evidence")
             self.assertTrue(tv or not row["terminal_ends_valid"], f"{jid} claims terminal_ends_valid without evidence")
             if row["status"] == "done":
                 self.assertTrue(
-                    row["lawh_status"] == "answered" and row["decision"] in ("approve", "approve-move-tier") and tc and rv and tv,
+                    row["lawh_status"] == "answered" and row["decision"] in ("approve", "approve-move-tier") and tc and rv and tv
+                    and row["traces_captured"] is True and row["executed_roles_valid"] is True and row["terminal_ends_valid"] is True,
                     f"{jid} is done without a verified approval and valid evidence",
                 )
                 expected_done += 1
