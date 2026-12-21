@@ -105,13 +105,14 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
             continue
         says = identity(tier, doc)
         want = (flow, ".".join(map(str, version)))
+        # The messages name no value from the file: a log is no place for a definition's content.
         if says != want:
-            out.append(f"{path}: the file says it is {says[0]}@{says[1]}")
+            out.append(f"{path}: the id or version inside does not match the path")
         try:
             for need in requires(tier, doc).values():
                 minimum(need)
-        except (ValueError, TypeError, AttributeError) as e:
-            out.append(f"{path}: bad requires ({e})")
+        except (ValueError, TypeError, AttributeError):
+            out.append(f"{path}: bad requires: each one is \">=N\"")
     return out
 
 
@@ -401,7 +402,14 @@ def desktop_check(clone: Path, args: list[str], files: dict, offer: dict[str, st
         print(f"tamma flow check: exit {r.returncode}, no report", file=sys.stderr)
         raise subprocess.CalledProcessError(r.returncode or 1, "tamma flow check")
     too_new = {k for k, f in files.items() if offer is not None and not meets(offer, f["requires"])}
-    found = [f for f in report.get("findings", []) if not ((f.get("flow"), f.get("version")) in too_new and f.get("code") == "engine_too_new")]
+    findings = report.get("findings", [])
+    refused = {(f.get("flow"), f.get("version")) for f in findings
+               if f.get("code") == "engine_too_new" and (f.get("flow"), f.get("version")) in too_new
+               and f.get("sha256") == files[f["flow"], f["version"]]["sha256"]}
+    found = [f for f in findings if (f.get("flow"), f.get("version")) not in refused or f.get("code") != "engine_too_new"]
+    if too_new - refused:
+        print("tamma flow check: did not refuse these for their engine: " + ", ".join(sorted(f"{i}@{v}" for i, v in too_new - refused)),
+              file=sys.stderr)
     for f in found:
         print("tamma flow check: " + " ".join(f"{k}={f[k]}" for k in ("code", "flow", "version", "file", "at", "needs") if f.get(k) is not None),
               file=sys.stderr)
@@ -409,7 +417,7 @@ def desktop_check(clone: Path, args: list[str], files: dict, offer: dict[str, st
     missed = sorted(f"{i}@{v}" for (i, v), f in files.items() if (i, v) not in too_new and checked.get((i, v)) != f["sha256"])
     if missed:
         print(f"tamma flow check: did not check these as they are here: {', '.join(missed)}", file=sys.stderr)
-    if found or missed or r.returncode != (1 if too_new else 0):
+    if found or missed or too_new - refused or r.returncode != (1 if too_new else 0):
         raise subprocess.CalledProcessError(r.returncode or 1, "tamma flow check")
 
 
@@ -518,6 +526,8 @@ def main(argv: list[str] | None = None) -> int:
     tiers = wired(layout)
     base, head = commit_tree(ROOT, a.base), work_tree(ROOT)
     applies = changed_tiers(base, head, tiers)
+    if a.only in DESKTOP and set(applies) & set(DESKTOP):  # one check covers both
+        applies = [a.only if t in DESKTOP else t for t in applies]
     if a.only:
         if a.only not in applies and not a.record:
             ap.error(f"--only {a.only}: no check of it applies to this change")
