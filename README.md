@@ -5,8 +5,8 @@ catalogs, validators and runners stay in the product repos.
 
 | Folder | Flows | Checked with | Deployed to |
 |---|---|---|---|
-| `shared/` | Local flows any Desktop tier can call | Tam-ma/tamma-desktop (not wired yet) | `desktop` |
-| `local/` | Desktop's Local tier | Tam-ma/tamma-desktop (not wired yet) | `desktop` |
+| `shared/` | Local flows any Desktop tier can call | Tam-ma/tamma-desktop | `desktop` |
+| `local/` | Desktop's Local tier | Tam-ma/tamma-desktop | `desktop` |
 | `brain/` | Full | Tam-ma/tamma | `brain` |
 | `lite/` | Lite packs. A pack stays one file. | Tam-ma/tamma-brain | `lite` |
 
@@ -20,10 +20,12 @@ tools. The product repos are public: never copy a definition into their fixtures
    published: it never changes and is never removed.** Patch for a fix, minor for a compatible addition,
    major for a contract change; the product's checks work out the smallest bump. A rollback is a new
    version with the old content.
-2. Run the check. It needs Python 3.10+, git, Node, and .NET 8 (Brain) or Rust 1.89+ (Lite). No Docker.
+2. Run the check. It needs Python 3.10+, git, Node, and .NET 8 (Brain) or Rust 1.89+ (Lite, shared and local;
+   tamma-desktop also needs a C compiler). No Docker.
    ```
    git fetch origin
-   python3 tools/check.py --tooling brain=<clone of Tam-ma/tamma> --tooling lite=<clone of Tam-ma/tamma-brain>
+   python3 tools/check.py --tooling brain=<clone of Tam-ma/tamma> --tooling lite=<clone of Tam-ma/tamma-brain> \
+     --tooling shared=<clone of Tam-ma/tamma-desktop>
    ```
    Fetch the product clones first; they are not modified. Only tiers with a change need one. `--json`
    prints a report; the exit code is 0 only when every check that applies ran and passed. In the report
@@ -57,6 +59,12 @@ lists in `requires.flows`, and each listed range has to match a version here.
 A new version is replayed against the one before it, and the log says how many steps differ.
 
 Lite packs are also signed into a throwaway store, which tamma-brain then reads with the gateway's own code.
+
+`shared/` and `local/` go through tamma-desktop's `tamma flow check` together, with what is published as
+`--against`, so its version rules apply too. Every file has to come back in `checked` with its own sha256 and
+no finding. The check prints only codes, ids, versions and pointers, never a value. At `main` the samples in
+`examples/flows/` go through it as well; only a sample made for a newer engine may be refused, and only for that.
+One clone serves both folders: `--tooling shared=DIR` and `--tooling local=DIR` mean the same.
 
 A tier takes flows once its product checks are wired in `flows.json` and `tools/check.py`.
 

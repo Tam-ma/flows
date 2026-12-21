@@ -39,6 +39,8 @@ def load_layout(root: Path = ROOT) -> dict:
 def check_layout(layout: dict) -> None:
     if layout["layout_version"] != 1 or any(layout["sources"][s]["path"] != s for s in SOURCES):
         raise SystemExit("flows.json: unknown layout")
+    if layout["sources"]["shared"]["tooling"] != layout["sources"]["local"]["tooling"]:
+        raise SystemExit("flows.json: shared and local are checked together, so their tooling is the same")
     said = ("read_by_product", "note")  # not settings: what the flow editor tells a person after a publish
     if {t: {k: v for k, v in d.items() if k not in said} for t, d in layout["targets"].items()} != TARGETS:
         raise SystemExit("flows.json: targets must be the ones tools/layout.py lists")
