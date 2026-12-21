@@ -2589,13 +2589,13 @@
         },
         {
           "stage_id": "delete_worktree",
-          "title": "Confirm the scratch work stays unpushed",
+          "title": "Report the scratch worktree's state",
           "role": "orchestrator",
           "tier": "fast",
           "kind": "work",
-          "template": "Confirm that nothing from the spike was pushed or merged, for: {{issue.title}}\n\nRecorded proof: {{prior.summary}}\n\nThis step cannot delete the worktree: Desktop removes a run's worktree itself. Say so.",
+          "template": "Report the scratch worktree's status for: {{issue.title}}\n\nRecorded proof: {{prior.summary}}\n\nNo step in this flow pushes or merges, so nothing from the spike left this machine. This step cannot delete the worktree: Desktop removes a run's worktree itself. Say so.",
           "acceptance_checks": [
-            "Nothing pushed or merged",
+            "Worktree status reported",
             "States that the worktree was not deleted by this step"
           ],
           "max_retries": 2,
@@ -2604,6 +2604,15 @@
           "on_fail": "retry",
           "on_exhausted": "escalate",
           "exact_calls": [
+            {
+              "type": "provider_turn",
+              "role": "orchestrator",
+              "tier": "fast",
+              "allowed_tools": [
+                "read_file",
+                "search"
+              ]
+            },
             {
               "type": "git_action",
               "action_key": "status"
@@ -6881,13 +6890,14 @@
       "stages": [
         {
           "stage_id": "list_candidates",
-          "title": "List merged branches and finished worktrees",
+          "title": "List branch and worktree candidates, unverified",
           "role": "orchestrator",
           "tier": "fast",
           "kind": "work",
-          "template": "Inspect local branches, Tamma run branches, and worktrees to inventory merged/stale cleanup candidates for: {{issue.title}}\n\n{{issue.summary}}",
+          "template": "List the local branches, Tamma run branches and worktrees named in the request or visible in this run's repository and status, as cleanup candidates for: {{issue.title}}\n\n{{issue.summary}}\n\nThis step cannot read git history or other worktrees, so mark each candidate's merged and clean state as unverified.",
           "acceptance_checks": [
-            "Inventory of merged branches and finished worktrees produced"
+            "Candidates listed",
+            "Each candidate's merged and clean state marked unverified"
           ],
           "max_retries": 1,
           "requires": {
@@ -6922,7 +6932,7 @@
           "role": "orchestrator",
           "tier": "fast",
           "kind": "work",
-          "template": "Filter the branch and worktree cleanup inventory against safety rules for: {{issue.title}}\n\nCandidates:\n{{prior.summary}}\n\nHuman decisions:\n{{user.decisions}}\n\nExclude default branches (`main`/`master`), unmerged branches, dirty worktrees, and any currently active run worktree unless explicitly force-confirmed by the user.",
+          "template": "Filter the branch and worktree cleanup candidates against safety rules for: {{issue.title}}\n\nCandidates: {{prior.summary}}\n\nHuman decisions: {{user.decisions}}\n\nExclude default branches (`main`/`master`) and any currently active run worktree unless explicitly force-confirmed by the user. Keep every candidate marked unverified: the person running the deletions checks it is merged and clean first.",
           "acceptance_checks": [
             "Default, unmerged, dirty, and active worktrees excluded from deletion",
             "Safe deletion list finalized"
@@ -6956,7 +6966,7 @@
           "role": "orchestrator",
           "tier": "fast",
           "kind": "work",
-          "template": "List the policy-approved merged branches to delete and the clean finished local worktrees to prune, with the exact commands, for: {{issue.title}}\n\nApproved deletion list:\n{{prior.summary}}\n\nThis step deletes nothing; say so, so a person can run them.",
+          "template": "List the policy-approved branches to delete and worktrees to prune, each with the command that first checks it is merged and clean and the command that removes it, for: {{issue.title}}\n\nApproved list:\n{{prior.summary}}\n\nThis step deletes nothing; say so, so a person can run them.",
           "acceptance_checks": [
             "Every approved branch and worktree listed with its command",
             "States that nothing was deleted"
@@ -8143,7 +8153,7 @@
           "role": "architect",
           "tier": "balanced",
           "kind": "work",
-          "template": "Read the actual system components/flows in the codebase and draft a valid Mermaid diagram for: {{issue.title}}\n\n{{issue.summary}}\n\nPrior render/review feedback (if revising):\n{{prior.summary}}\n\nUse only supported Mermaid diagram types (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, `erDiagram`) and quote node labels containing parentheses or brackets.",
+          "template": "Read the actual system components/flows in the codebase and write a valid Mermaid diagram into the repository's diagram file for: {{issue.title}}\n\n{{issue.summary}}\n\nPrior check/review feedback (if revising): {{prior.summary}}\n\nUse only supported Mermaid diagram types (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, `erDiagram`) and quote node labels containing parentheses or brackets. Report the file path.",
           "acceptance_checks": [
             "Mermaid diagram matches actual codebase architecture",
             "Valid Mermaid syntax with quoted special-character labels"
@@ -8172,7 +8182,8 @@
               "tier": "balanced",
               "allowed_tools": [
                 "read_file",
-                "search"
+                "search",
+                "edit_file"
               ]
             }
           ]
@@ -8205,9 +8216,9 @@
           "role": "reviewer",
           "tier": "frontier",
           "kind": "review",
-          "template": "Review the rendered Mermaid diagram against the codebase for accuracy, clarity, and completeness for: {{issue.title}}\n\nRender output:\n{{prior.summary}}\n\nExplicitly set review_approved to true or false.",
+          "template": "Review the drafted Mermaid diagram against the codebase for accuracy, clarity, and completeness for: {{issue.title}}\n\nSyntax check: {{prior.summary}}\n\nThe diagram was checked by reading, not rendered. Explicitly set review_approved to true or false.",
           "acceptance_checks": [
-            "Diagram accuracy, readability, and exit-0 render verified",
+            "Diagram accuracy and readability verified; syntax checked by reading, not rendered",
             "review_approved is explicitly reported"
           ],
           "max_retries": 1,
@@ -8463,14 +8474,15 @@
         },
         {
           "stage_id": "gather",
-          "title": "Gather facts from live sources (read-only)",
+          "title": "Gather the facts readable in this run",
           "role": "researcher",
           "tier": "balanced",
           "kind": "work",
-          "template": "Read every relevant live source in THIS run (strictly read-only) to answer: {{issue.title}}\n\nSource plan / prior unsourced-claim feedback:\n{{prior.summary}}\n\nRecord exact timestamps, current states, and full source links/identifiers for every fact read from live events, runs, threads, PRs/CI, tracker issues, approvals, and hosted Lawh decisions (when signed in). Never answer from memory or unverified summaries.",
+          "template": "Read the sources this run can read (strictly read-only): the repository's files and its git status, to answer: {{issue.title}}\n\nSource plan / prior unsourced-claim feedback: {{prior.summary}}\n\nRecord exact timestamps, current states, and full source references for every fact read. This step cannot read live events, runs, threads, PRs/CI, tracker issues, approvals or the hosted Lawh board: list each such source from the plan as not read. Never answer from memory or unverified summaries.",
           "acceptance_checks": [
-            "Every live source in scope was read in this run (read-only)",
-            "Each gathered fact carries a timestamp and full source reference"
+            "Every readable source in scope was read in this run (read-only)",
+            "Each gathered fact carries a timestamp and full source reference",
+            "Every live source that could not be read is listed as not read"
           ],
           "max_retries": 2,
           "requires": {

@@ -2,7 +2,7 @@
   "$schema": "../../schema/brain-flow.schema.json",
   "definitionId": "artifact-publish",
   "name": "Signed artifact publishing and retention",
-  "description": "Private artifact publishing: specify the reproducible build, scan it, sign and push it to the private registry on approval, and publish its digest and provenance record.",
+  "description": "Private package publishing: specify the reproducible build, review its dependencies, build and publish to the private registry on approval, and publish its digest and provenance record. Not signed.",
   "version": 2,
   "requires": {
     "engine": ">=2"
@@ -30,11 +30,11 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Write the deterministic build recipe and SBOM provenance manifest the release needs. This step builds nothing."
+          "brief": "Write the deterministic build recipe and SBOM provenance manifest the publish will use. This step builds nothing."
         },
         {
           "stage_id": "scan_artifact_security",
-          "title": "Scan artifact for vulnerabilities and secrets",
+          "title": "Review the build recipe and dependencies",
           "role": "pentester",
           "kind": "review_vote",
           "allowed_tools": [
@@ -45,11 +45,11 @@
           "proof_kind": "review_approved",
           "on_revise_stage": "build_reproducible_artifact",
           "max_retries": 2,
-          "brief": "Verify zero critical CVEs, zero embedded secrets, and valid SBOM."
+          "brief": "Review the build recipe, SBOM manifest and dependencies for known critical vulnerabilities and embedded secrets. No built artifact exists yet, so say that the artifact itself is not scanned."
         },
         {
           "stage_id": "sign_and_push_artifact",
-          "title": "Sign and push artifact to the private registry",
+          "title": "Publish the package to the private registry",
           "role": "devops",
           "kind": "work",
           "allowed_tools": [
@@ -59,13 +59,13 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "human_approval_action": "pkg.publish.private",
-          "human_approval_question": "Approve signing and publishing this artifact to the private package registry?",
+          "human_approval_question": "Approve building and publishing this package to the private registry? It will not be signed.",
           "max_retries": 2,
-          "brief": "Sign the artifact with its provenance attestation and push it to the private registry."
+          "brief": "Build and publish the package to the private registry with its publish command, and record the digest the registry reports. Nothing here signs it; say so."
         },
         {
           "stage_id": "write_provenance_record",
-          "title": "Write the artifact digest and provenance record",
+          "title": "Write the digest and provenance record",
           "role": "orchestrator",
           "kind": "work",
           "recommended_tier": "balanced",
@@ -74,7 +74,7 @@
           "allowed_tools": [
             "read"
           ],
-          "brief": "Write the published artifact's digest, signature and retention metadata."
+          "brief": "Write the published package's digest, its SBOM manifest and retention metadata, and state that it is unsigned."
         },
         {
           "stage_id": "publish_provenance_record",
@@ -84,7 +84,7 @@
           "recommended_tier": "fast",
           "proof_kind": "action_done",
           "max_retries": 1,
-          "brief": "Publish the artifact digest and provenance record.",
+          "brief": "Publish the digest and provenance record.",
           "action_key": "tracker.doc.publish"
         }
       ]

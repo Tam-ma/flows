@@ -174,6 +174,28 @@ class Rules(unittest.TestCase):
         self.assertNotIn("SECRET", json.dumps([fail, warn]))
 
 
+class NoLeaks(unittest.TestCase):
+    def test_a_malformed_key_never_shows_in_an_ordering_finding(self):
+        bad = "not a key SECRET"
+        m = a.Matrix(MATRIX)
+        m[bad] = (85, "external-comms")
+        fail, _ = a.brain_findings(flow(bk("send", bad), ai("later", ask=bad)), m)
+        self.assertIn("send: does (not an identifier) before a later step asks to approve it", fail)
+        self.assertNotIn("SECRET", json.dumps(fail))
+
+    def test_lite_ids_are_named_safely(self):
+        doc = {"workflows": [{"workflow_id": "w SECRET", "stages": [
+            {"stage_id": "s SECRET", "kind": "work", "title": "Merge it", "exact_calls": [{"type": "provider_turn"}]}]}]}
+        fail, _ = a.findings("lite", doc, MATRIX)
+        self.assertEqual(len(fail), 1)
+        self.assertNotIn("SECRET", fail[0])
+
+    def test_each_matrix_has_its_own_aliases(self):
+        one, two = a.Matrix(), a.Matrix()
+        one.aliases["x.y"] = "deploy.dev"
+        self.assertEqual(two.aliases, {})
+
+
 class TheMatrixFile(unittest.TestCase):
     TOML = """
 [[action]]

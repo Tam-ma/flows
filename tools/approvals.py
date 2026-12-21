@@ -50,7 +50,9 @@ ACTS = re.compile(r"(open|merge|publish|send|post|push|deploy|announce)(s|es)?\b
 class Matrix(dict):
     """Action id -> (level, group); an alias id maps to its action's entry."""
 
-    aliases: dict[str, str] = {}
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.aliases: dict[str, str] = {}  # each matrix its own
 
     def canon(self, key):
         """The action an id names: itself, or the action it is an alias of."""
@@ -153,18 +155,18 @@ def brain_findings(doc: dict, matrix: Matrix) -> tuple[list[str], list[str]]:
                 out.append(f"{sid}: {name(key)} is not an action in Desktop's action matrix")
         if (kind in ("work", "review_vote") and asks in matrix and not matrix.decision(asks)
                 and not can_do(st, asks, matrix)):
-            out.append(f"{sid}: asks to approve {asks}, but none of its tools does it")
+            out.append(f"{sid}: asks to approve {name(asks)}, but none of its tools does it")
         if kind == "gate" and asks and not matrix.decision(asks):
             if asks in matrix and not any(asks in does(s, matrix) for s in later):
-                out.append(f"{sid}: approves {asks}, and no later step does it")
+                out.append(f"{sid}: approves {name(asks)}, and no later step does it")
         mine = approved | ({asks} if asks else set())
         for key in sorted(k for k in done - mine if not (kind in ("work", "review_vote") and matrix.covers(asks, k))):
             if any(matrix.canon(s.get("human_approval_action")) == key for s in later):
-                out.append(f"{sid}: does {key} before a later step asks to approve it")
+                out.append(f"{sid}: does {name(key)} before a later step asks to approve it")
             elif kind in ("work", "review_vote"):
-                out.append(f"{sid}: an AI turn does {key} with no approval for it")
+                out.append(f"{sid}: an AI turn does {name(key)} with no approval for it")
             elif kind == "bookkeeping" and matrix.asks(key):
-                out.append(f"{sid}: does {key}, which Desktop's matrix keeps from running unasked, with no approval for it")
+                out.append(f"{sid}: does {name(key)}, which Desktop's matrix keeps from running unasked, with no approval for it")
         if kind in ("work", "review_vote") and not asks and not done and said(st):
             out.append(f"{sid}: an AI turn's title or brief starts with \"{said(st)}\"; that is a bookkeeping step "
                        "with its action key, or an approved step")
@@ -179,7 +181,7 @@ def lite_findings(doc: dict) -> list[str]:
         for st in w.get("stages") or []:
             turn = any(c.get("type") == "provider_turn" for c in st.get("exact_calls") or [])
             if st.get("kind") != "deliver" and turn and said(st):
-                out.append(f"{w.get('workflow_id')}/{st.get('stage_id')}: an AI turn's title or brief starts with "
+                out.append(f"{name(w.get('workflow_id'))}/{name(st.get('stage_id'))}: an AI turn's title or brief starts with "
                            f"\"{said(st)}\"; that is a deliver stage")
     return out
 
