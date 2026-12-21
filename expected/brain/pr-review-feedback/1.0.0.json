@@ -1,0 +1,1978 @@
+{
+ "directives": {
+  "collect_threads #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "collect_threads",
+    "role": "orchestrator",
+    "recommended_tier": "fast",
+    "brief": "Fetch all unresolved review comments and CI status from the pull request.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "tracker_action",
+      "action": "forge.read"
+     }
+    ],
+    "max_retries": 1
+   }
+  },
+  "classify_feedback #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "classify_feedback",
+    "role": "reviewer",
+    "recommended_tier": "balanced",
+    "brief": "Categorize each review thread into blocking fix, question, or out-of-scope follow-up.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "reviewer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "forge_read"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "implement_fixes #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "implement_fixes",
+    "role": "developer",
+    "recommended_tier": "balanced",
+    "brief": "Address every valid review finding with clean, minimal commits.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "developer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "write",
+       "grep",
+       "glob"
+      ]
+     },
+     {
+      "type": "verify_gate",
+      "gate_id": "implement_fixes",
+      "required_checks": [
+       "lint"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "verify_fixes #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "verify_fixes",
+    "role": "tester",
+    "recommended_tier": "balanced",
+    "brief": "Run targeted and regression tests covering all addressed review comments.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tester",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "test_run"
+      ]
+     },
+     {
+      "type": "verify_gate",
+      "gate_id": "verify_fixes",
+      "required_checks": [
+       "tests"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "security_recheck #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "security_recheck",
+    "role": "pentester",
+    "recommended_tier": "balanced",
+    "brief": "Verify fixes introduced no security regressions.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "pentester",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "output_schema": "review_vote",
+    "review_vote": true
+   }
+  },
+  "re_review_threads #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "re_review_threads",
+    "role": "reviewer",
+    "recommended_tier": "balanced",
+    "brief": "Confirm every open thread is accurately addressed before replying on the forge.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "reviewer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "forge_read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "output_schema": "review_vote",
+    "review_vote": true
+   }
+  },
+  "reply_and_rerequest #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "reply_and_rerequest",
+    "role": "orchestrator",
+    "recommended_tier": "fast",
+    "brief": "Post concise replies to each thread and re-request review on the forge.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "tracker_action",
+      "action": "forge.pr.comment"
+     }
+    ],
+    "max_retries": 1
+   }
+  },
+  "complete #1": {
+   "kind": "complete"
+  },
+  "collect_threads #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "collect_threads",
+    "reason_code": "stage_failed",
+    "message": "Stage 'collect_threads' failed."
+   }
+  },
+  "collect_threads #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "collect_threads",
+    "reason_code": "blocked",
+    "message": "Stage 'collect_threads' reported blocked or denied."
+   }
+  },
+  "classify_feedback #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "classify_feedback",
+    "reason_code": "stage_failed",
+    "message": "Stage 'classify_feedback' failed."
+   }
+  },
+  "implement_fixes #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "implement_fixes",
+    "reason_code": "stage_failed",
+    "message": "Stage 'implement_fixes' failed."
+   }
+  },
+  "verify_fixes #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "verify_fixes",
+    "reason_code": "stage_failed",
+    "message": "Stage 'verify_fixes' failed."
+   }
+  },
+  "security_recheck #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "security_recheck",
+    "reason_code": "stage_failed",
+    "message": "Stage 'security_recheck' failed."
+   }
+  },
+  "re_review_threads #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "re_review_threads",
+    "reason_code": "stage_failed",
+    "message": "Stage 're_review_threads' failed."
+   }
+  },
+  "reply_and_rerequest #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "reply_and_rerequest",
+    "reason_code": "stage_failed",
+    "message": "Stage 'reply_and_rerequest' failed."
+   }
+  },
+  "implement_fixes #3": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "implement_fixes",
+    "role": "developer",
+    "recommended_tier": "balanced",
+    "brief": "Address every valid review finding with clean, minimal commits. (Revision round 1.)",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "developer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "write",
+       "grep",
+       "glob"
+      ]
+     },
+     {
+      "type": "verify_gate",
+      "gate_id": "implement_fixes",
+      "required_checks": [
+       "lint"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "verify_fixes #3": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "verify_fixes",
+    "role": "tester",
+    "recommended_tier": "balanced",
+    "brief": "Run targeted and regression tests covering all addressed review comments. (Revision round 1.)",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tester",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "test_run"
+      ]
+     },
+     {
+      "type": "verify_gate",
+      "gate_id": "verify_fixes",
+      "required_checks": [
+       "tests"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "security_recheck #3": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "security_recheck",
+    "role": "pentester",
+    "recommended_tier": "balanced",
+    "brief": "Verify fixes introduced no security regressions. (Revision round 1.)",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "pentester",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "output_schema": "review_vote",
+    "review_vote": true
+   }
+  },
+  "implement_fixes #4": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "implement_fixes",
+    "role": "developer",
+    "recommended_tier": "balanced",
+    "brief": "Address every valid review finding with clean, minimal commits. (Revision round 2.)",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "developer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "write",
+       "grep",
+       "glob"
+      ]
+     },
+     {
+      "type": "verify_gate",
+      "gate_id": "implement_fixes",
+      "required_checks": [
+       "lint"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "verify_fixes #4": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "verify_fixes",
+    "role": "tester",
+    "recommended_tier": "balanced",
+    "brief": "Run targeted and regression tests covering all addressed review comments. (Revision round 2.)",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tester",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "test_run"
+      ]
+     },
+     {
+      "type": "verify_gate",
+      "gate_id": "verify_fixes",
+      "required_checks": [
+       "tests"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "security_recheck #4": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "security_recheck",
+    "role": "pentester",
+    "recommended_tier": "balanced",
+    "brief": "Verify fixes introduced no security regressions. (Revision round 2.)",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "pentester",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "output_schema": "review_vote",
+    "review_vote": true
+   }
+  },
+  "implement_fixes #5": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "implement_fixes",
+    "role": "developer",
+    "recommended_tier": "balanced",
+    "brief": "Address every valid review finding with clean, minimal commits. (Revision round 3.)",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "developer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "write",
+       "grep",
+       "glob"
+      ]
+     },
+     {
+      "type": "verify_gate",
+      "gate_id": "implement_fixes",
+      "required_checks": [
+       "lint"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "verify_fixes #5": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "verify_fixes",
+    "role": "tester",
+    "recommended_tier": "balanced",
+    "brief": "Run targeted and regression tests covering all addressed review comments. (Revision round 3.)",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tester",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "test_run"
+      ]
+     },
+     {
+      "type": "verify_gate",
+      "gate_id": "verify_fixes",
+      "required_checks": [
+       "tests"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "security_recheck #5": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "security_recheck",
+    "role": "pentester",
+    "recommended_tier": "balanced",
+    "brief": "Verify fixes introduced no security regressions. (Revision round 3.)",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "pentester",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "output_schema": "review_vote",
+    "review_vote": true
+   }
+  },
+  "security_recheck #6": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "security_recheck",
+    "reason_code": "revise_cap_reached",
+    "message": "Stage 'security_recheck' exceeded max revise rounds (3)."
+   }
+  },
+  "re_review_threads #3": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "re_review_threads",
+    "role": "reviewer",
+    "recommended_tier": "balanced",
+    "brief": "Confirm every open thread is accurately addressed before replying on the forge. (Revision round 1.)",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "reviewer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "forge_read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "output_schema": "review_vote",
+    "review_vote": true
+   }
+  },
+  "re_review_threads #4": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "re_review_threads",
+    "role": "reviewer",
+    "recommended_tier": "balanced",
+    "brief": "Confirm every open thread is accurately addressed before replying on the forge. (Revision round 2.)",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "reviewer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "forge_read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "output_schema": "review_vote",
+    "review_vote": true
+   }
+  },
+  "re_review_threads #5": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "re_review_threads",
+    "role": "reviewer",
+    "recommended_tier": "balanced",
+    "brief": "Confirm every open thread is accurately addressed before replying on the forge. (Revision round 3.)",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "reviewer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "forge_read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "output_schema": "review_vote",
+    "review_vote": true
+   }
+  },
+  "re_review_threads #6": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "re_review_threads",
+    "reason_code": "revise_cap_reached",
+    "message": "Stage 're_review_threads' exceeded max revise rounds (3)."
+   }
+  },
+  "verify_fixes #6": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "verify_fixes",
+    "reason_code": "needs_revision",
+    "message": "Stage 'verify_fixes' requested revision past its retry cap."
+   }
+  }
+ },
+ "receipts": {
+  "collect_threads succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done"
+  },
+  "classify_feedback succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "reviewer"
+  },
+  "implement_fixes succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "lint_passed": true,
+   "executed_role": "developer"
+  },
+  "verify_fixes succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "tests_passed": true,
+   "executed_role": "tester"
+  },
+  "security_recheck succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "review_approved": true,
+   "executed_role": "pentester"
+  },
+  "re_review_threads succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "review_approved": true,
+   "executed_role": "reviewer"
+  },
+  "reply_and_rerequest succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done"
+  },
+  "collect_threads failed #1": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   }
+  },
+  "collect_threads blocked #1": {
+   "status": "blocked",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   }
+  },
+  "collect_threads failed #2": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "denied",
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   }
+  },
+  "collect_threads needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   }
+  },
+  "classify_feedback failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "reviewer"
+  },
+  "implement_fixes failed #1": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "developer"
+  },
+  "verify_fixes failed #1": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tester"
+  },
+  "security_recheck failed #1": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "pentester"
+  },
+  "re_review_threads failed #1": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "reviewer"
+  },
+  "reply_and_rerequest failed #1": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   }
+  },
+  "security_recheck succeeded #2": {
+   "status": "succeeded",
+   "documents": [],
+   "review_approved": false,
+   "executed_role": "pentester"
+  },
+  "re_review_threads succeeded #2": {
+   "status": "succeeded",
+   "documents": [],
+   "review_approved": false,
+   "executed_role": "reviewer"
+  },
+  "verify_fixes succeeded #2": {
+   "status": "succeeded",
+   "documents": [],
+   "tests_passed": false,
+   "executed_role": "tester"
+  }
+ },
+ "runs": {
+  "v1, pass": [
+   "started as v1",
+   "collect_threads #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "pr-review-feedback",
+       "stage_id": "collect_threads",
+       "stage_label": "collect_threads",
+       "waiting_for": "step",
+       "decision": "collect_threads #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> collect_threads succeeded #1",
+   "classify_feedback #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "pr-review-feedback",
+       "stage_id": "classify_feedback",
+       "stage_label": "classify_feedback",
+       "waiting_for": "step",
+       "decision": "classify_feedback #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> classify_feedback succeeded #1",
+   "implement_fixes #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "pr-review-feedback",
+       "stage_id": "implement_fixes",
+       "stage_label": "implement_fixes",
+       "waiting_for": "step",
+       "decision": "implement_fixes #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> implement_fixes succeeded #1",
+   "verify_fixes #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "pr-review-feedback",
+       "stage_id": "verify_fixes",
+       "stage_label": "verify_fixes",
+       "waiting_for": "step",
+       "decision": "verify_fixes #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_fixes succeeded #1",
+   "security_recheck #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "pr-review-feedback",
+       "stage_id": "security_recheck",
+       "stage_label": "security_recheck",
+       "waiting_for": "step",
+       "decision": "security_recheck #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> security_recheck succeeded #1",
+   "re_review_threads #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "pr-review-feedback",
+       "stage_id": "re_review_threads",
+       "stage_label": "re_review_threads",
+       "waiting_for": "step",
+       "decision": "re_review_threads #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> re_review_threads succeeded #1",
+   "reply_and_rerequest #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "pr-review-feedback",
+       "stage_id": "reply_and_rerequest",
+       "stage_label": "reply_and_rerequest",
+       "waiting_for": "step",
+       "decision": "reply_and_rerequest #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> reply_and_rerequest succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "pr-review-feedback",
+     "flow_version": "1.0.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "run.started",
+       "stage_id": "collect_threads"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "collect_threads",
+       "to_stage": "collect_threads"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "action.outcome",
+       "stage_id": "collect_threads",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "classify_feedback",
+       "from_stage": "collect_threads",
+       "to_stage": "classify_feedback"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "implement_fixes",
+       "from_stage": "classify_feedback",
+       "to_stage": "implement_fixes"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_fixes",
+       "from_stage": "implement_fixes",
+       "to_stage": "verify_fixes"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "security_recheck",
+       "from_stage": "verify_fixes",
+       "to_stage": "security_recheck"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "re_review_threads",
+       "from_stage": "security_recheck",
+       "to_stage": "re_review_threads"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "reply_and_rerequest",
+       "from_stage": "re_review_threads",
+       "to_stage": "reply_and_rerequest"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "action.outcome",
+       "stage_id": "reply_and_rerequest",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "run.finished",
+       "stage_id": "reply_and_rerequest",
+       "outcome": "completed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v1, fail": [
+   "started as v1",
+   "collect_threads #1",
+   "  -> collect_threads failed #1",
+   "collect_threads #1",
+   "  -> collect_threads failed #1",
+   "collect_threads #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v1, blocked": [
+   "started as v1",
+   "collect_threads #1",
+   "  -> collect_threads blocked #1",
+   "collect_threads #3",
+   "finished: escalate:blocked"
+  ],
+  "v1, denied": [
+   "started as v1",
+   "collect_threads #1",
+   "  -> collect_threads failed #2",
+   "collect_threads #3",
+   "finished: escalate:blocked"
+  ],
+  "v1, recover": [
+   "started as v1",
+   "collect_threads #1",
+   "  -> collect_threads needs_revision #1",
+   "collect_threads #1",
+   "  -> collect_threads failed #1",
+   "collect_threads #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v2, pass": [
+   "started as v2",
+   "collect_threads #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "pr-review-feedback",
+       "stage_id": "collect_threads",
+       "stage_label": "collect_threads",
+       "waiting_for": "step",
+       "decision": "collect_threads #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> collect_threads succeeded #1",
+   "classify_feedback #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "pr-review-feedback",
+       "stage_id": "classify_feedback",
+       "stage_label": "classify_feedback",
+       "waiting_for": "step",
+       "decision": "classify_feedback #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> classify_feedback succeeded #1",
+   "implement_fixes #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "pr-review-feedback",
+       "stage_id": "implement_fixes",
+       "stage_label": "implement_fixes",
+       "waiting_for": "step",
+       "decision": "implement_fixes #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> implement_fixes succeeded #1",
+   "verify_fixes #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "pr-review-feedback",
+       "stage_id": "verify_fixes",
+       "stage_label": "verify_fixes",
+       "waiting_for": "step",
+       "decision": "verify_fixes #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_fixes succeeded #1",
+   "security_recheck #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "pr-review-feedback",
+       "stage_id": "security_recheck",
+       "stage_label": "security_recheck",
+       "waiting_for": "step",
+       "decision": "security_recheck #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> security_recheck succeeded #1",
+   "re_review_threads #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "pr-review-feedback",
+       "stage_id": "re_review_threads",
+       "stage_label": "re_review_threads",
+       "waiting_for": "step",
+       "decision": "re_review_threads #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> re_review_threads succeeded #1",
+   "reply_and_rerequest #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "pr-review-feedback",
+       "stage_id": "reply_and_rerequest",
+       "stage_label": "reply_and_rerequest",
+       "waiting_for": "step",
+       "decision": "reply_and_rerequest #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> reply_and_rerequest succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "pr-review-feedback",
+     "flow_version": "1.0.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "run.started",
+       "stage_id": "collect_threads"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "collect_threads",
+       "to_stage": "collect_threads"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "action.outcome",
+       "stage_id": "collect_threads",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "classify_feedback",
+       "from_stage": "collect_threads",
+       "to_stage": "classify_feedback"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "implement_fixes",
+       "from_stage": "classify_feedback",
+       "to_stage": "implement_fixes"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_fixes",
+       "from_stage": "implement_fixes",
+       "to_stage": "verify_fixes"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "security_recheck",
+       "from_stage": "verify_fixes",
+       "to_stage": "security_recheck"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "re_review_threads",
+       "from_stage": "security_recheck",
+       "to_stage": "re_review_threads"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "reply_and_rerequest",
+       "from_stage": "re_review_threads",
+       "to_stage": "reply_and_rerequest"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "action.outcome",
+       "stage_id": "reply_and_rerequest",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "run.finished",
+       "stage_id": "reply_and_rerequest",
+       "outcome": "completed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v2, fail": [
+   "started as v2",
+   "collect_threads #1",
+   "  -> collect_threads failed #1",
+   "collect_threads #1",
+   "  -> collect_threads failed #1",
+   "collect_threads #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v2, blocked": [
+   "started as v2",
+   "collect_threads #1",
+   "  -> collect_threads blocked #1",
+   "collect_threads #3",
+   "finished: escalate:blocked"
+  ],
+  "v2, denied": [
+   "started as v2",
+   "collect_threads #1",
+   "  -> collect_threads failed #2",
+   "collect_threads #3",
+   "finished: escalate:blocked"
+  ],
+  "v2, recover": [
+   "started as v2",
+   "collect_threads #1",
+   "  -> collect_threads needs_revision #1",
+   "collect_threads #1",
+   "  -> collect_threads failed #1",
+   "collect_threads #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, pass": [
+   "started as v3",
+   "collect_threads #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "pr-review-feedback",
+       "stage_id": "collect_threads",
+       "stage_label": "collect_threads",
+       "waiting_for": "step",
+       "decision": "collect_threads #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> collect_threads succeeded #1",
+   "classify_feedback #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "pr-review-feedback",
+       "stage_id": "classify_feedback",
+       "stage_label": "classify_feedback",
+       "waiting_for": "step",
+       "decision": "classify_feedback #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> classify_feedback succeeded #1",
+   "implement_fixes #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "pr-review-feedback",
+       "stage_id": "implement_fixes",
+       "stage_label": "implement_fixes",
+       "waiting_for": "step",
+       "decision": "implement_fixes #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> implement_fixes succeeded #1",
+   "verify_fixes #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "pr-review-feedback",
+       "stage_id": "verify_fixes",
+       "stage_label": "verify_fixes",
+       "waiting_for": "step",
+       "decision": "verify_fixes #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_fixes succeeded #1",
+   "security_recheck #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "pr-review-feedback",
+       "stage_id": "security_recheck",
+       "stage_label": "security_recheck",
+       "waiting_for": "step",
+       "decision": "security_recheck #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> security_recheck succeeded #1",
+   "re_review_threads #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "pr-review-feedback",
+       "stage_id": "re_review_threads",
+       "stage_label": "re_review_threads",
+       "waiting_for": "step",
+       "decision": "re_review_threads #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> re_review_threads succeeded #1",
+   "reply_and_rerequest #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "pr-review-feedback",
+       "stage_id": "reply_and_rerequest",
+       "stage_label": "reply_and_rerequest",
+       "waiting_for": "step",
+       "decision": "reply_and_rerequest #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> reply_and_rerequest succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "pr-review-feedback",
+     "flow_version": "1.0.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "run.started",
+       "stage_id": "collect_threads"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "collect_threads",
+       "to_stage": "collect_threads"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "action.outcome",
+       "stage_id": "collect_threads",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "classify_feedback",
+       "from_stage": "collect_threads",
+       "to_stage": "classify_feedback"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "implement_fixes",
+       "from_stage": "classify_feedback",
+       "to_stage": "implement_fixes"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_fixes",
+       "from_stage": "implement_fixes",
+       "to_stage": "verify_fixes"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "security_recheck",
+       "from_stage": "verify_fixes",
+       "to_stage": "security_recheck"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "re_review_threads",
+       "from_stage": "security_recheck",
+       "to_stage": "re_review_threads"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "reply_and_rerequest",
+       "from_stage": "re_review_threads",
+       "to_stage": "reply_and_rerequest"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "action.outcome",
+       "stage_id": "reply_and_rerequest",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "pr-review-feedback",
+       "flow_version": "1.0.0",
+       "kind": "run.finished",
+       "stage_id": "reply_and_rerequest",
+       "outcome": "completed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v3, fail": [
+   "started as v3",
+   "collect_threads #1",
+   "  -> collect_threads failed #1",
+   "collect_threads #1",
+   "  -> collect_threads failed #1",
+   "collect_threads #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, blocked": [
+   "started as v3",
+   "collect_threads #1",
+   "  -> collect_threads blocked #1",
+   "collect_threads #3",
+   "finished: escalate:blocked"
+  ],
+  "v3, denied": [
+   "started as v3",
+   "collect_threads #1",
+   "  -> collect_threads failed #2",
+   "collect_threads #3",
+   "finished: escalate:blocked"
+  ],
+  "v3, recover": [
+   "started as v3",
+   "collect_threads #1",
+   "  -> collect_threads needs_revision #1",
+   "collect_threads #1",
+   "  -> collect_threads failed #1",
+   "collect_threads #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, collect_threads fails": [
+   "started as v3",
+   "collect_threads #1",
+   "  -> collect_threads failed #1",
+   "collect_threads #1",
+   "  -> collect_threads failed #1",
+   "collect_threads #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, classify_feedback fails": [
+   "started as v3",
+   "collect_threads #1",
+   "  -> collect_threads succeeded #1",
+   "classify_feedback #1",
+   "  -> classify_feedback failed #1",
+   "classify_feedback #1",
+   "  -> classify_feedback failed #1",
+   "classify_feedback #1",
+   "  -> classify_feedback failed #1",
+   "classify_feedback #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, implement_fixes fails": [
+   "started as v3",
+   "collect_threads #1",
+   "  -> collect_threads succeeded #1",
+   "classify_feedback #1",
+   "  -> classify_feedback succeeded #1",
+   "implement_fixes #1",
+   "  -> implement_fixes failed #1",
+   "implement_fixes #1",
+   "  -> implement_fixes failed #1",
+   "implement_fixes #1",
+   "  -> implement_fixes failed #1",
+   "implement_fixes #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, verify_fixes fails": [
+   "started as v3",
+   "collect_threads #1",
+   "  -> collect_threads succeeded #1",
+   "classify_feedback #1",
+   "  -> classify_feedback succeeded #1",
+   "implement_fixes #1",
+   "  -> implement_fixes succeeded #1",
+   "verify_fixes #1",
+   "  -> verify_fixes failed #1",
+   "verify_fixes #1",
+   "  -> verify_fixes failed #1",
+   "verify_fixes #1",
+   "  -> verify_fixes failed #1",
+   "verify_fixes #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, security_recheck fails": [
+   "started as v3",
+   "collect_threads #1",
+   "  -> collect_threads succeeded #1",
+   "classify_feedback #1",
+   "  -> classify_feedback succeeded #1",
+   "implement_fixes #1",
+   "  -> implement_fixes succeeded #1",
+   "verify_fixes #1",
+   "  -> verify_fixes succeeded #1",
+   "security_recheck #1",
+   "  -> security_recheck failed #1",
+   "security_recheck #1",
+   "  -> security_recheck failed #1",
+   "security_recheck #1",
+   "  -> security_recheck failed #1",
+   "security_recheck #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, re_review_threads fails": [
+   "started as v3",
+   "collect_threads #1",
+   "  -> collect_threads succeeded #1",
+   "classify_feedback #1",
+   "  -> classify_feedback succeeded #1",
+   "implement_fixes #1",
+   "  -> implement_fixes succeeded #1",
+   "verify_fixes #1",
+   "  -> verify_fixes succeeded #1",
+   "security_recheck #1",
+   "  -> security_recheck succeeded #1",
+   "re_review_threads #1",
+   "  -> re_review_threads failed #1",
+   "re_review_threads #1",
+   "  -> re_review_threads failed #1",
+   "re_review_threads #1",
+   "  -> re_review_threads failed #1",
+   "re_review_threads #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, reply_and_rerequest fails": [
+   "started as v3",
+   "collect_threads #1",
+   "  -> collect_threads succeeded #1",
+   "classify_feedback #1",
+   "  -> classify_feedback succeeded #1",
+   "implement_fixes #1",
+   "  -> implement_fixes succeeded #1",
+   "verify_fixes #1",
+   "  -> verify_fixes succeeded #1",
+   "security_recheck #1",
+   "  -> security_recheck succeeded #1",
+   "re_review_threads #1",
+   "  -> re_review_threads succeeded #1",
+   "reply_and_rerequest #1",
+   "  -> reply_and_rerequest failed #1",
+   "reply_and_rerequest #1",
+   "  -> reply_and_rerequest failed #1",
+   "reply_and_rerequest #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, security_recheck rejects": [
+   "started as v3",
+   "collect_threads #1",
+   "  -> collect_threads succeeded #1",
+   "classify_feedback #1",
+   "  -> classify_feedback succeeded #1",
+   "implement_fixes #1",
+   "  -> implement_fixes succeeded #1",
+   "verify_fixes #1",
+   "  -> verify_fixes succeeded #1",
+   "security_recheck #1",
+   "  -> security_recheck succeeded #2",
+   "implement_fixes #3",
+   "  -> implement_fixes succeeded #1",
+   "verify_fixes #3",
+   "  -> verify_fixes succeeded #1",
+   "security_recheck #3",
+   "  -> security_recheck succeeded #2",
+   "implement_fixes #4",
+   "  -> implement_fixes succeeded #1",
+   "verify_fixes #4",
+   "  -> verify_fixes succeeded #1",
+   "security_recheck #4",
+   "  -> security_recheck succeeded #2",
+   "implement_fixes #5",
+   "  -> implement_fixes succeeded #1",
+   "verify_fixes #5",
+   "  -> verify_fixes succeeded #1",
+   "security_recheck #5",
+   "  -> security_recheck succeeded #2",
+   "security_recheck #6",
+   "finished: escalate:revise_cap_reached"
+  ],
+  "v3, re_review_threads rejects": [
+   "started as v3",
+   "collect_threads #1",
+   "  -> collect_threads succeeded #1",
+   "classify_feedback #1",
+   "  -> classify_feedback succeeded #1",
+   "implement_fixes #1",
+   "  -> implement_fixes succeeded #1",
+   "verify_fixes #1",
+   "  -> verify_fixes succeeded #1",
+   "security_recheck #1",
+   "  -> security_recheck succeeded #1",
+   "re_review_threads #1",
+   "  -> re_review_threads succeeded #2",
+   "implement_fixes #3",
+   "  -> implement_fixes succeeded #1",
+   "verify_fixes #3",
+   "  -> verify_fixes succeeded #1",
+   "security_recheck #3",
+   "  -> security_recheck succeeded #1",
+   "re_review_threads #3",
+   "  -> re_review_threads succeeded #2",
+   "implement_fixes #4",
+   "  -> implement_fixes succeeded #1",
+   "verify_fixes #4",
+   "  -> verify_fixes succeeded #1",
+   "security_recheck #4",
+   "  -> security_recheck succeeded #1",
+   "re_review_threads #4",
+   "  -> re_review_threads succeeded #2",
+   "implement_fixes #5",
+   "  -> implement_fixes succeeded #1",
+   "verify_fixes #5",
+   "  -> verify_fixes succeeded #1",
+   "security_recheck #5",
+   "  -> security_recheck succeeded #1",
+   "re_review_threads #5",
+   "  -> re_review_threads succeeded #2",
+   "re_review_threads #6",
+   "finished: escalate:revise_cap_reached"
+  ],
+  "v3, verify_fixes finds failing tests": [
+   "started as v3",
+   "collect_threads #1",
+   "  -> collect_threads succeeded #1",
+   "classify_feedback #1",
+   "  -> classify_feedback succeeded #1",
+   "implement_fixes #1",
+   "  -> implement_fixes succeeded #1",
+   "verify_fixes #1",
+   "  -> verify_fixes succeeded #2",
+   "verify_fixes #1",
+   "  -> verify_fixes succeeded #2",
+   "verify_fixes #1",
+   "  -> verify_fixes succeeded #2",
+   "verify_fixes #6",
+   "finished: escalate:needs_revision"
+  ]
+ }
+}
