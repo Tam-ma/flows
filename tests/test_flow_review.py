@@ -1,0 +1,764 @@
+"""Tests of tools/flow_review.py, the owner review of the flow catalog in Lawh.
+
+Most tests need a clone of Tam-ma/tamma-desktop for the catalog, the action matrix and the Local
+definitions: set TAMMA_DESKTOP_DIR to it. Without it they skip, except in CI (CI is set), where a missing
+clone fails them; a CI job that does not check Desktop out sets SKIP_DESKTOP_TESTS to the reason instead.
+The trace bundle is built from the catalog and this repository's HEAD, never read from a committed file.
+
+The flows are private: a failing assertion names ids, never prints a definition or a page.
+
+Verifies:
+  1. Zero synthetic receipts/traces: every tier entry is either a real captured runner trace
+     (`captured_elsa_runner` from expected/brain/) or explicitly `trace_source: "pending_real_run"` with
+     `trace: None`.
+  2. The Local 17-flow Rust parser matches the catalog 1-to-1.
+  3. Strictly 120 Lawh HTML sections and strictly 120 decisions (1 per job), self-contained dark/light HTML,
+     zero external CDNs, zero secrets or personal machine paths.
+  4. Full HTML escaping (no raw `<script>` or attribute-breakout XSS).
+  5. Area-split Lawh bundles: 6 pages summing to strictly 120 unique decisions (each <= 50), with the
+     slugs Lawh already has.
+  6. Strict `--sync-status` recomputation that never trusts persisted `done` rows.
+  7. Complete terminal validation.
+  8. review/status.yaml never claims more than the evidence shows.
+"""
+from __future__ import annotations
+
+import copy
+import functools
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SCRIPT_PATH = REPO_ROOT / "tools" / "flow_review.py"
+REVIEW_STATUS_PATH = REPO_ROOT / "review" / "status.yaml"
+
+LAWH_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$")
+SECRET_OR_PATH_RE = re.compile(
+    "("
+    + "/Users/[a-zA-Z0-9._-]+/"
+    + "|/home/[a-zA-Z0-9._-]+/"
+    + r"|C:\\Users\\[a-zA-Z0-9._-]+\\"
+    + "|"
+    + "sk" + "-ant-"
+    + "|"
+    + "sk" + "-proj-"
+    + "|"
+    + "ghp" + "_[A-Za-z0-9]{20,}"
+    + "|"
+    + "lin" + "_api_"
+    + ")"
+)
+AREA_SLUGS = {
+    "understand_and_design": "flow-catalog-review-understand-and-design",
+    "code_and_test": "flow-catalog-review-code-and-test",
+    "debug_performance_and_databases": "flow-catalog-review-debug-performance-and-databases",
+    "review_ship_ops_security_and_support": "flow-catalog-review-review-ship-ops-security-and-support",
+    "devops_sre_and_infrastructure": "flow-catalog-review-devops-sre-and-infrastructure",
+    "docs_team_pm_scrum_and_status": "flow-catalog-review-docs-team-pm-scrum-and-status",
+}
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location("flow_review", SCRIPT_PATH)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+FRP = _load_module()
+
+
+def desktop_dir() -> Path:
+    """The Tam-ma/tamma-desktop clone from TAMMA_DESKTOP_DIR; skips or fails as the module docstring says."""
+    raw = os.environ.get("TAMMA_DESKTOP_DIR", "").strip()
+    if not raw:
+        reason = os.environ.get("SKIP_DESKTOP_TESTS", "").strip()
+        if reason:
+            raise unittest.SkipTest(reason)
+        if os.environ.get("CI"):
+            raise AssertionError("TAMMA_DESKTOP_DIR is not set: CI must check out Tam-ma/tamma-desktop for these tests")
+        raise unittest.SkipTest("TAMMA_DESKTOP_DIR is not set to a clone of Tam-ma/tamma-desktop")
+    path = Path(raw)
+    missing = [rel.as_posix() for rel in FRP.DESKTOP_FILES if not (path / rel).is_file()]
+    if missing:
+        raise AssertionError(f"TAMMA_DESKTOP_DIR lacks: {', '.join(missing)}")
+    if FRP.tomllib is None:
+        raise unittest.SkipTest(FRP.TOML_MISSING)
+    return path
+
+
+@functools.lru_cache(maxsize=None)
+def _shared() -> dict:
+    desktop = desktop_dir()
+    catalog = FRP.load_catalog(desktop / FRP.DESKTOP_CATALOG)
+    matrix = FRP.load_action_matrix(desktop / FRP.DESKTOP_ACTION_MATRIX)
+    bundle = FRP.capture_trace_bundle(catalog, matrix, REPO_ROOT, "HEAD", desktop)
+    return {
+        "desktop": desktop,
+        "catalog": catalog,
+        "matrix": matrix,
+        "bundle": bundle,
+        "captured_fixture": _make_captured_bundle_fixture(bundle),
+    }
+
+
+def run_tool(*args: str) -> subprocess.CompletedProcess:
+    """Run the tool; on failure show only its last error line, which names no flow content."""
+    proc = subprocess.run([sys.executable, str(SCRIPT_PATH), *args], capture_output=True, text=True)
+    if proc.returncode != 0:
+        last = (proc.stderr.strip().splitlines() or ["(no output)"])[-1]
+        raise AssertionError(f"flow_review.py exited {proc.returncode}: {last[:300]}")
+    return proc
+
+
+def _make_captured_bundle_fixture(base_bundle: dict) -> dict:
+    """Create an in-memory test fixture where all 177 tier entries carry valid captured traces."""
+    fixture = copy.deepcopy(base_bundle)
+    source_by_tier = {
+        "local": "captured_local_runner",
+        "lite": "captured_lite_runner",
+        "full": "captured_elsa_runner",
+    }
+    for key, entry in fixture["entries"].items():
+        tier = entry["tier"]
+        def_id = entry["definition_id"]
+        run_id = f"fixture-captured-{tier}-{def_id}"
+        directives = []
+        receipts = []
+        exec_roles = set()
+        events = [
+            {
+                "definitionId": def_id,
+                "runId": run_id,
+                "generation": 1,
+                "eventType": "RUN.STARTED",
+                "status": "running",
+                "outcome": "started",
+                "terminal": False,
+            }
+        ]
+        for st in entry["stages"]:
+            is_ai = bool(st.get("is_ai_turn"))
+            role = st["role"]
+            exec_role = role if is_ai else None
+            if exec_role:
+                exec_roles.add(exec_role)
+            directives.append(
+                {
+                    "stage_id": st["stage_id"],
+                    "kind": st.get("kind") or "work",
+                    "role": role,
+                    "skill": st.get("skill"),
+                    "is_ai_turn": is_ai,
+                    "human_approval_action": st.get("human_approval_action"),
+                }
+            )
+            receipts.append(
+                {
+                    "stage_id": st["stage_id"],
+                    "status": "succeeded",
+                    "executed_role": exec_role,
+                    "directive_role": role,
+                    "proof_kind": st.get("proof_kind") or "receipt",
+                    "outcome": "succeeded",
+                }
+            )
+            events.append(
+                {
+                    "definitionId": def_id,
+                    "runId": run_id,
+                    "generation": 1,
+                    "eventType": "STAGE.STARTED",
+                    "stageId": st["stage_id"],
+                    "role": role,
+                    "status": "running",
+                    "outcome": "started",
+                    "terminal": False,
+                }
+            )
+            events.append(
+                {
+                    "definitionId": def_id,
+                    "runId": run_id,
+                    "generation": 1,
+                    "eventType": "STAGE.COMPLETED",
+                    "stageId": st["stage_id"],
+                    "role": role,
+                    "status": "running",
+                    "outcome": "succeeded",
+                    "terminal": False,
+                }
+            )
+        events.append(
+            {
+                "definitionId": def_id,
+                "runId": run_id,
+                "generation": 1,
+                "eventType": "RUN.COMPLETED",
+                "status": "completed",
+                "outcome": "completed",
+                "terminal": True,
+                "reasonCode": "completed",
+            }
+        )
+        entry["trace_source"] = source_by_tier[tier]
+        entry["trace"] = {
+            "is_captured": True,
+            "run_id": run_id,
+            "run_scenario": "v3, pass",
+            "definition_id": def_id,
+            "generation": 1,
+            "directives": directives,
+            "receipts": receipts,
+            "executed_roles": sorted(exec_roles),
+            "events": events,
+            "terminal_end": "completed",
+            "captured_variants_count": 1,
+        }
+    fixture["catalog_counts"]["captured_traces"] = 177
+    fixture["catalog_counts"]["pending_real_runs"] = 0
+    return fixture
+
+
+def _verified_lawh_approval(job_id: str, option_id: str = "approve") -> dict:
+    return {
+        "key": f"job-{job_id}",
+        "status": "answered",
+        "answer": {
+            "optionId": option_id,
+            "decides": True,
+            "answeredAt": 1797900000000,
+            "notes": "",
+        },
+    }
+
+
+class WithoutDesktop(unittest.TestCase):
+    """What runs everywhere, Windows included: no Desktop clone, no flows."""
+
+    def test_runner_terminal_markers(self) -> None:
+        self.assertIsNone(FRP._map_runner_terminal("finished: incomplete"))
+        self.assertIsNone(FRP._map_runner_terminal("finished: complete with errors"))
+        self.assertIsNone(FRP._map_runner_terminal("-> r1"))
+        self.assertEqual(FRP._map_runner_terminal("finished: complete"), "completed")
+        self.assertEqual(FRP._map_runner_terminal("finished: escalate:blocked"), "halted")
+        self.assertEqual(FRP._map_runner_terminal("finished: halt:cancelled"), "cancelled")
+        self.assertEqual(FRP._map_runner_terminal("finished: not_delivered"), "halted")
+
+    def test_decision_keys_and_slugs_stay_as_lawh_has_them(self) -> None:
+        jobs = [
+            {"job_id": "triage", "title": "T", "area": "understand_and_design", "implemented_tiers": ["full"],
+             "full_id": "desktop-triage", "pool": "Both", "reach": ["O"]},
+        ]
+        bundle = {"entries": {"full:desktop-triage": {"tier": "full", "stages": [], "trace_source": "pending_real_run"}}}
+        [dec] = FRP.build_decisions_for_jobs(jobs, bundle)
+        self.assertEqual((dec["key"], dec["section"]), ("job-triage", "job-triage"))
+        self.assertEqual(dec["question"], "triage: approve this flow across its tiers?")
+        self.assertEqual([o["id"] for o in dec["options"]], ["approve", "approve-move-tier", "request-changes"])
+        self.assertEqual({a: f"flow-catalog-review-{m['slug']}" for a, m in FRP.AREA_META.items()}, AREA_SLUGS)
+        self.assertEqual(tuple(FRP.AREA_META), FRP.AREA_ORDER)
+        state = FRP.init_review_status({"jobs": jobs}, bundle)
+        self.assertEqual((state["lawh_project"], state["lawh_slug"]), ("tamma", "flow-catalog-review"))
+        self.assertEqual(state["jobs"]["triage"]["decision_key"], "job-triage")
+
+    def test_status_yaml_round_trip(self) -> None:
+        jobs = [{"job_id": "a-b", "title": 'Says "hi": yes', "area": "code_and_test", "implemented_tiers": ["lite", "full"],
+                 "lite_id": "x", "full_id": "y"}]
+        state = FRP.sync_review_status({"jobs": jobs}, {"entries": {}}, [[_verified_lawh_approval("a-b", "request-changes")]])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "status.yaml"
+            path.write_text(FRP.dump_review_status_yaml(state), encoding="utf-8")
+            back = FRP.load_review_status_yaml(path)
+        self.assertEqual(back["jobs"], state["jobs"])
+        self.assertEqual(back["changes_requested_count"], 1)
+
+    def test_a_lawh_note_is_not_copied_into_the_status_file(self) -> None:
+        jobs = [{"job_id": "a-b", "title": "T", "area": "code_and_test", "implemented_tiers": ["full"], "full_id": "y"}]
+        item = _verified_lawh_approval("a-b", "request-changes")
+        item["answer"]["notes"] = "see /Users/someone/secret-flow.json"
+        state = FRP.sync_review_status({"jobs": jobs}, {"entries": {}}, [[item]])
+        self.assertEqual(state["jobs"]["a-b"]["notes"], "see the note in Lawh")
+        self.assertNotIn("secret-flow", FRP.dump_review_status_yaml(state))
+
+    def test_a_trace_that_says_it_was_not_captured_stays_so(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "lite").mkdir()
+            for captured, want in ((False, False), (True, True), (None, True)):
+                trace = {"run_id": "r1", "events": []}
+                if captured is not None:
+                    trace["is_captured"] = captured
+                (Path(tmp) / "lite" / "x.json").write_text(json.dumps({"trace_source": "captured_lite_runner", "trace": trace}), encoding="utf-8")
+                source, got, _ = FRP._load_external_captured_trace(Path(tmp), "lite", "x")
+                self.assertEqual(got["is_captured"], want, captured)
+
+    def test_only_verified_lawh_answers_count(self) -> None:
+        ok = _verified_lawh_approval("x")
+        self.assertEqual(FRP._extract_verified_lawh_answer(ok)[:3], ("answered", "approve", "2026-12-22T00:40:00Z"))
+        for item in (
+            {**ok, "status": "open"},
+            {**ok, "status": "stale"},
+            {**ok, "answer": {**ok["answer"], "decides": False}},
+            {**ok, "answer": {**ok["answer"], "optionId": " "}},
+        ):
+            self.assertIsNone(FRP._extract_verified_lawh_answer(item)[1])
+
+    def test_status_file_lists_every_job_once(self) -> None:
+        state = FRP.load_review_status_yaml(REVIEW_STATUS_PATH)
+        self.assertEqual((state["lawh_project"], state["lawh_slug"]), ("tamma", "flow-catalog-review"))
+        self.assertEqual(state["total_jobs"], len(state["jobs"]))
+        for jid, row in state["jobs"].items():
+            self.assertEqual(row["decision_key"], f"job-{jid}")
+
+    def test_missing_desktop_clone_is_one_clear_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPT_PATH), "--desktop", tmp, "--out", str(Path(tmp) / "out")],
+                capture_output=True, text=True,
+            )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("is not a clone of Tam-ma/tamma-desktop", proc.stderr)
+        self.assertIn("schemas/flow-catalog.v1.json", proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+
+    def test_ci_checks_out_exactly_the_desktop_files_the_tool_reads(self) -> None:
+        workflow = (REPO_ROOT / ".github" / "workflows" / "check.yml").read_text(encoding="utf-8")
+        block = workflow.split("repository: Tam-ma/tamma-desktop", 1)[1].split("sparse-checkout: |", 1)[1]
+        listed = []
+        for line in block.splitlines()[1:]:
+            if not line.strip().startswith("/"):
+                break
+            listed.append(line.strip().lstrip("/"))
+        self.assertEqual(sorted(listed), sorted(rel.as_posix() for rel in FRP.DESKTOP_FILES))
+
+    def test_without_a_toml_parser_the_matrix_fails_clearly(self) -> None:
+        saved = FRP.tomllib
+        FRP.tomllib = None
+        try:
+            with self.assertRaises(SystemExit) as caught:
+                FRP.load_action_matrix(Path("action-matrix-v2.toml"))
+        finally:
+            FRP.tomllib = saved
+        self.assertIn("Python 3.11+", str(caught.exception.code))
+
+
+class WithDesktop(unittest.TestCase):
+    def setUp(self) -> None:
+        shared = _shared()
+        self.desktop = shared["desktop"]
+        self.catalog = shared["catalog"]
+        self.matrix = shared["matrix"]
+        self.bundle = shared["bundle"]
+        self.captured_fixture = shared["captured_fixture"]
+
+    def test_01_trace_bundle_has_zero_synthetic_receipts_and_covers_all_177_tiers(self) -> None:
+        counts = self.bundle["catalog_counts"]
+        self.assertEqual(counts["jobs"], 120)
+        self.assertEqual(counts["local"], 17)
+        self.assertEqual(counts["lite"], 40)
+        self.assertEqual(counts["full"], 120)
+        self.assertEqual(counts["total_tier_entries"], 177)
+        self.assertEqual(len(self.bundle["entries"]), 177)
+        self.assertEqual(counts["captured_traces"] + counts["pending_real_runs"], 177)
+        self.assertEqual(self.bundle["flows_ref"], "HEAD")
+
+        captured_seen = 0
+        pending_seen = 0
+        for job in self.catalog["jobs"]:
+            for tier, id_field in (("local", "local_id"), ("lite", "lite_id"), ("full", "full_id")):
+                if tier not in job["implemented_tiers"]:
+                    continue
+                key = f"{tier}:{job[id_field]}"
+                self.assertIn(key, self.bundle["entries"].keys(), f"Missing tier entry {key}")
+                entry = self.bundle["entries"][key]
+                self.assertTrue(entry["source"], f"{key} missing source")
+                self.assertTrue(entry["stages"], f"{key} has empty stages")
+
+                for st in entry["stages"]:
+                    self.assertTrue(st.get("action_keys"), f"{key}/{st['stage_id']} missing action_keys")
+                    for ak in st["action_keys"]:
+                        self.assertIsInstance(ak["level"], int)
+                        self.assertGreaterEqual(ak["level"], 0)
+                        self.assertLessEqual(ak["level"], 101)
+                        if ak.get("in_matrix", True):
+                            self.assertTrue(ak["key"] in self.matrix, f"{key}: {ak['key']} is not in the action matrix")
+
+                ts = entry["trace_source"]
+                if ts in FRP.CAPTURED_TRACE_SOURCES:
+                    captured_seen += 1
+                    self.assertIsInstance(entry["trace"], dict)
+                    self.assertTrue(entry["trace"]["is_captured"])
+                    if ts == "captured_elsa_runner" and "expected/brain/" in entry.get("source", ""):
+                        self.assertGreaterEqual(entry["trace"]["captured_variants_count"], 30, key)
+                    tc, _, term_ok, errs = FRP.validate_trace_entry(
+                        entry,
+                        expected_job_id=job["job_id"],
+                        expected_tier=tier,
+                        expected_definition_id=job[id_field],
+                    )
+                    self.assertTrue(tc, f"{key} should be marked captured: {errs}")
+                    self.assertTrue(term_ok, f"{key} captured terminal validation failed: {errs}")
+                else:
+                    pending_seen += 1
+                    self.assertEqual(ts, FRP.PENDING_TRACE_SOURCE, f"{key} unexpected trace_source {ts!r}")
+                    self.assertTrue(entry["trace"] is None, f"{key} must have trace=None while pending_real_run")
+                    tc, rv, tv, _ = FRP.validate_trace_entry(entry)
+                    self.assertFalse(tc)
+                    self.assertFalse(rv)
+                    self.assertFalse(tv)
+
+        self.assertEqual(captured_seen, counts["captured_traces"])
+        self.assertEqual(pending_seen, counts["pending_real_runs"])
+        # At least the 7 real Tamma.FlowRunner captures from expected/brain/ must be present
+        self.assertGreaterEqual(captured_seen, 7)
+
+        # Even if all 120 Lawh decisions are approved, pending_real_run MUST block epic_exit_ready
+        all_120 = [_verified_lawh_approval(j["job_id"]) for j in self.catalog["jobs"]]
+        state_real = FRP.sync_review_status(self.catalog, self.bundle, [all_120])
+        if pending_seen > 0:
+            self.assertFalse(state_real["epic_exit_ready"])
+
+    def test_02_local_parser_matches_all_17_catalog_local_flows(self) -> None:
+        local_defs = FRP.load_all_local_definitions(self.desktop)
+        expected_local = {j["local_id"] for j in self.catalog["jobs"] if "local" in j["implemented_tiers"]}
+        self.assertEqual(len(expected_local), 17)
+        self.assertEqual(set(local_defs.keys()), expected_local)
+        for d in local_defs.values():
+            self.assertTrue(d["source"].startswith("crates/tamma-workflows/src/"), d["definition_id"])
+
+    def test_03_generator_emits_strictly_120_sections_and_120_decisions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "review"
+            proc = run_tool("--desktop", str(self.desktop), "--out", str(out_dir))
+            summary = json.loads(proc.stdout)
+            self.assertEqual(summary["sections_count"], 120)
+            self.assertEqual(summary["decisions_count"], 120)
+
+            html_text = (out_dir / "index.html").read_text(encoding="utf-8")
+            decisions_text = (out_dir / "decisions.json").read_text(encoding="utf-8")
+            decisions = json.loads(decisions_text)
+
+            section_ids = re.findall(r'<section id="(job-[a-z0-9-]+)"', html_text)
+            expected_ids = [f"job-{j['job_id']}" for j in self.catalog["jobs"]]
+            self.assertEqual(section_ids, expected_ids)
+
+            self.assertEqual(len(decisions), 120)
+            self.assertLess(len(decisions_text.encode("utf-8")), 500_000)
+            for dec, job in zip(decisions, self.catalog["jobs"]):
+                jid = job["job_id"]
+                self.assertEqual(dec["key"], f"job-{jid}")
+                self.assertEqual(dec["section"], f"job-{jid}")
+                self.assertRegex(dec["key"], LAWH_NAME_RE)
+                self.assertEqual(dec["question"], f"{jid}: approve this flow across its tiers?")
+                self.assertEqual([o["id"] for o in dec["options"]], ["approve", "approve-move-tier", "request-changes"])
+
+            # assertIn would print the whole page on failure: check membership by hand.
+            for needle in ('class="tier-grid cols-3"', 'class="tier-grid cols-2"', 'class="tier-grid cols-1"',
+                           "data-lawh-mode", "lawh:theme"):
+                self.assertTrue(needle in html_text, f"page lacks {needle}")
+            for pattern in (r'<script[^>]+src="https?://', r'<link[^>]+href="https?://', r"@import url\("):
+                self.assertIsNone(re.search(pattern, html_text), f"page loads something external: {pattern}")
+            for name, text in (("index.html", html_text), ("decisions.json", decisions_text)):
+                m = SECRET_OR_PATH_RE.search(text)
+                self.assertIsNone(m, f"{name} holds a personal path or secret")
+                self.assertFalse(str(self.desktop) in text, f"{name} holds the Desktop clone's path")
+                self.assertFalse(str(REPO_ROOT) in text, f"{name} holds this repository's path")
+
+    def test_04_html_escaping_prevents_xss_in_reach_and_metadata(self) -> None:
+        cat_xss = copy.deepcopy(self.catalog)
+        bundle_xss = copy.deepcopy(self.captured_fixture)
+        matrix_xss = copy.deepcopy(self.matrix)
+
+        xss_payload = '"><script>alert("xss")</script>'
+        cat_xss["jobs"][0]["reach"] = ["O", xss_payload]
+        cat_xss["jobs"][0]["title"] = f"Triage {xss_payload}"
+        entry = bundle_xss["entries"]["full:desktop-triage"]
+        entry["stages"][0]["brief"] = f"Brief {xss_payload}"
+        entry["trace"]["run_id"] = f"run-{xss_payload}"
+        matrix_xss["fs.read"]["about"] = f"Read {xss_payload}"
+
+        rendered = FRP.render_html(
+            [cat_xss["jobs"][0]],
+            bundle_xss,
+            matrix_xss,
+            title=f"Title {xss_payload}",
+            subtitle=f"Sub {xss_payload}",
+        )
+        self.assertFalse('<script>alert("xss")</script>' in rendered, "an unescaped script tag reached the page")
+        self.assertTrue("&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;" in rendered, "the payload was not escaped")
+
+    def test_05_split_by_area_emits_6_pages_summing_to_120_decisions_under_lawh_cap(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "split"
+            summary = FRP.generate_review_package(
+                out_dir, self.catalog, self.bundle, self.matrix, split_by_area=True
+            )
+            self.assertEqual({a["area"]: a["slug"] for a in summary["areas"]}, AREA_SLUGS)
+            seen_keys: list[str] = []
+            for a in summary["areas"]:
+                self.assertLessEqual(a["decisions_count"], 50)
+                decs = json.loads((Path(a["dir"]) / "decisions.json").read_text(encoding="utf-8"))
+                self.assertEqual(len(decs), a["decisions_count"])
+                seen_keys.extend(d["key"] for d in decs)
+            self.assertEqual(len(seen_keys), 120)
+            self.assertEqual(set(seen_keys), {f"job-{j['job_id']}" for j in self.catalog["jobs"]})
+            hub = (out_dir / "index.html").read_text(encoding="utf-8")
+            for slug in AREA_SLUGS.values():
+                self.assertTrue(f'href="https://lawh.hamzalabs.dev/p/tamma/{slug}"' in hub, f"hub lacks a link to {slug}")
+
+    def test_06_single_job_approval_and_strict_recomputation_never_trusts_persisted_done(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fixture_bundle_path = tmp_path / "captured-bundle.json"
+            fixture_bundle_path.write_text(json.dumps(self.captured_fixture), encoding="utf-8")
+            status_file = tmp_path / "review-status.yaml"
+
+            # Persist a forged status file with ALL 120 jobs marked `done` and `epic_exit_ready: true`,
+            # then run `--sync-status` against all-open Lawh decisions (0 approvals).
+            forged = FRP.init_review_status(self.catalog, self.captured_fixture)
+            for row in forged["jobs"].values():
+                row["status"] = "done"
+                row["lawh_status"] = "answered"
+                row["decision"] = "approve"
+                row["approved_at"] = "2026-12-21T00:00:00Z"
+            forged["approved_count"] = 120
+            forged["pending_count"] = 0
+            forged["epic_exit_ready"] = True
+            status_file.write_text(FRP.dump_review_status_yaml(forged), encoding="utf-8")
+
+            all_open_file = tmp_path / "decisions-all-open.json"
+            all_open_file.write_text(
+                json.dumps({"items": [{"key": f"job-{j['job_id']}", "status": "open", "answer": None} for j in self.catalog["jobs"]]}),
+                encoding="utf-8",
+            )
+            common = ["--desktop", str(self.desktop), "--trace-bundle", str(fixture_bundle_path), "--status-file", str(status_file)]
+            run_tool(*common, "--sync-status", str(all_open_file))
+            recomputed = FRP.load_review_status_yaml(status_file)
+            self.assertFalse(recomputed["epic_exit_ready"])
+            self.assertEqual(recomputed["approved_count"], 0)
+            self.assertEqual(recomputed["pending_count"], 120)
+            for jid, row in recomputed["jobs"].items():
+                self.assertEqual(row["status"], "pending", f"Forged persisted done row for {jid} was not reset!")
+
+            # Approve ONLY 1 job (`triage`, 3 tiers); include a non-deciding answer (`decides: false`),
+            # an `open` decision, and a `request-changes` decision.
+            dec_one_file = tmp_path / "decisions-one.json"
+            dec_one_file.write_text(
+                json.dumps(
+                    {
+                        "items": [
+                            _verified_lawh_approval("triage", "approve"),
+                            {
+                                "key": "job-requirements",
+                                "status": "answered",
+                                "answer": {"optionId": "approve", "decides": False, "answeredAt": 1797900000000},
+                            },
+                            {
+                                "key": "job-research",
+                                "status": "open",
+                                "answer": {"optionId": "approve", "decides": True},
+                            },
+                            _verified_lawh_approval("coding", "request-changes"),
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            run_tool(*common, "--sync-status", str(dec_one_file))
+            state = FRP.load_review_status_yaml(status_file)
+            self.assertEqual(state["jobs"]["triage"]["status"], "done")
+            self.assertEqual(state["jobs"]["triage"]["tiers"], ["local", "lite", "full"])
+            self.assertIsNotNone(state["jobs"]["triage"]["approved_at"])
+            self.assertEqual(state["jobs"]["requirements"]["status"], "pending")
+            self.assertEqual(state["jobs"]["research"]["status"], "pending")
+            self.assertEqual(state["jobs"]["coding"]["status"], "changes_requested")
+            self.assertEqual(state["approved_count"], 1)
+            self.assertEqual(state["changes_requested_count"], 1)
+            self.assertEqual(state["pending_count"], 118)
+            self.assertFalse(state["epic_exit_ready"])
+
+    def test_07_terminal_validation_rejects_contradictory_or_malformed_events(self) -> None:
+        base_entry = copy.deepcopy(self.captured_fixture["entries"]["full:status-answer"])
+        tc, rv, tv, errs = FRP.validate_trace_entry(base_entry)
+        self.assertTrue(tc and rv and tv, f"Valid entry failed: {errs}")
+
+        contradictory = copy.deepcopy(base_entry)
+        contradictory["trace"]["events"][-1]["eventType"] = "RUN.FAILED"
+        contradictory["trace"]["events"][-1]["status"] = "failed"
+        contradictory["trace"]["events"][-1]["outcome"] = "failed"
+        _, _, tv_c, errs_c = FRP.validate_trace_entry(contradictory)
+        self.assertFalse(tv_c, "Contradictory summary vs final terminal event must fail validation")
+        self.assertTrue(any("contradicts" in e for e in errs_c))
+
+        trailing = copy.deepcopy(base_entry)
+        trailing["trace"]["events"].append(
+            {
+                "definitionId": "status-answer",
+                "runId": trailing["trace"]["run_id"],
+                "generation": 1,
+                "eventType": "STAGE.COMPLETED",
+                "status": "running",
+                "outcome": "succeeded",
+                "terminal": False,
+            }
+        )
+        _, _, tv_t, _ = FRP.validate_trace_entry(trailing)
+        self.assertFalse(tv_t, "Trace whose final event is non-terminal must fail validation")
+
+        double_term = copy.deepcopy(base_entry)
+        double_term["trace"]["events"].append(copy.deepcopy(double_term["trace"]["events"][-1]))
+        _, _, tv_d, _ = FRP.validate_trace_entry(double_term)
+        self.assertFalse(tv_d, "Multiple terminal events in the same generation must fail validation")
+
+        paused = copy.deepcopy(base_entry)
+        paused["trace"]["terminal_end"] = "paused"
+        _, _, tv_p, _ = FRP.validate_trace_entry(paused)
+        self.assertFalse(tv_p)
+
+    def test_08_epic_exit_gate_strict_conditions(self) -> None:
+        all_120 = [_verified_lawh_approval(j["job_id"]) for j in self.catalog["jobs"]]
+
+        self.assertFalse(FRP.sync_review_status(self.catalog, self.captured_fixture, [all_120[:-1]])["epic_exit_ready"])
+
+        with_chg = copy.deepcopy(all_120)
+        with_chg[-1]["answer"]["optionId"] = "request-changes"
+        self.assertFalse(FRP.sync_review_status(self.catalog, self.captured_fixture, [with_chg])["epic_exit_ready"])
+
+        bad_role = copy.deepcopy(self.captured_fixture)
+        bad_role["entries"]["local:adl.triage"]["trace"]["receipts"][0]["executed_role"] = "triager"
+        self.assertFalse(FRP.sync_review_status(self.catalog, bad_role, [all_120])["epic_exit_ready"])
+
+        one_pending = copy.deepcopy(self.captured_fixture)
+        one_pending["entries"]["local:adl.triage"]["trace_source"] = FRP.PENDING_TRACE_SOURCE
+        one_pending["entries"]["local:adl.triage"]["trace"] = None
+        self.assertFalse(FRP.sync_review_status(self.catalog, one_pending, [all_120])["epic_exit_ready"])
+
+        state_ok = FRP.sync_review_status(self.catalog, self.captured_fixture, [all_120])
+        self.assertEqual(state_ok["approved_count"], 120)
+        self.assertEqual(state_ok["pending_count"], 0)
+        self.assertEqual(state_ok["changes_requested_count"], 0)
+        self.assertTrue(state_ok["epic_exit_ready"])
+
+    def test_09_review_status_never_claims_more_than_the_evidence(self) -> None:
+        """review/status.yaml against the bundle built now.
+
+        A flag may lag behind the evidence (say, a new expected/brain/ file adds a captured trace before the
+        status is synced): that claims less, not more, so a flow pull request does not have to resync it.
+        A flag that is true without evidence, or a `done` row without it, is a forgery and fails.
+        """
+        state = FRP.load_review_status_yaml(REVIEW_STATUS_PATH)
+        self.assertEqual(state["total_jobs"], 120)
+        self.assertEqual(len(state["jobs"]), 120)
+        self.assertEqual(set(state["jobs"].keys()), {j["job_id"] for j in self.catalog["jobs"]})
+
+        expected_done = 0
+        expected_chg = 0
+        # The same evidence rules a sync uses, the checks across entries (a trace used twice) included.
+        evidence = FRP.init_review_status(self.catalog, self.bundle)["jobs"]
+        for jid, row in state["jobs"].items():
+            fresh = evidence[jid]
+            tc, rv, tv = fresh["traces_captured"], fresh["executed_roles_valid"], fresh["terminal_ends_valid"]
+            self.assertTrue(tc or not row["traces_captured"], f"{jid} claims traces_captured without evidence")
+            self.assertTrue(rv or not row["executed_roles_valid"], f"{jid} claims executed_roles_valid without evidence")
+            self.assertTrue(tv or not row["terminal_ends_valid"], f"{jid} claims terminal_ends_valid without evidence")
+            if row["status"] == "done":
+                self.assertTrue(
+                    row["lawh_status"] == "answered" and row["decision"] in ("approve", "approve-move-tier") and tc and rv and tv
+                    and row["traces_captured"] is True and row["executed_roles_valid"] is True and row["terminal_ends_valid"] is True,
+                    f"{jid} is done without a verified approval and valid evidence",
+                )
+                expected_done += 1
+            elif row["status"] == "changes_requested":
+                expected_chg += 1
+
+        self.assertEqual(state["approved_count"], expected_done)
+        self.assertEqual(state["changes_requested_count"], expected_chg)
+        self.assertEqual(state["pending_count"], 120 - expected_done - expected_chg)
+        self.assertEqual(state["epic_exit_ready"], expected_done == 120)
+
+    def test_10_missing_receipt_or_terminal_marker_is_never_fabricated(self) -> None:
+        job = next(j for j in self.catalog["jobs"] if j["full_id"] == "repo-hygiene")
+        brain_doc = {"name": "Repo Hygiene", "description": "test"}
+        truncated_expected = {
+            "directives": {
+                "d1": {
+                    "kind": "step",
+                    "body": {
+                        "stage_id": "hygiene-check",
+                        "role": "developer",
+                        "exact_calls": [{"type": "provider_turn", "allowed_tools": ["read_file"]}],
+                        "brief": "Scan repo",
+                    },
+                }
+            },
+            "receipts": {},
+            "runs": {
+                "v3, pass": ["d1"],  # No `-> r1` receipt and no `finished: ...` terminal marker
+            },
+        }
+        entry = FRP.build_full_entry_from_expected(
+            job, brain_doc, truncated_expected, ["desktop", "saas"], "abc1234", self.matrix
+        )
+        trace = entry["trace"]
+        self.assertEqual(len(trace["directives"]), 1)
+        self.assertEqual(len(trace["receipts"]), 0)
+        self.assertIsNone(trace["terminal_end"])
+        self.assertFalse(any(ev.get("terminal") is True for ev in trace["events"]))
+        _, roles_ok, term_ok, errs = FRP.validate_trace_entry(
+            entry,
+            expected_job_id=job["job_id"],
+            expected_tier="full",
+            expected_definition_id=job["full_id"],
+        )
+        self.assertFalse(roles_ok, f"Missing receipt must fail role validation: {errs}")
+        self.assertFalse(term_ok, f"Missing terminal marker must fail terminal validation: {errs}")
+
+    def test_11_reusing_single_trace_across_entries_is_rejected(self) -> None:
+        cloned = copy.deepcopy(self.captured_fixture)
+        donor = copy.deepcopy(cloned["entries"]["local:adl.triage"]["trace"])
+        for entry in cloned["entries"].values():
+            entry["trace_source"] = "captured_local_runner"
+            entry["trace"] = copy.deepcopy(donor)
+        all_120 = [_verified_lawh_approval(j["job_id"]) for j in self.catalog["jobs"]]
+        state = FRP.sync_review_status(self.catalog, cloned, [all_120])
+        self.assertFalse(state["epic_exit_ready"])
+        self.assertEqual(state["approved_count"], 0)
+        for jid, row in state["jobs"].items():
+            self.assertFalse(row["traces_captured"], f"Reused trace must fail traces_captured for {jid}")
+            self.assertEqual(row["status"], "blocked_invalid_evidence", jid)
+
+    def test_12_event_run_id_and_empty_stages_are_rejected(self) -> None:
+        bad_run_id = copy.deepcopy(self.captured_fixture["entries"]["local:adl.triage"])
+        bad_run_id["trace"]["events"][-1]["runId"] = "other-shared-run-id"
+        tc, rv, tv, _ = FRP.validate_trace_entry(
+            bad_run_id,
+            expected_job_id="triage",
+            expected_tier="local",
+            expected_definition_id="adl.triage",
+        )
+        self.assertFalse(tc)
+        self.assertFalse(rv)
+        self.assertFalse(tv)
+
+        empty_stages = copy.deepcopy(self.captured_fixture["entries"]["local:adl.triage"])
+        empty_stages["stages"] = []
+        tc2, rv2, tv2, _ = FRP.validate_trace_entry(
+            empty_stages,
+            expected_job_id="triage",
+            expected_tier="local",
+            expected_definition_id="adl.triage",
+        )
+        self.assertFalse(tc2)
+        self.assertFalse(rv2)
+        self.assertFalse(tv2)
+
+
+if __name__ == "__main__":
+    unittest.main()

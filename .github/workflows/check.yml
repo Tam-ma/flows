@@ -17,7 +17,25 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: python3 tests/run.py
+      # Only the files tools/flow_review.py reads. review/out/ is ignored, so tools/check.py never sees them.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Tam-ma/tamma-desktop
+          ref: main
+          persist-credentials: false
+          path: review/out/desktop
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /schemas/flow-catalog.v1.json
+            /crates/tamma-decide/src/matrix/action-matrix-v2.toml
+            /crates/tamma-workflows/src/engine.rs
+            /crates/tamma-workflows/src/local_catalog.rs
+            /crates/tamma-workflows/src/repo_hygiene.rs
+            /crates/tamma-workflows/src/git_commit_push.rs
+            /crates/tamma-workflows/src/status_answer.rs
+      - env:
+          TAMMA_DESKTOP_DIR: ${{ github.workspace }}/review/out/desktop
+        run: python3 tests/run.py
       # HEAD is GitHub's merge of this PR into main, so its first parent is main.
       - env:
           BRANCH: ${{ github.head_ref }}
@@ -34,7 +52,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: python tests/run.py
+      - env:
+          SKIP_DESKTOP_TESTS: the windows job does not check out Tam-ma/tamma-desktop; the structure job runs these tests
+        run: python tests/run.py
       - run: python tools/check.py --structure-only --base HEAD^1
 
   product:

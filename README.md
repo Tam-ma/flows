@@ -100,3 +100,32 @@ playbook that a person can start is in one pack only.
 ## Deploying
 
 See [docs/STORE.md](docs/STORE.md) for the store contract, the reader rules and the deploy report.
+
+## Reviewing the catalog in Lawh
+
+`tools/flow_review.py` builds the owner's review of the flow catalog: one section and one decision per job,
+with each job's Local, Lite and Full definitions side by side. It reads the catalog, the action matrix and the
+17 Local definitions from a clone of Tam-ma/tamma-desktop, and the Brain, Lite and `expected/brain/` files from
+this repository at `HEAD` (`--flows-repo` and `--flows-ref` change that). It needs Python 3.11+, or 3.10 with
+`tomli`.
+
+Build the trace bundle and the pages:
+```
+python3 tools/flow_review.py --desktop <clone of Tam-ma/tamma-desktop> \
+  --capture-traces --out review/out/pages --split-by-area
+```
+The bundle goes to `review/out/trace-bundle.v1.json` and the pages to `review/out/pages`, one per area plus the
+hub. `review/out/` is not committed. `--trace-bundle <file>` reuses a bundle instead of building one.
+
+Save the decisions people answered in Lawh as JSON (one file per page is fine), then sync the status:
+```
+python3 tools/flow_review.py --desktop <clone> --sync-status answers-1.json --sync-status answers-2.json
+```
+That rewrites [`review/status.yaml`](review/status.yaml) from the answers and the traces; commit it. A job is
+`done` only when its approval is answered and decided in Lawh and every tier has a real captured trace.
+
+The Lawh project `tamma`, the page slugs `flow-catalog-review` and `flow-catalog-review-<area>`, and the
+decision keys `job-<job id>` must not change: the answers in Lawh are keyed by them. `--publish` and
+`--publish-by-area` publish the pages with the Lawh CLI.
+
+Its tests need the Desktop clone in `TAMMA_DESKTOP_DIR`; without it they skip, and in CI they fail.
