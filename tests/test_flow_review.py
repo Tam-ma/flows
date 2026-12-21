@@ -329,7 +329,7 @@ class WithoutDesktop(unittest.TestCase):
         self.assertNotIn("Traceback", proc.stderr)
 
     def test_ci_checks_out_exactly_the_desktop_files_the_tool_reads(self) -> None:
-        workflow = (REPO_ROOT / ".github" / "workflows" / "check.yml").read_text(encoding="utf-8")
+        workflow = (REPO_ROOT / ".github" / "actions" / "tests" / "action.yml").read_text(encoding="utf-8")
         block = workflow.split("repository: Tam-ma/tamma-desktop", 1)[1].split("sparse-checkout: |", 1)[1]
         listed = []
         for line in block.splitlines()[1:]:
