@@ -1,0 +1,1724 @@
+{
+ "directives": {
+  "resolve_last_known_good #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "resolve_last_known_good",
+    "role": "orchestrator",
+    "recommended_tier": "balanced",
+    "brief": "Query deployment history to identify the exact previous known-good release digest.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "orchestrator",
+      "tier": "balanced",
+      "allowed_tools": [
+       "forge_read"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "approve_prod_rollback #1": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve_prod_rollback-1",
+    "stage_id": "approve_prod_rollback",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve rolling production back to the last known-good release?",
+    "options": [
+     {
+      "id": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "decline",
+      "label": "Decline"
+     }
+    ],
+    "action_key": "deploy.rollback.production",
+    "expires": "after 3600 s"
+   }
+  },
+  "recheck_not_superseded #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "recheck_not_superseded",
+    "role": "orchestrator",
+    "recommended_tier": "balanced",
+    "brief": "Verify no newer live deployment superseded the target rollback window.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "orchestrator",
+      "tier": "balanced",
+      "allowed_tools": [
+       "forge_read"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "execute_rollback_deploy #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "execute_rollback_deploy",
+    "role": "devops",
+    "recommended_tier": "balanced",
+    "brief": "Roll production deployment back to the verified known-good release artifact.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "devops",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "deploy_rollback_production"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "verify_service_recovery #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "verify_service_recovery",
+    "role": "sre",
+    "recommended_tier": "balanced",
+    "brief": "Verify error rates, latency, and saturation return within SLO bounds.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "sre",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "cloud_read_production",
+       "env_observe_read"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "run_post_rollback_smoke #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "run_post_rollback_smoke",
+    "role": "tester",
+    "recommended_tier": "balanced",
+    "brief": "Execute critical-path smoke tests confirming production functionality.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tester",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "test_run"
+      ]
+     },
+     {
+      "type": "verify_gate",
+      "gate_id": "run_post_rollback_smoke",
+      "required_checks": [
+       "tests"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "complete #1": {
+   "kind": "complete"
+  },
+  "resolve_last_known_good #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "resolve_last_known_good",
+    "reason_code": "stage_failed",
+    "message": "Stage 'resolve_last_known_good' failed."
+   }
+  },
+  "resolve_last_known_good #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "resolve_last_known_good",
+    "reason_code": "blocked",
+    "message": "Stage 'resolve_last_known_good' reported blocked or denied."
+   }
+  },
+  "recheck_not_superseded #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "recheck_not_superseded",
+    "reason_code": "stage_failed",
+    "message": "Stage 'recheck_not_superseded' failed."
+   }
+  },
+  "execute_rollback_deploy #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "execute_rollback_deploy",
+    "reason_code": "stage_failed",
+    "message": "Stage 'execute_rollback_deploy' failed."
+   }
+  },
+  "verify_service_recovery #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "verify_service_recovery",
+    "reason_code": "stage_failed",
+    "message": "Stage 'verify_service_recovery' failed."
+   }
+  },
+  "run_post_rollback_smoke #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "run_post_rollback_smoke",
+    "reason_code": "stage_failed",
+    "message": "Stage 'run_post_rollback_smoke' failed."
+   }
+  },
+  "run_post_rollback_smoke #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "run_post_rollback_smoke",
+    "reason_code": "needs_revision",
+    "message": "Stage 'run_post_rollback_smoke' requested revision past its retry cap."
+   }
+  },
+  "not_delivered #1": {
+   "kind": "not_delivered"
+  },
+  "halt #1": {
+   "kind": "halt",
+   "body": {
+    "code": "wait_expired",
+    "message": "Approval gate at 'approve_prod_rollback' expired."
+   }
+  }
+ },
+ "receipts": {
+  "resolve_last_known_good succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "orchestrator"
+  },
+  "recheck_not_superseded succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "orchestrator"
+  },
+  "execute_rollback_deploy succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "devops"
+  },
+  "verify_service_recovery succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "sre"
+  },
+  "run_post_rollback_smoke succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "tests_passed": true,
+   "executed_role": "tester"
+  },
+  "resolve_last_known_good failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "orchestrator"
+  },
+  "resolve_last_known_good blocked #1": {
+   "status": "blocked",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "orchestrator"
+  },
+  "resolve_last_known_good failed #2": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "denied",
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "orchestrator"
+  },
+  "resolve_last_known_good needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "orchestrator"
+  },
+  "recheck_not_superseded needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "orchestrator"
+  },
+  "recheck_not_superseded failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "orchestrator"
+  },
+  "execute_rollback_deploy needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "devops"
+  },
+  "execute_rollback_deploy failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "devops"
+  },
+  "verify_service_recovery needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "sre"
+  },
+  "verify_service_recovery failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "sre"
+  },
+  "run_post_rollback_smoke needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tester"
+  },
+  "run_post_rollback_smoke failed #1": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tester"
+  },
+  "run_post_rollback_smoke succeeded #2": {
+   "status": "succeeded",
+   "documents": [],
+   "tests_passed": false,
+   "executed_role": "tester"
+  }
+ },
+ "runs": {
+  "v1, pass": [
+   "started as v1",
+   "resolve_last_known_good #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "resolve_last_known_good",
+       "stage_label": "resolve_last_known_good",
+       "waiting_for": "step",
+       "decision": "resolve_last_known_good #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> resolve_last_known_good succeeded #1",
+   "approve_prod_rollback #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "approve_prod_rollback",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "approve_prod_rollback #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "recheck_not_superseded #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "recheck_not_superseded",
+       "stage_label": "recheck_not_superseded",
+       "waiting_for": "step",
+       "decision": "recheck_not_superseded #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> recheck_not_superseded succeeded #1",
+   "execute_rollback_deploy #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "execute_rollback_deploy",
+       "stage_label": "execute_rollback_deploy",
+       "waiting_for": "step",
+       "decision": "execute_rollback_deploy #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> execute_rollback_deploy succeeded #1",
+   "verify_service_recovery #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "verify_service_recovery",
+       "stage_label": "verify_service_recovery",
+       "waiting_for": "step",
+       "decision": "verify_service_recovery #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_service_recovery succeeded #1",
+   "run_post_rollback_smoke #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "run_post_rollback_smoke",
+       "stage_label": "run_post_rollback_smoke",
+       "waiting_for": "step",
+       "decision": "run_post_rollback_smoke #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> run_post_rollback_smoke succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "emergency-rollback",
+     "flow_version": "1.0.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "run.started",
+       "stage_id": "resolve_last_known_good"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "resolve_last_known_good",
+       "to_stage": "resolve_last_known_good"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "approve_prod_rollback",
+       "from_stage": "resolve_last_known_good",
+       "to_stage": "approve_prod_rollback"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "approve_prod_rollback",
+       "action_key": "deploy.rollback.production",
+       "wait_id": "approve-approve_prod_rollback-1"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "run.resumed",
+       "stage_id": "approve_prod_rollback",
+       "wait_id": "approve-approve_prod_rollback-1",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "recheck_not_superseded",
+       "from_stage": "approve_prod_rollback",
+       "to_stage": "recheck_not_superseded"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "execute_rollback_deploy",
+       "from_stage": "recheck_not_superseded",
+       "to_stage": "execute_rollback_deploy"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_service_recovery",
+       "from_stage": "execute_rollback_deploy",
+       "to_stage": "verify_service_recovery"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "run_post_rollback_smoke",
+       "from_stage": "verify_service_recovery",
+       "to_stage": "run_post_rollback_smoke"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "run.finished",
+       "stage_id": "run_post_rollback_smoke",
+       "outcome": "completed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v1, fail": [
+   "started as v1",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good failed #1",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good failed #1",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good failed #1",
+   "resolve_last_known_good #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v1, blocked": [
+   "started as v1",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good blocked #1",
+   "resolve_last_known_good #3",
+   "finished: escalate:blocked"
+  ],
+  "v1, denied": [
+   "started as v1",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good failed #2",
+   "resolve_last_known_good #3",
+   "finished: escalate:blocked"
+  ],
+  "v1, recover": [
+   "started as v1",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good needs_revision #1",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good failed #1",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good succeeded #1",
+   "approve_prod_rollback #1",
+   "  -> approve",
+   "recheck_not_superseded #1",
+   "  -> recheck_not_superseded needs_revision #1",
+   "recheck_not_superseded #1",
+   "  -> recheck_not_superseded failed #1",
+   "recheck_not_superseded #1",
+   "  -> recheck_not_superseded succeeded #1",
+   "execute_rollback_deploy #1",
+   "  -> execute_rollback_deploy needs_revision #1",
+   "execute_rollback_deploy #1",
+   "  -> execute_rollback_deploy failed #1",
+   "execute_rollback_deploy #1",
+   "  -> execute_rollback_deploy succeeded #1",
+   "verify_service_recovery #1",
+   "  -> verify_service_recovery needs_revision #1",
+   "verify_service_recovery #1",
+   "  -> verify_service_recovery failed #1",
+   "verify_service_recovery #1",
+   "  -> verify_service_recovery succeeded #1",
+   "run_post_rollback_smoke #1",
+   "  -> run_post_rollback_smoke needs_revision #1",
+   "run_post_rollback_smoke #1",
+   "  -> run_post_rollback_smoke failed #1",
+   "run_post_rollback_smoke #1",
+   "  -> run_post_rollback_smoke succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v2, pass": [
+   "started as v2",
+   "resolve_last_known_good #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "resolve_last_known_good",
+       "stage_label": "resolve_last_known_good",
+       "waiting_for": "step",
+       "decision": "resolve_last_known_good #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> resolve_last_known_good succeeded #1",
+   "approve_prod_rollback #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "approve_prod_rollback",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "approve_prod_rollback #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "recheck_not_superseded #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "recheck_not_superseded",
+       "stage_label": "recheck_not_superseded",
+       "waiting_for": "step",
+       "decision": "recheck_not_superseded #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> recheck_not_superseded succeeded #1",
+   "execute_rollback_deploy #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "execute_rollback_deploy",
+       "stage_label": "execute_rollback_deploy",
+       "waiting_for": "step",
+       "decision": "execute_rollback_deploy #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> execute_rollback_deploy succeeded #1",
+   "verify_service_recovery #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "verify_service_recovery",
+       "stage_label": "verify_service_recovery",
+       "waiting_for": "step",
+       "decision": "verify_service_recovery #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_service_recovery succeeded #1",
+   "run_post_rollback_smoke #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "run_post_rollback_smoke",
+       "stage_label": "run_post_rollback_smoke",
+       "waiting_for": "step",
+       "decision": "run_post_rollback_smoke #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> run_post_rollback_smoke succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "emergency-rollback",
+     "flow_version": "1.0.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "run.started",
+       "stage_id": "resolve_last_known_good"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "resolve_last_known_good",
+       "to_stage": "resolve_last_known_good"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "approve_prod_rollback",
+       "from_stage": "resolve_last_known_good",
+       "to_stage": "approve_prod_rollback"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "approve_prod_rollback",
+       "action_key": "deploy.rollback.production",
+       "wait_id": "approve-approve_prod_rollback-1"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "run.resumed",
+       "stage_id": "approve_prod_rollback",
+       "wait_id": "approve-approve_prod_rollback-1",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "recheck_not_superseded",
+       "from_stage": "approve_prod_rollback",
+       "to_stage": "recheck_not_superseded"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "execute_rollback_deploy",
+       "from_stage": "recheck_not_superseded",
+       "to_stage": "execute_rollback_deploy"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_service_recovery",
+       "from_stage": "execute_rollback_deploy",
+       "to_stage": "verify_service_recovery"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "run_post_rollback_smoke",
+       "from_stage": "verify_service_recovery",
+       "to_stage": "run_post_rollback_smoke"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "run.finished",
+       "stage_id": "run_post_rollback_smoke",
+       "outcome": "completed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v2, fail": [
+   "started as v2",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good failed #1",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good failed #1",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good failed #1",
+   "resolve_last_known_good #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v2, blocked": [
+   "started as v2",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good blocked #1",
+   "resolve_last_known_good #3",
+   "finished: escalate:blocked"
+  ],
+  "v2, denied": [
+   "started as v2",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good failed #2",
+   "resolve_last_known_good #3",
+   "finished: escalate:blocked"
+  ],
+  "v2, recover": [
+   "started as v2",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good needs_revision #1",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good failed #1",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good succeeded #1",
+   "approve_prod_rollback #1",
+   "  -> approve",
+   "recheck_not_superseded #1",
+   "  -> recheck_not_superseded needs_revision #1",
+   "recheck_not_superseded #1",
+   "  -> recheck_not_superseded failed #1",
+   "recheck_not_superseded #1",
+   "  -> recheck_not_superseded succeeded #1",
+   "execute_rollback_deploy #1",
+   "  -> execute_rollback_deploy needs_revision #1",
+   "execute_rollback_deploy #1",
+   "  -> execute_rollback_deploy failed #1",
+   "execute_rollback_deploy #1",
+   "  -> execute_rollback_deploy succeeded #1",
+   "verify_service_recovery #1",
+   "  -> verify_service_recovery needs_revision #1",
+   "verify_service_recovery #1",
+   "  -> verify_service_recovery failed #1",
+   "verify_service_recovery #1",
+   "  -> verify_service_recovery succeeded #1",
+   "run_post_rollback_smoke #1",
+   "  -> run_post_rollback_smoke needs_revision #1",
+   "run_post_rollback_smoke #1",
+   "  -> run_post_rollback_smoke failed #1",
+   "run_post_rollback_smoke #1",
+   "  -> run_post_rollback_smoke succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, pass": [
+   "started as v3",
+   "resolve_last_known_good #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "resolve_last_known_good",
+       "stage_label": "resolve_last_known_good",
+       "waiting_for": "step",
+       "decision": "resolve_last_known_good #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> resolve_last_known_good succeeded #1",
+   "approve_prod_rollback #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "approve_prod_rollback",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "approve_prod_rollback #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "recheck_not_superseded #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "recheck_not_superseded",
+       "stage_label": "recheck_not_superseded",
+       "waiting_for": "step",
+       "decision": "recheck_not_superseded #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> recheck_not_superseded succeeded #1",
+   "execute_rollback_deploy #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "execute_rollback_deploy",
+       "stage_label": "execute_rollback_deploy",
+       "waiting_for": "step",
+       "decision": "execute_rollback_deploy #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> execute_rollback_deploy succeeded #1",
+   "verify_service_recovery #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "verify_service_recovery",
+       "stage_label": "verify_service_recovery",
+       "waiting_for": "step",
+       "decision": "verify_service_recovery #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_service_recovery succeeded #1",
+   "run_post_rollback_smoke #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "run_post_rollback_smoke",
+       "stage_label": "run_post_rollback_smoke",
+       "waiting_for": "step",
+       "decision": "run_post_rollback_smoke #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> run_post_rollback_smoke succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "emergency-rollback",
+     "flow_version": "1.0.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "run.started",
+       "stage_id": "resolve_last_known_good"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "resolve_last_known_good",
+       "to_stage": "resolve_last_known_good"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "approve_prod_rollback",
+       "from_stage": "resolve_last_known_good",
+       "to_stage": "approve_prod_rollback"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "approve_prod_rollback",
+       "action_key": "deploy.rollback.production",
+       "wait_id": "approve-approve_prod_rollback-1"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "run.resumed",
+       "stage_id": "approve_prod_rollback",
+       "wait_id": "approve-approve_prod_rollback-1",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "recheck_not_superseded",
+       "from_stage": "approve_prod_rollback",
+       "to_stage": "recheck_not_superseded"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "execute_rollback_deploy",
+       "from_stage": "recheck_not_superseded",
+       "to_stage": "execute_rollback_deploy"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_service_recovery",
+       "from_stage": "execute_rollback_deploy",
+       "to_stage": "verify_service_recovery"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "run_post_rollback_smoke",
+       "from_stage": "verify_service_recovery",
+       "to_stage": "run_post_rollback_smoke"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.0.0",
+       "kind": "run.finished",
+       "stage_id": "run_post_rollback_smoke",
+       "outcome": "completed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v3, fail": [
+   "started as v3",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good failed #1",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good failed #1",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good failed #1",
+   "resolve_last_known_good #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, blocked": [
+   "started as v3",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good blocked #1",
+   "resolve_last_known_good #3",
+   "finished: escalate:blocked"
+  ],
+  "v3, denied": [
+   "started as v3",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good failed #2",
+   "resolve_last_known_good #3",
+   "finished: escalate:blocked"
+  ],
+  "v3, recover": [
+   "started as v3",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good needs_revision #1",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good failed #1",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good succeeded #1",
+   "approve_prod_rollback #1",
+   "  -> approve",
+   "recheck_not_superseded #1",
+   "  -> recheck_not_superseded needs_revision #1",
+   "recheck_not_superseded #1",
+   "  -> recheck_not_superseded failed #1",
+   "recheck_not_superseded #1",
+   "  -> recheck_not_superseded succeeded #1",
+   "execute_rollback_deploy #1",
+   "  -> execute_rollback_deploy needs_revision #1",
+   "execute_rollback_deploy #1",
+   "  -> execute_rollback_deploy failed #1",
+   "execute_rollback_deploy #1",
+   "  -> execute_rollback_deploy succeeded #1",
+   "verify_service_recovery #1",
+   "  -> verify_service_recovery needs_revision #1",
+   "verify_service_recovery #1",
+   "  -> verify_service_recovery failed #1",
+   "verify_service_recovery #1",
+   "  -> verify_service_recovery succeeded #1",
+   "run_post_rollback_smoke #1",
+   "  -> run_post_rollback_smoke needs_revision #1",
+   "run_post_rollback_smoke #1",
+   "  -> run_post_rollback_smoke failed #1",
+   "run_post_rollback_smoke #1",
+   "  -> run_post_rollback_smoke succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, resolve_last_known_good fails": [
+   "started as v3",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good failed #1",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good failed #1",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good failed #1",
+   "resolve_last_known_good #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, recheck_not_superseded fails": [
+   "started as v3",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good succeeded #1",
+   "approve_prod_rollback #1",
+   "  -> approve",
+   "recheck_not_superseded #1",
+   "  -> recheck_not_superseded failed #1",
+   "recheck_not_superseded #1",
+   "  -> recheck_not_superseded failed #1",
+   "recheck_not_superseded #1",
+   "  -> recheck_not_superseded failed #1",
+   "recheck_not_superseded #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, execute_rollback_deploy fails": [
+   "started as v3",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good succeeded #1",
+   "approve_prod_rollback #1",
+   "  -> approve",
+   "recheck_not_superseded #1",
+   "  -> recheck_not_superseded succeeded #1",
+   "execute_rollback_deploy #1",
+   "  -> execute_rollback_deploy failed #1",
+   "execute_rollback_deploy #1",
+   "  -> execute_rollback_deploy failed #1",
+   "execute_rollback_deploy #1",
+   "  -> execute_rollback_deploy failed #1",
+   "execute_rollback_deploy #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, verify_service_recovery fails": [
+   "started as v3",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good succeeded #1",
+   "approve_prod_rollback #1",
+   "  -> approve",
+   "recheck_not_superseded #1",
+   "  -> recheck_not_superseded succeeded #1",
+   "execute_rollback_deploy #1",
+   "  -> execute_rollback_deploy succeeded #1",
+   "verify_service_recovery #1",
+   "  -> verify_service_recovery failed #1",
+   "verify_service_recovery #1",
+   "  -> verify_service_recovery failed #1",
+   "verify_service_recovery #1",
+   "  -> verify_service_recovery failed #1",
+   "verify_service_recovery #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, run_post_rollback_smoke fails": [
+   "started as v3",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good succeeded #1",
+   "approve_prod_rollback #1",
+   "  -> approve",
+   "recheck_not_superseded #1",
+   "  -> recheck_not_superseded succeeded #1",
+   "execute_rollback_deploy #1",
+   "  -> execute_rollback_deploy succeeded #1",
+   "verify_service_recovery #1",
+   "  -> verify_service_recovery succeeded #1",
+   "run_post_rollback_smoke #1",
+   "  -> run_post_rollback_smoke failed #1",
+   "run_post_rollback_smoke #1",
+   "  -> run_post_rollback_smoke failed #1",
+   "run_post_rollback_smoke #1",
+   "  -> run_post_rollback_smoke failed #1",
+   "run_post_rollback_smoke #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, run_post_rollback_smoke finds failing tests": [
+   "started as v3",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good succeeded #1",
+   "approve_prod_rollback #1",
+   "  -> approve",
+   "recheck_not_superseded #1",
+   "  -> recheck_not_superseded succeeded #1",
+   "execute_rollback_deploy #1",
+   "  -> execute_rollback_deploy succeeded #1",
+   "verify_service_recovery #1",
+   "  -> verify_service_recovery succeeded #1",
+   "run_post_rollback_smoke #1",
+   "  -> run_post_rollback_smoke succeeded #2",
+   "run_post_rollback_smoke #1",
+   "  -> run_post_rollback_smoke succeeded #2",
+   "run_post_rollback_smoke #1",
+   "  -> run_post_rollback_smoke succeeded #2",
+   "run_post_rollback_smoke #3",
+   "finished: escalate:needs_revision"
+  ],
+  "v3, pass, approve_prod_rollback answered decline": [
+   "started as v3",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good succeeded #1",
+   "approve_prod_rollback #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, pass, approve_prod_rollback expired": [
+   "started as v3",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good succeeded #1",
+   "approve_prod_rollback #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, recover, approve_prod_rollback answered decline": [
+   "started as v3",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good needs_revision #1",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good failed #1",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good succeeded #1",
+   "approve_prod_rollback #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, recover, approve_prod_rollback expired": [
+   "started as v3",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good needs_revision #1",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good failed #1",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good succeeded #1",
+   "approve_prod_rollback #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, recheck_not_superseded fails, approve_prod_rollback answered decline": [
+   "started as v3",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good succeeded #1",
+   "approve_prod_rollback #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, recheck_not_superseded fails, approve_prod_rollback expired": [
+   "started as v3",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good succeeded #1",
+   "approve_prod_rollback #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, execute_rollback_deploy fails, approve_prod_rollback answered decline": [
+   "started as v3",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good succeeded #1",
+   "approve_prod_rollback #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, execute_rollback_deploy fails, approve_prod_rollback expired": [
+   "started as v3",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good succeeded #1",
+   "approve_prod_rollback #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, verify_service_recovery fails, approve_prod_rollback answered decline": [
+   "started as v3",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good succeeded #1",
+   "approve_prod_rollback #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, verify_service_recovery fails, approve_prod_rollback expired": [
+   "started as v3",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good succeeded #1",
+   "approve_prod_rollback #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, run_post_rollback_smoke fails, approve_prod_rollback answered decline": [
+   "started as v3",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good succeeded #1",
+   "approve_prod_rollback #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, run_post_rollback_smoke fails, approve_prod_rollback expired": [
+   "started as v3",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good succeeded #1",
+   "approve_prod_rollback #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, run_post_rollback_smoke finds failing tests, approve_prod_rollback answered decline": [
+   "started as v3",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good succeeded #1",
+   "approve_prod_rollback #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, run_post_rollback_smoke finds failing tests, approve_prod_rollback expired": [
+   "started as v3",
+   "resolve_last_known_good #1",
+   "  -> resolve_last_known_good succeeded #1",
+   "approve_prod_rollback #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ]
+ }
+}
