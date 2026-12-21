@@ -210,6 +210,7 @@ def _make_captured_bundle_fixture(base_bundle: dict) -> dict:
             }
         )
         entry["trace_source"] = source_by_tier[tier]
+        entry["trace_file"] = f"{def_id}.json"  # as --captured-traces-dir would load it; not a recording
         entry["trace"] = {
             "is_captured": True,
             "run_id": run_id,
@@ -349,9 +350,18 @@ class WithoutDesktop(unittest.TestCase):
         self.assertIn("Python 3.11+", str(caught.exception.code))
 
 
+def _trace_row(page: str, stage_id: str) -> str:
+    """The row of `stage_id` in the Full column's dry-run trace table."""
+    box = re.search(r'<div class="tier-col tier-full">.*?<details class="trace-box trace-dry">(.*?)</details>', page, re.S).group(1)
+    return re.search(rf"<tr><td><code>{re.escape(stage_id)}</code></td>.*?</tr>", box).group(0)
+
+
+RUN_UUID = "0b5f3a2e-1c4d-4e8f-9a6b-7c8d9e0f1a2b"
+
+
 def _dry_run_lines(workflow_id: str = "wf-x", mode: str = "dry-run", outcome: str = "succeeded") -> list[dict]:
     """A small made-up `tamma-brain-flows run dry-run` output: two stages, the second visited twice."""
-    common = {"schema": "tamma.flow-runner.v1", "engine": 4, "flow_id": workflow_id, "flow_version": "1.0.0", "run_id": "run-1"}
+    common = {"schema": "tamma.flow-runner.v1", "engine": 4, "flow_id": workflow_id, "flow_version": "1.0.0", "run_id": RUN_UUID}
 
     def started(sid: str, visit: int, role: str, turn: bool) -> dict:
         calls = [{"type": "provider_turn", "role": role, "allowed_tools": ["read_file"]}] if turn else []
@@ -457,7 +467,7 @@ class DryRuns(unittest.TestCase):
 
     def test_a_dry_run_jsonl_becomes_a_lite_dry_run_trace(self) -> None:
         trace = FRP.lite_dry_run_trace(_dry_run_lines(), "wf-x")
-        self.assertEqual(trace["run_id"], "run-1")
+        self.assertEqual(trace["run_id"], RUN_UUID)
         self.assertIs(trace["is_captured"], False)
         self.assertIs(trace["dry_run"], True)
         self.assertEqual([d["stage_id"] for d in trace["directives"]], ["draft", "review", "review"])
@@ -557,9 +567,8 @@ class DryRuns(unittest.TestCase):
         self.assertIs(trace["is_captured"], False)
         self.assertEqual(trace["run_scenario"], "v3, pass")
         self.assertEqual([d["stage_id"] for d in trace["directives"]], ["draft_y", "accept_y", "store_y"])
-        self.assertEqual([r["stage_id"] for r in trace["receipts"]], ["draft_y", "accept_y", "store_y"])
-        self.assertEqual(trace["receipts"][1]["outcome"], "approve")
-        self.assertIsNone(trace["receipts"][1]["executed_role"])
+        self.assertEqual([r["stage_id"] for r in trace["receipts"]], ["draft_y", "store_y"])
+        self.assertEqual(trace["answers"], [{"seq": 2, "stage_id": "accept_y", "answer": "approve", "answered_by": "runner"}])
         self.assertEqual(trace["terminal_end"], "completed")
         self.assertEqual(FRP.dry_run_trace_problems(entry), [])
         # A recording whose stages are not the spec's does not bind.
@@ -572,6 +581,134 @@ class DryRuns(unittest.TestCase):
         # Without a recording the spec flow's runs are pending.
         bare = FRP.build_full_entry_from_catalog_spec(self.JOB, _catalog_brain_doc(), ["desktop"], "abc1234", {})
         self.assertEqual((bare["trace_source"], bare["trace"]), (FRP.PENDING_TRACE_SOURCE, None))
+
+
+    # --- Regression tests for the review of #27 ---
+
+    def test_an_older_bundle_is_refused_and_its_recordings_are_not_real(self) -> None:
+        with self.assertRaisesRegex(ValueError, "schema_version 2"):
+            FRP.check_trace_bundle({"schema_version": 2, "entries": {}})
+        FRP.check_trace_bundle({"schema_version": FRP.TRACE_BUNDLE_SCHEMA_VERSION, "entries": {}})
+        # What main's bundle held: a recording labelled captured_elsa_runner and is_captured true.
+        old = copy.deepcopy(self._bundle()["entries"]["full:flow-y"])
+        old["trace_source"] = "captured_elsa_runner"
+        old["trace"] = {k: v for k, v in old["trace"].items() if k not in ("dry_run", "client")}
+        old["trace"]["is_captured"] = True
+        for r in old["trace"]["receipts"]:
+            r["proof_kind"] = "elsa_captured_receipt"
+        self.assertEqual(FRP.entry_trace_kind(old), "dry")
+        self.assertFalse(FRP.validate_trace_entry(old)[0])
+
+    def test_any_dry_run_or_stub_marker_makes_an_external_trace_a_dry_run(self) -> None:
+        markers = ({"dry_run": True}, {"client": "stub"}, {"mode": "dry-run"}, {"receipts": [{"stage_id": "s", "source": "stub"}]})
+        with tempfile.TemporaryDirectory() as tmp:
+            for tier, want in (("lite", "dry_run_lite_runner"), ("full", "dry_run_elsa_runner"), ("local", "captured_local_runner")):
+                (Path(tmp) / tier).mkdir()
+                for marker in markers:
+                    trace = {"run_id": "r1", "events": [], **marker}
+                    doc = {"trace_source": f"captured_{'elsa' if tier == 'full' else tier}_runner", "trace": trace}
+                    (Path(tmp) / tier / "x.json").write_text(json.dumps(doc), encoding="utf-8")
+                    source, got, _ = FRP._load_external_captured_trace(Path(tmp), tier, "x")
+                    self.assertIs(got["is_captured"], False, (tier, marker))
+                    self.assertEqual(source, want, (tier, marker))
+                    entry = {"tier": tier, "definition_id": "x", "trace_source": source, "trace": got}
+                    self.assertEqual(FRP.entry_trace_kind(entry), "dry", (tier, marker))
+                    tc, _, _, errs = FRP.validate_trace_entry(entry)
+                    self.assertFalse(tc)
+                    self.assertTrue(FRP.DRY_RUN_PENDING in errs[0], errs[:1])
+        # A marker added after loading is caught by validation too.
+        fake = copy.deepcopy(self._bundle()["entries"]["lite:wf-x"])
+        fake["trace_source"] = "captured_lite_runner"
+        fake["trace"]["is_captured"] = True
+        self.assertFalse(FRP.validate_trace_entry(fake)[0])
+
+    def test_runner_answers_stay_answers_and_no_receipt_is_invented(self) -> None:
+        bundle = self._bundle()
+        trace = bundle["entries"]["full:flow-y"]["trace"]
+        self.assertFalse(any(r["stage_id"] == "accept_y" for r in trace["receipts"]))
+        page = FRP.render_html([self.JOB], bundle, {}, title="T", subtitle="S")
+        row = _trace_row(page, "accept_y")
+        self.assertTrue("no receipt" in row and "approve (by the runner)" in row, "the gate row")
+        self.assertFalse("answered" in row, "an answer shown as a receipt status")
+        # A Lite stage.finished without a receipt has none.
+        lines = _dry_run_lines()
+        del lines[3]["receipt"]
+        lite = FRP.lite_dry_run_trace(lines, "wf-x")
+        self.assertEqual([r["seq"] for r in lite["receipts"]], [2, 3])
+        self.assertEqual(lite["stage_results"][0]["outcome"], "pass")
+        entry = {**bundle["entries"]["lite:wf-x"], "trace": lite}
+        self.assertTrue(any("no receipt" in p for p in FRP.dry_run_trace_problems(entry)))
+
+    def test_mixed_or_partial_lite_runs_are_refused(self) -> None:
+        cases = {
+            "two run.started": lambda ls: ls.insert(1, dict(ls[0])),
+            "another run_id": lambda ls: ls[4].update(run_id="1b5f3a2e-1c4d-4e8f-9a6b-7c8d9e0f1a2b"),
+            "no schema": lambda ls: ls[2].pop("schema"),
+            "other schema": lambda ls: ls[2].update(schema="tamma.flow-runner.v0"),
+            "no flow_id": lambda ls: ls[5].pop("flow_id"),
+            "other flow_id": lambda ls: ls[5].update(flow_id="wf-other"),
+            "no run_id": lambda ls: ls[6].pop("run_id"),
+            "two run.finished": lambda ls: ls.append(dict(ls[-1])),
+        }
+        for name, spoil in cases.items():
+            lines = _dry_run_lines()
+            spoil(lines)
+            with self.assertRaises(ValueError, msg=name):
+                FRP.lite_dry_run_trace(lines, "wf-x")
+
+    def test_a_missing_receipt_does_not_shift_the_others(self) -> None:
+        rec = _recording()
+        del rec["receipts"]["draft_y succeeded #1"]
+        entry = FRP.build_full_entry_from_catalog_spec(
+            self.JOB, _catalog_brain_doc(), ["desktop"], "abc1234", {}, expected_doc=rec, version="1.1.0"
+        )
+        self.assertEqual([(r["seq"], r["stage_id"]) for r in entry["trace"]["receipts"]], [(3, "store_y")])
+        visits, _ = FRP.bind_trace_visits(entry["trace"])
+        self.assertEqual([(d["stage_id"], r and r["stage_id"]) for d, r, _ in visits],
+                         [("draft_y", None), ("accept_y", None), ("store_y", "store_y")])
+        page = FRP.render_html([self.JOB], {"flows_commit": "abc1234", "entries": {**self._bundle()["entries"], "full:flow-y": entry}}, {},
+                               title="T", subtitle="S")
+        draft = _trace_row(page, "draft_y")
+        store = _trace_row(page, "store_y")
+        self.assertTrue("no receipt" in draft, "draft_y row")
+        self.assertTrue("succeeded / done" in store, "store_y row")
+        self.assertTrue(any("draft_y" in p and "no receipt" in p for p in FRP.dry_run_trace_problems(entry)))
+
+    def test_no_path_or_free_text_from_a_run_reaches_the_page(self) -> None:
+        leak = "/Users/someone/secret-flow"
+        lines = _dry_run_lines()
+        lines[0]["run_id"] = leak
+        with self.assertRaisesRegex(ValueError, "UUID"):
+            FRP.lite_dry_run_trace(lines, "wf-x")
+        lines = _dry_run_lines()
+        for ln in lines:
+            ln["run_id"] = RUN_UUID
+        lines[3]["outcome"] = leak
+        lines[3]["decision"] = leak
+        lines[3]["receipt"]["status"] = leak
+        lines[2]["kind"] = leak
+        lines[-1]["outcome"] = leak
+        lite = FRP.lite_dry_run_trace(lines, "wf-x")
+        self.assertEqual((lite["receipts"][0]["status"], lite["receipts"][0]["outcome"]), (FRP.NOT_SHOWN, FRP.NOT_SHOWN))
+        self.assertEqual(lite["terminal_end"], "halted")
+        rec = _recording()
+        rec["receipts"]["store_y succeeded #1"]["status"] = leak
+        rec["receipts"]["draft_y succeeded #1"]["executed_role"] = leak
+        rec["runs"]["v3, pass"][6] = f"  -> {leak}"
+        full = FRP.build_full_entry_from_catalog_spec(
+            self.JOB, _catalog_brain_doc(), ["desktop"], "abc1234", {}, expected_doc=rec, version="1.1.0"
+        )
+        bundle = self._bundle()
+        bundle["entries"]["lite:wf-x"]["trace"] = lite
+        bundle["entries"]["full:flow-y"] = full
+        page = FRP.render_html([self.JOB], bundle, {}, title="T", subtitle="S")
+        self.assertFalse("secret-flow" in page, "text from a run reached the page")
+        self.assertTrue(FRP.NOT_SHOWN in page)
+        # Even a trace edited after parsing shows no unknown text.
+        bundle["entries"]["lite:wf-x"]["trace"]["run_id"] = leak
+        bundle["entries"]["lite:wf-x"]["trace"]["receipts"][1]["status"] = leak
+        page = FRP.render_html([self.JOB], bundle, {}, title="T", subtitle="S")
+        self.assertFalse("secret-flow" in page, "text from an edited trace reached the page")
 
 
 class WithDesktop(unittest.TestCase):
@@ -819,6 +956,21 @@ class WithDesktop(unittest.TestCase):
             self.assertEqual(state["changes_requested_count"], 1)
             self.assertEqual(state["pending_count"], 118)
             self.assertFalse(state["epic_exit_ready"])
+
+    def test_06b_an_older_trace_bundle_is_refused_by_the_cli(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            old = copy.deepcopy(self.bundle)
+            old["schema_version"] = 2
+            path = Path(tmp) / "old.json"
+            path.write_text(json.dumps(old), encoding="utf-8")
+            for extra in (["--out", str(Path(tmp) / "out")], ["--sync-status", str(path), "--status-file", str(Path(tmp) / "s.yaml")]):
+                proc = subprocess.run(
+                    [sys.executable, str(SCRIPT_PATH), "--desktop", str(self.desktop), "--trace-bundle", str(path), *extra],
+                    capture_output=True, text=True,
+                )
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertTrue("schema_version 2" in proc.stderr and "Traceback" not in proc.stderr, "unclear refusal")
+                self.assertFalse((Path(tmp) / "out").exists() or (Path(tmp) / "s.yaml").exists())
 
     def test_07_terminal_validation_rejects_contradictory_or_malformed_events(self) -> None:
         base_entry = copy.deepcopy(self.captured_fixture["entries"]["full:status-answer"])
