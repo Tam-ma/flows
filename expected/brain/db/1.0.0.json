@@ -1,0 +1,1836 @@
+{
+ "directives": {
+  "verify_backup_freshness #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "verify_backup_freshness",
+    "role": "sre",
+    "recommended_tier": "balanced",
+    "brief": "Confirm a verified backup younger than 24 hours exists before any staging/prod operation.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "sre",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "db_read_production"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "dry_run_db_op #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "dry_run_db_op",
+    "role": "dba",
+    "recommended_tier": "balanced",
+    "brief": "Validate SQL/migration plan and compute exact dry_run_rows impact.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "dba",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "db_read_shared",
+       "db_migrate_local"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "review_db_plan #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "review_db_plan",
+    "role": "reviewer",
+    "recommended_tier": "balanced",
+    "brief": "Verify rollback plan, lock safety, batching, and dry-run row impact.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "reviewer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "output_schema": "review_vote",
+    "review_vote": true
+   }
+  },
+  "execute_db_op #1": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-execute_db_op-1",
+    "stage_id": "execute_db_op",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve executing this database operation on the target environment?",
+    "options": [
+     {
+      "id": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "decline",
+      "label": "Decline"
+     }
+    ],
+    "action_key": "db.migrate.production",
+    "expires": "after 3600 s"
+   }
+  },
+  "execute_db_op #2": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "execute_db_op",
+    "role": "dba",
+    "recommended_tier": "balanced",
+    "brief": "Apply the approved migration, backfill, rollback, or data-fix in controlled batches.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "dba",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "db_migrate_production",
+       "db_write_production"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "verify_row_counts #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "verify_row_counts",
+    "role": "orchestrator",
+    "recommended_tier": "balanced",
+    "brief": "Confirm applied row counts match the dry-run estimate and record audit proof.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "orchestrator",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "complete #1": {
+   "kind": "complete"
+  },
+  "verify_backup_freshness #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "verify_backup_freshness",
+    "reason_code": "stage_failed",
+    "message": "Stage 'verify_backup_freshness' failed."
+   }
+  },
+  "verify_backup_freshness #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "verify_backup_freshness",
+    "reason_code": "blocked",
+    "message": "Stage 'verify_backup_freshness' reported blocked or denied."
+   }
+  },
+  "dry_run_db_op #2": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "dry_run_db_op",
+    "role": "dba",
+    "recommended_tier": "balanced",
+    "brief": "Validate SQL/migration plan and compute exact dry_run_rows impact. (Revision round 1.)",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "dba",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "db_read_shared",
+       "db_migrate_local"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "review_db_plan #2": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "review_db_plan",
+    "role": "reviewer",
+    "recommended_tier": "balanced",
+    "brief": "Verify rollback plan, lock safety, batching, and dry-run row impact. (Revision round 1.)",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "reviewer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "output_schema": "review_vote",
+    "review_vote": true
+   }
+  },
+  "execute_db_op #3": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "execute_db_op",
+    "role": "dba",
+    "recommended_tier": "balanced",
+    "brief": "Apply the approved migration, backfill, rollback, or data-fix in controlled batches. (Revision round 1.)",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "dba",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "db_migrate_production",
+       "db_write_production"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "verify_row_counts #2": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "verify_row_counts",
+    "role": "orchestrator",
+    "recommended_tier": "balanced",
+    "brief": "Confirm applied row counts match the dry-run estimate and record audit proof. (Revision round 1.)",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "orchestrator",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "dry_run_db_op #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "dry_run_db_op",
+    "reason_code": "stage_failed",
+    "message": "Stage 'dry_run_db_op' failed."
+   }
+  },
+  "review_db_plan #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "review_db_plan",
+    "reason_code": "stage_failed",
+    "message": "Stage 'review_db_plan' failed."
+   }
+  },
+  "execute_db_op #4": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "execute_db_op",
+    "reason_code": "stage_failed",
+    "message": "Stage 'execute_db_op' failed."
+   }
+  },
+  "verify_row_counts #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "verify_row_counts",
+    "reason_code": "stage_failed",
+    "message": "Stage 'verify_row_counts' failed."
+   }
+  },
+  "dry_run_db_op #4": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "dry_run_db_op",
+    "role": "dba",
+    "recommended_tier": "balanced",
+    "brief": "Validate SQL/migration plan and compute exact dry_run_rows impact. (Revision round 2.)",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "dba",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "db_read_shared",
+       "db_migrate_local"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "review_db_plan #4": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "review_db_plan",
+    "role": "reviewer",
+    "recommended_tier": "balanced",
+    "brief": "Verify rollback plan, lock safety, batching, and dry-run row impact. (Revision round 2.)",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "reviewer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "output_schema": "review_vote",
+    "review_vote": true
+   }
+  },
+  "review_db_plan #5": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "review_db_plan",
+    "reason_code": "revise_cap_reached",
+    "message": "Stage 'review_db_plan' exceeded max revise rounds (2)."
+   }
+  },
+  "not_delivered #1": {
+   "kind": "not_delivered"
+  },
+  "halt #1": {
+   "kind": "halt",
+   "body": {
+    "code": "wait_expired",
+    "message": "Approval gate at 'execute_db_op' expired."
+   }
+  }
+ },
+ "receipts": {
+  "verify_backup_freshness succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "sre"
+  },
+  "dry_run_db_op succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "dba"
+  },
+  "review_db_plan succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "review_approved": true,
+   "executed_role": "reviewer"
+  },
+  "execute_db_op succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "dba"
+  },
+  "verify_row_counts succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "orchestrator"
+  },
+  "verify_backup_freshness failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "sre"
+  },
+  "verify_backup_freshness blocked #1": {
+   "status": "blocked",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "sre"
+  },
+  "verify_backup_freshness failed #2": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "denied",
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "sre"
+  },
+  "verify_backup_freshness needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "sre"
+  },
+  "dry_run_db_op needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "dba"
+  },
+  "dry_run_db_op failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "dba"
+  },
+  "review_db_plan needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "reviewer"
+  },
+  "review_db_plan failed #1": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "reviewer"
+  },
+  "execute_db_op needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "dba"
+  },
+  "execute_db_op failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "dba"
+  },
+  "verify_row_counts needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "orchestrator"
+  },
+  "verify_row_counts failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "orchestrator"
+  },
+  "review_db_plan succeeded #2": {
+   "status": "succeeded",
+   "documents": [],
+   "review_approved": false,
+   "executed_role": "reviewer"
+  }
+ },
+ "runs": {
+  "v1, pass": [
+   "started as v1",
+   "verify_backup_freshness #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "db",
+       "stage_id": "verify_backup_freshness",
+       "stage_label": "verify_backup_freshness",
+       "waiting_for": "step",
+       "decision": "verify_backup_freshness #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_backup_freshness succeeded #1",
+   "dry_run_db_op #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "db",
+       "stage_id": "dry_run_db_op",
+       "stage_label": "dry_run_db_op",
+       "waiting_for": "step",
+       "decision": "dry_run_db_op #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> dry_run_db_op succeeded #1",
+   "review_db_plan #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "db",
+       "stage_id": "review_db_plan",
+       "stage_label": "review_db_plan",
+       "waiting_for": "step",
+       "decision": "review_db_plan #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> review_db_plan succeeded #1",
+   "execute_db_op #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "db",
+       "stage_id": "execute_db_op",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "execute_db_op #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "execute_db_op #2",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "db",
+       "stage_id": "execute_db_op",
+       "stage_label": "execute_db_op",
+       "waiting_for": "step",
+       "decision": "execute_db_op #2",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> execute_db_op succeeded #1",
+   "verify_row_counts #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "db",
+       "stage_id": "verify_row_counts",
+       "stage_label": "verify_row_counts",
+       "waiting_for": "step",
+       "decision": "verify_row_counts #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_row_counts succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "db",
+     "flow_version": "1.0.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "run.started",
+       "stage_id": "verify_backup_freshness"
+      },
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_backup_freshness",
+       "to_stage": "verify_backup_freshness"
+      },
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "dry_run_db_op",
+       "from_stage": "verify_backup_freshness",
+       "to_stage": "dry_run_db_op"
+      },
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "review_db_plan",
+       "from_stage": "dry_run_db_op",
+       "to_stage": "review_db_plan"
+      },
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "execute_db_op",
+       "from_stage": "review_db_plan",
+       "to_stage": "execute_db_op"
+      },
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "execute_db_op",
+       "action_key": "db.migrate.production",
+       "wait_id": "approve-execute_db_op-1"
+      },
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "run.resumed",
+       "stage_id": "execute_db_op",
+       "wait_id": "approve-execute_db_op-1",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_row_counts",
+       "from_stage": "execute_db_op",
+       "to_stage": "verify_row_counts"
+      },
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "run.finished",
+       "stage_id": "verify_row_counts",
+       "outcome": "completed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v1, fail": [
+   "started as v1",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness failed #1",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness failed #1",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness failed #1",
+   "verify_backup_freshness #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v1, blocked": [
+   "started as v1",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness blocked #1",
+   "verify_backup_freshness #3",
+   "finished: escalate:blocked"
+  ],
+  "v1, denied": [
+   "started as v1",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness failed #2",
+   "verify_backup_freshness #3",
+   "finished: escalate:blocked"
+  ],
+  "v1, recover": [
+   "started as v1",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness needs_revision #1",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness failed #1",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness succeeded #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op needs_revision #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op failed #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op succeeded #1",
+   "review_db_plan #1",
+   "  -> review_db_plan needs_revision #1",
+   "dry_run_db_op #2",
+   "  -> dry_run_db_op succeeded #1",
+   "review_db_plan #2",
+   "  -> review_db_plan failed #1",
+   "review_db_plan #2",
+   "  -> review_db_plan succeeded #1",
+   "execute_db_op #1",
+   "  -> approve",
+   "execute_db_op #3",
+   "  -> execute_db_op needs_revision #1",
+   "execute_db_op #3",
+   "  -> execute_db_op failed #1",
+   "execute_db_op #3",
+   "  -> execute_db_op succeeded #1",
+   "verify_row_counts #2",
+   "  -> verify_row_counts needs_revision #1",
+   "verify_row_counts #2",
+   "  -> verify_row_counts failed #1",
+   "verify_row_counts #2",
+   "  -> verify_row_counts succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v2, pass": [
+   "started as v2",
+   "verify_backup_freshness #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "db",
+       "stage_id": "verify_backup_freshness",
+       "stage_label": "verify_backup_freshness",
+       "waiting_for": "step",
+       "decision": "verify_backup_freshness #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_backup_freshness succeeded #1",
+   "dry_run_db_op #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "db",
+       "stage_id": "dry_run_db_op",
+       "stage_label": "dry_run_db_op",
+       "waiting_for": "step",
+       "decision": "dry_run_db_op #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> dry_run_db_op succeeded #1",
+   "review_db_plan #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "db",
+       "stage_id": "review_db_plan",
+       "stage_label": "review_db_plan",
+       "waiting_for": "step",
+       "decision": "review_db_plan #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> review_db_plan succeeded #1",
+   "execute_db_op #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "db",
+       "stage_id": "execute_db_op",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "execute_db_op #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "execute_db_op #2",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "db",
+       "stage_id": "execute_db_op",
+       "stage_label": "execute_db_op",
+       "waiting_for": "step",
+       "decision": "execute_db_op #2",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> execute_db_op succeeded #1",
+   "verify_row_counts #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "db",
+       "stage_id": "verify_row_counts",
+       "stage_label": "verify_row_counts",
+       "waiting_for": "step",
+       "decision": "verify_row_counts #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_row_counts succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "db",
+     "flow_version": "1.0.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "run.started",
+       "stage_id": "verify_backup_freshness"
+      },
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_backup_freshness",
+       "to_stage": "verify_backup_freshness"
+      },
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "dry_run_db_op",
+       "from_stage": "verify_backup_freshness",
+       "to_stage": "dry_run_db_op"
+      },
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "review_db_plan",
+       "from_stage": "dry_run_db_op",
+       "to_stage": "review_db_plan"
+      },
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "execute_db_op",
+       "from_stage": "review_db_plan",
+       "to_stage": "execute_db_op"
+      },
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "execute_db_op",
+       "action_key": "db.migrate.production",
+       "wait_id": "approve-execute_db_op-1"
+      },
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "run.resumed",
+       "stage_id": "execute_db_op",
+       "wait_id": "approve-execute_db_op-1",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_row_counts",
+       "from_stage": "execute_db_op",
+       "to_stage": "verify_row_counts"
+      },
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "run.finished",
+       "stage_id": "verify_row_counts",
+       "outcome": "completed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v2, fail": [
+   "started as v2",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness failed #1",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness failed #1",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness failed #1",
+   "verify_backup_freshness #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v2, blocked": [
+   "started as v2",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness blocked #1",
+   "verify_backup_freshness #3",
+   "finished: escalate:blocked"
+  ],
+  "v2, denied": [
+   "started as v2",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness failed #2",
+   "verify_backup_freshness #3",
+   "finished: escalate:blocked"
+  ],
+  "v2, recover": [
+   "started as v2",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness needs_revision #1",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness failed #1",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness succeeded #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op needs_revision #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op failed #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op succeeded #1",
+   "review_db_plan #1",
+   "  -> review_db_plan needs_revision #1",
+   "dry_run_db_op #2",
+   "  -> dry_run_db_op succeeded #1",
+   "review_db_plan #2",
+   "  -> review_db_plan failed #1",
+   "review_db_plan #2",
+   "  -> review_db_plan succeeded #1",
+   "execute_db_op #1",
+   "  -> approve",
+   "execute_db_op #3",
+   "  -> execute_db_op needs_revision #1",
+   "execute_db_op #3",
+   "  -> execute_db_op failed #1",
+   "execute_db_op #3",
+   "  -> execute_db_op succeeded #1",
+   "verify_row_counts #2",
+   "  -> verify_row_counts needs_revision #1",
+   "verify_row_counts #2",
+   "  -> verify_row_counts failed #1",
+   "verify_row_counts #2",
+   "  -> verify_row_counts succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, pass": [
+   "started as v3",
+   "verify_backup_freshness #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "db",
+       "stage_id": "verify_backup_freshness",
+       "stage_label": "verify_backup_freshness",
+       "waiting_for": "step",
+       "decision": "verify_backup_freshness #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_backup_freshness succeeded #1",
+   "dry_run_db_op #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "db",
+       "stage_id": "dry_run_db_op",
+       "stage_label": "dry_run_db_op",
+       "waiting_for": "step",
+       "decision": "dry_run_db_op #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> dry_run_db_op succeeded #1",
+   "review_db_plan #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "db",
+       "stage_id": "review_db_plan",
+       "stage_label": "review_db_plan",
+       "waiting_for": "step",
+       "decision": "review_db_plan #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> review_db_plan succeeded #1",
+   "execute_db_op #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "db",
+       "stage_id": "execute_db_op",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "execute_db_op #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "execute_db_op #2",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "db",
+       "stage_id": "execute_db_op",
+       "stage_label": "execute_db_op",
+       "waiting_for": "step",
+       "decision": "execute_db_op #2",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> execute_db_op succeeded #1",
+   "verify_row_counts #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "db",
+       "stage_id": "verify_row_counts",
+       "stage_label": "verify_row_counts",
+       "waiting_for": "step",
+       "decision": "verify_row_counts #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_row_counts succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "db",
+     "flow_version": "1.0.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "run.started",
+       "stage_id": "verify_backup_freshness"
+      },
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_backup_freshness",
+       "to_stage": "verify_backup_freshness"
+      },
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "dry_run_db_op",
+       "from_stage": "verify_backup_freshness",
+       "to_stage": "dry_run_db_op"
+      },
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "review_db_plan",
+       "from_stage": "dry_run_db_op",
+       "to_stage": "review_db_plan"
+      },
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "execute_db_op",
+       "from_stage": "review_db_plan",
+       "to_stage": "execute_db_op"
+      },
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "execute_db_op",
+       "action_key": "db.migrate.production",
+       "wait_id": "approve-execute_db_op-1"
+      },
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "run.resumed",
+       "stage_id": "execute_db_op",
+       "wait_id": "approve-execute_db_op-1",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_row_counts",
+       "from_stage": "execute_db_op",
+       "to_stage": "verify_row_counts"
+      },
+      {
+       "flow_id": "db",
+       "flow_version": "1.0.0",
+       "kind": "run.finished",
+       "stage_id": "verify_row_counts",
+       "outcome": "completed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v3, fail": [
+   "started as v3",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness failed #1",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness failed #1",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness failed #1",
+   "verify_backup_freshness #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, blocked": [
+   "started as v3",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness blocked #1",
+   "verify_backup_freshness #3",
+   "finished: escalate:blocked"
+  ],
+  "v3, denied": [
+   "started as v3",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness failed #2",
+   "verify_backup_freshness #3",
+   "finished: escalate:blocked"
+  ],
+  "v3, recover": [
+   "started as v3",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness needs_revision #1",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness failed #1",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness succeeded #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op needs_revision #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op failed #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op succeeded #1",
+   "review_db_plan #1",
+   "  -> review_db_plan needs_revision #1",
+   "dry_run_db_op #2",
+   "  -> dry_run_db_op succeeded #1",
+   "review_db_plan #2",
+   "  -> review_db_plan failed #1",
+   "review_db_plan #2",
+   "  -> review_db_plan succeeded #1",
+   "execute_db_op #1",
+   "  -> approve",
+   "execute_db_op #3",
+   "  -> execute_db_op needs_revision #1",
+   "execute_db_op #3",
+   "  -> execute_db_op failed #1",
+   "execute_db_op #3",
+   "  -> execute_db_op succeeded #1",
+   "verify_row_counts #2",
+   "  -> verify_row_counts needs_revision #1",
+   "verify_row_counts #2",
+   "  -> verify_row_counts failed #1",
+   "verify_row_counts #2",
+   "  -> verify_row_counts succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, verify_backup_freshness fails": [
+   "started as v3",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness failed #1",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness failed #1",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness failed #1",
+   "verify_backup_freshness #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, dry_run_db_op fails": [
+   "started as v3",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness succeeded #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op failed #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op failed #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op failed #1",
+   "dry_run_db_op #3",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, review_db_plan fails": [
+   "started as v3",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness succeeded #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op succeeded #1",
+   "review_db_plan #1",
+   "  -> review_db_plan failed #1",
+   "review_db_plan #1",
+   "  -> review_db_plan failed #1",
+   "review_db_plan #1",
+   "  -> review_db_plan failed #1",
+   "review_db_plan #3",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, execute_db_op fails": [
+   "started as v3",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness succeeded #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op succeeded #1",
+   "review_db_plan #1",
+   "  -> review_db_plan succeeded #1",
+   "execute_db_op #1",
+   "  -> approve",
+   "execute_db_op #2",
+   "  -> execute_db_op failed #1",
+   "execute_db_op #2",
+   "  -> execute_db_op failed #1",
+   "execute_db_op #2",
+   "  -> execute_db_op failed #1",
+   "execute_db_op #4",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, verify_row_counts fails": [
+   "started as v3",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness succeeded #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op succeeded #1",
+   "review_db_plan #1",
+   "  -> review_db_plan succeeded #1",
+   "execute_db_op #1",
+   "  -> approve",
+   "execute_db_op #2",
+   "  -> execute_db_op succeeded #1",
+   "verify_row_counts #1",
+   "  -> verify_row_counts failed #1",
+   "verify_row_counts #1",
+   "  -> verify_row_counts failed #1",
+   "verify_row_counts #1",
+   "  -> verify_row_counts failed #1",
+   "verify_row_counts #3",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, review_db_plan rejects": [
+   "started as v3",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness succeeded #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op succeeded #1",
+   "review_db_plan #1",
+   "  -> review_db_plan succeeded #2",
+   "dry_run_db_op #2",
+   "  -> dry_run_db_op succeeded #1",
+   "review_db_plan #2",
+   "  -> review_db_plan succeeded #2",
+   "dry_run_db_op #4",
+   "  -> dry_run_db_op succeeded #1",
+   "review_db_plan #4",
+   "  -> review_db_plan succeeded #2",
+   "review_db_plan #5",
+   "finished: escalate:revise_cap_reached"
+  ],
+  "v3, pass, execute_db_op answered decline": [
+   "started as v3",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness succeeded #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op succeeded #1",
+   "review_db_plan #1",
+   "  -> review_db_plan succeeded #1",
+   "execute_db_op #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, pass, execute_db_op expired": [
+   "started as v3",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness succeeded #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op succeeded #1",
+   "review_db_plan #1",
+   "  -> review_db_plan succeeded #1",
+   "execute_db_op #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, recover, execute_db_op answered decline": [
+   "started as v3",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness needs_revision #1",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness failed #1",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness succeeded #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op needs_revision #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op failed #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op succeeded #1",
+   "review_db_plan #1",
+   "  -> review_db_plan needs_revision #1",
+   "dry_run_db_op #2",
+   "  -> dry_run_db_op succeeded #1",
+   "review_db_plan #2",
+   "  -> review_db_plan failed #1",
+   "review_db_plan #2",
+   "  -> review_db_plan succeeded #1",
+   "execute_db_op #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, recover, execute_db_op expired": [
+   "started as v3",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness needs_revision #1",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness failed #1",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness succeeded #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op needs_revision #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op failed #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op succeeded #1",
+   "review_db_plan #1",
+   "  -> review_db_plan needs_revision #1",
+   "dry_run_db_op #2",
+   "  -> dry_run_db_op succeeded #1",
+   "review_db_plan #2",
+   "  -> review_db_plan failed #1",
+   "review_db_plan #2",
+   "  -> review_db_plan succeeded #1",
+   "execute_db_op #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, execute_db_op fails, execute_db_op answered decline": [
+   "started as v3",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness succeeded #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op succeeded #1",
+   "review_db_plan #1",
+   "  -> review_db_plan succeeded #1",
+   "execute_db_op #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, execute_db_op fails, execute_db_op expired": [
+   "started as v3",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness succeeded #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op succeeded #1",
+   "review_db_plan #1",
+   "  -> review_db_plan succeeded #1",
+   "execute_db_op #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, verify_row_counts fails, execute_db_op answered decline": [
+   "started as v3",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness succeeded #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op succeeded #1",
+   "review_db_plan #1",
+   "  -> review_db_plan succeeded #1",
+   "execute_db_op #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, verify_row_counts fails, execute_db_op expired": [
+   "started as v3",
+   "verify_backup_freshness #1",
+   "  -> verify_backup_freshness succeeded #1",
+   "dry_run_db_op #1",
+   "  -> dry_run_db_op succeeded #1",
+   "review_db_plan #1",
+   "  -> review_db_plan succeeded #1",
+   "execute_db_op #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ]
+ }
+}

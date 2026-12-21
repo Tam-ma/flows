@@ -275,7 +275,10 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
     r = subprocess.run([*runner, "manifest", "--flows", str(definitions)], capture_output=True, timeout=300)
     if r.returncode:
         return [f"manifest: exit {r.returncode}: {r.stderr.decode(errors='replace')[-1000:]}"], []
-    pools, roots, wrong = flow_list(json.loads(r.stdout))
+    manifest = json.loads(r.stdout)
+    pools, roots, wrong = flow_list(manifest)
+    # What the runner itself says only another flow starts. A part that runs nothing has to be one of these.
+    started_by_others = {c["flow_id"] for c in manifest["children"]}
     whole = part in ("", "checks")
     results = {"pools.json": pools} if whole else {}
     shutil.rmtree(actual, ignore_errors=True)  # an earlier check's
@@ -286,8 +289,10 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
         flow, _, version = part.partition("@")
         if not whole and version not in pools.get(flow, {}):
             wrong.append(f"{part}: the runner does not list it")
-        elif not whole and not versions:
+        elif not whole and not versions and flow in started_by_others:
             print(f"{part}: only other flows start it, so it runs in their jobs", file=sys.stderr)
+        elif not whole and not versions:
+            wrong.append(f"{part}: runs nothing, and the runner does not say that only other flows start it")
     with ThreadPoolExecutor(WORKERS) as pool, ThreadPoolExecutor(max(1, len(versions))) as flows:
         def one(job: tuple[str, str]) -> dict | str:
             flow, version = job

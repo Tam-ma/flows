@@ -396,7 +396,8 @@ class WithDesktop(unittest.TestCase):
                     self.assertIsInstance(entry["trace"], dict)
                     self.assertTrue(entry["trace"]["is_captured"])
                     if ts == "captured_elsa_runner" and "expected/brain/" in entry.get("source", ""):
-                        self.assertGreaterEqual(entry["trace"]["captured_variants_count"], 30, key)
+                        # Every scenario the recording has: 17 to 45 for the catalog flows.
+                        self.assertGreaterEqual(entry["trace"]["captured_variants_count"], 17, key)
                     tc, _, term_ok, errs = FRP.validate_trace_entry(
                         entry,
                         expected_job_id=job["job_id"],
