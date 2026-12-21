@@ -12,6 +12,8 @@ MATRIX = a.Matrix({
     "forge.pr.create": (65, "source-control-write"),
     "forge.pr.merge.default": (95, "source-control-write"),
     "deploy.dev": (70, "deploy-control"),
+    "deploy.staging": (85, "deploy-control"),
+    "forge.pr.merge.non_default": (80, "source-control-write"),
     "deploy.production": (101, "deploy-control"),
     "message.send.team": (85, "external-comms"),
     "cloud.read.production": (60, "code-read"),
@@ -69,7 +71,7 @@ class Rules(unittest.TestCase):
 
     def test_a_gate_on_a_key_desktop_does_not_know_fails(self):
         fail, warn = brain(gate("go", "made.up.key"), bk("merge", "forge.pr.merge.default"))
-        self.assertEqual(fail, ["go: approves made.up.key, which is not in Desktop's action matrix, so no step can do it"])
+        self.assertIn("go: approves made.up.key, which is not in Desktop's action matrix, so no step can do it", fail)
         self.assertEqual(warn, ["go: made.up.key is not an action in Desktop's action matrix"])
 
     def test_an_unknown_key_on_a_step_only_warns(self):
@@ -94,7 +96,31 @@ class Rules(unittest.TestCase):
                                 "its action key, or an approved step"])
         self.assertEqual(len(brain(ai("pr", ["forge_read"], title="Prepare", brief="Opens the pull request."))[0]), 1)
         self.assertEqual(brain(ai("notes", ["read", "write"], title="Write the notes", brief="Openly list what changed.")), ([], []))
-        self.assertEqual(brain(bk("post", "message.send.team")), ([], []))
+        self.assertEqual(brain(bk("post", "message.send.team", ask="message.send.team")), ([], []))
+
+    def test_an_approval_covers_only_its_own_kind_of_action(self):
+        fail, _ = brain(ai("deploy", ["deploy_production"], ask="doc.accept.plan"))
+        self.assertEqual(fail, ["deploy: an AI turn does deploy.production with no approval for it"])
+        self.assertEqual(brain(ai("deploy", ["deploy_dev", "deploy_staging"], ask="deploy.staging")), ([], []))
+        fail, _ = brain(ai("deploy", ["deploy_dev", "deploy_staging"], ask="deploy.dev"))
+        self.assertEqual(fail, ["deploy: an AI turn does deploy.staging with no approval for it"])
+
+    def test_a_bookkeeping_step_desktop_would_not_run_unasked_has_an_approval(self):
+        fail, _ = brain(bk("send", "message.send.team"))
+        self.assertEqual(fail, ["send: does message.send.team, which Desktop's matrix keeps from running unasked, with no approval for it"])
+        self.assertEqual(brain(bk("pr", "forge.pr.create")), ([], []))
+        self.assertEqual(len(brain(bk("ship", "deploy.dev"))[0]), 1)  # deploy control, below the dial too
+        self.assertEqual(brain(gate("ok", "deploy.dev"), bk("ship", "deploy.dev")), ([], []))
+
+    def test_a_tool_with_an_underscore_in_its_action_is_found(self):
+        fail, _ = brain(ai("merge", ["forge_pr_merge_non_default"]), gate("g", "forge.pr.merge.non_default"),
+                        bk("m", "forge.pr.merge.non_default"))
+        self.assertIn("merge: does forge.pr.merge.non_default before a later step asks to approve it", fail)
+
+    def test_a_spec_that_cannot_be_read_fails(self):
+        self.assertEqual(a.brain_findings({"customProperties": {"tamma:catalogSpec": "{"}}, MATRIX)[0], ["its catalog spec is not JSON"])
+        self.assertEqual(a.brain_findings({"customProperties": {"tamma:catalogSpec": {"stages": "x"}}}, MATRIX)[0],
+                         ["its catalog spec has no list of stages"])
 
     def test_an_approval_after_the_act_fails(self):
         fail, _ = brain(bk("send", "message.send.team"), ai("later", ask="message.send.team"))
@@ -117,9 +143,10 @@ class Rules(unittest.TestCase):
 
     def test_findings_name_no_brief(self):
         secret = "SECRET-BRIEF-TEXT"
-        fail, warn = brain(ai("x", ["deploy_dev"], title="Deploy " + secret, brief=secret), gate("g", "made.up.key"))
+        fail, warn = brain(ai("x", ["deploy_dev"], title="Deploy " + secret, brief=secret), gate("g", "made.up.key"),
+                           gate("Some " + secret, "Any " + secret), ai("y", ask="ask " + secret))
         self.assertTrue(fail and warn)
-        self.assertNotIn(secret, json.dumps([fail, warn]))
+        self.assertNotIn("SECRET", json.dumps([fail, warn]))
 
 
 class InTheCheck(unittest.TestCase):
@@ -152,6 +179,10 @@ class InTheCheck(unittest.TestCase):
 
     def test_a_file_that_is_not_json_is_left_to_the_structure_check(self):
         self.assertEqual(check.approval_problems({}, {"brain/f/1.0.0.json": b"{"}, MATRIX), ([], []))
+
+    def test_a_file_of_another_shape_fails(self):
+        fail, _ = check.approval_problems({}, {"brain/f/1.0.0.json": b'{"customProperties": [1]}'}, MATRIX)
+        self.assertEqual(fail, ["brain/f/1.0.0.json: its shape is not one this check can read"])
 
 
     def test_ci_runs_the_approval_check(self):

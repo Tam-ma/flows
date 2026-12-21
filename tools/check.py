@@ -134,8 +134,10 @@ def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple
             continue  # a new version of it is checked instead
         try:
             fail, warn = approvals.findings(parts(path)[0], json.loads(head[path]), matrix)
-        except (ValueError, AttributeError, TypeError, KeyError):
-            continue  # problems() says what is wrong with the file
+        except ValueError:
+            continue  # not JSON: problems() says so
+        except (AttributeError, TypeError, KeyError):
+            fail, warn = ["its shape is not one this check can read"], []
         if path in base:
             notes += [f"{path} (published): {f}" for f in fail]
         else:

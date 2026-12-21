@@ -2,7 +2,7 @@
   "$schema": "../../schema/brain-flow.schema.json",
   "definitionId": "release-train",
   "name": "Multi-repository release train",
-  "description": "Multi-repo two-phase release train: order repositories by dependency graph, run release(prepare) across all repos with auto-deploy suppressed (0 tags/releases/deploys), pause on joint human go/no-go gate, then run release(publish) in dependency order (exactly 1 deploy/repo) and announce.",
+  "description": "Multi-repo two-phase release train: order repositories by dependency graph, run release(prepare) across all repos with auto-deploy suppressed (0 tags/releases/deploys), publish every repo's release in dependency order on a joint approval, deploy them in order (exactly 1 deploy/repo) on a second approval, and announce.",
   "version": 1,
   "requires": {
     "engine": ">=2"
@@ -14,7 +14,7 @@
     ],
     "tamma:catalogSpec": {
       "workflow_id": "release-train",
-      "max_steps": 50,
+      "max_steps": 55,
       "max_revise_rounds": 2,
       "stages": [
         {
@@ -46,20 +46,33 @@
           "brief": "Execute release(prepare) in dependency order with auto-deploy suppressed (0 tags, 0 releases, 0 deploys)."
         },
         {
-          "stage_id": "publish_all_repos_in_order",
-          "title": "Phase 2 (Publish): Run release(publish) in order (1 deploy/repo)",
+          "stage_id": "publish_all_releases",
+          "title": "Phase 2 (Publish): Publish every repo's release in order",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "proof_kind": "action_done",
+          "max_retries": 1,
+          "brief": "Publish each repository's release in dependency order.",
+          "action_key": "git.release.publish",
+          "human_approval_action": "git.release.publish",
+          "human_approval_question": "All repos prepared cleanly (0 deploys). Approve publishing every repo's release in dependency order?"
+        },
+        {
+          "stage_id": "deploy_all_repos_in_order",
+          "title": "Phase 2 (Publish): Deploy the published releases in order (1 deploy/repo)",
           "role": "devops",
           "kind": "work",
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
           "allowed_tools": [
             "read",
             "deploy_production"
           ],
-          "recommended_tier": "balanced",
-          "proof_kind": "document",
-          "max_retries": 2,
-          "brief": "Execute release(publish) sequentially in dependency order ensuring exactly 1 deployment per repo.",
+          "brief": "Deploy each published release in dependency order, exactly one production deployment per repo.",
           "human_approval_action": "deploy.production",
-          "human_approval_question": "All repos prepared cleanly (0 deploys). Approve publishing every repo's release in dependency order, with exactly one production deploy per repo?"
+          "human_approval_question": "Every release is published. Approve one production deploy per repo, in dependency order?"
         },
         {
           "stage_id": "draft_release_train_announcement",
@@ -83,7 +96,9 @@
           "proof_kind": "action_done",
           "max_retries": 1,
           "brief": "Send the consolidated announcement to team channels.",
-          "action_key": "message.send.team"
+          "action_key": "message.send.team",
+          "human_approval_action": "message.send.team",
+          "human_approval_question": "Approve sending the release-train announcement to the team?"
         }
       ]
     }

@@ -70,7 +70,8 @@ Every new Brain and Lite version also has to ask for approval of what its steps 
 (`tools/approvals.py`, against tamma-desktop's action matrix; `--desktop <clone of Tam-ma/tamma-desktop>`, or the
 clone `--tooling shared=` names; CI always runs it). A gate approves an action a later step does, unless it takes a
 decision. No step does an action before a later step asks to approve it. An AI step that deploys, sends, publishes
-or changes secrets has an approval for it, and one that says it opens, merges, publishes, sends, posts, pushes,
+or changes secrets has an approval for each such action (one approval covers lower actions of its own matrix group
+only), a bookkeeping step Desktop would not run unasked has one too, and an AI step that says it opens, merges, publishes, sends, posts, pushes,
 deploys or announces something is a bookkeeping step with that action key, or an approved one. A decline ends the
 run as `not_delivered`; nothing runs after it. A key the matrix lacks is a warning, and fails on a gate. The newest
 published version of a flow that breaks these rules is listed as a note.
