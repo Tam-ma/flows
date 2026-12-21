@@ -1,0 +1,2305 @@
+{
+ "directives": {
+  "order_repo_dependency_graph #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "order_repo_dependency_graph",
+    "role": "architect",
+    "recommended_tier": "balanced",
+    "brief": "Compute acyclic topological release order across all participating repositories.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "architect",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "forge_read"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "prepare_all_repos #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "prepare_all_repos",
+    "role": "devops",
+    "recommended_tier": "balanced",
+    "brief": "Execute release(prepare) in dependency order with auto-deploy suppressed (0 tags, 0 releases, 0 deploys).",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "devops",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "forge_read"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "publish_all_releases #1": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-publish_all_releases-1",
+    "stage_id": "publish_all_releases",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "All repos prepared cleanly (0 deploys). Approve publishing every repo's release in dependency order?",
+    "options": [
+     {
+      "id": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "decline",
+      "label": "Decline"
+     }
+    ],
+    "action_key": "git.release.publish",
+    "expires": "after 3600 s"
+   }
+  },
+  "publish_all_releases #2": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "publish_all_releases",
+    "role": "orchestrator",
+    "recommended_tier": "fast",
+    "brief": "Publish each repository's release in dependency order.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "tracker_action",
+      "action": "git.release.publish"
+     }
+    ],
+    "max_retries": 1
+   }
+  },
+  "deploy_all_repos_in_order #1": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-deploy_all_repos_in_order-2",
+    "stage_id": "deploy_all_repos_in_order",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Every release is published. Approve one production deploy per repo, in dependency order?",
+    "options": [
+     {
+      "id": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "decline",
+      "label": "Decline"
+     }
+    ],
+    "action_key": "deploy.production",
+    "expires": "after 3600 s"
+   }
+  },
+  "deploy_all_repos_in_order #2": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "deploy_all_repos_in_order",
+    "role": "devops",
+    "recommended_tier": "balanced",
+    "brief": "Deploy each published release in dependency order, exactly one production deployment per repo.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "devops",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "deploy_production"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "draft_release_train_announcement #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "draft_release_train_announcement",
+    "role": "tech_writer",
+    "recommended_tier": "balanced",
+    "brief": "Write consolidated multi-repo release notes and rollout status.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tech_writer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "send_release_train_announcement #1": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-send_release_train_announcement-3",
+    "stage_id": "send_release_train_announcement",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve sending the release-train announcement to the team?",
+    "options": [
+     {
+      "id": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "decline",
+      "label": "Decline"
+     }
+    ],
+    "action_key": "message.send.team",
+    "expires": "after 3600 s"
+   }
+  },
+  "send_release_train_announcement #2": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "send_release_train_announcement",
+    "role": "orchestrator",
+    "recommended_tier": "fast",
+    "brief": "Send the consolidated announcement to team channels.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "tracker_action",
+      "action": "message.send.team"
+     }
+    ],
+    "max_retries": 1
+   }
+  },
+  "complete #1": {
+   "kind": "complete"
+  },
+  "order_repo_dependency_graph #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "order_repo_dependency_graph",
+    "reason_code": "stage_failed",
+    "message": "Stage 'order_repo_dependency_graph' failed."
+   }
+  },
+  "order_repo_dependency_graph #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "order_repo_dependency_graph",
+    "reason_code": "blocked",
+    "message": "Stage 'order_repo_dependency_graph' reported blocked or denied."
+   }
+  },
+  "publish_all_releases #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "publish_all_releases",
+    "reason_code": "stage_failed",
+    "message": "Stage 'publish_all_releases' failed."
+   }
+  },
+  "prepare_all_repos #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "prepare_all_repos",
+    "reason_code": "stage_failed",
+    "message": "Stage 'prepare_all_repos' failed."
+   }
+  },
+  "deploy_all_repos_in_order #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "deploy_all_repos_in_order",
+    "reason_code": "stage_failed",
+    "message": "Stage 'deploy_all_repos_in_order' failed."
+   }
+  },
+  "draft_release_train_announcement #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "draft_release_train_announcement",
+    "reason_code": "stage_failed",
+    "message": "Stage 'draft_release_train_announcement' failed."
+   }
+  },
+  "send_release_train_announcement #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "send_release_train_announcement",
+    "reason_code": "stage_failed",
+    "message": "Stage 'send_release_train_announcement' failed."
+   }
+  },
+  "not_delivered #1": {
+   "kind": "not_delivered"
+  },
+  "halt #1": {
+   "kind": "halt",
+   "body": {
+    "code": "wait_expired",
+    "message": "Approval gate at 'publish_all_releases' expired."
+   }
+  },
+  "halt #2": {
+   "kind": "halt",
+   "body": {
+    "code": "wait_expired",
+    "message": "Approval gate at 'deploy_all_repos_in_order' expired."
+   }
+  },
+  "halt #3": {
+   "kind": "halt",
+   "body": {
+    "code": "wait_expired",
+    "message": "Approval gate at 'send_release_train_announcement' expired."
+   }
+  }
+ },
+ "receipts": {
+  "order_repo_dependency_graph succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "architect"
+  },
+  "prepare_all_repos succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "devops"
+  },
+  "publish_all_releases succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done"
+  },
+  "deploy_all_repos_in_order succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "devops"
+  },
+  "draft_release_train_announcement succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "tech_writer"
+  },
+  "send_release_train_announcement succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done"
+  },
+  "order_repo_dependency_graph failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "architect"
+  },
+  "order_repo_dependency_graph blocked #1": {
+   "status": "blocked",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "architect"
+  },
+  "order_repo_dependency_graph failed #2": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "denied",
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "architect"
+  },
+  "order_repo_dependency_graph needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "architect"
+  },
+  "prepare_all_repos needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "devops"
+  },
+  "prepare_all_repos failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "devops"
+  },
+  "publish_all_releases needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   }
+  },
+  "publish_all_releases failed #1": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   }
+  },
+  "deploy_all_repos_in_order failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "devops"
+  },
+  "draft_release_train_announcement failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tech_writer"
+  },
+  "send_release_train_announcement failed #1": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   }
+  }
+ },
+ "runs": {
+  "v1, pass": [
+   "started as v1",
+   "order_repo_dependency_graph #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "release-train",
+       "stage_id": "order_repo_dependency_graph",
+       "stage_label": "order_repo_dependency_graph",
+       "waiting_for": "step",
+       "decision": "order_repo_dependency_graph #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "release-train",
+       "stage_id": "prepare_all_repos",
+       "stage_label": "prepare_all_repos",
+       "waiting_for": "step",
+       "decision": "prepare_all_repos #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "release-train",
+       "stage_id": "publish_all_releases",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "publish_all_releases #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "publish_all_releases #2",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "release-train",
+       "stage_id": "publish_all_releases",
+       "stage_label": "publish_all_releases",
+       "waiting_for": "step",
+       "decision": "publish_all_releases #2",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> publish_all_releases succeeded #1",
+   "deploy_all_repos_in_order #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "release-train",
+       "stage_id": "deploy_all_repos_in_order",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "deploy_all_repos_in_order #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "deploy_all_repos_in_order #2",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "release-train",
+       "stage_id": "deploy_all_repos_in_order",
+       "stage_label": "deploy_all_repos_in_order",
+       "waiting_for": "step",
+       "decision": "deploy_all_repos_in_order #2",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> deploy_all_repos_in_order succeeded #1",
+   "draft_release_train_announcement #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "release-train",
+       "stage_id": "draft_release_train_announcement",
+       "stage_label": "draft_release_train_announcement",
+       "waiting_for": "step",
+       "decision": "draft_release_train_announcement #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> draft_release_train_announcement succeeded #1",
+   "send_release_train_announcement #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "release-train",
+       "stage_id": "send_release_train_announcement",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "send_release_train_announcement #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "send_release_train_announcement #2",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "release-train",
+       "stage_id": "send_release_train_announcement",
+       "stage_label": "send_release_train_announcement",
+       "waiting_for": "step",
+       "decision": "send_release_train_announcement #2",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> send_release_train_announcement succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "release-train",
+     "flow_version": "1.1.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "run.started",
+       "stage_id": "order_repo_dependency_graph"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "order_repo_dependency_graph",
+       "to_stage": "order_repo_dependency_graph"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "prepare_all_repos",
+       "from_stage": "order_repo_dependency_graph",
+       "to_stage": "prepare_all_repos"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "publish_all_releases",
+       "from_stage": "prepare_all_repos",
+       "to_stage": "publish_all_releases"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "publish_all_releases",
+       "action_key": "git.release.publish",
+       "wait_id": "approve-publish_all_releases-1"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "run.resumed",
+       "stage_id": "publish_all_releases",
+       "wait_id": "approve-publish_all_releases-1",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "action.outcome",
+       "stage_id": "publish_all_releases",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "deploy_all_repos_in_order",
+       "from_stage": "publish_all_releases",
+       "to_stage": "deploy_all_repos_in_order"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "deploy_all_repos_in_order",
+       "action_key": "deploy.production",
+       "wait_id": "approve-deploy_all_repos_in_order-2"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "run.resumed",
+       "stage_id": "deploy_all_repos_in_order",
+       "wait_id": "approve-deploy_all_repos_in_order-2",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "draft_release_train_announcement",
+       "from_stage": "deploy_all_repos_in_order",
+       "to_stage": "draft_release_train_announcement"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "send_release_train_announcement",
+       "from_stage": "draft_release_train_announcement",
+       "to_stage": "send_release_train_announcement"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "send_release_train_announcement",
+       "action_key": "message.send.team",
+       "wait_id": "approve-send_release_train_announcement-3"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "run.resumed",
+       "stage_id": "send_release_train_announcement",
+       "wait_id": "approve-send_release_train_announcement-3",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "action.outcome",
+       "stage_id": "send_release_train_announcement",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "run.finished",
+       "stage_id": "send_release_train_announcement",
+       "outcome": "completed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v1, fail": [
+   "started as v1",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph failed #1",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph failed #1",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph failed #1",
+   "order_repo_dependency_graph #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v1, blocked": [
+   "started as v1",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph blocked #1",
+   "order_repo_dependency_graph #3",
+   "finished: escalate:blocked"
+  ],
+  "v1, denied": [
+   "started as v1",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph failed #2",
+   "order_repo_dependency_graph #3",
+   "finished: escalate:blocked"
+  ],
+  "v1, recover": [
+   "started as v1",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph needs_revision #1",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph failed #1",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos needs_revision #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos failed #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> approve",
+   "publish_all_releases #2",
+   "  -> publish_all_releases needs_revision #1",
+   "publish_all_releases #2",
+   "  -> publish_all_releases failed #1",
+   "publish_all_releases #3",
+   "finished: escalate:stage_failed"
+  ],
+  "v2, pass": [
+   "started as v2",
+   "order_repo_dependency_graph #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "release-train",
+       "stage_id": "order_repo_dependency_graph",
+       "stage_label": "order_repo_dependency_graph",
+       "waiting_for": "step",
+       "decision": "order_repo_dependency_graph #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "release-train",
+       "stage_id": "prepare_all_repos",
+       "stage_label": "prepare_all_repos",
+       "waiting_for": "step",
+       "decision": "prepare_all_repos #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "release-train",
+       "stage_id": "publish_all_releases",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "publish_all_releases #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "publish_all_releases #2",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "release-train",
+       "stage_id": "publish_all_releases",
+       "stage_label": "publish_all_releases",
+       "waiting_for": "step",
+       "decision": "publish_all_releases #2",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> publish_all_releases succeeded #1",
+   "deploy_all_repos_in_order #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "release-train",
+       "stage_id": "deploy_all_repos_in_order",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "deploy_all_repos_in_order #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "deploy_all_repos_in_order #2",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "release-train",
+       "stage_id": "deploy_all_repos_in_order",
+       "stage_label": "deploy_all_repos_in_order",
+       "waiting_for": "step",
+       "decision": "deploy_all_repos_in_order #2",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> deploy_all_repos_in_order succeeded #1",
+   "draft_release_train_announcement #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "release-train",
+       "stage_id": "draft_release_train_announcement",
+       "stage_label": "draft_release_train_announcement",
+       "waiting_for": "step",
+       "decision": "draft_release_train_announcement #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> draft_release_train_announcement succeeded #1",
+   "send_release_train_announcement #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "release-train",
+       "stage_id": "send_release_train_announcement",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "send_release_train_announcement #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "send_release_train_announcement #2",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "release-train",
+       "stage_id": "send_release_train_announcement",
+       "stage_label": "send_release_train_announcement",
+       "waiting_for": "step",
+       "decision": "send_release_train_announcement #2",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> send_release_train_announcement succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "release-train",
+     "flow_version": "1.1.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "run.started",
+       "stage_id": "order_repo_dependency_graph"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "order_repo_dependency_graph",
+       "to_stage": "order_repo_dependency_graph"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "prepare_all_repos",
+       "from_stage": "order_repo_dependency_graph",
+       "to_stage": "prepare_all_repos"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "publish_all_releases",
+       "from_stage": "prepare_all_repos",
+       "to_stage": "publish_all_releases"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "publish_all_releases",
+       "action_key": "git.release.publish",
+       "wait_id": "approve-publish_all_releases-1"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "run.resumed",
+       "stage_id": "publish_all_releases",
+       "wait_id": "approve-publish_all_releases-1",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "action.outcome",
+       "stage_id": "publish_all_releases",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "deploy_all_repos_in_order",
+       "from_stage": "publish_all_releases",
+       "to_stage": "deploy_all_repos_in_order"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "deploy_all_repos_in_order",
+       "action_key": "deploy.production",
+       "wait_id": "approve-deploy_all_repos_in_order-2"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "run.resumed",
+       "stage_id": "deploy_all_repos_in_order",
+       "wait_id": "approve-deploy_all_repos_in_order-2",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "draft_release_train_announcement",
+       "from_stage": "deploy_all_repos_in_order",
+       "to_stage": "draft_release_train_announcement"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "send_release_train_announcement",
+       "from_stage": "draft_release_train_announcement",
+       "to_stage": "send_release_train_announcement"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "send_release_train_announcement",
+       "action_key": "message.send.team",
+       "wait_id": "approve-send_release_train_announcement-3"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "run.resumed",
+       "stage_id": "send_release_train_announcement",
+       "wait_id": "approve-send_release_train_announcement-3",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "action.outcome",
+       "stage_id": "send_release_train_announcement",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "run.finished",
+       "stage_id": "send_release_train_announcement",
+       "outcome": "completed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v2, fail": [
+   "started as v2",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph failed #1",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph failed #1",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph failed #1",
+   "order_repo_dependency_graph #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v2, blocked": [
+   "started as v2",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph blocked #1",
+   "order_repo_dependency_graph #3",
+   "finished: escalate:blocked"
+  ],
+  "v2, denied": [
+   "started as v2",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph failed #2",
+   "order_repo_dependency_graph #3",
+   "finished: escalate:blocked"
+  ],
+  "v2, recover": [
+   "started as v2",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph needs_revision #1",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph failed #1",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos needs_revision #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos failed #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> approve",
+   "publish_all_releases #2",
+   "  -> publish_all_releases needs_revision #1",
+   "publish_all_releases #2",
+   "  -> publish_all_releases failed #1",
+   "publish_all_releases #3",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, pass": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "release-train",
+       "stage_id": "order_repo_dependency_graph",
+       "stage_label": "order_repo_dependency_graph",
+       "waiting_for": "step",
+       "decision": "order_repo_dependency_graph #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "release-train",
+       "stage_id": "prepare_all_repos",
+       "stage_label": "prepare_all_repos",
+       "waiting_for": "step",
+       "decision": "prepare_all_repos #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "release-train",
+       "stage_id": "publish_all_releases",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "publish_all_releases #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "publish_all_releases #2",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "release-train",
+       "stage_id": "publish_all_releases",
+       "stage_label": "publish_all_releases",
+       "waiting_for": "step",
+       "decision": "publish_all_releases #2",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> publish_all_releases succeeded #1",
+   "deploy_all_repos_in_order #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "release-train",
+       "stage_id": "deploy_all_repos_in_order",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "deploy_all_repos_in_order #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "deploy_all_repos_in_order #2",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "release-train",
+       "stage_id": "deploy_all_repos_in_order",
+       "stage_label": "deploy_all_repos_in_order",
+       "waiting_for": "step",
+       "decision": "deploy_all_repos_in_order #2",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> deploy_all_repos_in_order succeeded #1",
+   "draft_release_train_announcement #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "release-train",
+       "stage_id": "draft_release_train_announcement",
+       "stage_label": "draft_release_train_announcement",
+       "waiting_for": "step",
+       "decision": "draft_release_train_announcement #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> draft_release_train_announcement succeeded #1",
+   "send_release_train_announcement #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "release-train",
+       "stage_id": "send_release_train_announcement",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "send_release_train_announcement #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "send_release_train_announcement #2",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "release-train",
+       "stage_id": "send_release_train_announcement",
+       "stage_label": "send_release_train_announcement",
+       "waiting_for": "step",
+       "decision": "send_release_train_announcement #2",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> send_release_train_announcement succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "release-train",
+     "flow_version": "1.1.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "run.started",
+       "stage_id": "order_repo_dependency_graph"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "order_repo_dependency_graph",
+       "to_stage": "order_repo_dependency_graph"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "prepare_all_repos",
+       "from_stage": "order_repo_dependency_graph",
+       "to_stage": "prepare_all_repos"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "publish_all_releases",
+       "from_stage": "prepare_all_repos",
+       "to_stage": "publish_all_releases"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "publish_all_releases",
+       "action_key": "git.release.publish",
+       "wait_id": "approve-publish_all_releases-1"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "run.resumed",
+       "stage_id": "publish_all_releases",
+       "wait_id": "approve-publish_all_releases-1",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "action.outcome",
+       "stage_id": "publish_all_releases",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "deploy_all_repos_in_order",
+       "from_stage": "publish_all_releases",
+       "to_stage": "deploy_all_repos_in_order"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "deploy_all_repos_in_order",
+       "action_key": "deploy.production",
+       "wait_id": "approve-deploy_all_repos_in_order-2"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "run.resumed",
+       "stage_id": "deploy_all_repos_in_order",
+       "wait_id": "approve-deploy_all_repos_in_order-2",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "draft_release_train_announcement",
+       "from_stage": "deploy_all_repos_in_order",
+       "to_stage": "draft_release_train_announcement"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "send_release_train_announcement",
+       "from_stage": "draft_release_train_announcement",
+       "to_stage": "send_release_train_announcement"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "send_release_train_announcement",
+       "action_key": "message.send.team",
+       "wait_id": "approve-send_release_train_announcement-3"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "run.resumed",
+       "stage_id": "send_release_train_announcement",
+       "wait_id": "approve-send_release_train_announcement-3",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "action.outcome",
+       "stage_id": "send_release_train_announcement",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "release-train",
+       "flow_version": "1.1.0",
+       "kind": "run.finished",
+       "stage_id": "send_release_train_announcement",
+       "outcome": "completed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v3, fail": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph failed #1",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph failed #1",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph failed #1",
+   "order_repo_dependency_graph #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, blocked": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph blocked #1",
+   "order_repo_dependency_graph #3",
+   "finished: escalate:blocked"
+  ],
+  "v3, denied": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph failed #2",
+   "order_repo_dependency_graph #3",
+   "finished: escalate:blocked"
+  ],
+  "v3, recover": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph needs_revision #1",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph failed #1",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos needs_revision #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos failed #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> approve",
+   "publish_all_releases #2",
+   "  -> publish_all_releases needs_revision #1",
+   "publish_all_releases #2",
+   "  -> publish_all_releases failed #1",
+   "publish_all_releases #3",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, order_repo_dependency_graph fails": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph failed #1",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph failed #1",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph failed #1",
+   "order_repo_dependency_graph #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, prepare_all_repos fails": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos failed #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos failed #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos failed #1",
+   "prepare_all_repos #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, publish_all_releases fails": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> approve",
+   "publish_all_releases #2",
+   "  -> publish_all_releases failed #1",
+   "publish_all_releases #2",
+   "  -> publish_all_releases failed #1",
+   "publish_all_releases #3",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, deploy_all_repos_in_order fails": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> approve",
+   "publish_all_releases #2",
+   "  -> publish_all_releases succeeded #1",
+   "deploy_all_repos_in_order #1",
+   "  -> approve",
+   "deploy_all_repos_in_order #2",
+   "  -> deploy_all_repos_in_order failed #1",
+   "deploy_all_repos_in_order #2",
+   "  -> deploy_all_repos_in_order failed #1",
+   "deploy_all_repos_in_order #2",
+   "  -> deploy_all_repos_in_order failed #1",
+   "deploy_all_repos_in_order #3",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, draft_release_train_announcement fails": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> approve",
+   "publish_all_releases #2",
+   "  -> publish_all_releases succeeded #1",
+   "deploy_all_repos_in_order #1",
+   "  -> approve",
+   "deploy_all_repos_in_order #2",
+   "  -> deploy_all_repos_in_order succeeded #1",
+   "draft_release_train_announcement #1",
+   "  -> draft_release_train_announcement failed #1",
+   "draft_release_train_announcement #1",
+   "  -> draft_release_train_announcement failed #1",
+   "draft_release_train_announcement #1",
+   "  -> draft_release_train_announcement failed #1",
+   "draft_release_train_announcement #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, send_release_train_announcement fails": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> approve",
+   "publish_all_releases #2",
+   "  -> publish_all_releases succeeded #1",
+   "deploy_all_repos_in_order #1",
+   "  -> approve",
+   "deploy_all_repos_in_order #2",
+   "  -> deploy_all_repos_in_order succeeded #1",
+   "draft_release_train_announcement #1",
+   "  -> draft_release_train_announcement succeeded #1",
+   "send_release_train_announcement #1",
+   "  -> approve",
+   "send_release_train_announcement #2",
+   "  -> send_release_train_announcement failed #1",
+   "send_release_train_announcement #2",
+   "  -> send_release_train_announcement failed #1",
+   "send_release_train_announcement #3",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, pass, publish_all_releases answered decline": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, pass, publish_all_releases expired": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, pass, deploy_all_repos_in_order answered decline": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> approve",
+   "publish_all_releases #2",
+   "  -> publish_all_releases succeeded #1",
+   "deploy_all_repos_in_order #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, pass, deploy_all_repos_in_order expired": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> approve",
+   "publish_all_releases #2",
+   "  -> publish_all_releases succeeded #1",
+   "deploy_all_repos_in_order #1",
+   "  -> expired",
+   "halt #2",
+   "finished: halt:wait_expired"
+  ],
+  "v3, pass, send_release_train_announcement answered decline": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> approve",
+   "publish_all_releases #2",
+   "  -> publish_all_releases succeeded #1",
+   "deploy_all_repos_in_order #1",
+   "  -> approve",
+   "deploy_all_repos_in_order #2",
+   "  -> deploy_all_repos_in_order succeeded #1",
+   "draft_release_train_announcement #1",
+   "  -> draft_release_train_announcement succeeded #1",
+   "send_release_train_announcement #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, pass, send_release_train_announcement expired": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> approve",
+   "publish_all_releases #2",
+   "  -> publish_all_releases succeeded #1",
+   "deploy_all_repos_in_order #1",
+   "  -> approve",
+   "deploy_all_repos_in_order #2",
+   "  -> deploy_all_repos_in_order succeeded #1",
+   "draft_release_train_announcement #1",
+   "  -> draft_release_train_announcement succeeded #1",
+   "send_release_train_announcement #1",
+   "  -> expired",
+   "halt #3",
+   "finished: halt:wait_expired"
+  ],
+  "v3, recover, publish_all_releases answered decline": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph needs_revision #1",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph failed #1",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos needs_revision #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos failed #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, recover, publish_all_releases expired": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph needs_revision #1",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph failed #1",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos needs_revision #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos failed #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, publish_all_releases fails, publish_all_releases answered decline": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, publish_all_releases fails, publish_all_releases expired": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, deploy_all_repos_in_order fails, publish_all_releases answered decline": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, deploy_all_repos_in_order fails, publish_all_releases expired": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, deploy_all_repos_in_order fails, deploy_all_repos_in_order answered decline": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> approve",
+   "publish_all_releases #2",
+   "  -> publish_all_releases succeeded #1",
+   "deploy_all_repos_in_order #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, deploy_all_repos_in_order fails, deploy_all_repos_in_order expired": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> approve",
+   "publish_all_releases #2",
+   "  -> publish_all_releases succeeded #1",
+   "deploy_all_repos_in_order #1",
+   "  -> expired",
+   "halt #2",
+   "finished: halt:wait_expired"
+  ],
+  "v3, draft_release_train_announcement fails, publish_all_releases answered decline": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, draft_release_train_announcement fails, publish_all_releases expired": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, draft_release_train_announcement fails, deploy_all_repos_in_order answered decline": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> approve",
+   "publish_all_releases #2",
+   "  -> publish_all_releases succeeded #1",
+   "deploy_all_repos_in_order #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, draft_release_train_announcement fails, deploy_all_repos_in_order expired": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> approve",
+   "publish_all_releases #2",
+   "  -> publish_all_releases succeeded #1",
+   "deploy_all_repos_in_order #1",
+   "  -> expired",
+   "halt #2",
+   "finished: halt:wait_expired"
+  ],
+  "v3, send_release_train_announcement fails, publish_all_releases answered decline": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, send_release_train_announcement fails, publish_all_releases expired": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, send_release_train_announcement fails, deploy_all_repos_in_order answered decline": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> approve",
+   "publish_all_releases #2",
+   "  -> publish_all_releases succeeded #1",
+   "deploy_all_repos_in_order #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, send_release_train_announcement fails, deploy_all_repos_in_order expired": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> approve",
+   "publish_all_releases #2",
+   "  -> publish_all_releases succeeded #1",
+   "deploy_all_repos_in_order #1",
+   "  -> expired",
+   "halt #2",
+   "finished: halt:wait_expired"
+  ],
+  "v3, send_release_train_announcement fails, send_release_train_announcement answered decline": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> approve",
+   "publish_all_releases #2",
+   "  -> publish_all_releases succeeded #1",
+   "deploy_all_repos_in_order #1",
+   "  -> approve",
+   "deploy_all_repos_in_order #2",
+   "  -> deploy_all_repos_in_order succeeded #1",
+   "draft_release_train_announcement #1",
+   "  -> draft_release_train_announcement succeeded #1",
+   "send_release_train_announcement #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, send_release_train_announcement fails, send_release_train_announcement expired": [
+   "started as v3",
+   "order_repo_dependency_graph #1",
+   "  -> order_repo_dependency_graph succeeded #1",
+   "prepare_all_repos #1",
+   "  -> prepare_all_repos succeeded #1",
+   "publish_all_releases #1",
+   "  -> approve",
+   "publish_all_releases #2",
+   "  -> publish_all_releases succeeded #1",
+   "deploy_all_repos_in_order #1",
+   "  -> approve",
+   "deploy_all_repos_in_order #2",
+   "  -> deploy_all_repos_in_order succeeded #1",
+   "draft_release_train_announcement #1",
+   "  -> draft_release_train_announcement succeeded #1",
+   "send_release_train_announcement #1",
+   "  -> expired",
+   "halt #3",
+   "finished: halt:wait_expired"
+  ]
+ }
+}

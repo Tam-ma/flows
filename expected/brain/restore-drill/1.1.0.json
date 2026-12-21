@@ -1,0 +1,1683 @@
+{
+ "directives": {
+  "select_backup_snapshot #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "select_backup_snapshot",
+    "role": "sre",
+    "recommended_tier": "balanced",
+    "brief": "Identify the latest production backup snapshot and record restore start timestamp.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "sre",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "db_read_production"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "restore_to_scratch #1": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-restore_to_scratch-1",
+    "stage_id": "restore_to_scratch",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve restoring the latest backup snapshot into an isolated scratch environment?",
+    "options": [
+     {
+      "id": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "decline",
+      "label": "Decline"
+     }
+    ],
+    "action_key": "db.restore.scratch",
+    "expires": "after 3600 s"
+   }
+  },
+  "restore_to_scratch #2": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "restore_to_scratch",
+    "role": "dba",
+    "recommended_tier": "balanced",
+    "brief": "Restore the selected backup snapshot into a dedicated scratch database instance.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "dba",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "db_read_shared"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "verify_integrity_and_counts #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "verify_integrity_and_counts",
+    "role": "tester",
+    "recommended_tier": "balanced",
+    "brief": "Run integrity checks, schema verification, and row-count tolerance checks on the scratch restore.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tester",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "test_run"
+      ]
+     },
+     {
+      "type": "verify_gate",
+      "gate_id": "verify_integrity_and_counts",
+      "required_checks": [
+       "tests"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "record_rto_and_teardown #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "record_rto_and_teardown",
+    "role": "orchestrator",
+    "recommended_tier": "balanced",
+    "brief": "Record real measured RTO seconds, confirm scratch DB teardown, and write the drill report.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "orchestrator",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "publish_drill_report #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "publish_drill_report",
+    "role": "orchestrator",
+    "recommended_tier": "fast",
+    "brief": "Publish the restore drill report.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "tracker_action",
+      "action": "tracker.doc.publish"
+     }
+    ],
+    "max_retries": 1
+   }
+  },
+  "complete #1": {
+   "kind": "complete"
+  },
+  "select_backup_snapshot #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "select_backup_snapshot",
+    "reason_code": "stage_failed",
+    "message": "Stage 'select_backup_snapshot' failed."
+   }
+  },
+  "select_backup_snapshot #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "select_backup_snapshot",
+    "reason_code": "blocked",
+    "message": "Stage 'select_backup_snapshot' reported blocked or denied."
+   }
+  },
+  "publish_drill_report #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "publish_drill_report",
+    "reason_code": "stage_failed",
+    "message": "Stage 'publish_drill_report' failed."
+   }
+  },
+  "restore_to_scratch #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "restore_to_scratch",
+    "reason_code": "stage_failed",
+    "message": "Stage 'restore_to_scratch' failed."
+   }
+  },
+  "verify_integrity_and_counts #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "verify_integrity_and_counts",
+    "reason_code": "stage_failed",
+    "message": "Stage 'verify_integrity_and_counts' failed."
+   }
+  },
+  "record_rto_and_teardown #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "record_rto_and_teardown",
+    "reason_code": "stage_failed",
+    "message": "Stage 'record_rto_and_teardown' failed."
+   }
+  },
+  "verify_integrity_and_counts #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "verify_integrity_and_counts",
+    "reason_code": "needs_revision",
+    "message": "Stage 'verify_integrity_and_counts' requested revision past its retry cap."
+   }
+  },
+  "not_delivered #1": {
+   "kind": "not_delivered"
+  },
+  "halt #1": {
+   "kind": "halt",
+   "body": {
+    "code": "wait_expired",
+    "message": "Approval gate at 'restore_to_scratch' expired."
+   }
+  }
+ },
+ "receipts": {
+  "select_backup_snapshot succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "sre"
+  },
+  "restore_to_scratch succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "dba"
+  },
+  "verify_integrity_and_counts succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "tests_passed": true,
+   "executed_role": "tester"
+  },
+  "record_rto_and_teardown succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "orchestrator"
+  },
+  "publish_drill_report succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done"
+  },
+  "select_backup_snapshot failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "sre"
+  },
+  "select_backup_snapshot blocked #1": {
+   "status": "blocked",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "sre"
+  },
+  "select_backup_snapshot failed #2": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "denied",
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "sre"
+  },
+  "select_backup_snapshot needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "sre"
+  },
+  "restore_to_scratch needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "dba"
+  },
+  "restore_to_scratch failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "dba"
+  },
+  "verify_integrity_and_counts needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tester"
+  },
+  "verify_integrity_and_counts failed #1": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tester"
+  },
+  "record_rto_and_teardown needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "orchestrator"
+  },
+  "record_rto_and_teardown failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "orchestrator"
+  },
+  "publish_drill_report needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   }
+  },
+  "publish_drill_report failed #1": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   }
+  },
+  "verify_integrity_and_counts succeeded #2": {
+   "status": "succeeded",
+   "documents": [],
+   "tests_passed": false,
+   "executed_role": "tester"
+  }
+ },
+ "runs": {
+  "v1, pass": [
+   "started as v1",
+   "select_backup_snapshot #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "restore-drill",
+       "stage_id": "select_backup_snapshot",
+       "stage_label": "select_backup_snapshot",
+       "waiting_for": "step",
+       "decision": "select_backup_snapshot #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> select_backup_snapshot succeeded #1",
+   "restore_to_scratch #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "restore-drill",
+       "stage_id": "restore_to_scratch",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "restore_to_scratch #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "restore_to_scratch #2",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "restore-drill",
+       "stage_id": "restore_to_scratch",
+       "stage_label": "restore_to_scratch",
+       "waiting_for": "step",
+       "decision": "restore_to_scratch #2",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> restore_to_scratch succeeded #1",
+   "verify_integrity_and_counts #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "restore-drill",
+       "stage_id": "verify_integrity_and_counts",
+       "stage_label": "verify_integrity_and_counts",
+       "waiting_for": "step",
+       "decision": "verify_integrity_and_counts #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_integrity_and_counts succeeded #1",
+   "record_rto_and_teardown #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "restore-drill",
+       "stage_id": "record_rto_and_teardown",
+       "stage_label": "record_rto_and_teardown",
+       "waiting_for": "step",
+       "decision": "record_rto_and_teardown #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> record_rto_and_teardown succeeded #1",
+   "publish_drill_report #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "restore-drill",
+       "stage_id": "publish_drill_report",
+       "stage_label": "publish_drill_report",
+       "waiting_for": "step",
+       "decision": "publish_drill_report #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> publish_drill_report succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "restore-drill",
+     "flow_version": "1.1.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "run.started",
+       "stage_id": "select_backup_snapshot"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "select_backup_snapshot",
+       "to_stage": "select_backup_snapshot"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "restore_to_scratch",
+       "from_stage": "select_backup_snapshot",
+       "to_stage": "restore_to_scratch"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "restore_to_scratch",
+       "action_key": "db.restore.scratch",
+       "wait_id": "approve-restore_to_scratch-1"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "run.resumed",
+       "stage_id": "restore_to_scratch",
+       "wait_id": "approve-restore_to_scratch-1",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_integrity_and_counts",
+       "from_stage": "restore_to_scratch",
+       "to_stage": "verify_integrity_and_counts"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "record_rto_and_teardown",
+       "from_stage": "verify_integrity_and_counts",
+       "to_stage": "record_rto_and_teardown"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "publish_drill_report",
+       "from_stage": "record_rto_and_teardown",
+       "to_stage": "publish_drill_report"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "action.outcome",
+       "stage_id": "publish_drill_report",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "run.finished",
+       "stage_id": "publish_drill_report",
+       "outcome": "completed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v1, fail": [
+   "started as v1",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot failed #1",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot failed #1",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot failed #1",
+   "select_backup_snapshot #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v1, blocked": [
+   "started as v1",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot blocked #1",
+   "select_backup_snapshot #3",
+   "finished: escalate:blocked"
+  ],
+  "v1, denied": [
+   "started as v1",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot failed #2",
+   "select_backup_snapshot #3",
+   "finished: escalate:blocked"
+  ],
+  "v1, recover": [
+   "started as v1",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot needs_revision #1",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot failed #1",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot succeeded #1",
+   "restore_to_scratch #1",
+   "  -> approve",
+   "restore_to_scratch #2",
+   "  -> restore_to_scratch needs_revision #1",
+   "restore_to_scratch #2",
+   "  -> restore_to_scratch failed #1",
+   "restore_to_scratch #2",
+   "  -> restore_to_scratch succeeded #1",
+   "verify_integrity_and_counts #1",
+   "  -> verify_integrity_and_counts needs_revision #1",
+   "verify_integrity_and_counts #1",
+   "  -> verify_integrity_and_counts failed #1",
+   "verify_integrity_and_counts #1",
+   "  -> verify_integrity_and_counts succeeded #1",
+   "record_rto_and_teardown #1",
+   "  -> record_rto_and_teardown needs_revision #1",
+   "record_rto_and_teardown #1",
+   "  -> record_rto_and_teardown failed #1",
+   "record_rto_and_teardown #1",
+   "  -> record_rto_and_teardown succeeded #1",
+   "publish_drill_report #1",
+   "  -> publish_drill_report needs_revision #1",
+   "publish_drill_report #1",
+   "  -> publish_drill_report failed #1",
+   "publish_drill_report #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v2, pass": [
+   "started as v2",
+   "select_backup_snapshot #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "restore-drill",
+       "stage_id": "select_backup_snapshot",
+       "stage_label": "select_backup_snapshot",
+       "waiting_for": "step",
+       "decision": "select_backup_snapshot #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> select_backup_snapshot succeeded #1",
+   "restore_to_scratch #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "restore-drill",
+       "stage_id": "restore_to_scratch",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "restore_to_scratch #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "restore_to_scratch #2",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "restore-drill",
+       "stage_id": "restore_to_scratch",
+       "stage_label": "restore_to_scratch",
+       "waiting_for": "step",
+       "decision": "restore_to_scratch #2",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> restore_to_scratch succeeded #1",
+   "verify_integrity_and_counts #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "restore-drill",
+       "stage_id": "verify_integrity_and_counts",
+       "stage_label": "verify_integrity_and_counts",
+       "waiting_for": "step",
+       "decision": "verify_integrity_and_counts #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_integrity_and_counts succeeded #1",
+   "record_rto_and_teardown #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "restore-drill",
+       "stage_id": "record_rto_and_teardown",
+       "stage_label": "record_rto_and_teardown",
+       "waiting_for": "step",
+       "decision": "record_rto_and_teardown #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> record_rto_and_teardown succeeded #1",
+   "publish_drill_report #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "restore-drill",
+       "stage_id": "publish_drill_report",
+       "stage_label": "publish_drill_report",
+       "waiting_for": "step",
+       "decision": "publish_drill_report #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> publish_drill_report succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "restore-drill",
+     "flow_version": "1.1.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "run.started",
+       "stage_id": "select_backup_snapshot"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "select_backup_snapshot",
+       "to_stage": "select_backup_snapshot"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "restore_to_scratch",
+       "from_stage": "select_backup_snapshot",
+       "to_stage": "restore_to_scratch"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "restore_to_scratch",
+       "action_key": "db.restore.scratch",
+       "wait_id": "approve-restore_to_scratch-1"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "run.resumed",
+       "stage_id": "restore_to_scratch",
+       "wait_id": "approve-restore_to_scratch-1",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_integrity_and_counts",
+       "from_stage": "restore_to_scratch",
+       "to_stage": "verify_integrity_and_counts"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "record_rto_and_teardown",
+       "from_stage": "verify_integrity_and_counts",
+       "to_stage": "record_rto_and_teardown"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "publish_drill_report",
+       "from_stage": "record_rto_and_teardown",
+       "to_stage": "publish_drill_report"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "action.outcome",
+       "stage_id": "publish_drill_report",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "run.finished",
+       "stage_id": "publish_drill_report",
+       "outcome": "completed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v2, fail": [
+   "started as v2",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot failed #1",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot failed #1",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot failed #1",
+   "select_backup_snapshot #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v2, blocked": [
+   "started as v2",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot blocked #1",
+   "select_backup_snapshot #3",
+   "finished: escalate:blocked"
+  ],
+  "v2, denied": [
+   "started as v2",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot failed #2",
+   "select_backup_snapshot #3",
+   "finished: escalate:blocked"
+  ],
+  "v2, recover": [
+   "started as v2",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot needs_revision #1",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot failed #1",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot succeeded #1",
+   "restore_to_scratch #1",
+   "  -> approve",
+   "restore_to_scratch #2",
+   "  -> restore_to_scratch needs_revision #1",
+   "restore_to_scratch #2",
+   "  -> restore_to_scratch failed #1",
+   "restore_to_scratch #2",
+   "  -> restore_to_scratch succeeded #1",
+   "verify_integrity_and_counts #1",
+   "  -> verify_integrity_and_counts needs_revision #1",
+   "verify_integrity_and_counts #1",
+   "  -> verify_integrity_and_counts failed #1",
+   "verify_integrity_and_counts #1",
+   "  -> verify_integrity_and_counts succeeded #1",
+   "record_rto_and_teardown #1",
+   "  -> record_rto_and_teardown needs_revision #1",
+   "record_rto_and_teardown #1",
+   "  -> record_rto_and_teardown failed #1",
+   "record_rto_and_teardown #1",
+   "  -> record_rto_and_teardown succeeded #1",
+   "publish_drill_report #1",
+   "  -> publish_drill_report needs_revision #1",
+   "publish_drill_report #1",
+   "  -> publish_drill_report failed #1",
+   "publish_drill_report #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, pass": [
+   "started as v3",
+   "select_backup_snapshot #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "restore-drill",
+       "stage_id": "select_backup_snapshot",
+       "stage_label": "select_backup_snapshot",
+       "waiting_for": "step",
+       "decision": "select_backup_snapshot #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> select_backup_snapshot succeeded #1",
+   "restore_to_scratch #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "restore-drill",
+       "stage_id": "restore_to_scratch",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "restore_to_scratch #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "restore_to_scratch #2",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "restore-drill",
+       "stage_id": "restore_to_scratch",
+       "stage_label": "restore_to_scratch",
+       "waiting_for": "step",
+       "decision": "restore_to_scratch #2",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> restore_to_scratch succeeded #1",
+   "verify_integrity_and_counts #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "restore-drill",
+       "stage_id": "verify_integrity_and_counts",
+       "stage_label": "verify_integrity_and_counts",
+       "waiting_for": "step",
+       "decision": "verify_integrity_and_counts #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_integrity_and_counts succeeded #1",
+   "record_rto_and_teardown #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "restore-drill",
+       "stage_id": "record_rto_and_teardown",
+       "stage_label": "record_rto_and_teardown",
+       "waiting_for": "step",
+       "decision": "record_rto_and_teardown #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> record_rto_and_teardown succeeded #1",
+   "publish_drill_report #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "restore-drill",
+       "stage_id": "publish_drill_report",
+       "stage_label": "publish_drill_report",
+       "waiting_for": "step",
+       "decision": "publish_drill_report #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> publish_drill_report succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "restore-drill",
+     "flow_version": "1.1.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "run.started",
+       "stage_id": "select_backup_snapshot"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "select_backup_snapshot",
+       "to_stage": "select_backup_snapshot"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "restore_to_scratch",
+       "from_stage": "select_backup_snapshot",
+       "to_stage": "restore_to_scratch"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "restore_to_scratch",
+       "action_key": "db.restore.scratch",
+       "wait_id": "approve-restore_to_scratch-1"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "run.resumed",
+       "stage_id": "restore_to_scratch",
+       "wait_id": "approve-restore_to_scratch-1",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_integrity_and_counts",
+       "from_stage": "restore_to_scratch",
+       "to_stage": "verify_integrity_and_counts"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "record_rto_and_teardown",
+       "from_stage": "verify_integrity_and_counts",
+       "to_stage": "record_rto_and_teardown"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "publish_drill_report",
+       "from_stage": "record_rto_and_teardown",
+       "to_stage": "publish_drill_report"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "action.outcome",
+       "stage_id": "publish_drill_report",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "restore-drill",
+       "flow_version": "1.1.0",
+       "kind": "run.finished",
+       "stage_id": "publish_drill_report",
+       "outcome": "completed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v3, fail": [
+   "started as v3",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot failed #1",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot failed #1",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot failed #1",
+   "select_backup_snapshot #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, blocked": [
+   "started as v3",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot blocked #1",
+   "select_backup_snapshot #3",
+   "finished: escalate:blocked"
+  ],
+  "v3, denied": [
+   "started as v3",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot failed #2",
+   "select_backup_snapshot #3",
+   "finished: escalate:blocked"
+  ],
+  "v3, recover": [
+   "started as v3",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot needs_revision #1",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot failed #1",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot succeeded #1",
+   "restore_to_scratch #1",
+   "  -> approve",
+   "restore_to_scratch #2",
+   "  -> restore_to_scratch needs_revision #1",
+   "restore_to_scratch #2",
+   "  -> restore_to_scratch failed #1",
+   "restore_to_scratch #2",
+   "  -> restore_to_scratch succeeded #1",
+   "verify_integrity_and_counts #1",
+   "  -> verify_integrity_and_counts needs_revision #1",
+   "verify_integrity_and_counts #1",
+   "  -> verify_integrity_and_counts failed #1",
+   "verify_integrity_and_counts #1",
+   "  -> verify_integrity_and_counts succeeded #1",
+   "record_rto_and_teardown #1",
+   "  -> record_rto_and_teardown needs_revision #1",
+   "record_rto_and_teardown #1",
+   "  -> record_rto_and_teardown failed #1",
+   "record_rto_and_teardown #1",
+   "  -> record_rto_and_teardown succeeded #1",
+   "publish_drill_report #1",
+   "  -> publish_drill_report needs_revision #1",
+   "publish_drill_report #1",
+   "  -> publish_drill_report failed #1",
+   "publish_drill_report #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, select_backup_snapshot fails": [
+   "started as v3",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot failed #1",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot failed #1",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot failed #1",
+   "select_backup_snapshot #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, restore_to_scratch fails": [
+   "started as v3",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot succeeded #1",
+   "restore_to_scratch #1",
+   "  -> approve",
+   "restore_to_scratch #2",
+   "  -> restore_to_scratch failed #1",
+   "restore_to_scratch #2",
+   "  -> restore_to_scratch failed #1",
+   "restore_to_scratch #2",
+   "  -> restore_to_scratch failed #1",
+   "restore_to_scratch #3",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, verify_integrity_and_counts fails": [
+   "started as v3",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot succeeded #1",
+   "restore_to_scratch #1",
+   "  -> approve",
+   "restore_to_scratch #2",
+   "  -> restore_to_scratch succeeded #1",
+   "verify_integrity_and_counts #1",
+   "  -> verify_integrity_and_counts failed #1",
+   "verify_integrity_and_counts #1",
+   "  -> verify_integrity_and_counts failed #1",
+   "verify_integrity_and_counts #1",
+   "  -> verify_integrity_and_counts failed #1",
+   "verify_integrity_and_counts #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, record_rto_and_teardown fails": [
+   "started as v3",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot succeeded #1",
+   "restore_to_scratch #1",
+   "  -> approve",
+   "restore_to_scratch #2",
+   "  -> restore_to_scratch succeeded #1",
+   "verify_integrity_and_counts #1",
+   "  -> verify_integrity_and_counts succeeded #1",
+   "record_rto_and_teardown #1",
+   "  -> record_rto_and_teardown failed #1",
+   "record_rto_and_teardown #1",
+   "  -> record_rto_and_teardown failed #1",
+   "record_rto_and_teardown #1",
+   "  -> record_rto_and_teardown failed #1",
+   "record_rto_and_teardown #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, publish_drill_report fails": [
+   "started as v3",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot succeeded #1",
+   "restore_to_scratch #1",
+   "  -> approve",
+   "restore_to_scratch #2",
+   "  -> restore_to_scratch succeeded #1",
+   "verify_integrity_and_counts #1",
+   "  -> verify_integrity_and_counts succeeded #1",
+   "record_rto_and_teardown #1",
+   "  -> record_rto_and_teardown succeeded #1",
+   "publish_drill_report #1",
+   "  -> publish_drill_report failed #1",
+   "publish_drill_report #1",
+   "  -> publish_drill_report failed #1",
+   "publish_drill_report #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, verify_integrity_and_counts finds failing tests": [
+   "started as v3",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot succeeded #1",
+   "restore_to_scratch #1",
+   "  -> approve",
+   "restore_to_scratch #2",
+   "  -> restore_to_scratch succeeded #1",
+   "verify_integrity_and_counts #1",
+   "  -> verify_integrity_and_counts succeeded #2",
+   "verify_integrity_and_counts #1",
+   "  -> verify_integrity_and_counts succeeded #2",
+   "verify_integrity_and_counts #1",
+   "  -> verify_integrity_and_counts succeeded #2",
+   "verify_integrity_and_counts #3",
+   "finished: escalate:needs_revision"
+  ],
+  "v3, pass, restore_to_scratch answered decline": [
+   "started as v3",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot succeeded #1",
+   "restore_to_scratch #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, pass, restore_to_scratch expired": [
+   "started as v3",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot succeeded #1",
+   "restore_to_scratch #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, recover, restore_to_scratch answered decline": [
+   "started as v3",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot needs_revision #1",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot failed #1",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot succeeded #1",
+   "restore_to_scratch #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, recover, restore_to_scratch expired": [
+   "started as v3",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot needs_revision #1",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot failed #1",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot succeeded #1",
+   "restore_to_scratch #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, restore_to_scratch fails, restore_to_scratch answered decline": [
+   "started as v3",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot succeeded #1",
+   "restore_to_scratch #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, restore_to_scratch fails, restore_to_scratch expired": [
+   "started as v3",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot succeeded #1",
+   "restore_to_scratch #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, verify_integrity_and_counts fails, restore_to_scratch answered decline": [
+   "started as v3",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot succeeded #1",
+   "restore_to_scratch #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, verify_integrity_and_counts fails, restore_to_scratch expired": [
+   "started as v3",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot succeeded #1",
+   "restore_to_scratch #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, record_rto_and_teardown fails, restore_to_scratch answered decline": [
+   "started as v3",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot succeeded #1",
+   "restore_to_scratch #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, record_rto_and_teardown fails, restore_to_scratch expired": [
+   "started as v3",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot succeeded #1",
+   "restore_to_scratch #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, publish_drill_report fails, restore_to_scratch answered decline": [
+   "started as v3",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot succeeded #1",
+   "restore_to_scratch #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, publish_drill_report fails, restore_to_scratch expired": [
+   "started as v3",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot succeeded #1",
+   "restore_to_scratch #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, verify_integrity_and_counts finds failing tests, restore_to_scratch answered decline": [
+   "started as v3",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot succeeded #1",
+   "restore_to_scratch #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, verify_integrity_and_counts finds failing tests, restore_to_scratch expired": [
+   "started as v3",
+   "select_backup_snapshot #1",
+   "  -> select_backup_snapshot succeeded #1",
+   "restore_to_scratch #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ]
+ }
+}
