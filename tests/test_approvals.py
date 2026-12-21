@@ -154,5 +154,11 @@ class InTheCheck(unittest.TestCase):
         self.assertEqual(check.approval_problems({}, {"brain/f/1.0.0.json": b"{"}, MATRIX), ([], []))
 
 
+    def test_ci_runs_the_approval_check(self):
+        ci = (Path(__file__).resolve().parent.parent / ".github/workflows/check.yml").read_text()
+        self.assertIn("tools/check.py --structure-only --base HEAD^1 --branch \"$BRANCH\" --desktop review/out/desktop", ci)
+        self.assertIn("/" + str(a.MATRIX), ci)
+
+
 if __name__ == "__main__":
     unittest.main()

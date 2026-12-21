@@ -548,6 +548,8 @@ def main(argv: list[str] | None = None) -> int:
         if a.structure_only or a.only or list(tooling) != ["brain"]:
             ap.error("--record goes with --tooling brain=DIR alone")
         a.only, a.product = "brain", "main"
+    if a.desktop and not (Path(a.desktop) / approvals.MATRIX).exists():
+        ap.error(f"--desktop: no {approvals.MATRIX} in {a.desktop}")
     if not tooling.keys() <= CHECKS.keys():
         ap.error(f"--tooling takes {', '.join(CHECKS)}")
 
@@ -568,7 +570,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     found = problems(base, head, tiers) + beyond_a_publish(a.branch, base, head, changed_modes(ROOT, a.base))
-    desktop = a.desktop or next((tooling[t] for t in DESKTOP if t in tooling), "")
+    desktop = a.desktop or next((tooling[t] for t in DESKTOP if t in tooling and (Path(tooling[t]) / approvals.MATRIX).exists()), "")
     if desktop:
         failed, notes = approval_problems(base, head, approvals.load_matrix(Path(desktop)))
         found += failed
