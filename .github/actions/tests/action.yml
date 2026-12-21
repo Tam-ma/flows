@@ -1,0 +1,27 @@
+# The one test setup: the PR check (structure job) and Deploy both run the tests through this, so they cannot drift
+# apart. tests/test_ci_setup.py fails if either workflow runs tests/run.py another way.
+name: Tests
+description: Check out the Tam-ma/tamma-desktop files the review and approval tools read, then run tests/run.py.
+runs:
+  using: composite
+  steps:
+    # Only the files tools/flow_review.py and tools/approvals.py read. review/out/ is ignored, so tools/check.py never sees them.
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: Tam-ma/tamma-desktop
+        ref: main
+        persist-credentials: false
+        path: review/out/desktop
+        sparse-checkout-cone-mode: false
+        sparse-checkout: |
+          /schemas/flow-catalog.v1.json
+          /crates/tamma-decide/src/matrix/action-matrix-v2.toml
+          /crates/tamma-workflows/src/engine.rs
+          /crates/tamma-workflows/src/local_catalog.rs
+          /crates/tamma-workflows/src/repo_hygiene.rs
+          /crates/tamma-workflows/src/git_commit_push.rs
+          /crates/tamma-workflows/src/status_answer.rs
+    - shell: bash
+      env:
+        TAMMA_DESKTOP_DIR: ${{ github.workspace }}/review/out/desktop
+      run: python3 tests/run.py
