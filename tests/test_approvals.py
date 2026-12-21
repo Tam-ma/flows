@@ -19,7 +19,11 @@ MATRIX = a.Matrix({
     "cloud.read.production": (60, "code-read"),
     "doc.accept.plan": (45, "review-and-acceptance"),
     "orc.answer.scope": (90, "planning-and-analysis"),
+    "checks.weaken": (95, "code-write"),
+    "git.release.publish": (90, "deploy-control"),
 })
+MATRIX.aliases = {"release.publish": "git.release.publish"}
+MATRIX["release.publish"] = MATRIX["git.release.publish"]
 
 
 def ai(sid, tools=(), ask=None, title="Do the work", brief=None):
@@ -71,12 +75,33 @@ class Rules(unittest.TestCase):
 
     def test_a_gate_on_a_key_desktop_does_not_know_fails(self):
         fail, warn = brain(gate("go", "made.up.key"), bk("merge", "forge.pr.merge.default"))
-        self.assertIn("go: approves made.up.key, which is not in Desktop's action matrix, so no step can do it", fail)
-        self.assertEqual(warn, ["go: made.up.key is not an action in Desktop's action matrix"])
+        self.assertIn("go: made.up.key is not an action in Desktop's action matrix", fail)
+        self.assertEqual(warn, [])
 
-    def test_an_unknown_key_on_a_step_only_warns(self):
+    def test_an_unknown_key_on_a_step_fails(self):
         self.assertEqual(brain(ai("wire", ask="made.up.key")),
-                         ([], ["wire: made.up.key is not an action in Desktop's action matrix"]))
+                         (["wire: made.up.key is not an action in Desktop's action matrix"], []))
+        self.assertEqual(brain(bk("book", "made.up.key"))[0], ["book: made.up.key is not an action in Desktop's action matrix"])
+
+    def test_an_ai_step_that_asks_for_an_action_has_the_tool_for_it(self):
+        self.assertEqual(brain(ai("restore", ["read"], ask="deploy.dev")),
+                         (["restore: asks to approve deploy.dev, but none of its tools does it"], []))
+        self.assertEqual(brain(ai("restore", ["read", "deploy_dev"], ask="deploy.dev")), ([], []))
+        # A tool of the same kind but another action does not do it.
+        self.assertEqual(brain(ai("ship", ["deploy_dev"], ask="deploy.staging"))[0],
+                         ["ship: asks to approve deploy.staging, but none of its tools does it"])
+
+    def test_a_decision_needs_no_tool_and_a_file_edit_does_a_code_write_action(self):
+        self.assertEqual(brain(ai("plan", ["read"], ask="doc.accept.plan")), ([], []))
+        self.assertEqual(brain(ai("prune", ["read", "write"], ask="checks.weaken")), ([], []))
+        self.assertEqual(brain(ai("prune", ["read"], ask="checks.weaken"))[0],
+                         ["prune: asks to approve checks.weaken, but none of its tools does it"])
+
+    def test_an_alias_is_the_action_it_names(self):
+        self.assertEqual(brain(gate("ok", "release.publish"), bk("publish", "git.release.publish")), ([], []))
+        self.assertEqual(brain(bk("publish", "release.publish", ask="git.release.publish")), ([], []))
+        fail, _ = brain(bk("publish", "git.release.publish"), bk("later", "forge.pr.create", ask="release.publish"))
+        self.assertEqual(fail, ["publish: does git.release.publish before a later step asks to approve it"])
 
     def test_an_ai_step_that_acts_needs_an_approval(self):
         fail, _ = brain(ai("deploy", ["read", "deploy_dev"]))
@@ -123,7 +148,7 @@ class Rules(unittest.TestCase):
                          ["its catalog spec has no list of stages"])
 
     def test_an_approval_after_the_act_fails(self):
-        fail, _ = brain(bk("send", "message.send.team"), ai("later", ask="message.send.team"))
+        fail, _ = brain(bk("send", "message.send.team"), ai("later", ["message_send_team"], ask="message.send.team"))
         self.assertEqual(fail, ["send: does message.send.team before a later step asks to approve it"])
 
     def test_a_step_that_asks_twice_for_one_action_is_fine(self):
@@ -145,8 +170,55 @@ class Rules(unittest.TestCase):
         secret = "SECRET-BRIEF-TEXT"
         fail, warn = brain(ai("x", ["deploy_dev"], title="Deploy " + secret, brief=secret), gate("g", "made.up.key"),
                            gate("Some " + secret, "Any " + secret), ai("y", ask="ask " + secret))
-        self.assertTrue(fail and warn)
+        self.assertTrue(fail)
         self.assertNotIn("SECRET", json.dumps([fail, warn]))
+
+
+class TheMatrixFile(unittest.TestCase):
+    TOML = """
+[[action]]
+id = "git.release.publish"
+level = 90
+traits = { group = "deploy-control" }
+aliases = ["release.publish", "tool:release_publish", "effect:release.publish"]
+
+[[action]]
+id = "deploy.dev"
+level = 70
+traits = { group = "deploy-control" }
+"""
+
+    def desktop(self, tmp):
+        path = Path(tmp) / a.MATRIX
+        path.parent.mkdir(parents=True)
+        path.write_text(self.TOML)
+        return Path(tmp)
+
+    def test_plain_aliases_name_their_action_and_runtime_aliases_are_left_out(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            m = a.load_matrix(self.desktop(tmp))
+        self.assertEqual(m.aliases, {"release.publish": "git.release.publish"})
+        self.assertEqual(m["release.publish"], (90, "deploy-control"))
+        self.assertNotIn("tool:release_publish", m)
+        self.assertEqual(m.tool("release_publish"), "git.release.publish")
+
+    def test_the_command_exits_1_on_a_failure(self):
+        import contextlib
+        import io
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            desk = self.desktop(tmp)
+            bad = Path(tmp) / "brain" / "f" / "1.0.0.json"
+            bad.parent.mkdir(parents=True)
+            bad.write_text(json.dumps(flow(ai("ship", ["read"], ask="deploy.dev"))))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(a.main([str(desk), str(bad)]), 1)
+            self.assertIn("ship: asks to approve deploy.dev, but none of its tools does it", out.getvalue())
+            bad.write_text(json.dumps(flow(ai("ship", ["deploy_dev"], ask="deploy.dev"))))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(a.main([str(desk), str(bad)]), 0)
 
 
 class InTheCheck(unittest.TestCase):

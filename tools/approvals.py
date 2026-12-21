@@ -16,8 +16,11 @@ platform automation, or above the default dial of 75. So:
    Desktop would not run unasked (deploy control, secrets, or above the dial) has its approval too.
    An AI turn without an approval does not say it opens, merges, publishes, sends, posts, pushes, deploys or
    announces something either: that is a bookkeeping stage with the action key, or an approved step.
-4. A key a stage names that is not in the matrix is a warning: Desktop asks for an unknown action at every
-   level, but nobody can tell what the approval allows.
+4. A key a stage names that is not in the matrix fails: nobody can tell what its approval allows or which step
+   does it. A key the matrix lists as an alias of another action is that action.
+5. An AI step that asks to approve an action (not a decision) has the tool that does it: otherwise the step
+   promises an effect it cannot cause (a file-editing harness tool does a code-write action). A step that only
+   drafts or recommends asks for no action.
 
 A Lite playbook asks for approval on the deliver stage that requests the action, and a run whose every action
 was denied ends as not_delivered, so only the wording part of rule 3 applies there.
@@ -40,11 +43,18 @@ MATRIX = Path("crates/tamma-decide/src/matrix/action-matrix-v2.toml")  # in a ta
 DECISIONS = {"review-and-acceptance", "planning-and-analysis"}
 ACTING = {"deploy-control", "external-comms", "secrets", "platform-automation"}
 DIAL = 75
+EDITS = {"write", "Write", "edit", "edit_file", "Edit", "MultiEdit"}  # harness tools that change the project's files
 ACTS = re.compile(r"(open|merge|publish|send|post|push|deploy|announce)(s|es)?\b", re.I)
 
 
 class Matrix(dict):
-    """Action id -> (level, group)."""
+    """Action id -> (level, group); an alias id maps to its action's entry."""
+
+    aliases: dict[str, str] = {}
+
+    def canon(self, key):
+        """The action an id names: itself, or the action it is an alias of."""
+        return self.aliases.get(key, key) if isinstance(key, str) else key
 
     def acts(self, key: str) -> bool:
         """An AI step with this action's tool acts on the world."""
@@ -70,7 +80,7 @@ class Matrix(dict):
     def tool(self, name: str) -> str | None:
         """The action of a tool: `forge_pr_merge_non_default` is `forge.pr.merge.non_default`."""
         if not hasattr(self, "_tools"):
-            self._tools = {k.replace(".", "_"): k for k in self}
+            self._tools = {k.replace(".", "_"): self.canon(k) for k in self}
         return self._tools.get(name)
 
 
@@ -78,7 +88,13 @@ def load_matrix(desktop: Path) -> Matrix:
     if tomllib is None:
         raise SystemExit("reading Desktop's action matrix needs Python 3.11 or later")
     with open(desktop / MATRIX, "rb") as f:
-        return Matrix({a["id"]: (int(a["level"]), a["traits"]["group"]) for a in tomllib.load(f)["action"]})
+        actions = tomllib.load(f)["action"]
+    m = Matrix({a["id"]: (int(a["level"]), a["traits"]["group"]) for a in actions})
+    # Plain ids only: "tool:..." and "effect:..." aliases name what a runtime reports, not a key a flow uses.
+    m.aliases = {al: a["id"] for a in actions for al in a.get("aliases") or [] if ":" not in al and al not in m}
+    for al, key in m.aliases.items():
+        m[al] = m[key]
+    return m
 
 
 def catalog_spec(doc: dict) -> dict | None:
@@ -94,10 +110,16 @@ def name(x) -> str:
 def does(stage: dict, matrix: Matrix) -> set[str]:
     """The actions a stage does that act on the world."""
     if stage.get("kind") == "bookkeeping":
-        return {stage["action_key"]} if stage.get("action_key") else set()
+        return {matrix.canon(stage["action_key"])} if stage.get("action_key") else set()
     if stage.get("kind") in ("work", "review_vote"):
         return {k for k in map(matrix.tool, stage.get("allowed_tools") or []) if k and matrix.acts(k)}
     return set()
+
+
+def can_do(stage: dict, key: str, matrix: Matrix) -> bool:
+    """Whether an AI stage's tools can do an action: its own tool, or a file-editing tool for a code-write action."""
+    tools = stage.get("allowed_tools") or []
+    return key in {matrix.tool(t) for t in tools} or (matrix[key][1] == "code-write" and bool(EDITS & set(tools)))
 
 
 def said(stage: dict) -> str | None:
@@ -124,19 +146,20 @@ def brain_findings(doc: dict, matrix: Matrix) -> tuple[list[str], list[str]]:
     approved: set[str] = set()  # by a gate so far
     for i, st in enumerate(stages):
         sid, kind, later = name(st.get("stage_id")), st.get("kind"), stages[i + 1:]
-        asks = st.get("human_approval_action")
+        asks = matrix.canon(st.get("human_approval_action"))
         done = does(st, matrix)
-        for key in filter(None, (asks, st.get("action_key"))):
+        for key in filter(None, (st.get("human_approval_action"), st.get("action_key"))):
             if key not in matrix:
-                warn.append(f"{sid}: {name(key)} is not an action in Desktop's action matrix")
+                out.append(f"{sid}: {name(key)} is not an action in Desktop's action matrix")
+        if (kind in ("work", "review_vote") and asks in matrix and not matrix.decision(asks)
+                and not can_do(st, asks, matrix)):
+            out.append(f"{sid}: asks to approve {asks}, but none of its tools does it")
         if kind == "gate" and asks and not matrix.decision(asks):
-            if asks not in matrix:
-                out.append(f"{sid}: approves {name(asks)}, which is not in Desktop's action matrix, so no step can do it")
-            elif not any(asks in does(s, matrix) for s in later):
+            if asks in matrix and not any(asks in does(s, matrix) for s in later):
                 out.append(f"{sid}: approves {asks}, and no later step does it")
         mine = approved | ({asks} if asks else set())
         for key in sorted(k for k in done - mine if not (kind in ("work", "review_vote") and matrix.covers(asks, k))):
-            if any(s.get("human_approval_action") == key for s in later):
+            if any(matrix.canon(s.get("human_approval_action")) == key for s in later):
                 out.append(f"{sid}: does {key} before a later step asks to approve it")
             elif kind in ("work", "review_vote"):
                 out.append(f"{sid}: an AI turn does {key} with no approval for it")
@@ -170,11 +193,19 @@ def findings(tier: str, doc: dict, matrix: Matrix) -> tuple[list[str], list[str]
     return [], []
 
 
-if __name__ == "__main__":  # approvals.py DESKTOP FILE...: the findings of each file
-    m = load_matrix(Path(sys.argv[1]))
-    for name in sys.argv[2:]:
-        fail, warn = findings(Path(name).parts[-3], json.loads(Path(name).read_bytes()), m)
+def main(argv):
+    """approvals.py DESKTOP FILE...: print the findings of each file; exit 1 if any fails."""
+    m = load_matrix(Path(argv[0]))
+    failed = False
+    for path in argv[1:]:
+        fail, warn = findings(Path(path).parts[-3], json.loads(Path(path).read_bytes()), m)
+        failed = failed or bool(fail)
         for f in fail:
-            print(f"{name}: {f}")
+            print(f"{path}: {f}")
         for w in warn:
-            print(f"{name}: warning: {w}")
+            print(f"{path}: warning: {w}")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
