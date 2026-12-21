@@ -66,6 +66,16 @@ no finding. The check prints only codes, ids, versions and pointers, never a val
 `examples/flows/` go through it as well; only a sample made for a newer engine may be refused, and only for that.
 One clone serves both folders: `--tooling shared=DIR` and `--tooling local=DIR` mean the same.
 
+Every new Brain and Lite version also has to ask for approval of what its steps actually do
+(`tools/approvals.py`, against tamma-desktop's action matrix; `--desktop <clone of Tam-ma/tamma-desktop>`, or the
+clone `--tooling shared=` names; CI always runs it). A gate approves an action a later step does, unless it takes a
+decision. No step does an action before a later step asks to approve it. An AI step that deploys, sends, publishes
+or changes secrets has an approval for each such action (one approval covers lower actions of its own matrix group
+only), a bookkeeping step Desktop would not run unasked has one too, and an AI step that says it opens, merges, publishes, sends, posts, pushes,
+deploys or announces something is a bookkeeping step with that action key, or an approved one. A decline ends the
+run as `not_delivered`; nothing runs after it. A key the matrix lacks is a warning, and fails on a gate. The newest
+published version of a flow that breaks these rules is listed as a note.
+
 A tier takes flows once its product checks are wired in `flows.json` and `tools/check.py`.
 
 ### Expected results of the Brain flows
