@@ -150,7 +150,7 @@ def brain_findings(doc: dict, matrix: Matrix) -> tuple[list[str], list[str]]:
         sid, kind, later = name(st.get("stage_id")), st.get("kind"), stages[i + 1:]
         asks = matrix.canon(st.get("human_approval_action"))
         done = does(st, matrix)
-        for key in filter(None, (st.get("human_approval_action"), st.get("action_key"))):
+        for key in dict.fromkeys(filter(None, (st.get("human_approval_action"), st.get("action_key")))):
             if key not in matrix:
                 out.append(f"{sid}: {name(key)} is not an action in Desktop's action matrix")
         if (kind in ("work", "review_vote") and asks in matrix and not matrix.decision(asks)

@@ -82,6 +82,8 @@ class Rules(unittest.TestCase):
         self.assertEqual(brain(ai("wire", ask="made.up.key")),
                          (["wire: made.up.key is not an action in Desktop's action matrix"], []))
         self.assertEqual(brain(bk("book", "made.up.key"))[0], ["book: made.up.key is not an action in Desktop's action matrix"])
+        self.assertEqual(brain(bk("book", "made.up.key", ask="made.up.key"))[0],
+                         ["book: made.up.key is not an action in Desktop's action matrix"])
 
     def test_an_ai_step_that_asks_for_an_action_has_the_tool_for_it(self):
         self.assertEqual(brain(ai("restore", ["read"], ask="deploy.dev")),
