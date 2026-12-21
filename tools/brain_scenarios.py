@@ -280,6 +280,20 @@ def starts_alone(runner: list[str], definitions: Path, flow: str) -> bool:
     return end.get("status") != "not_a_root"
 
 
+def probe_roots(runner: list[str], definitions: Path, flows: list[str]) -> tuple[list[str], list[str], list[str]]:
+    """(the flows the runner starts by itself, those it says only another flow starts, what broke)."""
+    def probe(flow: str) -> bool | str:
+        try:
+            return starts_alone(runner, definitions, flow)
+        except (Broken, subprocess.TimeoutExpired) as e:
+            return str(e)
+    alone, not_alone, broken = [], [], []
+    with ThreadPoolExecutor(WORKERS) as probes:
+        for flow, said in zip(flows, probes.map(probe, flows)):
+            (broken if isinstance(said, str) else alone if said else not_alone).append(said if isinstance(said, str) else flow)
+    return alone, not_alone, broken
+
+
 def check(runner: list[str], definitions: Path, expected: Path, actual: Path, record: bool, part: str = "") -> tuple[list[str], list[str]]:
     """(what is wrong, what differs from the expected results or has none yet), as text to show. The new results go to
     `actual`; with `record` the expected ones are rewritten instead. `part` is one version to run, as id@version, or
@@ -289,22 +303,16 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
     r = subprocess.run([*runner, "manifest", "--flows", str(definitions)], capture_output=True, timeout=300)
     if r.returncode:
         return [f"manifest: exit {r.returncode}: {r.stderr.decode(errors='replace')[-1000:]}"], []
-    pools, roots, wrong = flow_list(json.loads(r.stdout))
+    manifest = json.loads(r.stdout)
+    pools, roots, wrong = flow_list(manifest)
+    # What the runner itself says only another flow starts. A part that runs nothing has to be one of these.
+    started_by_others = {c["flow_id"] for c in manifest["children"]}
     whole = part in ("", "checks")
     candidates = set(pools) if whole else {part.partition("@")[0]} & set(pools)
-
-    def probe(flow: str) -> bool | str:
-        try:
-            return starts_alone(runner, definitions, flow)
-        except (Broken, subprocess.TimeoutExpired) as e:
-            return str(e)
-    unlisted = sorted(candidates - set(roots))
-    with ThreadPoolExecutor(WORKERS) as probes:
-        for flow, alone in zip(unlisted, probes.map(probe, unlisted)):
-            if isinstance(alone, str):
-                wrong.append(alone)
-            elif alone:
-                roots.append(flow)
+    alone, not_alone, broken = probe_roots(runner, definitions, sorted(candidates - set(roots)))
+    roots += alone
+    started_by_others |= set(not_alone)
+    wrong += broken
     results = {"pools.json": pools} if whole else {}
     shutil.rmtree(actual, ignore_errors=True)  # an earlier check's
     versions = [(flow, version) for flow in sorted(set(roots) & set(pools)) for version in pools[flow]]
@@ -314,8 +322,10 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
         flow, _, version = part.partition("@")
         if not whole and version not in pools.get(flow, {}):
             wrong.append(f"{part}: the runner does not list it")
-        elif not whole and not versions:
+        elif not whole and not versions and flow in started_by_others:
             print(f"{part}: only other flows start it, so it runs in their jobs", file=sys.stderr)
+        elif not whole and not versions:
+            wrong.append(f"{part}: runs nothing, and the runner does not say that only other flows start it")
     with ThreadPoolExecutor(WORKERS) as pool, ThreadPoolExecutor(max(1, len(versions))) as flows:
         def one(job: tuple[str, str]) -> dict | str:
             flow, version = job

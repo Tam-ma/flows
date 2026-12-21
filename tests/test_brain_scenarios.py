@@ -2,6 +2,7 @@ import json
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
@@ -146,6 +147,14 @@ class Scenarios(unittest.TestCase):
         self.assertIn("Catalog.", (self.expected / "catalog/1.0.0.json").read_text())
         self.assertEqual(self.check(part="catalog@1.0.0"), "")
         self.assertEqual(self.check(part="child@1.0.0"), "")
+
+    def test_a_part_runs_something_unless_the_runner_says_why_not(self):
+        self.put(flow(), id="other")
+        # As if the runner had not been asked about it: neither run nor said to be a sub-flow.
+        with unittest.mock.patch.object(b, "probe_roots", return_value=([], [], [])):
+            self.assertIn("runs nothing", self.check(part="other@1.0.0"))
+        self.put(flow(child=True), id="other")
+        self.assertEqual(self.check(part="other@1.0.0"), "")
 
     def test_different_results_are_told_from_what_is_wrong(self):
         self.put(flow(text="Other."), version="1.1.0")
