@@ -20,7 +20,7 @@ runs at tamma's main. Review that difference like code.
 wrong except that expected results are missing or different: commit the new ones
 if they are right, and the check passes. With --json, everything else goes to stderr. Exit 0 only
 when every check that applies ran and passed. Python 3.10+, git, and the
-product's toolchain (.NET 8 for brain, Rust for lite). No Docker.
+product's toolchain (.NET 8 for brain, Rust for lite, shared and local). No Docker.
 """
 from __future__ import annotations
 
@@ -105,13 +105,14 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
             continue
         says = identity(tier, doc)
         want = (flow, ".".join(map(str, version)))
+        # The messages name no value from the file: a log is no place for a definition's content.
         if says != want:
-            out.append(f"{path}: the file says it is {says[0]}@{says[1]}")
+            out.append(f"{path}: the id or version inside does not match the path")
         try:
             for need in requires(tier, doc).values():
                 minimum(need)
-        except (ValueError, TypeError, AttributeError) as e:
-            out.append(f"{path}: bad requires ({e})")
+        except (ValueError, TypeError, AttributeError):
+            out.append(f"{path}: bad requires: each one is \">=N\"")
     return out
 
 
@@ -132,11 +133,17 @@ def changed_modes(root: Path, base: str) -> dict[str, str]:
     return {path: meta.split()[1] for meta, path in zip(raw[::2], raw[1::2])}
 
 
+# Desktop reads shared/ and local/ from one store, so one run of its check covers both.
+DESKTOP = ("shared", "local")
+
+
 def changed_tiers(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
     changed = {p for p in base.keys() | head.keys() if base.get(p) != head.get(p)}
-    if any(p == "flows.json" or p.startswith(("tools/", ".github/")) for p in changed):
-        return list(tiers)
-    return [t for t in tiers if any(p.startswith((t + "/", f"expected/{t}/")) for p in changed)]
+    if any(p == "flows.json" or p.startswith(("tools/", ".github/", "examples/flows/")) for p in changed):
+        found = list(tiers)
+    else:
+        found = [t for t in tiers if any(p.startswith((t + "/", f"expected/{t}/")) for p in changed)]
+    return [t for t in found if not (t == "local" and "shared" in found)]
 
 
 # --- product checks -----------------------------------------------------------
@@ -352,7 +359,74 @@ def check_lite_store(flows: list[str], clone: Path, head: Tree) -> None:
             raise subprocess.CalledProcessError(1, "store")
 
 
-CHECKS = {"brain": check_brain, "lite": check_lite}
+def tamma(clone: Path) -> list[str]:
+    return ["cargo", "run", "-q", "--locked", "-p", "tamma-cli", "--bin", "tamma", "--"]
+
+
+def check_desktop(clone: Path, base: Tree, head: Tree, released: bool) -> None:
+    """tamma flow check: the app's own rules on shared/ and local/, and its version rules against what is published.
+    Its output names ids, versions, hashes, codes and pointers, never a value, so it can go in a log."""
+    work = clone / "flows-check"
+    for side, tree in (("published", base), ("new", head)):
+        for tier in DESKTOP:
+            (work / side / tier).mkdir(parents=True)
+            place(tree, tier, work / side / tier)
+    against = [a for tier in DESKTOP for a in ("--against", str(work / "published" / tier))]
+    desktop_check(clone, [str(work / "new" / t) for t in DESKTOP] + against, desktop_files(head))
+    if not released:  # the samples a store reader is tested with have to be flows the app takes
+        desktop_check(clone, [str(ROOT / "examples/flows" / t) for t in DESKTOP], desktop_files(work_tree(ROOT), "examples/flows/"),
+                      desktop_offer(clone))
+
+
+def desktop_files(tree: Tree, prefix: str = "") -> dict[tuple[str, str], dict]:
+    """(id, version): its sha256 and requires, for each version in shared/ and local/ under prefix."""
+    out = {}
+    for path, data in tree.items():
+        p = parts(path[len(prefix):]) if path.startswith(prefix) else None
+        if p and p[0] in DESKTOP:
+            out[p[1], ".".join(map(str, p[2]))] = {"sha256": sha256(data), "requires": requires(p[0], json.loads(data))}
+    return out
+
+
+def desktop_check(clone: Path, args: list[str], files: dict, offer: dict[str, str] | None = None) -> None:
+    """Every file is checked as it is here, with no finding; with offer, a version for a newer engine has to be
+    refused for that alone."""
+    cmd = [*tamma(clone), "flow", "check", *args, "--json"]
+    print("+", " ".join(cmd), file=sys.stderr, flush=True)
+    r = subprocess.run(cmd, cwd=clone, stdout=subprocess.PIPE)
+    try:
+        report = json.loads(r.stdout) if r.returncode in (0, 1) else None
+    except ValueError:
+        report = None
+    if not isinstance(report, dict):
+        print(f"tamma flow check: exit {r.returncode}, no report", file=sys.stderr)
+        raise subprocess.CalledProcessError(r.returncode or 1, "tamma flow check")
+    too_new = {k for k, f in files.items() if offer is not None and not meets(offer, f["requires"])}
+    findings = report.get("findings", [])
+    refused = {(f.get("flow"), f.get("version")) for f in findings
+               if f.get("code") == "engine_too_new" and (f.get("flow"), f.get("version")) in too_new
+               and f.get("sha256") == files[f["flow"], f["version"]]["sha256"]}
+    found = [f for f in findings if (f.get("flow"), f.get("version")) not in refused or f.get("code") != "engine_too_new"]
+    if too_new - refused:
+        print("tamma flow check: did not refuse these for their engine: " + ", ".join(sorted(f"{i}@{v}" for i, v in too_new - refused)),
+              file=sys.stderr)
+    for f in found:
+        print("tamma flow check: " + " ".join(f"{k}={f[k]}" for k in ("code", "flow", "version", "file", "at", "needs") if f.get(k) is not None),
+              file=sys.stderr)
+    checked = {(c["id"], c["version"]): c["sha256"] for c in report.get("checked", [])}
+    missed = sorted(f"{i}@{v}" for (i, v), f in files.items() if (i, v) not in too_new and checked.get((i, v)) != f["sha256"])
+    if missed:
+        print(f"tamma flow check: did not check these as they are here: {', '.join(missed)}", file=sys.stderr)
+    if found or missed or too_new - refused or r.returncode != (1 if too_new else 0):
+        raise subprocess.CalledProcessError(r.returncode or 1, "tamma flow check")
+
+
+def desktop_offer(clone: Path) -> dict[str, str]:
+    out = subprocess.run([*tamma(clone), "flow", "engine", "--json"], cwd=clone, stdout=subprocess.PIPE, check=True).stdout
+    return {"engine": str(json.loads(out)["engineApiVersion"])}
+
+
+CHECKS = {"brain": check_brain, "lite": check_lite, "shared": check_desktop, "local": check_desktop}
 
 
 def offer_of(tier: str, clone: Path) -> dict[str, str]:
@@ -360,6 +434,8 @@ def offer_of(tier: str, clone: Path) -> dict[str, str]:
     if tier == "brain":
         doc = json.loads((clone / "apps/tamma-elsa/flows/brain/catalog/activity-catalog.json").read_text("utf-8"))
         return {"engine": str(doc["engine_version"])}
+    if tier in DESKTOP:
+        return desktop_offer(clone)
     doc = json.loads((clone / "schemas/flows/v1/lite-catalog.json").read_text("utf-8"))
     gateways = [p.stem for p in (clone / "deploy/lite/releases").glob("*.json")]
     return {"engine": str(doc["engine"]["current"]), "gateway": max(gateways, key=semver)}
@@ -367,9 +443,11 @@ def offer_of(tier: str, clone: Path) -> dict[str, str]:
 
 def runnable(tree: Tree, tier: str, offer: dict[str, str]) -> Tree:
     """Without the versions this product never picks, because they need a newer one."""
+    tiers = DESKTOP if tier in DESKTOP else (tier,)
+
     def fits(path: str) -> bool:
         p = parts(path)
-        return not p or p[0] != tier or meets(offer, requires(tier, json.loads(tree[path])))
+        return not p or p[0] not in tiers or meets(offer, requires(p[0], json.loads(tree[path])))
     return {p: d for p, d in tree.items() if fits(p)}
 
 
@@ -428,6 +506,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--jobs", action="store_true", help="print the product checks that apply, as the jobs CI runs side by side")
     a = ap.parse_args(argv)
     tooling = dict(t.partition("=")[::2] for t in a.tooling)
+    for one, other in (DESKTOP, DESKTOP[::-1]):  # one clone of tamma-desktop checks both
+        if one in tooling:
+            tooling.setdefault(other, tooling[one])
     if a.product and not (a.only and a.only in tooling):
         ap.error("--product needs --only TIER and its --tooling")
     if a.main and not a.only:
@@ -445,6 +526,8 @@ def main(argv: list[str] | None = None) -> int:
     tiers = wired(layout)
     base, head = commit_tree(ROOT, a.base), work_tree(ROOT)
     applies = changed_tiers(base, head, tiers)
+    if a.only in DESKTOP and set(applies) & set(DESKTOP):  # one check covers both
+        applies = [a.only if t in DESKTOP else t for t in applies]
     if a.only:
         if a.only not in applies and not a.record:
             ap.error(f"--only {a.only}: no check of it applies to this change")
