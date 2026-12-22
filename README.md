@@ -213,7 +213,39 @@ live. Today that is `hold-check`, held in both tiers with no `until_version`. Ch
 tier" and "is in both tiers", and from nothing else. The check fails if a check id is ever a real flow, pack or
 workflow id. Remove the entries by hand after the test.
 
-`entries` in `tools/held.py` is the one loader of the list, so computed holds can join it there.
+`entries` in `tools/held.py` is the one loader of the list. It returns the hand entries and the holds by rule.
+
+### Full holds by rule
+
+Most Full holds aren't typed. `tools/held.py` computes them on every check and deploy. A Full flow is held when its
+active version needs something the released Desktop or the released cell lacks:
+
+- **`tools`:** a step's `allowed_tools` names a tool the released Desktop's Brain executor doesn't take
+  (`targets.desktop.tools` in `engine-features.json`).
+- **`unpassed-outputs`:** a step reads an earlier step's output that Desktop doesn't pass
+  (`tools/step_outputs.py`), and the flow acts on production, data, access, money or releases.
+- **`engine`:** its `requires.engine` is above the cell's pinned engine (`targets.brain.engine`).
+- **A feature id:** it uses or needs a feature in `engine-features.json` that the pinned Desktop or gateway lacks:
+  `tracker-action` (a bookkeeping stage), `step-skill`, `git-action-keys`, `file-issue`, and the engine features
+  before them. A coded Full flow, which has no catalog spec, says what its cell code sends in `engine-needs.json`,
+  keyed `brain/<id>@<version>`.
+
+Exceptions, in `tools/held.py`:
+- `NOT_HELD`: desktop-coding, desktop-issue-cycle and desktop-debug. Only their `file_issue` path breaks, and it's
+  being fixed.
+- `CHILD_ONLY`: desktop-subtask. Only the issue cycle starts it, so it is never held, and `held.json` can't hold it.
+- `IN_USE`: desktop-requirements and desktop-triage are live. If the rule would hold one, the check fails, and a
+  person decides: fix the rule, or hold it by hand in `held.json`.
+
+A hand entry wins over the rule for its reason and `until_version`. Clients see only the ids and "being rewritten".
+
+**Lifting.** A hold by rule lifts only when the rule stops matching: a pin in `engine-features.json` moved with a
+release, or the flow got a version that doesn't need the feature. Brain's servers don't read the store, so the
+check prints each hold that a change lifts, for a person to confirm before it deploys. Deploy reports what each
+holds document lifted.
+
+The Brain dry runs refuse every call type that the released gateway's or Desktop's protocol file doesn't list
+(`known_calls` in `tools/brain_scenarios.py`). A flow that sends one fails the check unless it is held.
 
 ## Calling other flows
 

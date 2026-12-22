@@ -382,6 +382,9 @@ def write_holds(channel: str, holds: dict, store, seq: int, commit: str, keys: P
         if old["seq"] == seq and old != new:
             raise Failed(f"the holds in the store are from this commit ({seq}) and say something else; they stay")
         unchanged = old["seq"] == seq
+        # What this write lifts, for the report: a Full hold lifts here only by a reviewed change (tools/held.py).
+        result["lifted"] = {t: sorted(set(old["held"].get(t, {})) - set(holds.get(t, {}))) for t in hold.TIERS
+                            if set(old["held"].get(t, {})) - set(holds.get(t, {}))}
     if not unchanged:
         done = store.replace(key, sealed, before[1]) if before else store.create(key, sealed)
         if not done:
@@ -401,7 +404,7 @@ def deploy_holds(tree: Tree, layout: dict, stores: dict, results: list[dict], se
     reads = {t for t in hold.TIERS if layout["targets"][t]["read_by_product"] is True}
     out, stop = [], None
     for channel in CHANNELS:
-        r = {"channel": channel, "status": "skipped", "at": now(), "reason": stop, "seq": None, "held": None}
+        r = {"channel": channel, "status": "skipped", "at": now(), "reason": stop, "seq": None, "held": None, "lifted": {}}
         out.append(r)
         if stop:
             continue
@@ -474,6 +477,8 @@ def main(argv: list[str] | None = None) -> int:
     for r in holds:
         print(f"{r['status']:9} holds/{r['channel']}" + (f": {r['reason']}" if r["reason"] else "")
               + (f" seq {r['seq']}" if r["seq"] else ""))
+        for tier, ids in sorted((r.get("lifted") or {}).items()):
+            print(f"lifted    holds/{r['channel']} {tier}: {', '.join(ids)}")
     return 0 if report["ok"] else 1
 
 

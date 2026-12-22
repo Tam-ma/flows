@@ -295,6 +295,11 @@ class HoldsDocument(unittest.TestCase):
         self.assertIn("holds only move forward", got[0]["reason"])
         self.assertEqual((self.read()["seq"], self.held_ids()["brain"]), (12, ["db", "hold-check", "hotfix"]))
 
+    def test_the_report_says_what_each_write_lifts(self):
+        self.assertEqual([r["lifted"] for r in self.deploy(with_held(), seq=1)], [{}, {}])
+        got = self.deploy(with_held(held_list={"brain": {"hotfix": hold("1.3.0")}, "lite": HELD["lite"]}), seq=2)
+        self.assertEqual([r["lifted"] for r in got], [{"brain": ["db", "hold-check"]}] * 2)
+
     def test_a_re_run_of_the_same_commit_writes_nothing(self):
         self.deploy(with_held(), seq=3)
         before = (self.dir / "lite/production/holds.json").read_bytes()
@@ -377,3 +382,212 @@ class HoldsDocument(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --- Full holds by rule ---------------------------------------------------------------
+
+import copy  # noqa: E402
+import features as ft  # noqa: E402
+
+REAL = json.loads((ROOT / ft.REGISTRY).read_text("utf-8"))
+PINNED = json.loads((ROOT / "tests/fixtures/held-by-rule.json").read_text("utf-8"))["held"]
+
+
+def registry(brain_engine="2", gateway="0.4.0", tools=None, git_keys=None, **since):
+    r = copy.deepcopy(REAL)
+    r["targets"]["brain"]["engine"] = brain_engine
+    r["targets"]["lite"]["gateway"] = gateway
+    if tools is not None:
+        r["targets"]["desktop"]["tools"] = tools
+    if git_keys is not None:
+        r["targets"]["desktop"]["git_action_keys"] = git_keys
+    for f, v in since.items():
+        r["features"][f.replace("_", "-")].update(v)
+    return json.dumps(r).encode()
+
+
+def stage(id, kind="work", role="planner", tools=("read",), **more):
+    return {"stage_id": id, "title": id, "role": role, "kind": kind, "max_retries": 1, "brief": "Do it.",
+            **({"allowed_tools": list(tools)} if kind in ("work", "review_vote") else {}), **more}
+
+
+def catalog(id, v="1.0.0", stages=(), engine=2, needs=None):
+    props = {"tamma:flowVersion": v, "tamma:catalogSpec": {"workflow_id": id, "max_steps": 10, "stages": list(stages)}}
+    if needs:
+        props[ft.BRAIN_KEY] = needs
+    return json.dumps({"definitionId": id, "requires": {"engine": f">={engine}"}, "customProperties": props}).encode()
+
+
+def coded(id, v="1.0.0"):
+    return json.dumps({"definitionId": id, "requires": {"engine": ">=1"}, "customProperties": {"tamma:flowVersion": v}}).encode()
+
+
+def rule_tree(flows: dict, reg=None, side=None, readings=None, held_list=None):
+    tree = {ft.REGISTRY: reg or registry(), **{f"brain/{f}/{v}.json": d for (f, v), d in flows.items()}}
+    if side is not None:
+        tree[ft.NEEDS] = json.dumps(side).encode()
+    if readings is not None:
+        tree[held.READINGS] = json.dumps({"versions": readings}).encode()
+    if held_list is not None:
+        tree[held.FILE] = json.dumps(held_list).encode()
+    return tree
+
+
+CLEAN = stage("look")  # needs nothing the released app or cell lacks
+
+
+class HeldByRule(unittest.TestCase):
+    def parts(self, tree, flow="alpha"):
+        return held.rule(tree).get(flow, [])
+
+    def test_a_flow_that_needs_nothing_missing_is_not_held(self):
+        self.assertEqual(held.rule(rule_tree({("alpha", "1.0.0"): catalog("alpha", stages=[CLEAN])})), {})
+
+    def test_tools(self):
+        tree = rule_tree({("alpha", "1.0.0"): catalog("alpha", stages=[stage("a", tools=["read", "tracker_read"])])})
+        self.assertEqual(self.parts(tree), ["tools"])
+        self.assertEqual(self.parts({**tree, ft.REGISTRY: registry(tools=REAL["targets"]["desktop"]["tools"] + ["tracker_read"])}), [])
+        # A gate or bookkeeping stage has no AI turn to give tools to.
+        self.assertEqual(self.parts(rule_tree({("alpha", "1.0.0"): catalog("alpha", stages=[stage("g", kind="gate")])})), [])
+
+    def test_unpassed_outputs_hold_only_a_flow_that_acts_on_production_data_access_money_or_releases(self):
+        reads = {"brain/alpha/1.0.0": {"apply": ["inventory"]}}
+        acting = [stage("inventory", role="sre"), stage("apply", role="sre", human_approval_action="deploy.production")]
+        self.assertEqual(self.parts(rule_tree({("alpha", "1.0.0"): catalog("alpha", stages=acting)}, readings=reads)), ["unpassed-outputs"])
+        quiet = [stage("inventory", role="sre"), stage("apply", role="sre", human_approval_action="doc.write.local")]
+        self.assertEqual(self.parts(rule_tree({("alpha", "1.0.0"): catalog("alpha", stages=quiet)}, readings=reads)), [])
+        # The same steps, with the output passed (a planner's plan reaches a reviewer): nothing to hold.
+        passed = [stage("inventory", role="planner"), stage("apply", kind="review_vote", role="reviewer", human_approval_action="deploy.production")]
+        self.assertEqual(self.parts(rule_tree({("alpha", "1.0.0"): catalog("alpha", stages=passed)}, readings=reads)), [])
+        for key in ("db.write.production", "env.userdata.read", "secret.rotate", "access.change", "git.release.publish",
+                    "pkg.publish.private", "infra.destroy", "billing.charge"):
+            self.assertTrue(held.ACTS_ON.search(key), key)
+        for key in ("db.migrate.local", "fs.read", "tracker.read", "doc.write.local"):
+            self.assertFalse(held.ACTS_ON.search(key), key)
+
+    def test_engine_from_the_cells_pinned_engine(self):
+        tree = rule_tree({("alpha", "1.0.0"): catalog("alpha", stages=[CLEAN], engine=3)})
+        self.assertEqual(self.parts(tree), ["engine"])
+        self.assertEqual(self.parts({**tree, ft.REGISTRY: registry(brain_engine="3")}), [])
+
+    def test_engine_features_the_pinned_desktop_or_gateway_lacks(self):
+        cases = [
+            ([stage("t", kind="bookkeeping", action_key="tracker.issue.create")], "tracker-action"),
+            ([stage("s", role="architect", skill="design-principles")], "step-skill"),
+            ([stage("a"), stage("b", reads_stages=["a"])], "step-outputs"),
+            ([{**CLEAN, "on_fail": {"goto": "look"}}], "on-fail-route"),
+        ]
+        for stages, part in cases:
+            with self.subTest(part=part):
+                self.assertIn(part, self.parts(rule_tree({("alpha", "1.0.0"): catalog("alpha", stages=stages)})))
+        # Declared and not used shows too.
+        self.assertEqual(self.parts(rule_tree({("alpha", "1.0.0"): catalog("alpha", stages=[CLEAN], needs=["plan-approval"])})),
+                         ["plan-approval"])
+
+    def test_step_skill_lifts_once_the_pinned_gateway_relays_it(self):
+        tree = rule_tree({("alpha", "1.0.0"): catalog("alpha", stages=[stage("s", role="architect", skill="design-principles")])})
+        self.assertEqual(self.parts(tree), ["step-skill"])
+        self.assertEqual(self.parts({**tree, ft.REGISTRY: registry(step_skill={"gateway": "0.5.0"})}), ["step-skill"])
+        self.assertEqual(self.parts({**tree, ft.REGISTRY: registry(gateway="0.5.0", step_skill={"gateway": "0.5.0"})}), [])
+
+    def test_coded_flows_say_what_their_cell_code_sends_in_the_side_list(self):
+        flows = {("git-commit-push", "1.0.0"): coded("git-commit-push"), ("other", "1.0.0"): coded("other")}
+        side = {"brain/git-commit-push@1.0.0": ["git-action-keys"], "brain/other@1.0.0": ["file-issue"]}
+        self.assertEqual(held.rule(rule_tree(flows, side=side)), {"git-commit-push": ["git-action-keys"], "other": ["file-issue"]})
+        self.assertEqual(held.rule(rule_tree(flows)), {})
+        lifted = registry(git_action_keys={"desktop": "0.1.68"}, file_issue={"gateway": "0.4.0"})
+        self.assertEqual(held.rule(rule_tree(flows, side=side, reg=lifted)), {})
+
+    def test_the_rule_reads_the_active_version(self):
+        flows = {("alpha", "1.0.0"): catalog("alpha", stages=[stage("t", kind="bookkeeping", action_key="tracker.issue.create")]),
+                 ("alpha", "1.1.0"): catalog("alpha", "1.1.0", stages=[CLEAN])}
+        self.assertEqual(held.rule(rule_tree(flows)), {})
+
+    def test_exceptions_not_held(self):
+        side = {f"brain/{f}@1.0.0": ["file-issue"] for f in held.NOT_HELD}
+        tree = rule_tree({(f, "1.0.0"): coded(f) for f in held.NOT_HELD}, side=side)
+        self.assertEqual(sorted(held.rule(tree)), sorted(held.NOT_HELD))
+        self.assertEqual(held.computed(tree), {})
+        self.assertEqual(held.NOT_HELD.keys(), {"desktop-coding", "desktop-issue-cycle", "desktop-debug"})
+
+    def test_a_child_only_flow_is_never_held_nor_listed(self):
+        tree = rule_tree({("desktop-subtask", "1.0.0"): coded("desktop-subtask")}, side={"brain/desktop-subtask@1.0.0": ["git-action-keys"]})
+        self.assertEqual(held.computed(tree), {})
+        self.assertEqual([e for e in held.entries(tree)], [])
+        by_hand = {**tree, held.FILE: json.dumps({"brain": {"desktop-subtask": hold()}}).encode()}
+        self.assertIn("only another flow starts it", " ".join(held.problems(by_hand)))
+
+    def test_a_flow_in_use_the_rule_would_hold_fails_until_a_person_decides(self):
+        self.assertEqual(held.IN_USE, ("desktop-requirements", "desktop-triage"))
+        for flow in held.IN_USE:
+            with self.subTest(flow=flow):
+                tree = rule_tree({(flow, "1.0.0"): coded(flow)}, side={f"brain/{flow}@1.0.0": ["git-action-keys"]})
+                self.assertEqual(held.computed(tree), {})  # never a silent hold
+                found = held.problems(tree)
+                self.assertEqual(len(found), 1)
+                self.assertIn(f"brain {flow}: live and in use, but the rule would hold it (git-action-keys)", found[0])
+                decided = {**tree, held.FILE: json.dumps({"brain": {flow: hold()}}).encode()}
+                self.assertEqual(held.problems(decided), [])
+                self.assertEqual([(t, f) for t, f, _ in held.entries(decided)], [("brain", flow)])
+
+    def test_the_released_desktop_and_triage_are_not_held_today(self):
+        tree = work_tree(ROOT)
+        self.assertEqual(held.in_use_problems(tree), [])
+        self.assertTrue(set(held.IN_USE).isdisjoint(held.rule(tree)))
+
+    def test_a_hand_entry_wins_for_its_reason_and_until_version(self):
+        flows = {("alpha", "1.0.0"): catalog("alpha", stages=[stage("t", kind="bookkeeping", action_key="tracker.issue.create")]),
+                 ("beta", "1.0.0"): catalog("beta", stages=[stage("t", kind="bookkeeping", action_key="tracker.issue.create")])}
+        tree = rule_tree(flows, held_list={"brain": {"alpha": hold("1.1.0")}})
+        got = {f: e for t, f, e in held.entries(tree)}
+        self.assertEqual(got["alpha"], hold("1.1.0"))
+        self.assertEqual(got["beta"], {"reason": held.COMPUTED.format(parts="tracker-action"), "rule": ["tracker-action"]})
+        self.assertEqual(held.holding(tree, {}, set()), {"brain": {"alpha": {"until_version": "1.1.0"}, "beta": {}}, "lite": {}})
+
+    def test_moving_a_pin_lifts_exactly_the_holds_it_makes_ready_and_says_so(self):
+        flows = {("engine-only", "1.0.0"): catalog("engine-only", stages=[CLEAN], engine=3),
+                 ("engine-and-bookkeeping", "1.0.0"): catalog("engine-and-bookkeeping", engine=3,
+                                                              stages=[stage("t", kind="bookkeeping", action_key="tracker.issue.create")]),
+                 ("tools-only", "1.0.0"): catalog("tools-only", stages=[stage("a", tools=["tracker_read"])]),
+                 ("clean", "1.0.0"): catalog("clean", stages=[CLEAN])}
+        base = rule_tree(flows)
+        self.assertEqual(sorted(held.computed(base)), ["engine-and-bookkeeping", "engine-only", "tools-only"])
+        head = {**base, ft.REGISTRY: registry(brain_engine="3")}
+        self.assertEqual(sorted(held.computed(head)), ["engine-and-bookkeeping", "tools-only"])
+        self.assertEqual(held.lifts(base, head), [f"{held.FILE}: brain engine-only lifts: the rule no longer holds it (it held it for "
+                                                  "engine). Brain's servers don't read the store: confirm they run what this change "
+                                                  "says before it deploys"])
+        # The cell moving back down holds every catalog flow above it, and lifts nothing.
+        self.assertEqual(held.lifts(base, {**base, ft.REGISTRY: registry(brain_engine="1")}), [])
+        self.assertEqual(len(held.computed({**base, ft.REGISTRY: registry(brain_engine="1")})), 4)
+        wider = {**base, ft.REGISTRY: registry(tools=REAL["targets"]["desktop"]["tools"] + ["tracker_read"])}
+        self.assertEqual([n.split(":")[1].strip().split()[1] for n in held.lifts(base, wider)], ["tools-only"])
+        # A hold a hand entry keeps does not lift.
+        kept = {**head, held.FILE: json.dumps({"brain": {"engine-only": hold()}}).encode()}
+        self.assertEqual(held.lifts(base, kept), [])
+
+    def test_a_new_version_that_drops_the_need_lifts_and_says_so(self):
+        base = rule_tree({("alpha", "1.0.0"): catalog("alpha", stages=[stage("t", kind="bookkeeping", action_key="tracker.issue.create")])})
+        head = {**base, "brain/alpha/1.1.0.json": catalog("alpha", "1.1.0", stages=[CLEAN])}
+        self.assertEqual(len(held.lifts(base, head)), 1)
+
+    def test_the_computed_set_on_this_tree(self):
+        tree = work_tree(ROOT)
+        self.assertEqual(held.computed(tree), PINNED)
+        self.assertEqual(held.problems(tree), [])
+        hand = set(held.read(tree)["brain"]) - set(held.CHECK_IDS)
+        self.assertTrue(hand <= set(PINNED), sorted(hand - set(PINNED)))  # every hand hold also matches the rule today
+        self.assertTrue({"git-commit-push", "repo-hygiene"} <= set(PINNED))
+        self.assertTrue(set(held.NOT_HELD).isdisjoint(PINNED) and set(held.CHILD_ONLY).isdisjoint(PINNED))
+        self.assertTrue(set(held.IN_USE).isdisjoint(PINNED))
+        # The document stays within the gateway's limits.
+        got = held.holding(tree, {}, held.reads_store(tree))
+        self.assertLessEqual(len(got["brain"]), held.MAX_PER_TIER)
+        self.assertEqual(held.payload_problems(held.payload(got, "production", 1, "a" * 40)), [])
+        self.assertTrue(all(e == {} for f, e in got["brain"].items() if f in PINNED and f not in hand))
+
+    def test_the_check_prints_what_a_change_lifts(self):
+        base = rule_tree({("alpha", "1.0.0"): catalog("alpha", stages=[stage("t", kind="bookkeeping", action_key="tracker.issue.create")])})
+        head = {**base, ft.REGISTRY: registry(tracker_action={"desktop": "0.1.68", "gateway": "0.4.0"})}
+        self.assertEqual(held.computed(head), {})
+        self.assertIn("alpha lifts", held.lifts(base, head)[0])
