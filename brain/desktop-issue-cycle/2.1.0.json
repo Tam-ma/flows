@@ -380,7 +380,7 @@
           ],
           "recommended_tier": "balanced",
           "max_retries": 3,
-          "brief": "Use the devops sync-branch prompt. Needs: the branch and its base branch. Fetch the base and merge it in with git merge --no-commit; the commit stage commits it. Resolve any conflicts keeping the intent of both sides. If a conflict is in a migration or in CI or deploy config, or you are not sure how to resolve a file, stop and report blocked. Produces: the merged tree, and the outcome base_moved when the branch got new commits, else up_to_date. Done when that is reported.",
+          "brief": "Use the devops sync-branch prompt. Needs: the branch and its base branch. Fetch the base and merge it in with git merge --no-commit; the commit stage commits it. When an earlier round's merge is still pending (MERGE_HEAD exists), start no second merge on top of it: when the base has no commits past MERGE_HEAD, report up_to_date; when it moved again, first complete the pending merge with git commit --no-edit, then merge the base again with --no-commit. Resolve any conflicts keeping the intent of both sides. If a conflict is in a migration or in CI or deploy config, or you are not sure how to resolve a file, stop and report blocked. Produces: the merged tree, and the outcome base_moved when the branch got new commits, else up_to_date. Done when that is reported.",
           "acceptance_checks": [
             "the branch contains the latest base",
             "no conflict markers remain"
@@ -452,7 +452,7 @@
           ],
           "recommended_tier": "frontier",
           "max_retries": 2,
-          "brief": "Final acceptance. Check the change (the working tree against the base, uncommitted and new files included: git diff base and git status) against the issue's acceptance criteria one by one: mark each checkable criterion met, unmet or untested, with evidence (Tamma's checks ran on this code). Never add, split or reword criteria. Never try to check a criterion the requirements mark as not checkable here; list those once in not_checked, for the person. Also review the code no part's own review approved: how the parts fit together, the repairs after Tamma's checks, the base merge, and, for a task built without desktop-coding, the whole change. Do not review again code a part's review approved and nothing changed since. Report every problem in this one pass, each with every place the same mistake occurs listed in its `where`, each as the file and the exact line range in the code under review (for example src/orders/move.ts:40-52), so that one fix round can fix them all. On a later pass, check only the gaps and issues of the last pass and the code changed since; an issue a deferral recorded is not raised again. In the same pass, check the logging: state changes and failures are logged with the ids needed to trace them, in the project's own way; nothing secret or personal is logged; no logging was added where the project has none and the change does not need it. A gap is an issue whose fix goes to revise. Write nothing on the tracker and change no files. Reads from `plan`: the parts; and uses its own last pass's `criteria` and `issues` when there was one. Reply data: `approved` (true, false or null): true when every checkable criterion is met and no issue stops approval; null only when you cannot decide, with the reason in open_questions; always present; `criteria` (list of (id, result: met | unmet | untested, evidence)): each checkable criterion; empty when the issue has none; `issues` (list of (id, severity, problem, where: list of (file, lines), change)): every problem in the code reviewed here, and one per unmet or untested criterion; empty when there are none; `not_checked` (list of (criterion, reason)): the criteria marked not checkable here; empty when there are none; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: a document titled 'Acceptance' with the sections 'Criteria', 'Issues', 'Not checked'. Report values: the counts `criteria` (checkable ones), `met`, `unmet`, `untested` and `code_issues` (blocking or major problems in the code reviewed here), and the outcome accepted, gaps, or no_criteria when the issue has no checkable criterion. Also report `priority`: the one in the run folder's deferred.md when it has one, otherwise p3. When the run folder has deferred.md, also give on this computer its `issue_title`, and its `issue_body` with the criteria marked not checkable here added once. Also report the count `deferrals`: the deferrals recorded in the run folder's deferred.md, 0 when it has none. Return `blocked` when the issue's criteria cannot be read, with each thing the person must answer in open_questions. Return `failed` when the change cannot be read. Otherwise return `succeeded`.",
+          "brief": "Final acceptance. Check the change (the working tree against the base, uncommitted and new files included: git diff base and git status) against the issue's acceptance criteria one by one: mark each checkable criterion met, unmet or untested, with evidence (Tamma's checks ran on this code). Never add, split or reword criteria. Never try to check a criterion the requirements mark as not checkable here; list those once in not_checked, for the person. Also review the code no part's own review approved: how the parts fit together, the repairs after Tamma's checks, the base merge, and, for a task built without desktop-coding, the whole change. Do not review again code a part's review approved and nothing changed since. Report every problem in this one pass, each with every place the same mistake occurs listed in its `where`, each as the file and the exact line range in the code under review (for example src/orders/move.ts:40-52), so that one fix round can fix them all. On a later pass, check only the gaps and issues of the last pass and the code changed since; an issue a deferral recorded is not raised again. In the same pass, check the logging: state changes and failures are logged with the ids needed to trace them, in the project's own way; nothing secret or personal is logged; no logging was added where the project has none and the change does not need it. A gap is an issue whose fix goes to revise. Write nothing on the tracker and change no files. Reads from `plan`: the parts; and uses its own last pass's `criteria` and `issues` when there was one. Reply data: `approved` (true, false or null): true when every checkable criterion is met and no issue stops approval; null only when you cannot decide, with the reason in open_questions; always present; `criteria` (list of (id, result: met | unmet | untested, evidence)): each checkable criterion; empty when the issue has none; `issues` (list of (id, severity, problem, where: list of (file, lines), change)): every problem in the code reviewed here, and one per unmet or untested criterion; empty when there are none; `not_checked` (list of (criterion, reason)): the criteria marked not checkable here; empty when there are none; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: a document titled 'Acceptance' with the sections 'Criteria', 'Issues', 'Not checked'. Report values: the counts `criteria` (checkable ones), `met`, `unmet`, `untested` and `code_issues` (blocking or major problems in the code reviewed here), and the outcome accepted, gaps, or no_criteria when the issue has no checkable criterion. The run folder's deferred.md has a section 'Tech debt' and a section 'Known issue', each holding every deferral of its kind. For each section that has deferrals, give on this computer its title and body: `tech_debt_title` and `known_issue_title`, one line naming all its findings' ids; `tech_debt_body` and `known_issue_body`, every finding in it, with the criteria marked not checkable here added once. Also report `tech_debt_priority` and `known_issue_priority`: the most urgent priority in each section, p3 when it has none. Also report the count `deferrals`: the deferrals recorded in the run folder's deferred.md, of both kinds, 0 when it has none. Return `blocked` when the issue's criteria cannot be read, with each thing the person must answer in open_questions. Return `failed` when the change cannot be read. Otherwise return `succeeded`.",
           "acceptance_checks": [
             "each criterion is marked met, unmet or untested with evidence",
             "Every issue names each place as a file and its exact line range",
@@ -535,7 +535,10 @@
               "code_issues": {
                 "count": true
               },
-              "priority": {
+              "deferrals": {
+                "count": true
+              },
+              "tech_debt_priority": {
                 "enum": [
                   "p0",
                   "p1",
@@ -543,8 +546,13 @@
                   "p3"
                 ]
               },
-              "deferrals": {
-                "count": true
+              "known_issue_priority": {
+                "enum": [
+                  "p0",
+                  "p1",
+                  "p2",
+                  "p3"
+                ]
               }
             },
             "result_from": "outcome",
@@ -587,10 +595,16 @@
               }
             ],
             "local": {
-              "issue_title": {
+              "tech_debt_title": {
                 "max_chars": 150
               },
-              "issue_body": {
+              "tech_debt_body": {
+                "max_chars": 3800
+              },
+              "known_issue_title": {
+                "max_chars": 150
+              },
+              "known_issue_body": {
                 "max_chars": 3800
               }
             }
@@ -901,7 +915,7 @@
           "acceptance_checks": [
             "deferred.md holds the issue title, body and priority the settle wrote"
           ],
-          "brief": "A person approved that the open acceptance findings are deferred as tech debt. Write to the run folder's deferred.md, on this computer, the issue title, body and priority the settle wrote for them, so they are filed as an issue once acceptance passes. Change no other files. Produces: deferred.md and the result tech_debt. Done when it is reported.",
+          "brief": "A person approved that the open acceptance findings are deferred as tech debt. Add to the run folder's deferred.md, on this computer, under its section 'Tech debt', the issue title, body and priority the settle wrote for them, keeping everything already there: a deferral of the other kind stays in its own section, and a deferral of this kind made earlier in the run stays beside this one, so they are filed as an issue once acceptance passes. Change no other files. Produces: deferred.md and the result tech_debt. Done when it is reported.",
           "routes": {
             "failed": {
               "ask": {
@@ -972,7 +986,7 @@
           "acceptance_checks": [
             "deferred.md holds the issue title, body and priority the settle wrote"
           ],
-          "brief": "A person approved that the open acceptance findings are recorded as a known issue. Write to the run folder's deferred.md, on this computer, the issue title, body and priority the settle wrote for them, so they are filed as an issue once acceptance passes. Change no other files. Produces: deferred.md and the result known_issue. Done when it is reported.",
+          "brief": "A person approved that the open acceptance findings are recorded as a known issue. Add to the run folder's deferred.md, on this computer, under its section 'Known issue', the issue title, body and priority the settle wrote for them, keeping everything already there: a deferral of the other kind stays in its own section, and a deferral of this kind made earlier in the run stays beside this one, so they are filed as an issue once acceptance passes. Change no other files. Produces: deferred.md and the result known_issue. Done when it is reported.",
           "routes": {
             "failed": {
               "ask": {
@@ -1041,15 +1055,15 @@
             "key": "file_issue",
             "params": {
               "title": {
-                "fill": "Tech debt: {accept.issue_title}"
+                "fill": "Tech debt: {accept.tech_debt_title}"
               },
               "body": {
-                "fill": "{accept.issue_body}"
+                "fill": "{accept.tech_debt_body}"
               },
               "labels": [
                 "tech-debt",
                 {
-                  "fill": "tamma:{accept.priority}"
+                  "fill": "tamma:{accept.tech_debt_priority}"
                 }
               ]
             }
@@ -1085,15 +1099,15 @@
             "key": "file_issue",
             "params": {
               "title": {
-                "fill": "Known issue: {accept.issue_title}"
+                "fill": "Known issue: {accept.known_issue_title}"
               },
               "body": {
-                "fill": "{accept.issue_body}"
+                "fill": "{accept.known_issue_body}"
               },
               "labels": [
                 "known-issue",
                 {
-                  "fill": "tamma:{accept.priority}"
+                  "fill": "tamma:{accept.known_issue_priority}"
                 }
               ]
             }
@@ -1128,7 +1142,7 @@
           ],
           "recommended_tier": "fast",
           "max_retries": 1,
-          "brief": "Write the deferral's final result. The change itself is done: only the filing of its deferred work may not have gone through. Read each filing step's result. A filing that went through has `filed_issue` in its data: give its reference and nothing more, which is the issue's number and url, or its `doc_location` when the item went into a document instead of the tracker, where there is no number. A filing with no `filed_issue`, because it was skipped, the app refused it, a person declined it or it failed, did not file its deferral: say plainly in the summary that the deferred work was not filed, and list each such deferral with its issue title and its full text, so that nothing is lost. Change no files and write nothing on the tracker. Reply data: `filed` (true or false): true only when every deferral was filed; always present; `references` (list of string): each filed item's issue number and url, or its document location; empty when none was filed; `unfiled` (list of (title, text)): each deferral that was not filed, with its issue title and full text; empty when every one was filed; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: none. Do not return `blocked`. Return `failed` only when a deferral that was not filed has an issue title or text that cannot be read. Otherwise return `succeeded`. Reads from `accept`: `issue_title`, `issue_body` (the deferred work's issue title and text, on this computer); from `file_tech_debt` and `file_known_issue`: each one's result, absent for one that did not run. Both filings can run in one run. When nothing was deferred in this run, report filed true with no references and no unfiled entries, and say so.",
+          "brief": "Write the deferral's final result. The change itself is done: only the filing of its deferred work may not have gone through. Read each filing step's result. A filing that went through has `filed_issue` in its data: give its reference and nothing more, which is the issue's number and url, or its `doc_location` when the item went into a document instead of the tracker, where there is no number. A filing with no `filed_issue`, because it was skipped, the app refused it, a person declined it or it failed, did not file its deferral: say plainly in the summary that the deferred work was not filed, and list each such deferral with its issue title and its full text, so that nothing is lost. Change no files and write nothing on the tracker. Reply data: `filed` (true or false): true only when every deferral was filed; always present; `references` (list of string): each filed item's issue number and url, or its document location; empty when none was filed; `unfiled` (list of (title, text)): each deferral that was not filed, with its issue title and full text; empty when every one was filed; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: none. Do not return `blocked`. Return `failed` only when a deferral that was not filed has an issue title or text that cannot be read. Otherwise return `succeeded`. Reads from `accept`: `tech_debt_title`, `tech_debt_body`, `known_issue_title`, `known_issue_body` (each kind's deferred work, its issue title and text, on this computer); from `file_tech_debt` and `file_known_issue`: each one's result, absent for one that did not run. Both filings can run in one run. When nothing was deferred in this run, report filed true with no references and no unfiled entries, and say so.",
           "acceptance_checks": [
             "The result says plainly whether the deferred work was filed",
             "A filed item gets only its reference: the issue's number and url, or its document location",
