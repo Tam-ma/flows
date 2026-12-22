@@ -224,16 +224,19 @@ class Activation(unittest.TestCase):
                  ft.REGISTRY: json.dumps(unreleased).encode(),
                  ft.NEEDS: json.dumps({"shared/project.repos.discover@9.0.0": ["test-unreleased"]}).encode()}
         self.assertEqual(baseline_changes(later), [])
-        self.assertEqual([h["version"] for h in dp.build_flows(later, ("shared", "local"), "desktop")[2]], ["9.0.0"])
+        held = dp.build_flows(later, ("shared", "local"), "desktop")[2]
+        self.assertEqual([h["version"] for h in held if h["flow"] == "project.repos.discover"], ["9.0.0"])
         # Pinning a lower release would.
         self.assertTrue(baseline_changes({**tree, ft.REGISTRY: reg(brain="1")}))
-        # Engines 13 (stage-prompts, tamma 84addf9) and 14 (tamma 69db5bf) moved nothing: no version here needs
-        # them, so engine 12 activates the same versions, and none is held at any of them.
+        # Engines 13 (stage-prompts, tamma 84addf9) and 14 (tamma 69db5bf) moved nothing: engine 12 activates the
+        # same versions and holds the same ones. A version that names stored prompts is held at both, since it
+        # also waits for the Desktop release that sends them (review/required-features.json).
         self.assertEqual(registry["targets"]["brain"], {"engine": "14"})
         at_12 = {**registry, "targets": {**registry["targets"], "brain": {"engine": "12"}}}
         self.assertEqual(baseline_changes({**tree, ft.REGISTRY: json.dumps(at_12).encode()}), [])
-        self.assertEqual(dp.build_flows({**tree, ft.REGISTRY: json.dumps(at_12).encode()}, ("brain",), "brain")[2],
-                         dp.build_flows(tree, ("brain",), "brain")[2])
+        def held(t):
+            return [(h["flow"], h["version"]) for h in dp.build_flows(t, ("brain",), "brain")[2]]
+        self.assertEqual(held({**tree, ft.REGISTRY: json.dumps(at_12).encode()}), held(tree))
 
     def test_brain_run_features_hold_shared_and_local_flows_at_0_1_69(self):
         """desktop is the release that brings a feature to the Brain runs Desktop drives; desktop_local, to its own
