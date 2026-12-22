@@ -79,11 +79,20 @@ In the `lite` index a flow is a pack, so the flag is one level down, per workflo
   [`enabled.json`](../enabled.json) (see the README's "Turning a flow off").
 - `active` is the newest version the target's supported release can run: one that needs no Desktop feature
   or engine that release lacks (see "Engine features" in the README), and whose every pinned sub-flow version
-  (`calls`), and theirs, can be active too. A newer one is listed but held back.
+  (`calls`), and theirs, can be active too. In the `desktop` store that release is the floor
+  (`targets.desktop.floor` and `floor_engine`), the oldest Desktop the store serves, so an app that reads only
+  `active` never gets a version it cannot run. A newer one is listed but held back.
   A flow none of whose versions can be active yet is not in the index; its versions are stored all the same.
   Going back to an older flow is a new version with the old content.
 - Every version ever published stays listed. There is no draining or retired state.
 - `features` lists the Desktop engine features a Brain, shared or Local version needs (left out when none).
+- `min_desktop`, in the `desktop` store only, on every version: the oldest Desktop release that can run it, as
+  `major.minor.patch`. It is the newest release that brings a feature the version uses to Desktop's own flows,
+  at least the floor, or the higher one the version declares (README, "Engine features"), and at least that
+  of every sub-flow version it pins (`calls`), so the whole run fits. Not in `requires`:
+  Desktop 0.1.69 counts a `requires` key it doesn't know as not met.
+  Desktop 0.1.69 reads neither `min_desktop` nor `features`: it checks `requires` only. When it cannot load
+  `active` and falls back, it can reach a held-back version below `active`; keep that in mind before listing one.
 - `requires` is copied from the file: `engine`, and for Lite also `gateway`. `{}` means the file
   declares none. `requires.flows`, the flows a Desktop or Brain flow starts, is not copied: read it
   from the file. A Lite pack has none; the check refuses it.
@@ -169,7 +178,9 @@ so `3` meets `>=3.0`.
 
 **Choosing a version** for a new run: the newest version that is not newer than `active`, whose every
 `requires` the product meets, whose every `features` entry it has, and that it can load. A held-back version
-can be older than `active`, so a product that falls back below `active` has to check `features` too. A `requires` key it doesn't know counts as not met.
+can be older than `active`, so a product that falls back below `active` has to check `features` too. A Desktop
+that reads `min_desktop` (0.1.70 and later) takes, instead of "not newer than `active`", "`min_desktop` at most
+its own version", and so can start a version newer than `active`; `requires` and `features` still apply. A `requires` key it doesn't know counts as not met.
 A version it cannot load (its bytes match the index but, say, fail the schema) is skipped and logged; it
 never makes the whole index unusable. Bytes that don't match the index are a bad download, not a version
 to skip: retry, and don't start that run meanwhile. If none is left,
@@ -212,7 +223,8 @@ Every run leaves the artifact `flow-deploy-report` with `flow-deploy-report.json
 - `status` is `deployed`, `unchanged`, `failed` or `skipped` (no flows yet, or the channel before it
   failed); `reason` says why for the last two. `deployed` means it is in the store, which is not always live (above).
 - `held` lists the versions stored but not active: `waiting_for` the Desktop features the pinned Desktop
-  lacks, `requires` what the pinned Desktop, tamma or tamma-brain engine does not meet, and `sub_flows` (only when
+  (in the `desktop` store, the floor) lacks, `requires` what the pinned Desktop, tamma or tamma-brain engine
+  does not meet, `min_desktop` when the version declares one above the floor, and `sub_flows` (only when
   there are any) the pinned sub-flow versions, `<id>@<version>`, that are held back themselves or by one they pin. Every object written,
   held ones included, is read back.
 - `disabled` lists the ids the index read back has off: flow ids, or for Lite workflow ids.
