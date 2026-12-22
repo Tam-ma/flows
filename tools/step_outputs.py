@@ -24,6 +24,9 @@ earlier output; nor does a step that is an action, not an AI turn. The summary a
 `{{prior.summary}}` is Desktop's `<role> turn output`, not the output. `passed` is that rule, the one place to
 change when Desktop does. Desktop also forwards the stages a step names in an explicit `reads_stages` field.
 
+A `fill` (a call's params, a brief or a question given as {"fill": "... {stage.field} ..."}) is filled by the client
+itself from the stages it names (engine 9, calls-and-fill): a step gets what its fills name, AI turn or not.
+
 Desktop 0.1.69 (tamma-desktop#1056) released that forwarding, and the pull request that moved `released` for
 tamma-desktop in flows.json to it set READS_STAGES = True. It does two things: Desktop's forwarding of declared
 stages is assumed, and (`fails_new_versions`) check.py fails a new flow version with a finding instead of noting
@@ -81,6 +84,7 @@ class Step(NamedTuple):
     refers_back: bool = False  # inferred: a brief that refers to earlier work
     ai: bool = True  # an AI turn. Desktop keeps and adds outputs for turns only.
     declared: tuple[str, ...] | None = None  # its own reads_stages: the only stages Desktop is ever asked to forward
+    filled: tuple[str, ...] = ()  # the stages its fills name: the client fills those in itself
 
 
 def fails_new_versions() -> bool:
@@ -94,12 +98,42 @@ def load_readings(path: Path = READINGS) -> dict[str, dict[str, list[str]]]:
     return json.loads(path.read_text("utf-8"))["versions"] if path.exists() else {}
 
 
-def step(stage: str, role: str, brief: str | None, ai: bool, declared, reading: dict | None, prior: bool = False) -> Step:
-    """A step with what it declares, and what it is inferred to read: its version's reading, else its text."""
+
+
+def fills(value, ids: Iterable[str] = ()) -> tuple[str, ...]:
+    """The stages the `fill` texts anywhere in `value` (a stage, or part of one) name. A placeholder names the
+    longest of the flow's stage `ids` it starts with; without one, what comes before its first dot."""
+    ids = tuple(ids)
+    found: list[str] = []
+
+    def source(body: str) -> str:
+        known = [i for i in ids if body.startswith(i + ".")]
+        return max(known, key=len) if known else body.split(".", 1)[0]
+
+    def walk(v) -> None:
+        if isinstance(v, dict):
+            for k, x in v.items():
+                if k == "fill" and isinstance(x, str):
+                    found.extend(source(m.group(0)[1:-1]) for m in re.finditer(r"\{[A-Za-z0-9._:-]+\.[A-Za-z0-9_]+\}", x))
+                else:
+                    walk(x)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+    walk(value)
+    return tuple(dict.fromkeys(s for s in found if s != "input"))
+
+
+def step(stage: str, role: str, brief, ai: bool, declared, reading: dict | None, prior: bool = False,
+         filled: tuple[str, ...] = ()) -> Step:
+    """A step with what it declares, and what it is inferred to read: its version's reading, else its text. A brief
+    given as a fill is read by its text."""
     declared = tuple(declared) if isinstance(declared, list) else None
+    if isinstance(brief, dict):
+        brief = brief.get("fill") if isinstance(brief.get("fill"), str) else None
     if reading is not None:
-        return Step(stage, role, tuple(reading[stage]) if stage in reading else None, False, False, ai, declared)
-    return Step(stage, role, None, prior, bool(brief and REFERS_BACK.search(brief)), ai, declared)
+        return Step(stage, role, tuple(reading[stage]) if stage in reading else None, False, False, ai, declared, filled)
+    return Step(stage, role, None, prior, bool(brief and REFERS_BACK.search(brief)), ai, declared, filled)
 
 
 def passed(role: str, earlier: Iterable[Step], reads: Iterable[str] = ()) -> list[str]:
@@ -131,6 +165,7 @@ def run_findings(steps: list[Step], standalone: bool = False) -> list[dict]:
     for n, s in enumerate(steps):
         ran = [e for e in steps[:n] if e.ai]
         got = passed(s.role, ran, s.declared or ()) if s.ai and not standalone else []
+        got += [e.stage for e in steps[:n] if e.stage in s.filled and e.stage not in got]
         named = [*(s.declared or ()), *(s.reads or ())]
         gone = [r for r in named if any(e.stage == r for e in ran) and r not in got]
         if s.reads is None and s.prior:  # the template only reaches an AI turn, and only an AI turn has an output
@@ -154,8 +189,9 @@ def brain_steps(doc: dict, reading: dict | None) -> list[Step] | None:
     spec = (doc.get("customProperties") or {}).get("tamma:catalogSpec")
     if not isinstance(spec, dict):
         return None
+    ids = [s.get("stage_id") for s in spec.get("stages", []) if isinstance(s.get("stage_id"), str)]
     return [step(s["stage_id"], s.get("role", ""), s.get("brief"), s.get("kind") in ("work", "review_vote"),
-                 s.get("reads_stages"), reading)
+                 s.get("reads_stages"), reading, filled=fills(s, ids))
             for s in spec.get("stages", []) if s.get("kind") != "gate"]
 
 

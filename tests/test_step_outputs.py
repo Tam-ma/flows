@@ -162,6 +162,42 @@ class Flows(unittest.TestCase):
                          ["step file (orchestrator) reads the output of scan; a real Desktop passes it nothing"])
         self.assertEqual(so.findings("brain", {"customProperties": {}}), [])
 
+    def test_a_brief_given_as_a_fill_is_read_by_its_text(self):
+        doc = {"customProperties": {"tamma:catalogSpec": {"stages": [
+            {"stage_id": "scan", "role": "pentester", "kind": "work", "brief": "Scan it."},
+            {"stage_id": "rank", "role": "po", "kind": "work", "brief": {"fill": "Rank the findings, pass {input.pass}."}}]}}}
+        self.assertEqual(so.findings("brain", doc), ["step rank (po) reads the output of an earlier step; "
+                                                      "a real Desktop passes it nothing"])
+
+    def test_a_call_gets_what_its_fill_names_from_the_client(self):
+        """A fill is filled by the client itself (calls-and-fill), not passed as a turn's input. A bookkeeping stage
+        can't declare reads_stages, so its fills alone say what it gets."""
+        def flow(params):
+            return {"customProperties": {"tamma:catalogSpec": {"stages": [
+                {"stage_id": "settle", "role": "orchestrator", "kind": "work", "brief": "Decide."},
+                {"stage_id": "rate", "role": "orchestrator", "kind": "work", "brief": "Rate."},
+                {"stage_id": "file", "role": "orchestrator", "kind": "bookkeeping", "brief": "File one issue.",
+                 "call": {"type": "tracker_action", "key": "file_issue", "params": params}}]}}}
+        reading = {"brain/x/1.0.0": {"file": ["settle", "rate"]}}
+        nested = {"title": {"fill": "Tech debt: {settle.issue_title}"}, "labels": ["x", {"fill": "tamma:{rate.priority}"}]}
+        self.assertEqual(so.findings("brain", flow(nested), reading, "x/1.0.0"), [])
+        self.assertEqual(so.fills(nested), ("settle", "rate"))
+        self.assertEqual(so.findings("brain", flow({"title": {"fill": "Tech debt: {settle.issue_title}"}}), reading, "x/1.0.0"),
+                         ["step file (orchestrator) reads the output of rate; a real Desktop passes it settle"],
+                         "a stage it reads but never fills from is not passed")
+        self.assertEqual(so.fills({"fill": "pass {input.pass}"}), (), "an input is no stage")
+
+    def test_a_fill_names_any_stage_id_the_flow_can_have(self):
+        """Stage ids are letters, digits and . _ : - (features.STAGE_ID); a dotted id is the longest one known."""
+        for sid in ("Scan", "1scan", "scan:one", "scan_two-3"):
+            doc = {"customProperties": {"tamma:catalogSpec": {"stages": [
+                {"stage_id": sid, "role": "pentester", "kind": "work", "brief": "Scan it."},
+                {"stage_id": "rank", "role": "po", "kind": "work", "brief": {"fill": "Rank the findings: {%s.items}" % sid}}]}}}
+            self.assertEqual(so.findings("brain", doc), [], sid)
+        self.assertEqual(so.fills({"fill": "{scan.v2.title}"}, ("scan", "scan.v2")), ("scan.v2",))
+        self.assertEqual(so.fills({"fill": "{scan.v2.title}"}, ("scan",)), ("scan",))
+        self.assertEqual(so.fills({"fill": "{scan.title}"}), ("scan",), "without the flow's ids, up to the first dot")
+
     def test_a_lite_playbook_is_walked_along_its_transitions(self):
         def stage(sid, role, nxt=None, template="{{prior.summary}}", **more):
             return {"stage_id": sid, "role": role, "template": template, "exact_calls": [{"type": "provider_turn"}],
