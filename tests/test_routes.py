@@ -733,3 +733,16 @@ class EnginesTenAndElevenNeedDesktopFeatures(TheRoutesFeatureIsSeenOnlyOnStages)
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OfferedFlowsAreFoundOnEveryRoute(unittest.TestCase):
+    """check.py's dry run lets requires.flows list a flow an end only offers, which no run starts."""
+    def test(self):
+        spec = {"stages": [
+            {"stage_id": "a", "routes": {"pass": {"end": "done", "next_flow": "one"}}},
+            {"stage_id": "b", "routes": {"failed": {"goto": "a", "loop": "l", "else": {"end": "done", "next_flow": "two"}}}},
+            {"stage_id": "c", "routes": {"blocked": {"ask": {"choices": {"go": {"end": "done", "next_flow": "three"}}}}}},
+            {"stage_id": "d", "routes": {"pass": "next"}},
+        ]}
+        self.assertEqual(routes.offered_flows(spec), {"one", "two", "three"})
+        self.assertEqual(routes.offered_flows({}), set())
