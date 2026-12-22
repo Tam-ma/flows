@@ -76,6 +76,19 @@ deploys or announces something is a bookkeeping step with that action key, or an
 run as `not_delivered`; nothing runs after it. A key the matrix lacks is a warning, and fails on a gate. The newest
 published version of a flow that breaks these rules is listed as a note.
 
+A step sees an earlier step's output only when Desktop passes it, and today Desktop passes only the issue cycle's: the
+plan to tester, implementer, repairer and reviewer steps, the test spec to implementer steps, and the last review to
+the implementer that answers it and to the next review (`tools/step_outputs.py` has the exact rule). Any other step
+that reads an earlier step's output gets nothing on a real Desktop, and that includes a verify step's written report:
+Desktop gives a reviewer its own test output, not the report. [`review/step-reads.json`](review/step-reads.json) records what each step of each Brain
+version reads, read by hand; a version without one is judged by its briefs' wording, which catches only some. The
+check notes each step of a new Brain or Lite version that reads an output a real Desktop would not pass it, and the
+Brain dry runs note it for the order their steps really ran in. A step's own `reads_stages` and what is read by
+hand or inferred stay apart: once Desktop forwards declared stages, only those are passed, and anything else a
+step reads is still a finding. These are notes until Desktop releases that forwarding. The pull request that moves
+tamma-desktop's `released` in `flows.json` to that release sets `READS_STAGES = True` in `tools/step_outputs.py`,
+and from then on a new version with a finding fails the check.
+
 A tier takes flows once its product checks are wired in `flows.json` and `tools/check.py`.
 
 ### Expected results of the Brain flows
