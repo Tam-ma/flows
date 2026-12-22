@@ -207,6 +207,7 @@ def has(obj: dict, path: str) -> bool:
 
 
 STAGES = "stages."
+ANSWERS = "stages.routes.ask.answers"
 
 
 def seen(shape: list[str], doc: dict) -> bool:
@@ -229,6 +230,10 @@ def used(tier: str, doc: dict, reg: dict, shared_ids=frozenset()) -> dict[str, s
             if seen(shape, doc):
                 out[f] = " and ".join(shape)
                 break
+    # An ask the Orchestrator may answer (engine 15) sits under a route key, which a detect path cannot name.
+    if tier == "brain" and "orchestrator-asks" in reg["features"] and any(
+            ANSWERS in routes.fields_used(spec) for spec in catalog_specs(doc)):
+        out["orchestrator-asks"] = ANSWERS
     if tier == "brain" and "subflow-call" in reg["features"]:
         named = (doc.get("requires") or {}).get("flows") or {}
         if isinstance(named, dict) and set(named) & set(shared_ids):
