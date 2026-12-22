@@ -10,10 +10,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import check as cr  # noqa: E402
+from layout import run_git  # noqa: E402
 
 
-def brain(id="alpha", v="1.0.0"):
-    return json.dumps({"definitionId": id, "customProperties": {"tamma:flowVersion": v}}).encode()
+def brain(id="alpha", v="1.0.0", **more):
+    return json.dumps({"definitionId": id, "name": "Alpha", "customProperties": {"tamma:flowVersion": v}, **more}).encode()
 
 
 def lite(id="pack", v="1.0.0"):
@@ -28,12 +29,31 @@ class CheckRepo(unittest.TestCase):
         found = cr.problems(base, head)
         self.assertTrue(any(text in p for p in found), found)
 
+    def test_a_full_title_is_1_to_256_characters_on_one_line(self):
+        """The gateway leaves a Full flow out of the catalog when its title (the definition's name) is not."""
+        msg = "brain/alpha/1.0.0.json: name, its Full catalog title, is 1 to 256 characters"
+        for title in ("", "x" * 257, "First line\nsecond line"):
+            found = cr.problems({}, {"brain/alpha/1.0.0.json": brain(name=title)})
+            self.assertEqual([p for p in found if "catalog title" in p], [msg + " with no line break or other control character"],
+                             repr(title))
+            if title:
+                self.assertNotIn(title[:20], json.dumps(found))  # the message names the file and the field, not the value
+        self.ok({}, {"brain/alpha/1.0.0.json": brain(name="x" * 256)})
+
+    def test_every_published_full_title_fits(self):
+        root = Path(__file__).resolve().parent.parent
+        names = [json.loads(p.read_text("utf-8")).get("name") for p in (root / "brain").glob("*/*.json")]
+        self.assertTrue(names)
+        self.assertTrue(all(cr.full_title_ok(n) for n in names))
+
     def test_good(self):
         base = {"brain/alpha/1.0.0.json": brain()}
         self.ok({}, {**base, "lite/pack/1.0.0.json": lite(), "README.md": b"x"})
         self.ok(base, {**base, "brain/alpha/1.0.1.json": brain(v="1.0.1")})
 
+    @unittest.mock.patch.object(cr.step_outputs, "READS_STAGES", False)
     def test_steps_that_read_what_desktop_would_not_pass_are_notes(self):
+        # Before Desktop forwards reads_stages (READS_STAGES off): findings are notes. The next test has it on.
         def flow(v, *stages):
             return json.dumps({"customProperties": {"tamma:flowVersion": v, "tamma:catalogSpec": {"stages": [
                 {"stage_id": s, "role": r, "kind": "work", "brief": t} for s, r, t in stages]}}}).encode()
@@ -61,7 +81,11 @@ class CheckRepo(unittest.TestCase):
         base = {"brain/alpha/1.0.0.json": flow("1.0.0")}
         readings = {"brain/alpha/1.0.0": {"file": ["scan"]}, "brain/alpha/1.1.0": {"file": ["scan"]}}
         new = {**base, "brain/alpha/1.1.0.json": flow("1.1.0")}
-        self.assertEqual(cr.step_output_problems(base, new, readings)[0], [], "off until Desktop forwards reads_stages")
+        with unittest.mock.patch.object(cr.step_outputs, "READS_STAGES", False):
+            failed, notes = cr.step_output_problems(base, new, readings)
+            self.assertEqual(failed, [], "off until Desktop forwards reads_stages")
+            self.assertIn("brain/alpha/1.1.0.json: step file (orchestrator) reads the output of scan; "
+                          "a real Desktop passes it nothing", notes, "a note instead")
         with unittest.mock.patch.object(cr.step_outputs, "READS_STAGES", True):
             failed, notes = cr.step_output_problems(base, new, readings)
             self.assertEqual(failed, ["brain/alpha/1.1.0.json: step file (orchestrator) reads the output of scan; "
@@ -85,9 +109,10 @@ class CheckRepo(unittest.TestCase):
         self.bad({}, {"lite/pack/1.0.0.json": lite(v="2.0.0")}, "does not match the path")
 
     def test_messages_name_no_value_from_the_file(self):
-        doc = json.dumps({"definitionId": "SECRET-ID", "customProperties": {"tamma:flowVersion": "SECRET-V"}, "requires": {"engine": "SECRET-R"}}).encode()
+        doc = json.dumps({"definitionId": "SECRET-ID", "name": "SECRET-NAME\n" * 30, "customProperties": {"tamma:flowVersion": "SECRET-V"},
+                          "requires": {"engine": "SECRET-R"}}).encode()
         found = cr.problems({}, {"brain/alpha/1.0.0.json": doc})
-        self.assertEqual(len(found), 2, found)
+        self.assertEqual(len(found), 3, found)
         self.assertFalse(any("SECRET" in p for p in found), found)
 
     def test_bad_files(self):
@@ -231,12 +256,12 @@ class CheckRepo(unittest.TestCase):
             calls = []
             with self.subTest(base=base), tempfile.TemporaryDirectory() as tmp:
                 clone = Path(tmp)
-                subprocess.run(["git", "init", "-q", tmp], check=True)
+                run_git(tmp, "init", "-q", check=True)
                 (clone / ".gitignore").write_text("*.log\n")  # as tamma-brain's
 
                 def run(cmd, cwd):
                     if cmd[0] == "git":
-                        return subprocess.run(cmd, cwd=cwd, check=True, capture_output=True)
+                        return run_git(cwd, *cmd[1:], check=True, capture_output=True)
                     calls.append(cmd)
                     self.assertEqual(cr.commit_tree(clone, "HEAD"), {p: d for p, d in base.items() if p.startswith("lite/")})
                     self.assertEqual({p.relative_to(clone).as_posix(): p.read_bytes() for p in (clone / "lite").rglob("*.json")},
@@ -291,10 +316,10 @@ class CheckRepo(unittest.TestCase):
         left = [f"brain/a/{n}" for n in (".DS_Store", "Thumbs.db", "desktop.ini", ".flow-editor/1.0.0.json")]
         for any_case in ("true", "false"):
             with self.subTest(any_case=any_case), tempfile.TemporaryDirectory() as tmp:
-                subprocess.run(["git", "init", "-q", tmp], check=True)
+                run_git(tmp, "init", "-q", check=True)
                 # Without the ignore rules of whoever runs this.
                 for setting in (("core.excludesFile", str(Path(tmp) / "none")), ("core.ignoreCase", any_case)):
-                    subprocess.run(["git", "-C", tmp, "config", *setting], check=True)
+                    run_git(tmp, "config", *setting, check=True)
                 (Path(tmp) / ".gitignore").write_bytes((cr.ROOT / ".gitignore").read_bytes())
                 for name in (*flows, *left, "brain/a/notes.txt"):
                     f = Path(tmp) / name
@@ -320,7 +345,7 @@ class CheckRepo(unittest.TestCase):
     def test_a_flow_branch_changes_no_modes_links_or_submodules(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            def g(*args): subprocess.run(["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *args], check=True, capture_output=True)
+            def g(*args): run_git(tmp, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *args, check=True, capture_output=True)
             g("init", "-q")
             (root / "README.md").write_text("x")
             g("add", "-A"); g("commit", "-q", "-m", "base")
@@ -371,6 +396,23 @@ class CheckRepo(unittest.TestCase):
         # A change to the checks themselves, or to a pin, runs every product's checks.
         for checker in cr.CHECKER:
             self.assertEqual(cr.changed_tiers(base, {**base, checker: b"x"}), ["brain", "lite"], checker)
+
+    def test_a_change_to_prompts_alone_runs_no_product_check(self):
+        # The product checks read flow files and pins, never a prompt; the structure check covers prompts.
+        base = {"brain/alpha/1.0.0.json": brain(), "prompts/security/_system.md": b"---\nversion: 1\n---\nx\n"}
+        head = {**base, "prompts/security/_system.md": b"---\nversion: 2\n---\ny\n", "prompts/security/new.md": b"---\nversion: 1\n---\nz\n"}
+        self.assertEqual(cr.changed_tiers(base, head), [])
+        self.assertEqual(cr.brain_versions(base, head), set())
+        self.assertIn("tools/prompts.py", cr.CHECKER)
+
+    def test_the_structure_check_covers_prompts(self):
+        stage = {"stage_id": "s", "kind": "agent", "prompt": {"role": "security", "action": "scan"}}
+        flow = json.dumps({"id": "team.scan", "version": "1.0.0", "requires": {"engine": ">=1"}, "stages": [stage]}).encode()
+        tree = {"shared/team.scan/1.0.0.json": flow, "prompts/security/_system.md": b"---\nversion: 1\n---\nYou scan.\n",
+                "prompts/security/scan.md": b"---\nversion: 1\n---\nScan.\n"}
+        gone = {k: v for k, v in tree.items() if k != "prompts/security/scan.md"}
+        found = cr.problems(tree, gone, ("shared",))
+        self.assertTrue(any("cannot be removed or renamed" in p for p in found), found)
 
     def test_the_checker_list_has_every_file_the_product_checks_use(self):
         tools = cr.ROOT / "tools"
