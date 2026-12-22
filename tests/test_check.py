@@ -176,6 +176,24 @@ class CheckRepo(unittest.TestCase):
         self.assertIsNone(end(0, "finished", "escalate:needs_person"))
         self.assertIsNone(end(0, "finished", "complete", {"type": "stub.undeclared", "stage_id": "x"}))
 
+    def test_a_dry_run_the_pool_list_explains_is_no_failure(self):
+        # ci-health 1.1.0 declares both pools; tamma's pool list still says Saas, so the cell refuses the desktop run.
+        # The scenario runs recorded that as an expected refusal while the dry run failed the check on it.
+        refusal = json.dumps({"type": "run.finished", "status": "bridge_error",
+                              "detail": "422 CELL.UNSUPPORTED_IN_POOL"}).encode()
+        with tempfile.TemporaryDirectory() as tmp:
+            definitions = Path(tmp)
+            (definitions / "alpha").mkdir()
+            (definitions / "alpha/1.1.0.json").write_text(json.dumps({"customProperties": {"tamma:pools": ["desktop", "saas"]}}))
+            ran = subprocess.CompletedProcess([], 4, refusal, b"")
+            with unittest.mock.patch.object(cr.subprocess, "run", return_value=ran), \
+                    unittest.mock.patch.object(cr, "load_layout", return_value={}):
+                with unittest.mock.patch.object(cr.brain_scenarios, "pool_list", return_value={"alpha": "Saas"}):
+                    cr.dry_run(definitions, definitions, None, "brain/alpha/1.1.0.json")
+                with unittest.mock.patch.object(cr.brain_scenarios, "pool_list", return_value={"alpha": "Both"}):
+                    with self.assertRaises(subprocess.CalledProcessError):  # a refusal the list does not explain fails
+                        cr.dry_run(definitions, definitions, None, "brain/alpha/1.1.0.json")
+
     def test_a_dry_run_pool_refusal_is_judged_as_the_scenario_runs_judge_it(self):
         def refused(doc, listed, status="bridge_error", detail="422 CELL.UNSUPPORTED_IN_POOL", code=4):
             lines = json.dumps({"type": "run.finished", "status": status, "detail": detail}).encode()
