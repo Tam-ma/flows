@@ -211,6 +211,18 @@ values that prose names on a line about a reply field (`` `labels` holds one of 
 recorded path is gone, a path's allowed values change, or such a prose value is dropped or a new one added. A value
 named only in prose is checked for the prompt as a whole, not per field.
 
+Tamma publishes the replies it parses, per role and action, in its reply-field list. A copy sits at
+[contracts/tamma/reply-fields.v1.json](contracts/tamma/reply-fields.v1.json); `reply-fields.pin.json` beside it records
+the tamma commit it came from and its sha256, and the check refuses a copy that does not match. For each role/action
+the list covers, [tools/reply_fields.py](tools/reply_fields.py) compares the prompt's largest JSON sample with each of
+the cell's shapes: required fields missing, field types, values the prompt allows that tamma does not, values tamma
+refuses, and what the cell's `askFor` names among the matched shape's fields. A field required only `when` another
+has some value counts where the prompt allows that value, item by item through a list; one with `orElse` is met by
+the other field. Tamma's readers ignore fields a shape lacks, so a prompt may state more. A cell with no shapes reads
+no fields; one with shapes needs a JSON reply even when its text is also used. Any difference fails the check. Both checks
+apply to every prompt: the baseline above keeps each copied prompt's reply, including those the list covers. To move the pin, copy the file from the new
+tamma commit and update the commit and sha256 in the pin.
+
 A file may hold the line `## Standalone input and reply` once. Above it is the method part, which is all the engines
 send to a step; from it on are the input blocks and the reply format, for callers that are not flows. A file
 without that line is all method. A method part may use only `{{role}}` and `{{conventions}}`, and has no
@@ -222,7 +234,8 @@ then the action, so a stage may name only an action that exists and whose method
 `_system` passes too. A prompt that any published flow version names cannot be removed or renamed, active or not:
 a product may fall back to an older listed version. Today every `_system` text passes, and so do the actions
 written in that shape: `dba/dry-run-database-change`, `orchestrator/settle-review`, `researcher/investigate-code`,
-`reviewer/review-tests`, `sre/verify-service-health` and `support/intake-report`. The other actions, copied from
+`reviewer/review-tests`, `sre/verify-service-health` and `support/intake-report`, and every action written new for
+`developer`, `senior_developer` and `dba` since. The other actions, copied from
 tamma, still carry their inputs and replies in the method part; splitting them comes next.
 
 A Full cell (tamma engine 14) leaves out every flow version that names a prompt it cannot use, and every version
@@ -284,7 +297,9 @@ A version declares the ones it uses:
   there.
 - **shared and Local**: [`engine-needs.json`](engine-needs.json), `{"shared/<id>@<version>": ["step-outputs"]}`.
   Desktop's schema refuses unknown fields, so the file itself can't say it. A version's line is added with
-  the version and never changes afterwards.
+  the version and never changes afterwards. A version that needs a newer Desktop than its features say
+  declares it there: `{"shared/<id>@<version>": {"features": ["step-outputs"], "min_desktop": "0.1.70"}}`
+  (`features` may be left out). The check fails on a `min_desktop` lower than its features need.
 - **Lite** needs none: its steps don't run on Desktop.
 
 The check fails on an unknown feature id, and on a new version that uses a feature (by the fields in the
@@ -328,6 +343,14 @@ Desktop's version and engine API version, tamma's engine, and tamma-brain's engi
 it reads these; the product checks make sure they match the `released` commits, and fail if the catalog, engine
 table or Desktop file they read is gone. When a product releases, move `released` and its pin in the same pull
 request. That is what makes a held-back version active.
+
+**The Desktop floor.** `targets.desktop.floor` is the oldest Desktop the `desktop` store serves, at most the pinned
+release, and `floor_engine` its engine API version; no product commit is checked for them. That store's `active` is
+for the floor (its features and its engine), so an app that reads only `active` stays on what it can run. Each of its versions has `min_desktop`, the oldest Desktop that runs it: the
+newest `desktop_local` among the features it uses or declares, at least the floor, or a higher one it declares.
+Desktop 0.1.70 and later pick the newest version whose `min_desktop` they meet (docs/STORE.md, "Choosing a
+version"). Moving the floor up is what makes such a version active for every app. Brain and Lite have no floor:
+Brain runs are held for the pinned release.
 
 A Desktop feature can become supported only in a change that also moves Desktop's `released` in `flows.json`,
 whether its Desktop version is lowered, a feature is added, or the release pin moves. The check of that commit
