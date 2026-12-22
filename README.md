@@ -233,13 +233,14 @@ names a prompt as `"prompt": {"role": …, "action": …}` (from engine 13). The
 then the action, so a stage may name only an action that exists and whose method part passes, and whose role's
 `_system` passes too. A prompt that any published flow version names cannot be removed or renamed, active or not:
 a product may fall back to an older listed version. Today every `_system` text passes, and so do the actions
-written in that shape: `dba/dry-run-database-change`, `orchestrator/decide-acceptance`,
-`orchestrator/settle-review`, `orchestrator/summarize-conversation`, `researcher/investigate-code`,
-`reviewer/review-tests`, `sre/verify-service-health` and `support/intake-report`, and every action written new for
+written in that shape: `dba/dry-run-database-change`, `devops/implement-hosting`, `orchestrator/decide-acceptance`,
+`orchestrator/decide-escalation`, `orchestrator/settle-review`, `orchestrator/summarize-conversation`,
+`researcher/investigate-code`, `reviewer/review-tests`, `sre/verify-service-health`, `support/intake-report` and
+`tester/quarantine-test`, and every action written new for
 `developer`, `senior_developer` and `dba` since. The other actions, copied from
 tamma, still carry their inputs and replies in the method part; splitting them comes next.
 
-A Full cell (tamma engine 14) leaves out every flow version that names a prompt it cannot use, and every version
+A Full cell (tamma engine 15) leaves out every flow version that names a prompt it cannot use, and every version
 that calls one of those through a sub-flow. A cell also sets aside the versions that are not for its pool before
 it checks sub-flow calls, so a caller whose pinned child is not for one of its pools is left out in that pool. The structure check and the deploy refuse the same first, naming the
 prompt or stage and each version a cell would leave out. For every prompt in the index: its object's path is exactly

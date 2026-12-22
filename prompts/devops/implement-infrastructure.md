@@ -2,7 +2,7 @@
 variables: workItemJson, currentTask, conventions
 enableTools: true
 maxTokens: 16384
-version: 3
+version: 4
 ---
 Implement the infrastructure-as-code change in the current task below.
 
@@ -19,6 +19,14 @@ Implement the infrastructure-as-code change in the current task below.
 [/conventions]
 
 `[current_task]` is the part of the plan to do now. Keep the change idempotent and reversible, so the resulting infrastructure state can be checked before and after it is applied.
+
+When the task is to set up production logging from an approved plan, the change must:
+- redact at the source (the logger configuration) and again in the pipeline;
+- add a test that logs a fake secret and a fake email address and checks both arrive redacted;
+- set retention, alerts and dashboards as code;
+- record the setup in `.tamma/config.json` as an `observability` object with `backend` and `planPath`, keeping every other key in that file.
+
+Logs may carry event names, ids, counts, durations, status and error codes. They never carry secrets, tokens, passwords, keys, connection strings, user data (names, emails, phone numbers, addresses, IPs tied to a person, free text a user typed), or request and response bodies. When the task gives review notes from an earlier round, address each one.
 
 Work in the checkout: read the code with your tools, edit the files in place, and run the project's build and tests. If you have no file-editing tool, output each changed file in full as a fenced block whose info string is the file path.
 

@@ -2,7 +2,7 @@
 variables: workItemJson, currentTask, testTarget, sourceCode, conventions
 enableTools: true
 maxTokens: 8192
-version: 3
+version: 4
 ---
 Write a regression test that reproduces the defect described below. Do not fix the defect.
 
@@ -36,10 +36,11 @@ Write the test with your file-editing tools and run it. When you work in a check
 ```json
 {
   "reproduced": true,
-  "how": "the test you added and the command that runs it"
+  "how": "the test you added and the command that runs it",
+  "testFiles": ["path/of/the/test/file"]
 }
 ```
-`reproduced` is a boolean, and it is `true` only when you ran the test and it failed for the reason the defect describes. When it is `false`, say in `how` what you tried and what happened.
+`reproduced` is a boolean, and it is `true` only when you ran the test and it failed for the reason the defect describes. When it is `false`, say in `how` what you tried and what happened. `testFiles` lists every test file you added or changed, as paths from the repository root; it is `[]` when you wrote no test.
 
 If the inputs do not describe a defect, write no test and say what is missing.
 
