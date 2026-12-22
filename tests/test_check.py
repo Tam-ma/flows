@@ -306,9 +306,11 @@ class CheckRepo(unittest.TestCase):
         good = {**base, "brain/alpha/1.0.1.json": brain(v="1.0.1"), "expected/brain/alpha/1.0.1.json": b"{}",
                 "expected/brain/alpha/1.0.0.json": b"{}", "expected/brain/pools.json": b"{}"}
         self.assertEqual(cr.beyond_a_publish("flow/brain-alpha-1.0.1", base, good, {}), [])
+        own = {**good, "expected/brain/alpha/cases/1.0.1.json": b"{}"}
+        self.assertEqual(cr.beyond_a_publish("flow/brain-alpha-1.0.1", base, own, {}), [], "a version's own cases")
         for other in ("README.md", "flows.json", "tools/x.py", ".github/workflows/check.yml", "keys.json",
                       "expected/brain/alpha/cases.json", "brain/alpha/notes.txt", "expected/brain/Alpha/1.0.0.json",
-                      "expected/brain/alpha/01.0.0.json"):
+                      "expected/brain/alpha/01.0.0.json", "expected/brain/alpha/cases/x.json", "expected/brain/alpha/cases/cases.json"):
             head = {**good, other: b"new"}
             self.assertEqual(len(cr.beyond_a_publish("flow/brain-alpha-1.0.1", base, head, {})), 1, other)
             self.assertEqual(cr.beyond_a_publish("flows-tooling", base, head, {}), [])

@@ -328,7 +328,8 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
     with ThreadPoolExecutor(WORKERS) as pool, ThreadPoolExecutor(max(1, len(versions))) as flows:
         def one(job: tuple[str, str]) -> tuple[dict, list[str]] | str:
             flow, version = job
-            extra = expected / flow / "cases.json"
+            own = expected / flow / "cases" / f"{version}.json"  # a version's own cases replace the flow's
+            extra = own if own.exists() else expected / flow / "cases.json"
             cases = json.loads(extra.read_bytes()) if extra.exists() else {}
             try:
                 return run_version(runner, definitions, flow, version, cases, pool, readings)
@@ -359,6 +360,7 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
             lines = difflib.unified_diff(want.splitlines(), got.splitlines(), f"{f} (expected)", "this run", lineterm="", n=2)
             different.append("\n".join(list(lines)[:80]))
     if whole:
-        kept = {expected / name for name in known} | set(expected.glob("*/cases.json"))
+        kept = ({expected / name for name in known} | {expected / Path(name).parent / "cases" / Path(name).name for name in known}
+                | set(expected.glob("*/cases.json")))
         wrong += [f"{f} belongs to no flow version" for f in sorted(set(expected.rglob("*.json")) - kept)]
     return wrong, different, notes

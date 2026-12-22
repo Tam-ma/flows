@@ -209,6 +209,23 @@ class Scenarios(unittest.TestCase):
         self.assertEqual(self.check(), "")
         self.assertFalse(self.actual.exists())
 
+    def test_a_version_with_cases_of_its_own_runs_those_instead(self):
+        self.put(flow(text="New."), version="1.1.0")
+        (self.expected / "alpha/cases").mkdir(parents=True)
+        (self.expected / "alpha/cases.json").write_text(json.dumps({"build is stuck": {"build": {"receipt": {"status": "blocked"}}}}))
+        (self.expected / "alpha/cases/1.1.0.json").write_text(json.dumps({"build is late": {"build": [{"receipt": {"status": "failed"}}, {}]}}))
+        self.check(record=True)
+        old = json.loads((self.expected / "alpha/1.0.0.json").read_text())["runs"]
+        new = json.loads((self.expected / "alpha/1.1.0.json").read_text())["runs"]
+        self.assertIn("v3, build is stuck", old)
+        self.assertNotIn("v3, build is late", old)
+        self.assertIn("v3, build is late", new)
+        self.assertNotIn("v3, build is stuck", new)
+        self.assertEqual(self.check(), "")
+        self.assertEqual(self.check(part="checks"), "", "the cases of a version belong to it")
+        (self.expected / "alpha/cases/0.9.0.json").write_text("{}")
+        self.assertIn("alpha/cases/0.9.0.json belongs to no flow version", self.check(part="checks"))
+
     def test_results_of_no_version(self):
         self.check(record=True)
         (self.expected / "alpha/0.9.0.json").write_text("{}")

@@ -208,9 +208,9 @@ def beyond_a_publish(branch: str, base: Tree, head: Tree, modes: dict[str, str])
     those on its own, so everything else has to go through another branch and its review."""
     if not branch.startswith("flow/"):
         return []
-    results = re.compile(rf"expected/brain/(pools|{ID}/{VERSION})\.json")
+    results = re.compile(rf"expected/brain/(pools|{ID}/(cases/)?{VERSION})\.json")
     changed = {p for p in base.keys() | head.keys() if base.get(p) != head.get(p)} | modes.keys()
-    return [f"{p}: a flow/* branch changes only flow versions, their expected results and {features.NEEDS}, as plain files"
+    return [f"{p}: a flow/* branch changes only flow versions, their expected results and own cases, and {features.NEEDS}, as plain files"
             for p in sorted(changed)
             if not (FLOW_PATH.fullmatch(p) or results.fullmatch(p) or p == features.NEEDS) or modes.get(p, "100644") not in ("100644", "000000")]
 

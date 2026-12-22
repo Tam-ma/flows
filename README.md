@@ -98,7 +98,8 @@ stubbed client: on protocols v1, v2 and full v3; with every step passing, failin
 step at a time failing or rejecting; with sub-flows; and with each other answer to, and the expiry of, every
 question it asks on v3. It lists each directive once, with its texts, limits and options, and each receipt, and
 then each run up to the way it ended. Normal runs also have their run events and active-run view. `expected/brain/<id>/cases.json` adds
-runs that need particular answers, as the runner's stub steps. `expected/brain/pools.json` has the pools each
+runs that need particular answers, as the runner's stub steps. `expected/brain/<id>/cases/<version>.json`, when there is
+one, takes its place for that version: a catalog version reports its results in `report`, which a coded version refuses. `expected/brain/pools.json` has the pools each
 version lists.
 
 The run at tamma's `main` compares all of it, for every published version. A difference fails the check, whether
