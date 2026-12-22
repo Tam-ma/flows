@@ -532,6 +532,16 @@ def dry_run_end(code: int, events: bytes) -> str | None:
     return end if (end, code) == ("not_a_root", 2) else None
 
 
+def dry_run_refused(code: int, events: bytes, doc: dict, path: str, listed: dict[str, str] | None) -> str | None:
+    """Why a dry run's pool refusal is expected, or None: the scenario runs' judge (brain_scenarios.expected_pool_refusal),
+    so a version that declares a pool tamma's pool list does not allow yet is held to the same rule in both."""
+    finished = last_event(events, "run.finished")
+    if (finished.get("status"), finished.get("detail"), code) != (*brain_scenarios.POOL_REFUSAL, 4):
+        return None
+    flow, version = FLOW_PATH.fullmatch(path).group(2, 3)
+    return brain_scenarios.expected_pool_refusal(doc, flow, version, listed)
+
+
 def replay_differences(code: int, events: bytes) -> int | None:
     """How many steps differ, or None when the replay itself failed. The runner exits 1 for differences even
     when a run broke, so the run statuses decide. `client_stopped` is the new version asking for a reply the
@@ -588,6 +598,10 @@ def dry_run(clone: Path, definitions: Path, old: str | None, new: str) -> None:
     what = f"dry run {new}"
     r = runner(what, "dry-run", "--definition", file(new))
     end = dry_run_end(r.returncode, r.stdout)
+    if not end and (why := dry_run_refused(r.returncode, r.stdout, json.loads(Path(file(new)).read_bytes()), new,
+                                            brain_scenarios.pool_list(load_layout(ROOT)))):
+        print(f"{what}: expected refusal: {why}", file=sys.stderr)
+        return
     if not end:
         failed(what, r)
     print(f"{what}: {end} ({last_event(r.stdout, 'run.finished').get('detail')})", file=sys.stderr)

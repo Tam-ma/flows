@@ -176,6 +176,20 @@ class CheckRepo(unittest.TestCase):
         self.assertIsNone(end(0, "finished", "escalate:needs_person"))
         self.assertIsNone(end(0, "finished", "complete", {"type": "stub.undeclared", "stage_id": "x"}))
 
+    def test_a_dry_run_pool_refusal_is_judged_as_the_scenario_runs_judge_it(self):
+        def refused(doc, listed, status="bridge_error", detail="422 CELL.UNSUPPORTED_IN_POOL", code=4):
+            lines = json.dumps({"type": "run.finished", "status": status, "detail": detail}).encode()
+            return cr.dry_run_refused(code, lines, doc, "brain/alpha/1.1.0.json", listed)
+        both = {"customProperties": {"tamma:pools": ["desktop", "saas"]}}
+        why = refused(both, {"alpha": "Saas"})
+        self.assertIn("in the desktop pool, which alpha@1.1.0 declares", why)
+        self.assertIsNone(refused(both, {"alpha": "Both"}))  # the list allows it: the refusal is a fault
+        self.assertIsNone(refused(both, {}))  # a flow the list does not name is never excused
+        self.assertIsNone(refused(both, None))
+        self.assertIsNone(refused({"customProperties": {}}, {"alpha": "Desktop"}))  # runs in saas, which it never declared
+        self.assertIsNone(refused(both, {"alpha": "Saas"}, detail="422 CELL.SOMETHING_ELSE"))
+        self.assertIsNone(refused(both, {"alpha": "Saas"}, code=0))
+
     def test_sub_flows_started_and_listed_have_to_agree(self):
         done = {"type": "run.finished", "status": "finished", "detail": "complete"}
 
