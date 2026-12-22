@@ -18,16 +18,22 @@ def say(**e): print(json.dumps(e))
 if sys.argv[1] == "manifest":
     files = sorted(pathlib.Path(option("--flows")).glob("*/*.json"))
     flows = [{"flow_id": f.parent.name, "version": f.stem, "pools": json.loads(f.read_text())["pools"]} for f in files]
-    # Like tamma's runner since #788: every root of the registry, and the flows only another flow starts.
-    others = sorted({f.parent.name for f in files if f.parent.name != "alpha" and not json.loads(f.read_text()).get("child")})
+    # Like tamma's runner since #817 (Program.cs ManifestText): every flow is a root but the coded children (listed_child
+    # here) and a flow whose newest version has customProperties["tamma:subflow"], which are `children`.
+    def sub(f): return "tamma:subflow" in (json.loads(f.read_text()).get("customProperties") or {})
+    newest = {}
+    for f in files:
+        if f.parent.name not in newest or tuple(map(int, f.stem.split("."))) > tuple(map(int, newest[f.parent.name].stem.split("."))):
+            newest[f.parent.name] = f
+    others = sorted(n for n, f in newest.items() if n != "alpha" and not json.loads(f.read_text()).get("child") and not sub(f))
     roots = [{"workflow_id": "w", "flow_id": "alpha"}] + [{"workflow_id": n, "flow_id": n} for n in others]
-    children = [{"workflow_id": f.parent.name, "flow_id": f.parent.name} for f in files if json.loads(f.read_text()).get("listed_child")]
+    children = [{"workflow_id": n, "flow_id": n} for n, f in sorted(newest.items()) if json.loads(f.read_text()).get("listed_child") or sub(f)]
     say(flows=flows, roots=roots, children=children)
     sys.exit()
 if sys.argv[1] != "dry-run":
     sys.exit(print(f"unknown command '{sys.argv[1]}'", file=sys.stderr) or 2)  # as tamma's runner says it
 flow = json.loads(pathlib.Path(option("--definition")).read_text())
-if flow.get("child"):
+if flow.get("child") or "tamma:subflow" in (flow.get("customProperties") or {}):
     say(type="run.finished", status="not_a_root", detail="only started by another flow")
     sys.exit(2)
 steps = json.loads(pathlib.Path(option("--stubs")).read_text())["steps"] if "--stubs" in sys.argv else {}
@@ -40,6 +46,12 @@ def answer(stage):
 def hand_out(kind, stage, **more):
     say(type="bridge.directive", root=True, decision={"kind": kind, "body": {"stage_id": stage, "run_id": uuid.uuid4().hex, **more}})
 say(type="run.started", protocol_version=option("--protocol", "v3"))
+# Like tamma's runner (FlowHost.cs) and bridge since #817: a flow that lists the desktop pool runs there, any other in
+# saas, and the flow's own tamma:pools decide whether it may start there.
+declared = (flow.get("customProperties") or {}).get("tamma:pools")
+if declared is not None and ("desktop" if "desktop" in declared else "saas") not in declared:
+    say(type="run.finished", status="bridge_error", detail="422 CELL.UNSUPPORTED_IN_POOL")
+    sys.exit(4)
 if flow.get("hangs"):
     sys.exit("no end")
 if flow.get("stuck"):
@@ -434,6 +446,43 @@ impl ExactCall {
         self.put(flow(), id="beta")
         (self.definitions / "alpha/1.0.0.json").unlink()
         self.assertIn("the bridge starts w", self.check(record=True))
+
+    def test_a_pool_refusal_always_breaks_the_run(self):
+        """Since tamma#817 a flow's own tamma:pools decide where it may start, so a refusal is the flow's own mistake:
+        nothing in the check excuses it, and no list of tamma's is read."""
+        self.put(flow(customProperties={"tamma:pools": []}))
+        self.assertIn("exit 4, bridge_error (422 CELL.UNSUPPORTED_IN_POOL)", self.check(record=True))
+        self.assertFalse((self.expected / "alpha/1.0.0.json").exists())
+        self.put(flow(customProperties={"tamma:pools": ["desktop", "saas"]}))
+        self.assertEqual(self.check(record=True), "")
+        self.assertNotIn("refusal", (self.expected / "alpha/1.0.0.json").read_text())
+        for gone in ("POOL_LIST", "POOL_REFUSAL", "pool_list", "expected_pool_refusal"):
+            self.assertFalse(hasattr(b, gone), gone)
+        self.assertEqual(list(__import__("inspect").signature(b.memo_key).parameters), ["engine", "definitions", "flow", "version", "cases"])
+
+    def test_a_sub_flow_is_one_of_the_children_and_runs_only_in_the_flows_that_start_it(self):
+        """tamma#817: a flow with tamma:subflow is listed under `children`, and a dry run of it alone ends as not_a_root."""
+        self.put(flow(customProperties={"tamma:subflow": {"inputs": [], "outputs": []}}), id="part")
+        self.assertEqual(self.check(record=True), "")
+        self.assertFalse((self.expected / "part").exists(), "it has no results of its own")
+        self.assertEqual(self.check(only=["part@1.0.0"]), "")  # the runner says only other flows start it
+        self.assertIn("part", json.loads((self.expected / "pools.json").read_text()))
+        (self.expected / "part").mkdir()
+        (self.expected / "part/1.0.0.json").write_text("{}")
+        self.assertIn("part/1.0.0.json belongs to no flow version", self.check())
+
+    def test_a_flow_with_root_and_sub_flow_versions_runs_each_version_by_its_own_file(self):
+        """tamma lists a flow by its newest version, and runs each version by its own file."""
+        sub = {"customProperties": {"tamma:subflow": {"inputs": [], "outputs": []}}}
+        self.put(flow(**sub), id="part")
+        self.put(flow(), id="part", version="1.1.0")  # a root now
+        self.assertEqual(self.check(record=True), "")
+        self.assertEqual(sorted(f.name for f in (self.expected / "part").glob("*.json")), ["1.1.0.json"])
+        self.assertEqual(self.check(only=["part@1.0.0", "part@1.1.0"]), "")
+        self.put(flow(), id="turn")
+        self.put(flow(**sub), id="turn", version="1.1.0")  # a sub-flow now: its older root still runs
+        self.assertEqual(self.check(record=True), "")
+        self.assertEqual(sorted(f.name for f in (self.expected / "turn").glob("*.json")), ["1.0.0.json"])
 
     def test_a_run_without_an_end_is_never_recorded(self):
         self.put(flow(hangs=True))

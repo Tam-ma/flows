@@ -2,7 +2,7 @@
 variables: prDescription, diff, conventions
 enableTools: false
 maxTokens: 8192
-version: 4
+version: 5
 ---
 Review the pull request below for correctness, conventions and test coverage.
 
@@ -22,7 +22,7 @@ The change under review is the diff. When `[diff]` holds a note instead of a dif
 
 Check that the diff does what the pull request says it does and nothing else.
 
-Check error handling on the paths the diff touches: the new code, and the existing code it edits or relies on. Flag each swallowed error there (a catch that drops the error or returns a default without telling anyone) and each failure that reaches no log or message a person or an operator sees; "the project has no logger" is no reason to report nothing. Use the `error-handling` category for these.
+Check error handling on the paths the diff touches: the new code, and the existing code it edits or relies on. Flag each swallowed error there (a catch that drops the error or returns a default without telling anyone) and each failure that reaches no log or message a person or an operator sees; "the project has no logger" is no reason to report nothing. Use the `error-handling` category for these. Check too that the state changes and failures the diff adds are logged with the ids needed to trace them, through the project's own logging, with no secret or personal data; where the project has no logging, ask for it only when the change needs it.
 
 Report problems in the lines the diff adds or changes, and problems the diff causes elsewhere. Each issue gives the file and line, what is wrong, and the fix. Leave out personal style preferences that the conventions do not back. You review; you do not change files.
 
