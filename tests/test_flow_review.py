@@ -339,6 +339,18 @@ class WithoutDesktop(unittest.TestCase):
             listed.append(line.strip().lstrip("/"))
         self.assertEqual(sorted(listed), sorted(rel.as_posix() for rel in FRP.DESKTOP_FILES))
 
+    def test_a_plain_matrix_alias_resolves_to_its_action(self) -> None:
+        if FRP.tomllib is None:
+            self.skipTest("needs Python 3.11+")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "m.toml"
+            path.write_text('[[action]]\nid = "git.release.publish"\nlevel = 90\nabout = "Publish a release."\n'
+                            'aliases = ["release.publish", "effect:git.release.create", "tool:release_publish"]\n')
+            matrix = FRP.load_action_matrix(path)
+        self.assertEqual(matrix["release.publish"]["id"], "git.release.publish")
+        self.assertNotIn("tool:release_publish", matrix)
+        self.assertEqual(FRP.resolve_action_entry("release.publish", matrix)["key"], "git.release.publish")
+
     def test_without_a_toml_parser_the_matrix_fails_clearly(self) -> None:
         saved = FRP.tomllib
         FRP.tomllib = None
