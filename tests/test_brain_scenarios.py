@@ -40,6 +40,15 @@ def answer(stage):
 def hand_out(kind, stage, **more):
     say(type="bridge.directive", root=True, decision={"kind": kind, "body": {"stage_id": stage, "run_id": uuid.uuid4().hex, **more}})
 say(type="run.started", protocol_version=option("--protocol", "v3"))
+# Like tamma's runner (FlowHost.cs:58): a flow that lists the desktop pool runs there, any other in saas; and like its
+# bridge, a pool its pool list (pool-list.json beside this file) does not allow is refused.
+declared = (flow.get("customProperties") or {}).get("tamma:pools") or []
+in_pool = "desktop" if "desktop" in declared else "saas"
+listed = pathlib.Path(__file__).with_name("pool-list.json")
+entry = json.loads(listed.read_text()).get(pathlib.Path(option("--definition")).parent.name) if listed.exists() else "Both"
+if flow.get("refuse_with") or entry not in ("Both", {"desktop": "Desktop", "saas": "Saas"}[in_pool]):
+    say(type="run.finished", status="bridge_error", detail=flow.get("refuse_with") or "422 CELL.UNSUPPORTED_IN_POOL")
+    sys.exit(4)
 if flow.get("hangs"):
     sys.exit("no end")
 if flow.get("stuck"):
@@ -434,6 +443,82 @@ impl ExactCall {
         self.put(flow(), id="beta")
         (self.definitions / "alpha/1.0.0.json").unlink()
         self.assertIn("the bridge starts w", self.check(record=True))
+
+    # --- a flow tamma's pool list does not allow in a pool it declares ---------------------------------------
+
+    def pooled(self, declared, tamma, given=None, **more):
+        """alpha declares `declared` pools; tamma's runner refuses by `tamma` (its pool list's entry); the check is
+        given `given` as tamma's pool list at the pinned commit (the same as `tamma` when left out)."""
+        self.put(flow(customProperties={"tamma:pools": declared}, **more))
+        (Path(self.tmp.name) / "pool-list.json").write_text(json.dumps({} if tamma is None else {"alpha": tamma}))
+        listed = {"alpha": tamma} if given is None and tamma is not None else given if given is not None else {}
+        return listed
+
+    def pool_check(self, listed, record=True, memo=None) -> str:
+        wrong, different, _ = b.check(self.runner, self.definitions, self.expected, self.actual, record, None, memo=memo,
+                                      pool_list=listed)
+        return "\n".join(wrong + different)
+
+    def test_a_pool_refusal_tammas_list_decides_is_expected(self):
+        listed = self.pooled(["desktop", "saas"], "Saas")
+        self.assertEqual(self.pool_check(listed), "")
+        got = json.loads((self.expected / "alpha/1.0.0.json").read_text())
+        end = got["runs"]["v3, pass"]
+        self.assertEqual(end[-2:], [f"expected refusal: in the desktop pool, which alpha@1.0.0 declares, as tamma's pool list "
+                                    f"({b.POOL_LIST}) lists alpha for Saas only", "bridge_error: 422 CELL.UNSUPPORTED_IN_POOL"])
+
+    def test_a_pool_refusal_of_a_flow_tammas_list_does_not_name_breaks_the_run(self):
+        # The cell lets a legacy root the list does not name through another rule (BrainCellFlowRegistry.cs:141-146),
+        # so the list explains nothing there.
+        self.assertIn("exit 4, bridge_error (422 CELL.UNSUPPORTED_IN_POOL)", self.pool_check(self.pooled(["desktop", "saas"], None)))
+        self.assertFalse((self.expected / "alpha/1.0.0.json").exists())
+
+    def test_a_pool_the_flow_does_not_declare_breaks_the_run(self):
+        # No pool declared: tamma's runner runs it in saas, which the flow never asked for.
+        listed = self.pooled([], "Desktop")
+        self.assertIn("v1, pass: exit 4, bridge_error (422 CELL.UNSUPPORTED_IN_POOL)", self.pool_check(listed))
+        self.assertFalse((self.expected / "alpha/1.0.0.json").exists())
+
+    def test_another_refusal_breaks_the_run(self):
+        listed = self.pooled(["desktop", "saas"], "Saas", refuse_with="422 CELL.SOMETHING_ELSE")
+        self.assertIn("bridge_error (422 CELL.SOMETHING_ELSE)", self.pool_check(listed))
+        self.assertFalse((self.expected / "alpha/1.0.0.json").exists())
+
+    def test_a_pool_refusal_tammas_list_allows_breaks_the_run(self):
+        # The pinned list allows desktop; the runner still refuses: that is no refusal the list explains.
+        listed = self.pooled(["desktop", "saas"], "Saas", given={"alpha": "Both"})
+        self.assertIn("exit 4, bridge_error (422 CELL.UNSUPPORTED_IN_POOL)", self.pool_check(listed))
+        self.assertFalse((self.expected / "alpha/1.0.0.json").exists())
+        # And without the pool list, nothing explains it either.
+        self.assertIn("exit 4, bridge_error", self.pool_check(None))
+
+    def test_once_tammas_list_has_the_pool_the_run_runs(self):
+        memo = (Path(self.tmp.name) / "memo", "engine-1")
+        self.assertEqual(self.pool_check(self.pooled(["desktop", "saas"], "Saas"), memo=memo), "")
+        refused = b.memo_key("engine-1", self.definitions, "alpha", "1.0.0", {}, pool_list={"alpha": "Saas"})
+        allowed = b.memo_key("engine-1", self.definitions, "alpha", "1.0.0", {}, pool_list={"alpha": "Both"})
+        self.assertNotEqual(refused, allowed, "the kept runs depend on the list's entry for the flow")
+        self.assertEqual(refused, b.memo_key("engine-1", self.definitions, "alpha", "1.0.0", {},
+                                             pool_list={"alpha": "Saas", "other": "Both"}), "and on no other flow's")
+        # tamma's list now has desktop: the same check runs it, and finds it no longer refused.
+        self.assertIn("alpha/1.0.0.json (expected)", self.pool_check(self.pooled(["desktop", "saas"], "Both"), record=False, memo=memo))
+        now = (self.actual / "alpha/1.0.0.json").read_text()
+        self.assertIn("finished: yes", now)
+        self.assertNotIn("expected refusal", now)
+        self.assertNotIn("CELL.UNSUPPORTED_IN_POOL", now)
+
+    def test_the_pool_list_is_read_from_tammas_catalog_at_the_pinned_commit(self):
+        layout = {"sources": {"brain": {"tooling": {"repository": "Tam-ma/tamma", "released": "c" * 40}}}}
+        asked = []
+
+        def read(repository, commit, path):
+            asked.append((repository, commit, path))
+            return json.dumps({"jobs": [{"full_id": "alpha", "pool": "Saas"}, {"full_id": "beta", "pool": "Both"},
+                                        {"local_id": "adl.x", "pool": "Both"}]})
+        self.assertEqual(b.pool_list(layout, read), {"alpha": "Saas", "beta": "Both"})
+        self.assertEqual(asked, [("Tam-ma/tamma", "c" * 40, b.POOL_LIST)])
+        with self.assertRaises(ValueError):
+            b.pool_list(layout, lambda *a: json.dumps({"jobs": []}))
 
     def test_a_run_without_an_end_is_never_recorded(self):
         self.put(flow(hangs=True))
