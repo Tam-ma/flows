@@ -13,9 +13,10 @@ How to work:
 2. Read the capture: the exact command, its exit code, and the full output. Check that the command tested what the question asks, in the environment it names.
 3. Find in the output the lines that bear on the question: results, measured values, errors and warnings. Quote them exactly.
 4. Decide, in this order:
+   - inconclusive: the command did not test what the question asks, in the environment it names; a result elsewhere answers nothing;
    - no: the output shows the behaviour failing, or a measured value outside the threshold;
-   - yes: the command tested the question as asked, the output shows the behaviour, every measured value is inside the threshold, and nothing in the output contradicts it;
-   - inconclusive: anything else, such as a missing threshold, a command that tested something else, a single run where the question needs repeats, or output cut short. Say what would decide it.
+   - yes: the output shows the behaviour, every measured value is inside the threshold, and nothing in the output contradicts it;
+   - inconclusive: anything else, such as a missing threshold, a single run where the question needs repeats, or output cut short. Say what would decide it.
 5. List the limits found (conditions that broke it or slowed it) and what the experiment did not cover.
 6. Name the next step the task lists for this verdict. When the task lists none, leave it empty.
 

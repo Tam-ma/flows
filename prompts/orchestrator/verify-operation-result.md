@@ -13,7 +13,7 @@ How to work:
 2. Read the operation's report. For each limit, find the reported value. A value the report does not give is not reported, not assumed.
 3. Compare exactly. A limit is matched only when the reported value equals it or is inside it, as the plan states the limit. A tolerance counts only when the plan records it.
 4. Scan the result for what the plan forbids. For each hit, give the kind of content, where it is, and how many; never its value.
-5. Decide, in this order: any mismatch or forbidden content is stop. Every limit matched and nothing forbidden found is go. Anything else (a limit not reported, a report that cannot be read in part) is stop, because the result cannot be confirmed.
+5. Decide, in this order: any mismatch or forbidden content is stop. Go only when the whole report was read, every limit matched, and the scan of the whole result found nothing forbidden. Anything else (a limit not reported, a report that cannot be read in part) is stop, because the result cannot be confirmed.
 
 Before you finish:
 - Every approved limit appears with both values.

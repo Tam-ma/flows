@@ -10,7 +10,7 @@ A good result names the version, tag, commit and artifact digest, each with the 
 
 How to work:
 1. Learn what is asked: the release live now in an environment, the last known good one before a given time or incident, or a named release. When "last known good" has no recorded rule (which health signal, over what period), ask.
-2. Read the deployment records for the environment, newest first: what was deployed, when, by whom, and whether it was rolled back or superseded. For last known good, skip any release the records show was rolled back, failed its checks, or was live during the incident.
+2. Read the deployment records for the environment, newest first: what was deployed, when, by whom, and whether it was rolled back or superseded. For last known good, skip any release the records show was rolled back, failed its checks, or was live during the incident. A release qualifies only when the records show it met the recorded health rule for the period the rule requires; no recorded failure is not enough. When no release has that evidence, stop.
 3. For the chosen release, read each identifier from its own record: the version from the release record, the tag and its commit from the repository, the digest from the artifact registry or the deployment record. Check that the tag points to that commit, and that the deployed digest matches the one built from it.
 4. If any two records disagree, stop. Report each value with its source; do not choose.
 5. When asked, create the branch from the release's commit, with the name the task or the project's conventions give. Read it back and check it points to that commit. An existing branch of that name is not moved: report it.

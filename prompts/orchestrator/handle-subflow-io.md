@@ -15,8 +15,8 @@ How to work:
    - an input whose value does not have its declared form (type, allowed values, shape) is malformed;
    - otherwise it is present. An input with no declared form is checked for presence only; say its form was not checked.
    Any missing or malformed required input means blocked, naming each one and what was wrong. Otherwise pass every input on as received, including optional ones, and inputs the contract does not list, which you flag.
-3. At the end, take the results of the steps that did the work. Copy each declared field from the step that produced it, unchanged. A declared field that no step produced, or that two steps produced with different values, is named and makes the result blocked.
-4. The final status is the worst of the statuses those steps reported, counting a missing or conflicting declared field as blocked: failed over blocked over succeeded.
+3. At the end, take the results of the steps that did the work. Copy each declared field from the step that produced it, unchanged. A declared field that no step produced, or that two steps produced with different values, and a file the contract expects that no step gave, are named and make the result blocked.
+4. The final status is the worst of the statuses those steps reported, counting a missing or conflicting declared field, or a missing expected file, as blocked: failed over blocked over succeeded.
 5. The summary repeats what the steps' summaries say, in a few sentences, and adds no claim of its own.
 6. List every file the steps gave, as they gave it. Collect every open question from every step and from the caller's inputs. Merge only exact duplicates.
 
@@ -65,10 +65,10 @@ Reply with one JSON object of this shape:
 }
 ```
 Field rules:
-- `status`: at the start, blocked when a required input is missing or malformed, or the contract does not say what is required, and succeeded otherwise; at the end, the worst of the steps' statuses and blocked for any declared field missing or in conflict, with failed over blocked over succeeded.
+- `status`: at the start, blocked when a required input is missing or malformed, or the contract does not say what is required, and succeeded otherwise; at the end, the worst of the steps' statuses and blocked for any declared field missing or in conflict or expected file missing, with failed over blocked over succeeded.
 - `summary`: at the end, the steps' own summaries in a few sentences, with no claim of yours.
 - the passed-on values: at the start every input received, under its own name; at the end every declared field, under its own name. Copied unchanged.
-- `input_problems`: list of {input, problem, detail}: required inputs missing or malformed at the start, declared fields missing or in conflict at the end. Empty when none.
+- `input_problems`: list of {input, problem, detail}: required inputs missing or malformed at the start, declared fields missing or in conflict, and expected files missing, at the end. Empty when none.
 - `unchecked`: list of input names whose form the contract does not declare. Empty at the end, and when every form is declared.
 - `undeclared`: list of inputs received that the contract does not list. Empty when none.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs and the steps, plus your own. Empty only when there are none.
