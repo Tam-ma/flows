@@ -246,11 +246,19 @@ def engine_id(runner: Path) -> str:
 
 def memo_key(engine: str, definitions: Path, flow: str, version: str, cases: dict) -> str:
     """What decides the events of a version's runs: the engine (engine_id), the code that starts the runs, the
-    version, its cases, and every version of the flows it may start."""
-    requires = json.loads((definitions / flow / f"{version}.json").read_bytes()).get("requires") or {}
+    version, its cases, and every version of the flows it may start, and of those they may start, and so on."""
     h = hashlib.sha256(json.dumps([engine, flow, version, cases, run_code()]).encode())
-    for f in [definitions / flow / f"{version}.json",
-              *sorted(f for child in sorted(requires.get("flows") or {}) for f in (definitions / child).glob("*.json"))]:
+    seen, todo, files = set(), [definitions / flow / f"{version}.json"], set()
+    while todo:
+        f = todo.pop()
+        if f in files:
+            continue
+        files.add(f)
+        for child in (json.loads(f.read_bytes()).get("requires") or {}).get("flows") or {}:
+            if child not in seen:
+                seen.add(child)
+                todo += sorted((definitions / child).glob("*.json"))
+    for f in sorted(files, key=lambda f: (f.parent.name, f.name)):
         h.update(f"{f.parent.name}/{f.name}\0".encode() + hashlib.sha256(f.read_bytes()).digest())
     return h.hexdigest()
 
@@ -362,16 +370,19 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
     if only is not None:
         only = sorted(set(only))
         versions = [v for v in versions if "@".join(v) in only]
-        for name in only:
-            flow, _, version = name.partition("@")
-            if version not in pools.get(flow, {}):
-                wrong.append(f"{name}: the runner does not list it")
-            elif (flow, version) in versions:
-                continue
-            elif flow in started_by_others:
+    # Every version named, or with none named every one here, is one the runner lists, and runs or is only started by
+    # other flows.
+    for name in only if only is not None else sorted(f"{f.parent.name}@{f.stem}" for f in definitions.glob("*/*.json")):
+        flow, _, version = name.partition("@")
+        if version not in pools.get(flow, {}):
+            wrong.append(f"{name}: the runner does not list it")
+        elif flow in roots:
+            continue
+        elif flow in started_by_others:
+            if only is not None:
                 print(f"{name}: only other flows start it, so it runs in the flows that start it", file=sys.stderr)
-            else:
-                wrong.append(f"{name}: runs nothing, and the runner does not say that only other flows start it")
+        else:
+            wrong.append(f"{name}: runs nothing, and the runner does not say that only other flows start it")
     notes: list[str] = []
     with ThreadPoolExecutor(WORKERS) as pool, ThreadPoolExecutor(max(1, len(versions))) as flows:
         def one(job: tuple[str, str]) -> tuple[dict, list[str]] | str:

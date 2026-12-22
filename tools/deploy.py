@@ -245,10 +245,22 @@ def label(path: str) -> str:
 STORE_CALLS = 16
 
 
-def each(call, items: list) -> list:
-    """call(item) for every item, side by side, in order. The first error is raised, after all have ended."""
+def each(call, items: list, done=None) -> list:
+    """call(item) for every item, side by side, in order. done(result) is called for each that worked before the
+    first error is raised, after all have ended, so that nothing that happened goes unreported."""
     with ThreadPoolExecutor(STORE_CALLS) as pool:
-        return list(pool.map(call, items))
+        futures = [pool.submit(call, item) for item in items]
+    results, error = [], None
+    for f in futures:
+        if f.exception() is None:
+            results.append(f.result())
+            if done:
+                done(f.result())
+        elif error is None:
+            error = f.exception()
+    if error:
+        raise error
+    return results
 
 
 def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, bytes], store, seq: int, commit: str,
@@ -283,7 +295,7 @@ def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, by
         if not there or there[0] != data:
             raise Failed(f"{label(path)} is in the store with other content")
         return None
-    result["written"] += [w for w in each(write, list(objects.items())) if w]
+    each(write, list(objects.items()), lambda w: w and result["written"].append(w))
     if not unchanged:
         done = store.replace(index_key, sealed, before[1]) if before else store.create(index_key, sealed)
         if not done:

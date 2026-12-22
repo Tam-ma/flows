@@ -215,7 +215,7 @@ DESKTOP = ("shared", "local")
 # tooling, the tests, docs and review pages run no product check. tests/test_check.py keeps this list whole.
 CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tools/check.py", "tools/brain_scenarios.py",
            "tools/step_outputs.py", "tools/features.py", "tools/held.py", "tools/layout.py", "tools/approvals.py",
-           "tools/deploy.py", "tools/sign.mjs")
+           "tools/deploy.py", "tools/sign.mjs", "examples/keys.json", "review/step-reads.json")
 
 
 def changed(base: Tree, head: Tree) -> set[str]:

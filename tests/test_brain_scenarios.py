@@ -175,6 +175,24 @@ class Scenarios(unittest.TestCase):
         self.put(flow(child=True), id="other")  # neither a root nor a child the runner lists
         self.assertIn("runs nothing, and the runner does not say", self.check(only=["other@1.0.0"]))
 
+    def test_kept_runs_depend_on_every_flow_a_run_may_reach(self):
+        defs = Path(self.tmp.name) / "deep" / "definitions"
+        def put(id, v, calls=()):
+            f = defs / id / f"{v}.json"
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps({"definitionId": id, "requires": {"flows": {c: "^1.0.0" for c in calls}}}))
+        put("top", "1.0.0", ["cycle"]); put("cycle", "1.0.0", ["alpha"]); put("alpha", "1.0.0"); put("other", "1.0.0")
+        key = lambda: b.memo_key("e", defs, "top", "1.0.0", {})
+        first = key()
+        put("other", "1.1.0")
+        self.assertEqual(key(), first)  # a flow it never reaches
+        put("alpha", "1.1.0")  # two calls down
+        self.assertNotEqual(key(), first)
+
+    def test_a_check_of_every_version_finds_one_that_runs_nothing(self):
+        self.put(flow(child=True), id="other")  # neither a root nor a child the runner lists
+        self.assertIn("other@1.0.0: runs nothing, and the runner does not say", self.check())
+
     def test_an_engine_is_its_built_files(self):
         runner = Path(self.tmp.name) / "built"
         runner.mkdir()
