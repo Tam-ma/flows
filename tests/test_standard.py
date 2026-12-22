@@ -590,6 +590,27 @@ class ReadTools(unittest.TestCase):
         vote = {**ai("check", ["forge_read"], reads_stages=["draft"]), "kind": "review_vote"}
         self.assertEqual(rule(brain(ai("draft"), vote)[0], "read_tools"), [self.HANDED])
 
+    def test_a_step_no_model_runs_needs_no_read_tool(self):
+        # A gate shows a person the text it reads, and a bookkeeping or action stage runs no model.
+        gate = {"stage_id": "clarify", "title": "Ask", "role": "orchestrator", "kind": "gate", "reads_stages": ["draft"]}
+        book = {"stage_id": "book", "title": "Book", "role": "orchestrator", "kind": "bookkeeping", "reads_stages": ["draft"],
+                "call": {"type": "git_action", "key": "commit"}}
+        self.assertEqual(rule(brain(ai("draft"), gate)[0], "read_tools"), [])
+        self.assertEqual(rule(brain(ai("draft"), book)[0], "read_tools"), [])
+        doc = {"id": "x", "stages": [ai("draft"), {"kind": "action", "stage_id": "check", "action": "verify_gate",
+                                                    "reads_stages": ["draft"]}]}
+        self.assertEqual(rule(s.findings("local", doc, MATRIX)[0], "read_tools"), [])
+
+    def test_a_local_model_stage_reads_with_either_tool_set(self):
+        # Local engine 3 (Desktop 0.1.70): a model stage's tools are read_only or edit, and both can read.
+        for tools in ("read_only", "edit"):
+            doc = {"id": "x", "stages": [{"kind": "model", "stage_id": "draft", "role": "developer", "tools": "edit"},
+                                         {"kind": "model", "stage_id": "check", "role": "reviewer", "tools": tools,
+                                          "reads_stages": ["draft"]}]}
+            self.assertEqual(rule(s.findings("local", doc, MATRIX)[0], "read_tools"), [], tools)
+        doc["stages"][1].pop("tools")  # read_only is the default
+        self.assertEqual(rule(s.findings("local", doc, MATRIX)[0], "read_tools"), [])
+
     def test_shared_and_local_steps_too_and_lite_has_no_reads_stages(self):
         for tier in ("shared", "local"):
             doc = {"id": "x", "stages": [ai("draft"), ai("check", ["web_fetch"], reads_stages=["draft"])]}
