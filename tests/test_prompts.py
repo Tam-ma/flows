@@ -378,7 +378,9 @@ class CellRefuses(unittest.TestCase):
     def test_the_suffix(self):
         # tamma CatalogFlowPolicy.Prompts.cs:81 appends " (Revision round N.)", N at most MaxReviseRounds (10).
         self.assertEqual(pr.MAX_SUFFIX, len(" (Revision round 10.)".encode()), 21)
-        self.assertEqual(pr.MAX_STEP, 128 * 1024)
+        # The products allow 128 KiB a step; this repository allows 127 KiB, to leave room for the gateway's watermark.
+        self.assertEqual(pr.PRODUCT_MAX_STEP, 128 * 1024)
+        self.assertEqual(pr.MAX_STEP, 127 * 1024)
 
     def stage(self, id, **more):
         return {"stage_id": id, "kind": "work", "title": "T", "brief": "B", **more}
@@ -408,8 +410,8 @@ class CellRefuses(unittest.TestCase):
                 "prompts/product_owner/write-story.md": body_bytes(action),
                 "brain/alpha/1.0.0.json": cell_flow(stages=stages, rounds=rounds)}
 
-    def test_a_step_is_at_most_128_kib(self):
-        half = pr.MAX_PROMPT - 100
+    def test_a_step_is_at_most_127_kib(self):
+        half = pr.MAX_PROMPT - 1000
         fits = pr.MAX_STEP - 2 * half
         self.assertEqual(self.found(self.sized(half, half, fits)), [])
         got = self.found(self.sized(half, half, fits + 1))
@@ -422,7 +424,7 @@ class CellRefuses(unittest.TestCase):
         self.assertEqual(self.found(self.sized(half, half, fits - pr.MAX_SUFFIX, rounds=10, revise=True)), [])
         self.assertEqual(len(self.found(self.sized(half, half, fits - pr.MAX_SUFFIX + 1, rounds=10, revise=True))), 1)
         # The bytes counted are the ones sent: front matter and the standalone part are not.
-        small = pr.MAX_PROMPT - 300
+        small = pr.MAX_PROMPT - 1000
         exact = pr.MAX_STEP - 2 * small
         standalone = {**self.sized(small, small, exact), "prompts/product_owner/write-story.md":
                       prompt("x" * small + f"\n{pr.STANDALONE}\n" + "y" * 100 + "\n")}
@@ -523,7 +525,7 @@ class LiteRefuses(unittest.TestCase):
                                                    {"workflow_id": "lead", "stages": [lite_stage("l", None, spawn={"workflow_id": "w"})]},
                                                    {"workflow_id": "other", "stages": [lite_stage("o", None)]}])}
 
-    def test_a_step_is_at_most_128_kib(self):
+    def test_a_step_is_at_most_127_kib(self):
         half = pr.MAX_PROMPT - 300
         step = pr.lite_least_step(lite_stage())
         # The step text is the least one, so pad the action to the exact limit.

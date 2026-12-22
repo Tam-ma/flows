@@ -200,11 +200,12 @@ prompt or stage and each version a cell would leave out. For every prompt in the
 `prompts/<role>/<action>/<sha256>.md` or `prompts/<role>/_system/<sha256>.md`, with the object's real lowercase
 sha256; the object is 1 byte to 64 KiB and its `size`; its first line is `---`; and some text is left to send. For
 every Brain stage that names a prompt, the role's `_system`, the action and the longest brief the stage can be sent
-with come to at most 128 KiB, and that brief alone to at most 64 KiB. A text counts as the cell sends it: no front
-matter, nothing from the standalone line on, no space around it. The longest brief is the brief (or the title, when the
+with come to at most 127 KiB, and that brief alone to at most 64 KiB. The products allow 128 KiB; the gateway adds a
+watermark of a few hundred bytes to the step text, so the check keeps 1 KiB spare. A text counts as the cell sends it:
+no front matter, nothing from the standalone line on, no space around it. The longest brief is the brief (or the title, when the
 brief is blank or a fill), plus " (Revision round N.)", at most 21 bytes, where a revise round can come back to it.
 
-Lite's gateway (tamma-brain engine 6) has the same bounds for a Lite stage, but reads otherwise, and the check follows
+Lite's gateway (tamma-brain engine 6) has the same bounds for a Lite stage, held to 127 KiB here too, but reads otherwise, and the check follows
 it for Lite packs: a text keeps its leading space and line ends, front matter is optional, and the step's own part is
 the stage's compiled brief with the working agreements block. A workflow is offered only when each stage it can reach,
 its spawned children's included, fits with the least brief it can have, so the check counts that: the brief for an

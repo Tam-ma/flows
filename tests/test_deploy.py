@@ -440,12 +440,13 @@ class Prompts(unittest.TestCase):
                "prompts/security/threat-model.md": md("a" * (60 << 10) + "\n"), "brain/beta/1.0.0.json": caller}
         for target in (("brain", ("brain",)), ("desktop", ("shared", "local"))):
             with self.subTest(target=target[0]):
-                got = self.deploy({**big, "brain/alpha/1.0.0.json": self.brain_naming(brief="b" * (9 << 10))}, target=target)
+                got = self.deploy({**big, "brain/alpha/1.0.0.json": self.brain_naming(brief="b" * ((7 << 10) + 1))}, target=target)
                 self.assertEqual((got[0]["status"], got[1]["status"]), ("failed", "skipped"))
                 self.assertIn("alpha@1.0.0 stage 1: security/_system, security/threat-model and its longest brief", got[0]["reason"])
                 self.assertIn("unavailable: alpha@1.0.0, and through sub-flow calls beta@1.0.0", got[0]["reason"])
                 self.assertNotIn("aaaa", got[0]["reason"])
                 self.assertFalse((self.dir / target[0] / "staging/index.json").exists())
+        # 60 + 60 + 7 KiB: exactly the 127 KiB a stage may have.
         got = self.deploy({**big, "brain/alpha/1.0.0.json": self.brain_naming(brief="b" * (7 << 10))}, target=("brain", ("brain",)))
         self.assertEqual([r["status"] for r in got], ["deployed", "deployed"], got)
 

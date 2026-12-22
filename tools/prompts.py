@@ -296,8 +296,12 @@ def missing(tree: Tree, flows: dict, index: dict) -> list[str]:
 # that calls one of those (BrainFlowStoreReader.cs resolves the prompts before BrainFlowSubflows.Check). The check
 # and the deploy refuse the same here, so that no published flow quietly drops out of a cell. Paths are tamma's,
 # under apps/tamma-elsa/src/Tamma.ElsaServer/ at Tam-ma/tamma 84addf99973a2c7fe46f1025b526e0e78c14de46.
-# BrainFlows/Store/BrainPrompts.cs:33, MaxStepBytes: the role's text, the action's and the brief, together.
-MAX_STEP = 128 << 10
+# BrainFlows/Store/BrainPrompts.cs:33, MaxStepBytes: the role's text, the action's and the brief, together; Lite's is
+# the same (tamma-brain-protocol v1.rs:185, MAX_PROMPT_TEXT_BYTES).
+PRODUCT_MAX_STEP = 128 << 10
+# What this repository allows a stage: 1 KiB less. The gateway adds a watermark of a few hundred bytes to the step
+# text, which neither count here sees, so a stage at the products' own limit could still be refused at run time.
+MAX_STEP = PRODUCT_MAX_STEP - (1 << 10)
 # BrainCell/CatalogFlowPolicy.Prompts.cs:81 appends f" (Revision round {n}.)" to an AI stage's brief after a revise
 # round, n at most MaxReviseRounds, 10 (BrainCell/CatalogFlowPolicy.cs:462): 21 bytes at most.
 DEFAULT_REVISE_ROUNDS, MAX_REVISE_ROUNDS = 3, 10  # BrainCell/CatalogFlowPolicy.cs:461-462
@@ -355,6 +359,7 @@ def longest_brief(spec: dict, stage: dict) -> int:
 # stage it can reach, its spawned children's included, fits with the least brief it can have
 # (crates/tamma-brain-core/src/engine.rs:511, stage_prompt.rs:132-146). The bounds are the protocol's
 # (crates/tamma-brain-protocol/src/v1.rs:182, 185, 1182-1201): each part 1 byte to 64 KiB, all of them at most 128 KiB.
+# The total is held to MAX_STEP, 127 KiB, here as for Brain.
 # Lite reads a file otherwise than a cell (stage_prompt.rs:45-71): front matter is optional, a byte order mark goes,
 # leading space and \r stay, and only the end is trimmed.
 LITE_NAME = re.compile(r"[a-z0-9_-]{1,64}")  # tamma-brain-protocol v1.rs prompt_name_ok
