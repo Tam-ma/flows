@@ -151,8 +151,38 @@ class Scenarios(unittest.TestCase):
         wrong, _, _ = b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={}, calls=known,
                               excused={"alpha": {"file_issue"}})
         self.assertEqual(wrong, [refusal])
+        # A version the pins keep inactive: a note that names what it waits for, and only for that version.
+        waits = {"alpha@1.0.0": ["file-issue", "engine >=12"]}
+        wrong, _, notes = b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={}, calls=known,
+                                  waiting=waits)
+        self.assertEqual((wrong, notes[-1:]), ([], [refusal + " (held: waits for file-issue, engine >=12)"]))
+        wrong, _, _ = b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={}, calls=known,
+                              waiting={"alpha@0.9.0": ["file-issue"]})
+        self.assertEqual(wrong, [refusal], "another version's hold is not this one's")
+        wrong, _, _ = b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={}, calls=known,
+                              waiting={"alpha@1.0.0": []})
+        self.assertEqual(wrong, [refusal], "a version that waits for nothing is active")
         self.put(flow(steps=[["file", "orchestrator", "File it."]]))
         self.assertEqual(b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={}, calls=known)[0], [])
+
+    def test_a_pin_move_that_makes_a_held_version_active_turns_its_unknown_call_into_an_error(self):
+        import check as cr
+        self.put(flow(steps=[["file", "orchestrator", "File it."]], call="tracker_action"))
+        refusal = "alpha@1.0.0: step file sends tracker_action, which the released gateway or Desktop doesn't know"
+        known = {"provider_turn", "verify_gate", "git_action", "mcp_tool"}
+        registry = json.loads((Path(__file__).resolve().parent.parent / "engine-features.json").read_text("utf-8"))
+        registry["features"]["step-outputs"]["desktop"] = "0.1.69"
+        version = json.dumps({"definitionId": "alpha", "requires": {"engine": ">=1"},
+                              "customProperties": {"tamma:flowVersion": "1.0.0", "tamma:needsEngine": ["step-outputs"]}})
+
+        def run_with_desktop(release: str) -> tuple[list[str], list[str]]:
+            registry["targets"]["desktop"]["release"] = release
+            tree = {"engine-features.json": json.dumps(registry).encode(), "brain/alpha/1.0.0.json": version.encode()}
+            wrong, _, notes = b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={},
+                                      calls=known, excused=b.EXCUSED, waiting=cr.held_brain(tree))
+            return wrong, [n for n in notes if " sends " in n]  # not the step-reading notes
+        self.assertEqual(run_with_desktop("0.1.68"), ([], [refusal + " (held: waits for step-outputs)"]))
+        self.assertEqual(run_with_desktop("0.1.69"), ([refusal], []), "the Desktop that has step-outputs starts it")
 
     def test_the_known_call_types_come_from_the_published_protocol_files_at_the_released_commits(self):
         protocol_rs = """pub enum ExactCall { ProviderTurn {}, FileIssue(FileIssueCall) }

@@ -158,9 +158,13 @@ class Activation(unittest.TestCase):
         r = json.loads(reg(desktop="0.1.69"))
         self.assertEqual(sorted(r["features"]), ["calls-and-fill", "file-issue", "for-each-flows", "for-each-target", "hash-lock", "on-fail-route", "open-wait", "plan-approval",
                                                  "routes", "seats", "step-outputs", "step-report", "subflow-call"])
-        released = set(r["features"]) - {"routes", "step-report", "hash-lock", "open-wait", "calls-and-fill", "seats", "for-each-flows", "file-issue"}  # no Desktop release has these yet
+        # Desktop 0.1.69 starts a sub-flow but passes it no inputs and gives the caller none of its output.
+        self.assertIsNone(r["features"]["subflow-call"]["desktop"])
+        released = set(r["features"]) - {"routes", "step-report", "hash-lock", "open-wait", "calls-and-fill", "seats", "for-each-flows", "file-issue",
+                                         "subflow-call"}  # no Desktop release has these yet
         self.assertEqual(ft.supported(r, "desktop"), released)
         self.assertEqual(ft.supported(r, "brain"), released)  # Brain's steps run on Desktop
+        self.assertNotIn("subflow-call", ft.supported(json.loads(reg(desktop="9.9.9")), "desktop"))  # null: no release yet
         self.assertEqual(ft.supported(r, "lite"), set())
         self.assertEqual(ft.supported(ft.EMPTY, "desktop"), set())
 
@@ -479,7 +483,7 @@ class Pins(unittest.TestCase):
         r = json.loads(reg(desktop="0.1.69"))
         cargo = self.CARGO.replace("0.1.68", "0.1.69")
         wrong = ft.pin_problems("shared", r, {}, self.desktop(cargo=cargo))
-        self.assertEqual(sorted(w.split(":")[1].strip() for w in wrong), ["for-each-target", "on-fail-route", "step-outputs", "subflow-call"])
+        self.assertEqual(sorted(w.split(":")[1].strip() for w in wrong), ["for-each-target", "on-fail-route", "step-outputs"])
         stage_fields = {k: {} for k in ("stage_id", "reads_stages", "workflow_id", "version", "for_each", "on_fail", "only_on_fail")}
         schema = json.dumps({"$defs": {"Stage": {"properties": stage_fields}}})
         self.assertEqual(ft.pin_problems("shared", r, {}, self.desktop(cargo=cargo, schema=schema)), [])

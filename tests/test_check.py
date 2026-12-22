@@ -518,3 +518,56 @@ class DotnetPin(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HeldBrainVersions(unittest.TestCase):
+    """An unknown call is a note only while the pins keep the version inactive (check.held_brain)."""
+
+    @staticmethod
+    def registry(desktop="0.1.68", brain_engine="2", step_outputs="0.1.69") -> bytes:
+        r = json.loads((Path(__file__).resolve().parent.parent / "engine-features.json").read_text("utf-8"))
+        r["targets"]["desktop"]["release"], r["targets"]["brain"]["engine"] = desktop, brain_engine
+        r["features"]["step-outputs"]["desktop"] = step_outputs
+        return json.dumps(r).encode()
+
+    @staticmethod
+    def version(v="1.1.0", needs=None, engine=1) -> bytes:
+        props = {"tamma:flowVersion": v, **({"tamma:needsEngine": needs} if needs is not None else {})}
+        return json.dumps({"definitionId": "alpha", "requires": {"engine": f">={engine}"}, "customProperties": props}).encode()
+
+    def tree(self, **pins) -> dict:
+        return {"engine-features.json": self.registry(**pins), "brain/alpha/1.0.0.json": self.version("1.0.0"),
+                "brain/alpha/1.1.0.json": self.version(needs=["step-outputs"]),
+                "brain/alpha/1.2.0.json": self.version("1.2.0", needs=["file-issue"]),
+                "brain/alpha/1.3.0.json": self.version("1.3.0", engine=12)}
+
+    def test_a_version_is_held_while_the_pins_lack_what_it_needs(self):
+        self.assertEqual(cr.held_brain(self.tree()), {"alpha@1.1.0": ["step-outputs"], "alpha@1.2.0": ["file-issue"],
+                                                      "alpha@1.3.0": ["engine >=12"]})
+
+    def test_moving_a_pin_or_editing_the_registry_makes_it_active(self):
+        self.assertNotIn("alpha@1.1.0", cr.held_brain(self.tree(desktop="0.1.69")), "a newer Desktop has step-outputs")
+        self.assertNotIn("alpha@1.1.0", cr.held_brain(self.tree(step_outputs="0.1.68")), "the feature came earlier")
+        self.assertNotIn("alpha@1.3.0", cr.held_brain(self.tree(brain_engine="12")), "tamma runs engine 12")
+        self.assertIn("alpha@1.2.0", cr.held_brain(self.tree(desktop="9.9.9")), "no Desktop has file-issue yet")
+        # Such a change runs every Brain version, so the call is checked again as one of an active version.
+        self.assertIsNone(cr.brain_versions(self.tree(), self.tree(desktop="0.1.69")))
+
+    def test_a_tree_it_cannot_read_holds_nothing(self):
+        self.assertEqual(cr.held_brain({**self.tree(), "engine-features.json": b"{"}), {})
+        self.assertEqual(cr.held_brain({**self.tree(), "brain/alpha/1.1.0.json": b"["}),
+                         {"alpha@1.2.0": ["file-issue"], "alpha@1.3.0": ["engine >=12"]})
+
+    def test_the_brain_check_passes_the_held_versions_of_this_tree(self):
+        got = {}
+
+        def check(*args, **kwargs):
+            got.update(kwargs)
+            return [], [], []
+        with unittest.mock.patch.object(cr, "work_tree", return_value=self.tree()), \
+                unittest.mock.patch.object(cr.brain_scenarios, "check", check), \
+                unittest.mock.patch.object(cr.brain_scenarios, "known_calls", return_value=set()), \
+                unittest.mock.patch.object(cr, "CACHE", None):
+            cr.check_brain_results(Path("clone"), Path("definitions"), False, None)
+        self.assertEqual(got["waiting"], cr.held_brain(self.tree()))
+        self.assertEqual(got["excused"], cr.brain_scenarios.EXCUSED, "EXCUSED is passed as before")
