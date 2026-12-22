@@ -62,8 +62,15 @@ CHILD = {"brain/review-and-fix/1.0.0.json": brain("review-and-fix", iface=IFACE,
                                                   stages=[stage("review", brief="Independent reviewer reads the diff and proof and sets review_approved")])}
 
 
+def lite_pinned(engine="4") -> bytes:
+    """This repository's feature registry with targets.lite.engine moved to `engine`."""
+    r = json.loads((ROOT / "engine-features.json").read_text("utf-8"))
+    r["targets"]["lite"]["engine"] = engine
+    return json.dumps(r).encode()
+
+
 def with_lock(tree, base=None):
-    tree = dict(tree)
+    tree = {"engine-features.json": lite_pinned(), **tree}
     tree[sf.LOCK] = sf.lock_bytes(sf.lock_for(base or {}, tree))
     return tree
 
@@ -537,11 +544,25 @@ class Assembly(unittest.TestCase):
         parent["stages"][1]["spawn"][0]["inputs"] = {"colour": "red"}
         head = with_lock({**sources, "lite/reference/1.5.0.json": sf.assemble(pack(workflows=[parent]), sources)})
         self.assertTrue(any("a Lite sub-flow declares no inputs until Lite engine 6" in p for p in fails({}, head)))
-        with unittest.mock.patch.object(sf, "LITE_ENGINE", 6):
-            found = fails({}, head)
+        found = fails({}, {**head, "engine-features.json": lite_pinned("6")})
         self.assertEqual(sorted(p.split(": ", 2)[-1] for p in found),
                          ["leaves out input checklist, which lite-review-and-fix@1.0.0 requires",
                           "passes input colour, which lite-review-and-fix@1.0.0 does not declare"])
+
+    def test_the_lite_engine_is_the_pin_in_engine_features(self):
+        """Moving targets.lite.engine moves every Lite check with it: nothing in tools/subflows.py names an engine."""
+        parent = lite_parent()
+        parent["stages"][1]["spawn"][0]["reads_stages"] = ["code"]
+        head = with_lock({**SOURCES, "lite/reference/1.5.0.json": self.assembled(pack(workflows=[parent]))})
+        self.assertEqual(sf.lite_engine(head), 4)
+        self.assertTrue(any("spawn key reads_stages needs Lite engine 5; the released engine is 4" in p for p in fails({}, head)))
+        moved = {**head, "engine-features.json": lite_pinned("5")}
+        self.assertEqual(sf.lite_engine(moved), 5)
+        self.assertEqual(fails({}, moved), [])
+        unpinned = {k: v for k, v in head.items() if k != "engine-features.json"}
+        self.assertIsNone(sf.lite_engine(unpinned))
+        self.assertTrue(any("engine-features.json pins no Lite engine" in p for p in fails({}, unpinned)))
+        self.assertFalse(hasattr(sf, "LITE_ENGINE"))
 
     def test_a_lite_step_calls_through_spawn(self):
         parent = lite_parent()
@@ -553,7 +574,7 @@ class Assembly(unittest.TestCase):
         catalog = {"engine": {"current": 4}, "features": {"field:SpawnDef.workflow_id": 1, "field:SpawnDef.role": 1,
                                                          "field:SpawnDef.label": 1, "field:SpawnDef.version": 2}}
         self.assertEqual(sf.lite_catalog_problems(catalog), [])
-        self.assertIn("LITE_ENGINE", sf.lite_catalog_problems({**catalog, "engine": {"current": 6}})[0])
+        self.assertEqual(sf.lite_catalog_problems({**catalog, "engine": {"current": 6}}), [])  # the pin's check, not this one
         moved = {**catalog, "features": {**catalog["features"], "field:SpawnDef.inputs": 4}}
         self.assertTrue(any("SpawnDef.inputs" in p for p in sf.lite_catalog_problems(moved)))
 
@@ -1102,5 +1123,5 @@ class ReviewOf37(unittest.TestCase):
                                                          "field:SpawnDef.label": 1, "field:SpawnDef.version": 2}}
         gone = {**catalog, "features": {k: v for k, v in catalog["features"].items() if k != "field:SpawnDef.label"}}
         self.assertTrue(any("no longer lists SpawnDef.label" in p for p in sf.lite_catalog_problems(gone)))
-        # reads_stages (5) and inputs (6) wait for a later Lite engine, so their absence is no problem
+        # reads_stages and inputs are agreed for later engines and not in the catalog yet, so their absence is no problem
         self.assertFalse(any("reads_stages" in p or "inputs" in p for p in sf.lite_catalog_problems(catalog)))

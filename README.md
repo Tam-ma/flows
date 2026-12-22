@@ -363,10 +363,10 @@ also in `requires.flows`, at the same version.
 
 Lite takes only what its released engine takes: tamma-brain's `SpawnDef` refuses any key it lacks. Today (engine 4)
 that is `workflow_id`, `role`, `label` and `version`; `reads_stages` comes with engine 5 and `inputs` with engine 6.
-Until then a Lite spawn with either key fails, and a Lite sub-flow declares no inputs. `LITE_ENGINE` and
-`LITE_SPAWN_FIELDS` in `tools/subflows.py` say this; CI's Lite check at the released commit fails when tamma-brain's
-catalog says otherwise, so moving `released` in `flows.json` past engine 6 means raising them in the same pull
-request. A Lite step calls a sub-flow through `spawn` only.
+Until then a Lite spawn with either key fails, and a Lite sub-flow declares no inputs. The released engine is the
+pin `targets.lite.engine` in `engine-features.json`, the one every engine check reads, so moving that pin moves
+these rules too. `LITE_SPAWN_FIELDS` in `tools/subflows.py` lists the engine each key came in. CI's Lite check at the
+released commit fails when tamma-brain's catalog disagrees with either. A Lite step calls a sub-flow through `spawn` only.
 
 Brain takes `sub_flow` from engine 6 (Tam-ma/tamma#798), and the check applies its rules as tamma does:
 - A `sub_flow` stage runs no step of its own. It is `work` or `bookkeeping`, and has none of `skill`,

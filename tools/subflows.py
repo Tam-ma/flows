@@ -45,10 +45,11 @@ REASON_CODES = ("failed", "skipped_after_failure", "approval_denied", "plan_chan
 CODES = frozenset(STATUSES + REASON_CODES)
 
 # Lite's SpawnDef refuses any key it lacks. The Lite engine that added each key (tamma-brain's lite-catalog.json,
-# field:SpawnDef.*; inputs and reads_stages are agreed for engines 6 and 5), and the engine of the released
-# tamma-brain commit in flows.json. CI's Lite check at that commit fails when either is out of date.
+# field:SpawnDef.*; inputs and reads_stages are agreed for engines 6 and 5). CI's Lite check at the released commit
+# fails when this is out of date. The released engine itself is the pin in engine-features.json (lite_engine).
 LITE_SPAWN_FIELDS = {"workflow_id": 1, "role": 1, "label": 1, "version": 2, "reads_stages": 5, "inputs": 6}
-LITE_ENGINE = 4
+# Agreed with tamma-brain for later engines and not in its lite-catalog.json yet: the catalog check skips them.
+LITE_AGREED = frozenset({"reads_stages", "inputs"})
 NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
 
 # Two steps with the same role and the same tools or action are copies when their briefs are this similar
@@ -271,8 +272,23 @@ def fixed(value) -> bool:
     return all(map(literal, value)) if isinstance(value, list) else literal(value)
 
 
+def lite_engine(tree: Tree) -> int | None:
+    """The released Lite engine: targets.lite.engine in the tree's engine-features.json, which CI checks against the
+    released tamma-brain commit. None when the tree pins none (or its registry is not valid; check.py reports that)."""
+    try:
+        pin = (features.registry(tree)["targets"].get("lite") or {}).get("engine")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return int(pin) if isinstance(pin, str) and pin.isdigit() else None
+
+
+def released(engine: int | None) -> str:
+    return f"the released engine is {engine}" if engine is not None else f"{features.REGISTRY} pins no Lite engine"
+
+
 def call_problems(tree: Tree, tier: str, doc: dict, pins: dict[str, str]) -> list[str]:
     out = []
+    engine = lite_engine(tree) if tier == "lite" else None
     listed = (doc.get("requires") or {}).get("flows") or {}
     for c in calls(tier, doc):
         child = c.workflow_id
@@ -287,8 +303,8 @@ def call_problems(tree: Tree, tier: str, doc: dict, pins: dict[str, str]) -> lis
                 need = LITE_SPAWN_FIELDS.get(k)
                 if need is None:
                     out.append(f"{c.where}: {k} is not a spawn key" if NAME.fullmatch(k) else f"{c.where}: a key is not a spawn key")
-                elif need > LITE_ENGINE:
-                    out.append(f"{c.where}: spawn key {k} needs Lite engine {need}; the released engine is {LITE_ENGINE}")
+                elif engine is None and need > 1 or engine is not None and need > engine:
+                    out.append(f"{c.where}: spawn key {k} needs Lite engine {need}; {released(engine)}")
         if c.key != "requires" and tier != "lite":
             if not isinstance(listed, dict) or child not in listed:
                 out.append(f"{c.where}: calls {child}, which is not in requires.flows")
@@ -585,9 +601,10 @@ def source_problems(base: Tree, head: Tree) -> list[str]:
                 out.append(f"{path}: declares no inputs and outputs (its \"{LITE_KEY}\" key)")
                 continue
             decl = doc[LITE_KEY]
-            if LITE_ENGINE < LITE_SPAWN_FIELDS["inputs"] and isinstance(decl, dict) and decl.get("inputs"):
+            engine = lite_engine(head)
+            if (engine or 0) < LITE_SPAWN_FIELDS["inputs"] and isinstance(decl, dict) and decl.get("inputs"):
                 out.append(f"{path}: a Lite sub-flow declares no inputs until Lite engine {LITE_SPAWN_FIELDS['inputs']} "
-                           f"is released (the released engine is {LITE_ENGINE}): no caller could pass them")
+                           f"is released ({released(engine)}): no caller could pass them")
         out += [f"{path}: {p}" for p in interface_problems(decl)]
     return out
 
@@ -679,11 +696,9 @@ def assemble_paths(paths, base: Tree, head: Tree) -> dict[str, bytes]:
 
 
 def lite_catalog_problems(catalog: dict) -> list[str]:
-    """What tamma-brain's lite-catalog.json, at the released commit, says that LITE_ENGINE and LITE_SPAWN_FIELDS don't."""
+    """What tamma-brain's lite-catalog.json, at the released commit, says that LITE_SPAWN_FIELDS doesn't. The engine
+    itself is the pin in engine-features.json, which features.pin_problems checks against the same catalog."""
     out = []
-    current = (catalog.get("engine") or {}).get("current")
-    if current != LITE_ENGINE:
-        out.append(f"the released Lite engine is {current}: set LITE_ENGINE in tools/subflows.py to it")
     listed = {}
     for feature, engine in sorted((catalog.get("features") or {}).items()):
         if feature.startswith("field:SpawnDef."):
@@ -692,8 +707,7 @@ def lite_catalog_problems(catalog: dict) -> list[str]:
                 out.append(f"Lite's catalog adds SpawnDef.{key} in engine {engine}; LITE_SPAWN_FIELDS in tools/subflows.py "
                            f"says {LITE_SPAWN_FIELDS.get(key)}")
     for key, engine in sorted(LITE_SPAWN_FIELDS.items()):
-        # fields kept here for a later engine than the released LITE_ENGINE are not in the released catalog yet
-        if key not in listed and engine <= LITE_ENGINE:
+        if key not in listed and key not in LITE_AGREED:
             out.append(f"Lite's catalog no longer lists SpawnDef.{key}, which LITE_SPAWN_FIELDS in tools/subflows.py "
                        f"puts at engine {engine}")
     return out
