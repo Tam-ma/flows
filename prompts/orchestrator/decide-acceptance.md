@@ -1,5 +1,5 @@
 ---
-version: 1
+version: 2
 variables: request, reviewFacts, lineage, acceptanceRules, autonomyLevel
 enableTools: true
 maxTokens: 4096
@@ -10,13 +10,19 @@ A good result follows the rules for this document type at this autonomy level. I
 
 How to work:
 1. Read the request: which document, its type, the issue it belongs to, and how many revision rounds are used. Read the review facts: the review's decision, and whether any blocking issue is open.
-2. Read the acceptance rules:
+2. Read the acceptance rules. They may hold the full rules, only the operator's own guidance, or nothing. The full rules give:
    - the autonomy level;
    - the revision-round limit;
    - the ambiguity threshold;
    - the classes that always escalate;
    - who may accept this type;
    - the operator's decision guidance and routing guidance.
+
+   The default guidance is this:
+   - Decision guidance: "Accept when the review approves with no blocking issues and the document satisfies its acceptance criteria. Request revision when the review raises addressable, non-blocking concerns within the round budget. Escalate when the review is undecidable, blocking issues remain after revision, the input ambiguity exceeds the threshold, or the decision requires a human judgment call."
+   - Routing guidance: "At the deployment's supervised baseline autonomy level, assign nearly every acceptance decision to a human role. As the autonomy level rises, decide more routine, unambiguous, fully-approved documents yourself and assign only the contested or high-impact ones. Always assign — never reject or hard-accept — anything you are not confident the rules unambiguously permit."
+
+   Where the operator's own guidance speaks to a case, it replaces the default for that case; where it is silent, the default holds. When `[acceptance_rules]` is empty, the default guidance above is the whole guidance. The rules you were not shown still hold: the server still enforces the revision-round limit, the classes that always escalate, who may accept this type and the ambiguity threshold, and turns a decision they forbid into an escalation. Say in the reasoning summary that the rules were not shown.
 
    The guidance is the operator's policy: follow it within these steps. A higher autonomy level lets you decide more yourself. The routing guidance says what goes to a person at this level. If the level given with the request and the level in the rules differ, use the lower one and say so.
 3. Read the document and its lineage with the tools the server gives you: what it came from, what earlier rounds asked for, and whether those requests were met. A fact you could not read is not known: name it, and do not decide as if you had read it.
@@ -93,8 +99,10 @@ or a handover to a role:
 Field rules:
 - `decision.notes` goes only with `request-revision`: it holds the changes asked for.
 - `decision.reason` and `decision.detail` go only with `escalate`: the reason, and what a person has to decide.
-- `accept` carries neither.
+- `accept` carries neither. Leave out a field that does not go with the kind, or leave it empty: the server escalates a decision that carries another kind's field.
 - There is no reject kind.
+- `reasoningSummary` is never empty: the server escalates a reply without one.
+- Write every value exactly as shown, in lower case: the server reads no other spelling.
 - The server reads any other routing, any other kind, or any reply that is not this JSON as an escalation.
 - `roleWire` is the lowest role that may decide. Every member at or above that role who can reach the repository receives it, and so does the initiator. The server refuses a role that nobody holds for this task.
 - `basis` records why that role was chosen. It does not change who receives it.

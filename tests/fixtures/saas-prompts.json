@@ -1,0 +1,119 @@
+{
+ "about": "What tamma's server reads from, or sends to, the stored prompts that take over its last hand-written instructions. Taken from the files below at the commit named; tests/test_saas_prompts.py holds each prompt to it. Paths are under apps/tamma-elsa/.",
+ "repository": "Tam-ma/tamma",
+ "commit": "2df7c03200fdf83d43d3602380334e0ecab1aab7",
+ "decide-escalation": {
+  "sources": [
+   "src/Tamma.Api/Services/Orchestrator/OrchestratorAgentInstance.cs:605-609 the escalation turn: escalation id, issue, outcome and lineage, and the reply asked for",
+   "src/Tamma.Api/Services/Orchestrator/OrchestratorTurnOutcome.cs:104-156 ParseEscalationOutcome: routing, disposition, note, reasoningSummary, roleWire, basis",
+   "src/Tamma.Api/Services/Orchestrator/OrchestratorAgentInstance.cs:646-657 a refused role goes to admin; when nobody takes it the escalation comes again",
+   "src/Tamma.Core/Documents/EscalationDisposition.cs:12-19 what resolved, overridden and abandoned mean",
+   "src/Tamma.Core/Documents/Channels/ChannelMessages.cs:76-81 EscalationRaised: escalationId, outcome, lineageJson, issueId",
+   "src/Tamma.Activities/Documents/EmitEscalationEventActivity.cs:46 outcome is the typed outcome or escalation reason wire",
+   "src/Tamma.Api/Authorization/TenantRoleHierarchy.cs:18-26 role wires"
+  ],
+  "variables": ["escalationId", "issueId", "outcome", "lineage"],
+  "routing": ["disposition", "assign-to-role"],
+  "disposition": {
+   "fields": ["routing", "disposition", "note", "reasoningSummary"],
+   "disposition": ["resolved", "overridden", "abandoned"]
+  },
+  "assign-to-role": {
+   "fields": ["routing", "roleWire", "basis", "reasoningSummary"],
+   "roleWire": ["owner", "admin", "member"],
+   "basis": ["initiator", "repo-access"]
+  }
+ },
+ "quarantine-test": {
+  "sources": [
+   "src/Tamma.Core/CiHealth/CiHealthPlan.cs:196-209 QuarantinePlanJson: job, issue number, log tail and the instructions",
+   "src/Tamma.Core/CiHealth/CiHealthPlan.cs:34-36 the step is recorded as tester/manage-regression",
+   "src/Tamma.ElsaServer/Workflows/CiHealthWorkflow.cs:224-230 the run counts only when it succeeded and left a commit; its reply text is not read",
+   "src/Tamma.ElsaServer/Workflows/CiHealthWorkflow.cs:387-412 an agent run, task implement"
+  ],
+  "variables": ["job", "issueNumber", "logTail"],
+  "status": ["succeeded", "blocked", "failed"],
+  "data": ["test", "file", "issue"]
+ },
+ "implement-hosting": {
+  "sources": [
+   "src/Tamma.Core/Hosting/HostingFlows.cs:154-168 WriteRunJson: request, plan and the hosting record to write",
+   "src/Tamma.Core/Hosting/HostingFlows.cs:484-506 HostingPlan.ToJson: host, secretStore, environments (name, domain, secrets), monthlyCost, summary",
+   "src/Tamma.Core/Hosting/HostingFlows.cs:63-69 the pipeline deploys dev, staging and prod; the environment order",
+   "src/Tamma.Core/Hosting/HostingFlows.cs:73-77 a secret name and a host name",
+   "src/Tamma.Core/Debugging/DebugAccessTable.cs:3-21 the five environment names; any other counts as prod",
+   "src/Tamma.ElsaServer/Workflows/HostingWorkflow.cs:294-303 the write run counts only when it left a commit; its report is not read"
+  ],
+  "variables": ["hostingPlan", "request", "conventions"],
+  "record": ["host", "secretStore", "environments", "environments[].name", "environments[].domain",
+             "environments[].deployCommand", "environments[].healthUrl", "environments[].secrets"],
+  "environments": ["local", "dev", "qa", "staging", "prod"],
+  "status": ["succeeded", "blocked", "failed"]
+ },
+ "debug-rootcause": {
+  "sources": [
+   "src/Tamma.Activities/Debug/RefineHypothesisActivity.cs:111-130 a later attempt: what was tried, what happened, and no fix that already failed"
+  ],
+  "added": ["previousAttempts"]
+ },
+ "write-regression-test": {
+  "sources": [
+   "src/Tamma.Core/Debugging/DebugFixRun.cs:81-82 the report: reproduced, how, testFiles",
+   "src/Tamma.Core/Debugging/DebugFixRun.cs:168-177 EvaluateRegression reads reproduced, how and testFiles"
+  ],
+  "report": ["reproduced", "how", "testFiles"]
+ },
+ "implement-fix": {
+  "sources": [
+   "src/Tamma.Core/Debugging/DebugFixRun.cs:90-127 FixPlanJson: checklist, afterTheFix, masking, and the receipt (instructions at 115-124)",
+   "src/Tamma.Core/Debugging/DebugFixRun.cs:133-157 QualityFixPlanJson: the quality checklist and its receipt (instructions at 148-155)",
+   "src/Tamma.Core/Debugging/DebugFixRun.cs:191-221 EvaluateFix: every check reported, must-run ones ran, none failed, nothing masked",
+   "src/Tamma.Core/Debugging/DebugChecklist.cs:8-24 the statuses; a must-run check is done or failed",
+   "src/Tamma.Core/Debugging/DebugChecklist.cs:64-72 the masking codes",
+   "src/Tamma.Core/Debugging/DebugChecklist.cs:75-89 Describe: one sentence per check"
+  ],
+  "status": ["done", "failed", "unavailable", "not_applicable"],
+  "masking": ["catch_all", "disabled_feature", "skipped_test", "weakened_test", "symptom_suppressed"],
+  "receipt": ["fixed", "summary", "regressionTest", "checks", "verify", "masking"]
+ },
+ "audit-dependencies": {
+  "sources": [
+   "src/Tamma.Core/Dependencies/DependencyUpdates.cs:388-412 ScanPlanJson: scope, alerts, deps.ignore",
+   "src/Tamma.Core/Dependencies/DependencyUpdates.cs:258-296 ParseScanReport: a candidate without package, to or a known kind rejects the whole report"
+  ],
+  "scope": ["every dependency of the repository", "only the packages in alerts"],
+  "alerts": ["package", "currentVersion", "fixVersion", "cve", "severity"]
+ },
+ "update-dependencies": {
+  "sources": [
+   "src/Tamma.Core/Dependencies/DependencyUpdates.cs:415-438 ApplyPlanJson: groups in order, revert a failed group, the report",
+   "src/Tamma.Core/Dependencies/DependencyUpdates.cs:347-383 ParseApplyReport: groups[].name, applied, reason; a group not marked applied counts as failed"
+  ],
+  "groups": ["name", "applied", "reason"]
+ },
+ "plan-observability": {
+  "sources": [
+   "src/Tamma.Core/Observability/LoggingFlows.cs:302-312 decide, cover, dataRules, output"
+  ],
+  "retention": "if the project sets none: production 30 days of logs and 7 of traces, other environments 7 days"
+ },
+ "implement-infrastructure": {
+  "sources": [
+   "src/Tamma.Core/Observability/LoggingFlows.cs:316-335 ImplementPlanJson: must (326-330) and dataRules",
+   "src/Tamma.Core/Observability/LoggingFlows.cs:27-31 DataRules"
+  ]
+ },
+ "decide-acceptance": {
+  "sources": [
+   "src/Tamma.Core/Documents/Policy/AcceptanceDefaults.cs:46-60 the default decision and routing guidance",
+   "src/Tamma.Api/Services/Orchestrator/OrchestratorTurnOutcome.cs:71-72 a reply without reasoningSummary escalates"
+  ],
+  "decisionGuidance": "Accept when the review approves with no blocking issues and the document satisfies its acceptance criteria. Request revision when the review raises addressable, non-blocking concerns within the round budget. Escalate when the review is undecidable, blocking issues remain after revision, the input ambiguity exceeds the threshold, or the decision requires a human judgment call.",
+  "routingGuidance": "At the deployment's supervised baseline autonomy level, assign nearly every acceptance decision to a human role. As the autonomy level rises, decide more routine, unambiguous, fully-approved documents yourself and assign only the contested or high-impact ones. Always assign — never reject or hard-accept — anything you are not confident the rules unambiguously permit."
+ },
+ "system": {
+  "sources": [
+   "src/Tamma.Api/Services/Orchestrator/OrchestratorAgentInstance.cs:1142-1147 open questions from agents: data, resume with the person's words or stop, ask when unclear, never answer for them"
+  ]
+ }
+}

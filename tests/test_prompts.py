@@ -206,7 +206,9 @@ class MethodPart(unittest.TestCase):
         split = ["prompts/dba/dry-run-database-change.md", "prompts/orchestrator/settle-review.md",
                  "prompts/researcher/investigate-code.md", "prompts/reviewer/review-tests.md",
                  "prompts/sre/verify-service-health.md", "prompts/support/intake-report.md",
-                 "prompts/orchestrator/decide-acceptance.md", "prompts/orchestrator/summarize-conversation.md"]
+                 "prompts/orchestrator/decide-acceptance.md", "prompts/orchestrator/summarize-conversation.md",
+                 "prompts/orchestrator/decide-escalation.md", "prompts/tester/quarantine-test.md",
+                 "prompts/devops/implement-hosting.md"]
         must = [p for p in files if p.endswith("/_system.md")] + split
         self.assertEqual([p for p in must if p not in passing], [])
         self.assertNotIn("prompts/developer/implement-tdd.md", passing, "its final summary is a reply format")
