@@ -21,7 +21,8 @@ pull request or printed in a CI log here is public too: no secrets, tenant data 
 1. Copy the flow's newest file to the next version and edit the copy. **A version on `main` is
    published: it never changes and is never removed.** Patch for a fix, minor for a compatible addition,
    major for a contract change; the product's checks work out the smallest bump. A rollback is a new
-   version with the old content.
+   version with the old content. A Brain flow's `name` is its title in the Full catalog: 1 to 256 characters,
+   with no line break or other control character, or the check fails (the gateway would leave it out).
 2. Run the check. It needs Python 3.10+, git, Node, and .NET 8 (Brain) or Rust 1.89+ (Lite, shared and local;
    tamma-desktop also needs a C compiler). No Docker.
    ```

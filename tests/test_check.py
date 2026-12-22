@@ -12,8 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import check as cr  # noqa: E402
 
 
-def brain(id="alpha", v="1.0.0"):
-    return json.dumps({"definitionId": id, "customProperties": {"tamma:flowVersion": v}}).encode()
+def brain(id="alpha", v="1.0.0", **more):
+    return json.dumps({"definitionId": id, "name": "Alpha", "customProperties": {"tamma:flowVersion": v}, **more}).encode()
 
 
 def lite(id="pack", v="1.0.0"):
@@ -27,6 +27,23 @@ class CheckRepo(unittest.TestCase):
     def bad(self, base, head, text):
         found = cr.problems(base, head)
         self.assertTrue(any(text in p for p in found), found)
+
+    def test_a_full_title_is_1_to_256_characters_on_one_line(self):
+        """The gateway leaves a Full flow out of the catalog when its title (the definition's name) is not."""
+        msg = "brain/alpha/1.0.0.json: name, its Full catalog title, is 1 to 256 characters"
+        for title in ("", "x" * 257, "First line\nsecond line"):
+            found = cr.problems({}, {"brain/alpha/1.0.0.json": brain(name=title)})
+            self.assertEqual([p for p in found if "catalog title" in p], [msg + " with no line break or other control character"],
+                             repr(title))
+            if title:
+                self.assertNotIn(title[:20], json.dumps(found))  # the message names the file and the field, not the value
+        self.ok({}, {"brain/alpha/1.0.0.json": brain(name="x" * 256)})
+
+    def test_every_published_full_title_fits(self):
+        root = Path(__file__).resolve().parent.parent
+        names = [json.loads(p.read_text("utf-8")).get("name") for p in (root / "brain").glob("*/*.json")]
+        self.assertTrue(names)
+        self.assertTrue(all(cr.full_title_ok(n) for n in names))
 
     def test_good(self):
         base = {"brain/alpha/1.0.0.json": brain()}
@@ -85,9 +102,10 @@ class CheckRepo(unittest.TestCase):
         self.bad({}, {"lite/pack/1.0.0.json": lite(v="2.0.0")}, "does not match the path")
 
     def test_messages_name_no_value_from_the_file(self):
-        doc = json.dumps({"definitionId": "SECRET-ID", "customProperties": {"tamma:flowVersion": "SECRET-V"}, "requires": {"engine": "SECRET-R"}}).encode()
+        doc = json.dumps({"definitionId": "SECRET-ID", "name": "SECRET-NAME\n" * 30, "customProperties": {"tamma:flowVersion": "SECRET-V"},
+                          "requires": {"engine": "SECRET-R"}}).encode()
         found = cr.problems({}, {"brain/alpha/1.0.0.json": doc})
-        self.assertEqual(len(found), 2, found)
+        self.assertEqual(len(found), 3, found)
         self.assertFalse(any("SECRET" in p for p in found), found)
 
     def test_bad_files(self):

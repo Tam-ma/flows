@@ -50,6 +50,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -87,6 +88,17 @@ def parts(path: str):
 
 def in_tier(path: str) -> bool:
     return path.split("/")[0] in SOURCES
+
+
+# A Brain flow's title in the Full catalog is its definition's `name` (the cell's catalog takes the row's Name). The
+# gateway leaves out of the catalog an entry whose title is blank, over 256 characters or holds a control character
+# (Unicode Cc: line breaks and tabs too), so such a flow is refused here, before it is published.
+MAX_TITLE = 256
+
+
+def full_title_ok(title) -> bool:
+    return (isinstance(title, str) and title.strip() != "" and len(title) <= MAX_TITLE
+            and not any(unicodedata.category(c) == "Cc" for c in title))
 
 
 def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
@@ -132,6 +144,9 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
         # The messages name no value from the file: a log is no place for a definition's content.
         if says != want:
             out.append(f"{path}: the id or version inside does not match the path")
+        if tier == "brain" and not full_title_ok(doc.get("name")):
+            out.append(f"{path}: name, its Full catalog title, is 1 to {MAX_TITLE} characters with no line break or other "
+                       "control character")
         try:
             for need in requires(tier, doc).values():
                 minimum(need)
