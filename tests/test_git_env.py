@@ -7,6 +7,7 @@ out as it went in.
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -103,18 +104,27 @@ class ChildProcesses(unittest.TestCase):
             self.envs(brain_scenarios.check, ["runner"], Path(tmp), Path(tmp), Path(tmp), False)
 
     def test_new_key_starts_gh_without_git_variables(self):
-        # A stand-in gh, first on PATH, records the GIT_* variables it gets and nothing else: no real secret is set.
+        # The real gh must never run here. new-key.mjs runs the stand-in FLOWS_TEST_GH names (with node) in its
+        # place, and PATH is only an empty folder, so if it ever ran `gh` instead, there is none to find and the
+        # stand-in's record is missing: the test fails. Node's own lookup on Windows (.exe, .com) finds nothing either.
+        node = shutil.which("node")
+        self.assertTrue(node, "node is not installed")
         with tempfile.TemporaryDirectory() as tmp:
-            seen = Path(tmp) / "seen"
-            gh = Path(tmp) / "gh"
-            gh.write_text('#!/bin/sh\ncat > /dev/null\nenv | grep "^GIT_" > "$SEEN"; echo done >> "$SEEN"\n')
-            gh.chmod(0o755)
-            env = {**NO_GIT, "PATH": f"{tmp}{os.pathsep}{NO_GIT.get('PATH', '')}", "SEEN": str(seen),
+            empty, seen, stand_in = Path(tmp) / "empty", Path(tmp) / "seen.json", Path(tmp) / "gh-stand-in.mjs"
+            empty.mkdir()
+            stand_in.write_text('import { readFileSync, writeFileSync } from "node:fs";\n'
+                                'readFileSync(0);\n'
+                                'const git = Object.keys(process.env).filter((k) => k.startsWith("GIT_")).sort();\n'
+                                'writeFileSync(process.env.SEEN, JSON.stringify({ args: process.argv.slice(2), git }));\n')
+            env = {**NO_GIT, "PATH": str(empty), "SEEN": str(seen), "FLOWS_TEST_GH": str(stand_in),
                    "GIT_DIR": "/nowhere", "GIT_WORK_TREE": "/nowhere", "GIT_TERMINAL_PROMPT": "0"}
-            r = subprocess.run(["node", str(TOOLS / "new-key.mjs"), "test-only", "TEST_ONLY"], env=env, cwd=tmp,
+            r = subprocess.run([node, str(TOOLS / "new-key.mjs"), "test-only", "TEST_ONLY"], env=env, cwd=empty,
                                capture_output=True, text=True, timeout=60)
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertEqual(seen.read_text().split(), ["GIT_TERMINAL_PROMPT=0", "done"])
+            self.assertTrue(seen.is_file(), "the stand-in did not run")
+            got = json.loads(seen.read_text())
+            self.assertEqual(got["args"][:3], ["secret", "set", "TEST_ONLY"])
+            self.assertEqual(got["git"], ["GIT_TERMINAL_PROMPT"])
 
 
 class Decoy(unittest.TestCase):
