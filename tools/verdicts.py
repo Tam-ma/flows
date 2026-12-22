@@ -8,8 +8,9 @@ sends neither of those, so on Lite only a `reviewer` turn has a verdict.
 
 The turn's role is its provider call's. With no `exact_calls`, Brain makes a turn in the stage's role (pack.rs
 `default_exact_calls`); with an empty list, Desktop runs one in the directive's role (driver.rs `default_turn`), which is
-the stage's. A reviewer turn reports one `review` document (`document_kind`), and Brain fails a receipt that lacks any
-required document, so every document the stage requires has to be `review` or take `review` as an alias.
+the stage's. Desktop reads the verdict by that turn's role, so a stage of another role with an explicit reviewer turn
+has one too. A reviewer turn reports one `review` document (`document_kind`), and Brain fails a receipt that lacks any
+required document, so every document the stage requires (none is fine) has to be `review` or take `review` as an alias.
 
 A review stage whose rejection halts the run, like a stage that asks the person to confirm the run's base branch, may be
 a person's decision, and is not checked. Every other review stage routes on a verdict. Findings name playbook and stage
@@ -39,8 +40,6 @@ def stage_findings(stage: dict) -> list[str]:
         return []
     out = []
     roles = turn_roles(stage)
-    if stage.get("role") != REVIEWER:
-        out.append(f"its role is {stage.get('role')}, not reviewer")
     if not roles:
         out.append("it has no provider turn")
     elif any(r != REVIEWER for r in roles):
@@ -48,8 +47,6 @@ def stage_findings(stage: dict) -> list[str]:
     requires = stage.get("requires") or {}
     documents = requires.get("documents") or []
     aliases = requires.get("document_aliases") or {}
-    if not documents:
-        out.append("it does not require the review document a reviewer turn reports")
     for kind in documents:
         if kind != REPORTS and REPORTS not in (aliases.get(kind) or []):
             out.append(f"it requires {kind}, which a reviewer turn does not report")

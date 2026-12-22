@@ -2096,7 +2096,7 @@
     {
       "workflow_id": "lite-split-work",
       "version": "3.0.0",
-      "changelog": "vote_product_owner, vote_tester and decide_tie are reviewer turns and require review, so Desktop turns each vote into review_approved instead of waiting for the person; a tie-break that rejects ends the run for the person. draft_split is a planner and requires plan, so Desktop hands the split to every voter and to create_children, now an implementer that requires patch.",
+      "changelog": "vote_product_owner, vote_tester and decide_tie are reviewer turns and require review, so Desktop turns each vote into review_approved instead of waiting for the person; a tie-break that rejects ends the run for the person. draft_split is a planner and requires plan, so Desktop hands the split to every voter and to create_children, now a reviewer turn that drafts the approved children and passes only on its approval: given no split, it drafts nothing and the run waits for the person.",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -2281,18 +2281,19 @@
         {
           "stage_id": "create_children",
           "title": "Draft the approved child issues",
-          "role": "implementer",
+          "role": "reviewer",
           "tier": "fast",
-          "kind": "work",
-          "template": "Draft the approved 2 to 8 ordered child issues, each with its parent and `blocked_by` links, for: {{issue.title}}\n\nTamma gives you the approved split as the plan from the planning step. Draft exactly its children, in its order.\n\nIf Tamma did not give you the approved split, say so and draft nothing: never make one up. This step has no tracker access and creates no issue; say so.",
+          "kind": "review",
+          "template": "Draft the approved 2 to 8 ordered child issues, each with its parent and `blocked_by` links, for: {{issue.title}}\n\nTamma gives you the approved split as the plan from the planning step. Draft exactly its children, in its order.\n\nPut the drafts in a \"drafts\" list next to your verdict. Approve only when you drafted every item of the approved split and nothing else. If something in it keeps you from drafting an item, request changes and say what; the run then ends for the person.\n\nIf Tamma did not give you the approved split, you cannot draft from it: draft nothing, do not approve or request changes. Reply with \"verdict\": \"not_reviewed\" and an empty \"issues\" list, and the run waits for the person.\n\nThis step has no tracker access and creates no issue; say so.",
           "acceptance_checks": [
             "Every child of the approved split drafted with parent and blocked_by links, and no other",
-            "States that no issue was created"
+            "States that no issue was created",
+            "The verdict is explicit"
           ],
           "max_retries": 2,
           "requires": {
             "documents": [
-              "patch"
+              "review"
             ]
           },
           "on_pass": "complete",
@@ -2301,14 +2302,15 @@
           "exact_calls": [
             {
               "type": "provider_turn",
-              "role": "implementer",
+              "role": "reviewer",
               "tier": "fast",
               "allowed_tools": [
                 "read_file",
                 "search"
               ]
             }
-          ]
+          ],
+          "on_revise": "escalate"
         }
       ]
     },
@@ -8478,7 +8480,7 @@
     {
       "workflow_id": "lite-meeting-actions",
       "version": "3.0.0",
-      "changelog": "prioritize_and_confirm is split: prioritize_actions is a planner that orders the actions, and confirm_actions is a reviewer turn that approves the list. Desktop hands the list to the reviewer and turns its verdict into review_approved; a rejection ends the run for the person. create_issues is an implementer that requires patch, so Desktop hands it the approved list.",
+      "changelog": "prioritize_and_confirm is split: prioritize_actions is a planner that orders the actions, and confirm_actions is a reviewer turn that approves the list. Desktop hands the list to the reviewer and turns its verdict into review_approved; a rejection ends the run for the person. create_issues is a reviewer turn that drafts the approved list and passes only on its approval: given no list, it drafts nothing and the run waits for the person.",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -8619,18 +8621,19 @@
         {
           "stage_id": "create_issues",
           "title": "Draft tracker issues for the approved actions",
-          "role": "implementer",
+          "role": "reviewer",
           "tier": "fast",
-          "kind": "work",
-          "template": "Draft a tracker issue for each action item on the approved list, with its owner and a link back to the meeting note, for: {{issue.title}}\n\nTamma gives you the list a reviewer approved as the plan from the planning step. Draft exactly its items, in its order.\n\nIf Tamma did not give you the approved list, say so and draft nothing: never make one up. This step has no tracker access and creates no issue; say so.",
+          "kind": "review",
+          "template": "Draft a tracker issue for each action item on the approved list, with its owner and a link back to the meeting note, for: {{issue.title}}\n\nTamma gives you the list a reviewer approved as the plan from the planning step. Draft exactly its items, in its order.\n\nPut the drafts in a \"drafts\" list next to your verdict. Approve only when you drafted every item of the approved list and nothing else. If something in it keeps you from drafting an item, request changes and say what; the run then ends for the person.\n\nIf Tamma did not give you the approved list, you cannot draft from it: draft nothing, do not approve or request changes. Reply with \"verdict\": \"not_reviewed\" and an empty \"issues\" list, and the run waits for the person.\n\nThis step has no tracker access and creates no issue; say so.",
           "acceptance_checks": [
             "Every item of the approved list drafted as an issue with its owner and link, and no other",
-            "States that no issue was created"
+            "States that no issue was created",
+            "The verdict is explicit"
           ],
           "max_retries": 2,
           "requires": {
             "documents": [
-              "patch"
+              "review"
             ]
           },
           "on_pass": "complete",
@@ -8639,14 +8642,15 @@
           "exact_calls": [
             {
               "type": "provider_turn",
-              "role": "implementer",
+              "role": "reviewer",
               "tier": "fast",
               "allowed_tools": [
                 "read_file",
                 "search"
               ]
             }
-          ]
+          ],
+          "on_revise": "escalate"
         }
       ]
     },

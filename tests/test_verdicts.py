@@ -34,16 +34,24 @@ class Verdicts(unittest.TestCase):
             found = verdicts.findings(pack(review(role, documents=(doc,))))
             self.assertEqual(len(found), 1, role)
             self.assertIn("play: review stage check routes on a verdict", found[0])
-            self.assertIn(f"its role is {role}, not reviewer", found[0])
             self.assertIn("its provider turn is not a reviewer turn", found[0])
             self.assertIn("requires", found[0])
 
     def test_each_part_is_checked(self):
         self.assertIn("its provider turn is not a reviewer turn", verdicts.findings(pack(review(turn_role="planner")))[0])
-        self.assertIn("its role is planner", verdicts.findings(pack(review("planner", turn_role="reviewer")))[0])
         self.assertIn("it requires summary, which a reviewer turn does not report",
                       verdicts.findings(pack(review(documents=("summary",))))[0])
-        self.assertIn("does not require the review document", verdicts.findings(pack(review(documents=())))[0])
+
+    def test_desktop_reads_the_verdict_by_the_provider_turns_role_not_the_stages(self):
+        self.assertEqual(verdicts.findings(pack(review("planner", turn_role="reviewer"))), [],
+                         "an explicit reviewer turn has a verdict whatever the stage's role")
+        self.assertEqual(verdicts.findings(pack(review("orchestrator", turn_role="reviewer"))), [])
+
+    def test_brain_accepts_a_stage_that_requires_no_document(self):
+        self.assertEqual(verdicts.findings(pack(review(documents=()))), [])
+        bare = review()
+        del bare["requires"]
+        self.assertEqual(verdicts.findings(pack(bare)), [])
 
     def test_a_reviewer_turn_reports_only_review_so_every_required_document_has_to_accept_it(self):
         both = review(documents=("review", "patch"))
@@ -60,7 +68,6 @@ class Verdicts(unittest.TestCase):
         self.assertEqual(verdicts.findings(pack(omitted)), [], "Brain's default call is a turn in the stage's role")
         self.assertEqual(verdicts.findings(pack(review(calls=[]))), [], "Desktop's default turn is in the stage's role")
         other = review("orchestrator", documents=("summary",), calls=[])
-        self.assertIn("its role is orchestrator", verdicts.findings(pack(other))[0])
         self.assertIn("its provider turn is not a reviewer turn", verdicts.findings(pack(other))[0])
         only_git = review(calls=[{"type": "git_action", "action_key": "diff_stat"}])
         self.assertIn("it has no provider turn", verdicts.findings(pack(only_git))[0])

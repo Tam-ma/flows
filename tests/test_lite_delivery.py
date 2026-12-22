@@ -15,8 +15,32 @@ def newest_lite_pack() -> tuple[str, dict]:
     return path, json.loads(head[path])
 
 
+# The playbooks of the newest pack that deliver: each pushes its branch and then opens a pull request.
+DELIVERING = ("issue-to-pr", "bugfix-fast", "lite-spec", "lite-git-commit-push", "lite-branch-sync",
+              "lite-pr-review-feedback", "lite-revert", "lite-backport")
+
+
+def delivery_stage(playbook: dict, action: str) -> dict | None:
+    return next((s for s in playbook["stages"] if s.get("kind") == "deliver" and any(
+        c.get("type") == "git_action" and c.get("action_key") == action for c in s.get("exact_calls") or [])), None)
+
+
 class NewestLitePackDelivers(unittest.TestCase):
     """A denied push or pull request ends the run as not_delivered. Nothing falls back to a local merge."""
+
+    def test_each_delivering_playbook_pushes_and_then_opens_a_pull_request(self):
+        path, pack = newest_lite_pack()
+        playbooks = {w["workflow_id"]: w for w in pack["workflows"]}
+        for flow in DELIVERING:
+            self.assertIn(flow, playbooks, path)
+            push, pr = delivery_stage(playbooks[flow], "push"), delivery_stage(playbooks[flow], "open_pull_request")
+            self.assertIsNotNone(push, f"{flow} has no push stage")
+            self.assertIsNotNone(pr, f"{flow} has no open_pull_request stage")
+            self.assertEqual(push.get("on_pass"), {"goto": pr["stage_id"]}, f"{flow}: a done push goes on to the pull request")
+            self.assertEqual(pr.get("on_pass"), "complete", f"{flow}: a done pull request delivers")
+        others = [w["workflow_id"] for w in pack["workflows"] if w["workflow_id"] not in DELIVERING
+                  and (delivery_stage(w, "push") or delivery_stage(w, "open_pull_request"))]
+        self.assertEqual(others, [], "a new delivering playbook is listed in DELIVERING")
 
     def test_no_stage_merges_locally(self):
         path, pack = newest_lite_pack()
