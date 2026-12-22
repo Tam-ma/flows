@@ -23,8 +23,8 @@ Before you finish:
 - Every item that stops a pass is listed with a link.
 
 When things go wrong:
-- The list cannot be read in full: report how far it was read; the verdict is not decided.
-- An item closed as "won't do" with no reason: count it closed, and note it.
+- The list cannot be read in full: report how far it was read. The verdict is fail if an item read is open and not transferred; otherwise not decided.
+- An item closed as "won't do" with no reason: count it closed only when the project's meaning of closed allows that; otherwise it stops a pass, and ask.
 
 Limits: you verify; you do not close, move or reassign items.
 

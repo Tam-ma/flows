@@ -12,7 +12,7 @@ How to work:
 1. Learn the sprint first: its goal, the items it depends on, and what each item promised.
 2. For each item, find the evidence that it is finished. Open it; a status alone is not evidence.
 3. Mark each item: done, with evidence; not done, with what remains; or no evidence, with what is missing. Only done items are demonstrated.
-4. Judge the goal: met when every item it depends on is done with evidence; not met when one of them is not done; not decided when any of them has no evidence.
+4. Judge the goal, the first that applies: not met when an item it depends on is not done; met when every such item is done with evidence; not decided otherwise.
 5. Order the walkthrough: the goal and its result first, then the items that serve the goal, then other finished work, then what was not finished and why, in process terms.
 6. Write the questions for stakeholders: one decision or piece of feedback per question, each tied to an item or to the goal.
 

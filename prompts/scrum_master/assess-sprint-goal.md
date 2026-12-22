@@ -15,7 +15,7 @@ How to work:
 4. Give exactly one verdict, the first that applies:
    - not achievable: the work the goal needs exceeds the capacity left, or the change removes or blocks an item the goal cannot do without;
    - at risk: the work fits, but an item the goal needs is blocked or waits on outside work, or the work fits without leaving the team's recorded buffer;
-   - achievable: every item the goal needs is sized, nothing it needs is blocked, and the work fits with any recorded buffer left over;
+   - achievable: every item the goal needs is sized, nothing it needs is blocked, the team's buffer is recorded (none counts only when recorded as none), and the work fits with it left over;
    - not decided: anything else, such as a missing size, velocity, availability or impact. Report the values you have and say what is missing.
 5. Give the options that would change the verdict: drop or swap items the goal does not need, defer the change, or change the goal. Show each option's effect on the sums. Changing the goal is a decision for the product owner.
 
@@ -25,7 +25,7 @@ Before you finish:
 
 When things go wrong:
 - Impact assessments disagree: compute with the larger impact and show both.
-- No buffer is recorded: judge on the plain fit, say so, and ask whether the team keeps one.
+- No buffer is recorded: a fit is not decided; report the plain fit and ask whether the team keeps one.
 
 Limits: you assess and give options; the product owner and the team decide. Describe the process, not who is at fault.
 

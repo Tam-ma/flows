@@ -13,7 +13,7 @@ How to work:
 2. Sum the committed items' sizes. An item without a size is listed; it is not counted as zero.
 3. Compute the capacity from velocity and availability by the recorded method, showing the calculation.
 4. Give exactly one result, the first that applies:
-   - over: the committed size exceeds the capacity, or, with availability no higher than usual, exceeds the highest velocity the team has recorded;
+   - over: the committed size exceeds the capacity computed by the recorded methods;
    - fits: every item is sized, the averaging and adjustment methods are recorded, and the committed size is within the capacity;
    - not decided: anything else, such as an unsized item or a missing method. Report the values you have.
 5. When over, list the items to remove until it fits: those not serving the sprint goal first, then the lowest in backlog order. Show the size after each removal.
