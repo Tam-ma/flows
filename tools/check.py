@@ -24,8 +24,8 @@ CI splits the checks into the jobs that --jobs lists, each with --only, --produc
    with no reading in review/step-reads.json; the newest published versions are counted. Brain's
    dry runs note the same for the order their steps really ran in. Notes fail nothing until Desktop
    forwards reads_stages: then step_outputs.READS_STAGES is set, and a new version's findings fail.
-5. Verdicts (tools/verdicts.py): a review stage of a new Lite version that sends a rejection back to rework
-   has a reviewer turn and requires its review document, or Desktop reports no verdict for it and every run
+5. Verdicts (tools/verdicts.py): a review stage of a new Lite version whose rejection does not halt the run
+   has a reviewer turn and requires only what its review document satisfies, or Desktop reports no verdict for it and every run
    waits for the person. The newest published versions that break this are a note.
 
 --record rewrites the expected results of the Brain flows (expected/brain/) from

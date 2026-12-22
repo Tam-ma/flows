@@ -946,7 +946,7 @@
     {
       "workflow_id": "lite-requirements",
       "version": "3.0.0",
-      "changelog": "approve is a reviewer turn and requires review, so Desktop turns its verdict into review_approved: approval completes the run, a rejection goes back to write, no verdict waits for the person. write is a planner, so Desktop hands the draft to the reviewer.",
+      "changelog": "approve is a reviewer turn and requires review, so Desktop turns its verdict into review_approved: approval completes the run, a rejection ends it for the person (write would not get the findings), and no verdict waits for the person. write is a planner, so Desktop hands the draft to the reviewer.",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -1177,7 +1177,7 @@
           "role": "reviewer",
           "tier": "balanced",
           "kind": "review",
-          "template": "Review the Requirements document for: {{issue.title}}\n\n{{issue.summary}}\n\nHuman decisions:\n{{user.decisions}}\n\nYou did not write it. Tamma gives you the draft as the plan from the planning step.\n\n1. Every acceptance criterion is testable: one verifiable criterion per bullet.\n2. Scope separates in-scope, out-of-scope and later.\n3. The non-functional requirements are filled in: performance, reliability, security, accessibility, compatibility.\n4. Nothing contradicts the request or the person's decisions, and every assumption is stated as one.\n\nApprove only when every point holds. Otherwise request changes and name each problem. Tamma reads your verdict: an approval goes on, a request for changes goes back to the writing step, and a reply with no verdict stops the run for the person.",
+          "template": "Review the Requirements document for: {{issue.title}}\n\n{{issue.summary}}\n\nHuman decisions:\n{{user.decisions}}\n\nYou did not write it. Tamma gives you the draft as the plan from the planning step.\n\nIf Tamma did not give you the draft, you cannot review it: do not approve or request changes. Reply with \"verdict\": \"not_reviewed\" and an empty \"issues\" list, and the run waits for the person.\n\n1. Every acceptance criterion is testable: one verifiable criterion per bullet.\n2. Scope separates in-scope, out-of-scope and later.\n3. The non-functional requirements are filled in: performance, reliability, security, accessibility, compatibility.\n4. Nothing contradicts the request or the person's decisions, and every assumption is stated as one.\n\nApprove only when every point holds. Otherwise request changes and name each problem. Tamma reads your verdict: an approval goes on, and a request for changes ends the run for the person with your findings, because the step that wrote it would not be given them.",
           "acceptance_checks": [
             "Every point above is checked against the draft",
             "The verdict is explicit"
@@ -1190,9 +1190,7 @@
           },
           "on_pass": "complete",
           "on_fail": "retry",
-          "on_revise": {
-            "goto": "write"
-          },
+          "on_revise": "escalate",
           "on_exhausted": "escalate",
           "exact_calls": [
             {
@@ -2125,7 +2123,7 @@
     {
       "workflow_id": "lite-split-work",
       "version": "3.0.0",
-      "changelog": "vote_product_owner, vote_tester and decide_tie are reviewer turns and require review, so Desktop turns each vote into review_approved instead of waiting for the person. draft_split is a planner and requires plan, so Desktop hands the split to every voter.",
+      "changelog": "vote_product_owner, vote_tester and decide_tie are reviewer turns and require review, so Desktop turns each vote into review_approved instead of waiting for the person; a tie-break that rejects ends the run for the person. draft_split is a planner and requires plan, so Desktop hands the split to every voter and to create_children, now an implementer that requires patch.",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -2200,7 +2198,7 @@
           "role": "reviewer",
           "tier": "balanced",
           "kind": "review",
-          "template": "Vote on the proposed work decomposition for: {{issue.title}}\n\n{{issue.summary}}\n\nReview it as the product owner would. Tamma gives you the split as the plan from the planning step.\n\n1. There are 2 to 8 children.\n2. Together they cover every acceptance criterion of the parent, with no overlap.\n3. Each child delivers user value of its own.\n\nApprove only when every point holds. Otherwise request changes and name each problem. Tamma reads your verdict: an approval goes on, a request for changes goes back to the tie-break, and a reply with no verdict stops the run for the person.",
+          "template": "Vote on the proposed work decomposition for: {{issue.title}}\n\n{{issue.summary}}\n\nReview it as the product owner would. Tamma gives you the split as the plan from the planning step.\n\nIf Tamma did not give you the split, you cannot review it: do not approve or request changes. Reply with \"verdict\": \"not_reviewed\" and an empty \"issues\" list, and the run waits for the person.\n\n1. There are 2 to 8 children.\n2. Together they cover every acceptance criterion of the parent, with no overlap.\n3. Each child delivers user value of its own.\n\nApprove only when every point holds. Otherwise request changes and name each problem. Tamma reads your verdict: an approval goes on, a request for changes goes back to the tie-break, and a reply with no verdict stops the run for the person.",
           "acceptance_checks": [
             "Parent AC coverage and 2-8 child bound verified",
             "The verdict is explicit"
@@ -2239,7 +2237,7 @@
           "role": "reviewer",
           "tier": "balanced",
           "kind": "review",
-          "template": "Vote on the testability and ordering of the proposed work decomposition for: {{issue.title}}\n\n{{issue.summary}}\n\nReview it as a tester would. Tamma gives you the split as the plan from the planning step, and the product owner's vote as your previous review.\n\n1. Each child can be tested on its own.\n2. Each child can merge without breaking CI, in the given order.\n3. The blocked_by links match that order.\n\nApprove only when every point holds. Otherwise request changes and name each problem. Tamma reads your verdict: an approval goes on, a request for changes goes back to the tie-break, and a reply with no verdict stops the run for the person.",
+          "template": "Vote on the testability and ordering of the proposed work decomposition for: {{issue.title}}\n\n{{issue.summary}}\n\nReview it as a tester would. Tamma gives you the split as the plan from the planning step, and the product owner's vote as your previous review.\n\nIf Tamma did not give you the split, you cannot review it: do not approve or request changes. Reply with \"verdict\": \"not_reviewed\" and an empty \"issues\" list, and the run waits for the person.\n\n1. Each child can be tested on its own.\n2. Each child can merge without breaking CI, in the given order.\n3. The blocked_by links match that order.\n\nApprove only when every point holds. Otherwise request changes and name each problem. Tamma reads your verdict: an approval goes on, a request for changes goes back to the tie-break, and a reply with no verdict stops the run for the person.",
           "acceptance_checks": [
             "Independent testability and dependency ordering verified",
             "The verdict is explicit"
@@ -2278,7 +2276,7 @@
           "role": "reviewer",
           "tier": "balanced",
           "kind": "review",
-          "template": "Break the tie on the proposed work decomposition for: {{issue.title}}\n\n{{issue.summary}}\n\nHuman decisions:\n{{user.decisions}}\n\nTamma gives you the split as the plan from the planning step, and the vote that rejected it as your previous review. Decide whether its objections hold.\n\nApprove to accept the 2 to 8 ordered children. Request changes to send the split back to be drafted again, naming each objection that holds. A reply with no verdict stops the run for the person.",
+          "template": "Break the tie on the proposed work decomposition for: {{issue.title}}\n\n{{issue.summary}}\n\nHuman decisions:\n{{user.decisions}}\n\nTamma gives you the split as the plan from the planning step, and the vote that rejected it as your previous review. Decide whether its objections hold.\n\nIf Tamma did not give you the split, you cannot review it: do not approve or request changes. Reply with \"verdict\": \"not_reviewed\" and an empty \"issues\" list, and the run waits for the person.\n\nApprove to accept the 2 to 8 ordered children. Request changes when an objection holds, naming each one: the run then ends for the person with your findings, because the planning step would not be given them.",
           "acceptance_checks": [
             "Clear tie-break rationale stated",
             "The verdict is explicit"
@@ -2293,9 +2291,7 @@
             "goto": "create_children"
           },
           "on_fail": "retry",
-          "on_revise": {
-            "goto": "draft_split"
-          },
+          "on_revise": "escalate",
           "on_exhausted": "escalate",
           "exact_calls": [
             {
@@ -2311,21 +2307,35 @@
         },
         {
           "stage_id": "create_children",
-          "title": "Draft linked child issues",
-          "role": "orchestrator",
+          "title": "Draft the approved child issues",
+          "role": "implementer",
           "tier": "fast",
           "kind": "work",
-          "template": "Draft the approved 2 to 8 ordered child issues, each with its parent and `blocked_by` links, for: {{issue.title}}\n\nApproved decomposition:\n{{prior.summary}}\n\nThis step has no tracker access and creates no issue; say so, so a person can create them from this draft.",
+          "template": "Draft the approved 2 to 8 ordered child issues, each with its parent and `blocked_by` links, for: {{issue.title}}\n\nTamma gives you the approved split as the plan from the planning step. Draft exactly its children, in its order.\n\nIf Tamma did not give you the approved split, say so and draft nothing: never make one up. This step has no tracker access and creates no issue; say so.",
           "acceptance_checks": [
-            "All 2-8 child issues drafted with parent and blocked_by links",
+            "Every child of the approved split drafted with parent and blocked_by links, and no other",
             "States that no issue was created"
           ],
           "max_retries": 2,
-          "requires": {},
+          "requires": {
+            "documents": [
+              "patch"
+            ]
+          },
           "on_pass": "complete",
           "on_fail": "retry",
           "on_exhausted": "escalate",
-          "exact_calls": []
+          "exact_calls": [
+            {
+              "type": "provider_turn",
+              "role": "implementer",
+              "tier": "fast",
+              "allowed_tools": [
+                "read_file",
+                "search"
+              ]
+            }
+          ]
         }
       ]
     },
@@ -3335,7 +3345,7 @@
           "role": "reviewer",
           "tier": "balanced",
           "kind": "review",
-          "template": "Review the verified change for: {{issue.title}}\n\n{{issue.summary}}\n\nYou did not write this change. Read it in the diff Tamma gives you (and the files around it), with the check output Tamma measured.\n\n1. The red tests are intact and assert real behaviour.\n2. Concurrency and async code is safe.\n3. Text is ready for translation and right-to-left layouts, and UI changes stay accessible.\n4. Feature flags and error handling are correct.\n5. The design follows SOLID, KISS, YAGNI and DRY, and the change stays in scope.\n\nApprove only when every point holds. Otherwise request changes and name each problem. Tamma reads your verdict: an approval goes on, a request for changes goes back to the refactor step, and a reply with no verdict stops the run for the person.",
+          "template": "Review the verified change for: {{issue.title}}\n\n{{issue.summary}}\n\nYou did not write this change. Read it in the diff Tamma gives you (and the files around it), with the check output Tamma measured.\n\nIf Tamma did not give you the diff, you cannot review it: do not approve or request changes. Reply with \"verdict\": \"not_reviewed\" and an empty \"issues\" list, and the run waits for the person.\n\n1. The red tests are intact and assert real behaviour.\n2. Concurrency and async code is safe.\n3. Text is ready for translation and right-to-left layouts, and UI changes stay accessible.\n4. Feature flags and error handling are correct.\n5. The design follows SOLID, KISS, YAGNI and DRY, and the change stays in scope.\n\nApprove only when every point holds. Otherwise request changes and name each problem. Tamma reads your verdict: an approval goes on, a request for changes goes back to the refactor step, and a reply with no verdict stops the run for the person.",
           "acceptance_checks": [
             "Every point above is checked against the diff",
             "The verdict is explicit"
@@ -4768,7 +4778,7 @@
     {
       "workflow_id": "lite-ui-test",
       "version": "3.0.0",
-      "changelog": "a11y_scan is a reviewer turn and requires review, so Desktop turns its verdict into review_approved instead of waiting for the person. a11y_fix is an implementer, so Desktop hands it the findings it fixes.",
+      "changelog": "a11y_scan is a reviewer turn and requires review, so Desktop turns its verdict into review_approved instead of waiting for the person. a11y_fix is an implementer, so Desktop hands it the findings it fixes. A failing browser test goes to e2e_repair, a repairer that Desktop gives its check output.",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -4935,7 +4945,7 @@
           },
           "on_pass": "complete",
           "on_fail": {
-            "goto": "a11y_fix"
+            "goto": "e2e_repair"
           },
           "on_exhausted": "escalate",
           "exact_calls": [
@@ -4955,6 +4965,46 @@
               "required_checks": [
                 "tests"
               ]
+            }
+          ]
+        },
+        {
+          "stage_id": "e2e_repair",
+          "title": "Repair the failing browser tests",
+          "role": "repairer",
+          "tier": "balanced",
+          "kind": "work",
+          "template": "Repair what makes the browser end-to-end tests fail for: {{issue.title}}\n\nTamma gives you the output of the checks it ran. Fix the cause in the code. Do not weaken, skip or delete a test, and keep the accessibility fixes in place.",
+          "acceptance_checks": [
+            "The cause of each failing browser test is fixed",
+            "No test was weakened, skipped or deleted"
+          ],
+          "max_retries": 2,
+          "requires": {
+            "documents": [
+              "patch"
+            ]
+          },
+          "on_pass": {
+            "goto": "a11y_scan"
+          },
+          "on_fail": "retry",
+          "on_exhausted": "escalate",
+          "exact_calls": [
+            {
+              "type": "provider_turn",
+              "role": "repairer",
+              "tier": "balanced",
+              "allowed_tools": [
+                "read_file",
+                "search",
+                "edit_file",
+                "run_tests"
+              ]
+            },
+            {
+              "type": "git_action",
+              "action_key": "diff_stat"
             }
           ]
         }
@@ -8455,7 +8505,7 @@
     {
       "workflow_id": "lite-meeting-actions",
       "version": "3.0.0",
-      "changelog": "prioritize_and_confirm is split: prioritize_actions is a planner that orders the actions, and confirm_actions is a reviewer turn that approves the list. Desktop hands the list to the reviewer and turns its verdict into review_approved; a rejection goes back to prioritize_actions.",
+      "changelog": "prioritize_and_confirm is split: prioritize_actions is a planner that orders the actions, and confirm_actions is a reviewer turn that approves the list. Desktop hands the list to the reviewer and turns its verdict into review_approved; a rejection ends the run for the person. create_issues is an implementer that requires patch, so Desktop hands it the approved list.",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -8564,7 +8614,7 @@
           "role": "reviewer",
           "tier": "balanced",
           "kind": "review",
-          "template": "Review the ordered action list for: {{issue.title}}\n\n{{issue.summary}}\n\nHuman decisions:\n{{user.decisions}}\n\nYou did not write it. Tamma gives you the list as the plan from the planning step. Check it against the meeting notes above.\n\n1. Every action in the notes is on the list once.\n2. Each owner is the one the notes name, and unowned items are flagged.\n3. The priorities follow from the notes and the person's decisions.\n\nApprove only when every point holds. Otherwise request changes and name each problem. Tamma reads your verdict: an approval goes on to drafting the issues, a request for changes goes back to the ordering step, and a reply with no verdict stops the run for the person.",
+          "template": "Review the ordered action list for: {{issue.title}}\n\n{{issue.summary}}\n\nHuman decisions:\n{{user.decisions}}\n\nYou did not write it. Tamma gives you the list as the plan from the planning step. Check it against the meeting notes above.\n\nIf Tamma did not give you the list, you cannot review it: do not approve or request changes. Reply with \"verdict\": \"not_reviewed\" and an empty \"issues\" list, and the run waits for the person.\n\n1. Every action in the notes is on the list once.\n2. Each owner is the one the notes name, and unowned items are flagged.\n3. The priorities follow from the notes and the person's decisions.\n\nApprove only when every point holds. Otherwise request changes and name each problem. Tamma reads your verdict: an approval goes on, and a request for changes ends the run for the person with your findings, because the step that wrote it would not be given them.",
           "acceptance_checks": [
             "Every point above is checked against the notes",
             "The verdict is explicit"
@@ -8579,9 +8629,7 @@
             "goto": "create_issues"
           },
           "on_fail": "retry",
-          "on_revise": {
-            "goto": "prioritize_actions"
-          },
+          "on_revise": "escalate",
           "on_exhausted": "escalate",
           "exact_calls": [
             {
@@ -8597,21 +8645,35 @@
         },
         {
           "stage_id": "create_issues",
-          "title": "Draft linked tracker issues",
-          "role": "orchestrator",
+          "title": "Draft tracker issues for the approved actions",
+          "role": "implementer",
           "tier": "fast",
           "kind": "work",
-          "template": "Draft tracker issues for the human-confirmed meeting action items, preserving owners and linking back to the meeting note, for: {{issue.title}}\n\nConfirmed items:\n{{prior.summary}}\n\nHuman decisions:\n{{user.decisions}}\n\nThis step has no tracker access and creates no issue; say so.",
+          "template": "Draft a tracker issue for each action item on the approved list, with its owner and a link back to the meeting note, for: {{issue.title}}\n\nTamma gives you the list a reviewer approved as the plan from the planning step. Draft exactly its items, in its order.\n\nIf Tamma did not give you the approved list, say so and draft nothing: never make one up. This step has no tracker access and creates no issue; say so.",
           "acceptance_checks": [
-            "Every confirmed action item drafted as an issue with its owner and link",
+            "Every item of the approved list drafted as an issue with its owner and link, and no other",
             "States that no issue was created"
           ],
           "max_retries": 2,
-          "requires": {},
+          "requires": {
+            "documents": [
+              "patch"
+            ]
+          },
           "on_pass": "complete",
           "on_fail": "retry",
           "on_exhausted": "escalate",
-          "exact_calls": []
+          "exact_calls": [
+            {
+              "type": "provider_turn",
+              "role": "implementer",
+              "tier": "fast",
+              "allowed_tools": [
+                "read_file",
+                "search"
+              ]
+            }
+          ]
         }
       ]
     },

@@ -78,9 +78,14 @@ published version of a flow that breaks these rules is listed as a note.
 
 A Lite review stage routes on a verdict only when its turn's role is `reviewer`: Desktop reports `review_approved`
 for no other role, so any other review stage waits for the person on every run. A review stage of a new Lite version
-that sends a rejection back to rework (`on_revise` is a goto) therefore has the role `reviewer`, a reviewer turn, and
-requires the `review` document that turn reports (`tools/verdicts.py`); the newest published version that breaks this
-is a note.
+whose rejection does not halt the run therefore has the role `reviewer`, a reviewer turn (stages without calls get a
+turn in their own role), and requires only documents that turn's `review` satisfies (`tools/verdicts.py`); the newest
+published version that breaks this is a note. A stage whose rejection halts may be a person's decision.
+
+Released Desktop starts only issue-to-pr, bugfix-fast and parallel-feature as workflows of its own. It starts any other
+Lite playbook only through `brain.run.start`, as a run with no workflow behind it. Such a run passes no earlier step's
+output to any step, refuses every step that edits files or runs commands, and ends as Brain decides. So a Lite reviewer
+that reviews an earlier step's output says so when it was not given it and gives no verdict, and the person decides.
 
 A step sees an earlier step's output only when Desktop passes it, and today Desktop passes only the issue cycle's: the
 plan to tester, implementer, repairer and reviewer steps, the test spec to implementer steps, and the last review to

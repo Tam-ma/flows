@@ -33,23 +33,52 @@ class Verdicts(unittest.TestCase):
                           ("developer", "patch"), ("ux_designer", "summary")):
             found = verdicts.findings(pack(review(role, documents=(doc,))))
             self.assertEqual(len(found), 1, role)
-            self.assertIn("play: review stage check sends a rejection back to rework", found[0])
+            self.assertIn("play: review stage check routes on a verdict", found[0])
             self.assertIn(f"its role is {role}, not reviewer", found[0])
             self.assertIn("its provider turn is not a reviewer turn", found[0])
-            self.assertIn("does not require the review document", found[0])
+            self.assertIn("requires", found[0])
 
     def test_each_part_is_checked(self):
         self.assertIn("its provider turn is not a reviewer turn", verdicts.findings(pack(review(turn_role="planner")))[0])
         self.assertIn("its role is planner", verdicts.findings(pack(review("planner", turn_role="reviewer")))[0])
-        self.assertIn("does not require the review document", verdicts.findings(pack(review(documents=("summary",))))[0])
-        self.assertIn("it has no provider turn", verdicts.findings(pack(review(calls=[])))[0])
+        self.assertIn("it requires summary, which a reviewer turn does not report",
+                      verdicts.findings(pack(review(documents=("summary",))))[0])
+        self.assertIn("does not require the review document", verdicts.findings(pack(review(documents=())))[0])
 
-    def test_a_review_stage_whose_rejection_does_not_loop_back_may_be_a_persons_decision(self):
-        for target in ("halt", "escalate", None):
+    def test_a_reviewer_turn_reports_only_review_so_every_required_document_has_to_accept_it(self):
+        both = review(documents=("review", "patch"))
+        self.assertIn("requires patch, which a reviewer turn does not report", verdicts.findings(pack(both))[0])
+        both["requires"]["document_aliases"] = {"patch": ["review"]}
+        self.assertEqual(verdicts.findings(pack(both)), [], "an alias lets review stand in for patch")
+        aliased = review(documents=("summary",))
+        aliased["requires"]["document_aliases"] = {"summary": ["review"]}
+        self.assertEqual(verdicts.findings(pack(aliased)), [])
+
+    def test_omitted_or_empty_calls_are_a_default_turn_in_the_stages_role(self):
+        omitted = review()
+        del omitted["exact_calls"]
+        self.assertEqual(verdicts.findings(pack(omitted)), [], "Brain's default call is a turn in the stage's role")
+        self.assertEqual(verdicts.findings(pack(review(calls=[]))), [], "Desktop's default turn is in the stage's role")
+        other = review("orchestrator", documents=("summary",), calls=[])
+        self.assertIn("its role is orchestrator", verdicts.findings(pack(other))[0])
+        self.assertIn("its provider turn is not a reviewer turn", verdicts.findings(pack(other))[0])
+        only_git = review(calls=[{"type": "git_action", "action_key": "diff_stat"}])
+        self.assertIn("it has no provider turn", verdicts.findings(pack(only_git))[0])
+
+    def test_a_review_stage_whose_rejection_halts_may_be_a_persons_decision(self):
+        stage = review("orchestrator", documents=("summary",), on_revise="halt")
+        self.assertEqual(verdicts.findings(pack(stage)), [])
+
+    def test_a_rejection_that_escalates_or_fails_still_routes_on_a_verdict(self):
+        for target in ("escalate", None):
             stage = review("orchestrator", documents=("summary",), on_revise=target or {})
             if target is None:
                 del stage["on_revise"]
-            self.assertEqual(verdicts.findings(pack(stage)), [], target)
+            self.assertEqual(len(verdicts.findings(pack(stage))), 1, target)
+            ok = review(on_revise=target or {})
+            if target is None:
+                del ok["on_revise"]
+            self.assertEqual(verdicts.findings(pack(ok)), [], target)
 
     def test_work_stages_are_not_checked(self):
         self.assertEqual(verdicts.findings(pack({**review("developer", documents=("patch",)), "kind": "work"})), [])
