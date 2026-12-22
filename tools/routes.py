@@ -143,12 +143,15 @@ def read(spec) -> dict:
 
 
 LATER_SPEC = ("inputs", "hashes")
-LATER_STAGE = ("sub_flow", "for_each", "when", "output", "hash", "binds", "timeout")
+LATER_STAGE = ("sub_flow", "for_each", "when", "output", "hash", "binds", "timeout", "call", "after", "questions_from",
+               "seats", "pass")
+FILLED = ("brief", "human_approval_question")
 
 
 def later_fields(spec) -> list[str]:
-    """The fields of engine 6 to 8 a spec uses (sub_flow, for_each, and engine 8's values, conditions, locks and
-    open waits). This module does not check those; tamma's own checker does, in the product check."""
+    """The fields of engine 6 to 11 a spec uses (sub_flow, for_each, engine 8's values, conditions, locks and
+    open waits, engine 9's calls, filled texts and local questions, and engine 10's seats and next_flow). This
+    module does not check those; tamma's own checker does, in the product check."""
     try:
         spec = loads(spec) if isinstance(spec, (str, bytes)) else spec
     except ValueError:
@@ -159,20 +162,53 @@ def later_fields(spec) -> list[str]:
     if isinstance(spec.get("loops"), dict) and any(isinstance(l, dict) and "max" not in l for l in spec["loops"].values()):
         found.add("loops without max")
 
-    def open_ask(route) -> bool:
+    def asks(route, field) -> bool:
         if not isinstance(route, dict):
             return False
         ask = route.get("ask")
-        return (isinstance(ask, dict) and "timeout" in ask) or open_ask(route.get("else")) or (
-            isinstance(ask, dict) and isinstance(ask.get("choices"), dict) and any(open_ask(r) for r in ask["choices"].values()))
+        return (isinstance(ask, dict) and field in ask) or asks(route.get("else"), field) or (
+            isinstance(ask, dict) and isinstance(ask.get("choices"), dict) and any(asks(r, field) for r in ask["choices"].values()))
+
+    def offers(route) -> bool:
+        if not isinstance(route, dict):
+            return False
+        ask = route.get("ask")
+        return "next_flow" in route or offers(route.get("else")) or (
+            isinstance(ask, dict) and isinstance(ask.get("choices"), dict) and any(offers(r) for r in ask["choices"].values()))
 
     for st in spec.get("stages") or []:
         if not isinstance(st, dict):
             continue
         found |= {f"stages.{k}" for k in LATER_STAGE if st.get(k) is not None}
-        if isinstance(st.get("routes"), dict) and any(open_ask(r) for r in st["routes"].values()):
-            found.add("stages.routes.ask.timeout")
+        found |= {f"stages.{k}.fill" for k in FILLED if isinstance(st.get(k), dict)}
+        for field in ("timeout", "questions_from"):
+            if isinstance(st.get("routes"), dict) and any(asks(r, field) for r in st["routes"].values()):
+                found.add(f"stages.routes.ask.{field}")
+        if isinstance(st.get("routes"), dict) and any(offers(r) for r in st["routes"].values()):
+            found.add("stages.routes.next_flow")
     return sorted(found)
+
+
+def offered_flows(spec: dict) -> set[str]:
+    """The flows an end only offers (`next_flow`, engine 10): requires.flows lists them, but no run starts them."""
+    found: set[str] = set()
+
+    def walk(route) -> None:
+        if not isinstance(route, dict):
+            return
+        if isinstance(route.get("next_flow"), str):
+            found.add(route["next_flow"])
+        walk(route.get("else"))
+        ask = route.get("ask")
+        if isinstance(ask, dict) and isinstance(ask.get("choices"), dict):
+            for r in ask["choices"].values():
+                walk(r)
+
+    for st in spec.get("stages") or []:
+        if isinstance(st, dict) and isinstance(st.get("routes"), dict):
+            for r in st["routes"].values():
+                walk(r)
+    return found
 
 
 def uses_routes(spec: dict) -> bool:

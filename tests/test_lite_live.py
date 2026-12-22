@@ -43,7 +43,7 @@ class LiteLive(unittest.TestCase):
             with self.subTest(answer=answer):
                 ok, what = self.wait(answer)
                 self.assertFalse(ok)
-                self.assertIn("number 7 after 300 s", what)
+                self.assertIn("number 7 after 180 s", what)
                 self.assertNotIn("private", what)
 
     def test_waits_for_nothing_that_was_not_deployed(self):

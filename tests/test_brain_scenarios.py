@@ -1,7 +1,9 @@
 import json
+import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
@@ -22,6 +24,8 @@ if sys.argv[1] == "manifest":
     children = [{"workflow_id": f.parent.name, "flow_id": f.parent.name} for f in files if json.loads(f.read_text()).get("listed_child")]
     say(flows=flows, roots=roots, children=children)
     sys.exit()
+if sys.argv[1] != "dry-run":
+    sys.exit(print(f"unknown command '{sys.argv[1]}'", file=sys.stderr) or 2)  # as tamma's runner says it
 flow = json.loads(pathlib.Path(option("--definition")).read_text())
 if flow.get("child"):
     say(type="run.finished", status="not_a_root", detail="only started by another flow")
@@ -42,10 +46,11 @@ if flow.get("stuck"):
     say(type="run.finished", status="max_interactions", detail="200")
     sys.exit(4)
 for stage, role, brief in flow.get("steps", []):  # AI turns, each with a brief
-    hand_out("execute", stage, role=role, brief=brief, exact_calls=[{"type": "provider_turn", "role": role}])
+    hand_out("execute", stage, role=role, brief=brief, exact_calls=[{"type": flow.get("call", "provider_turn"), "role": role}])
     say(type="client.reply", root=True, kind="receipt", stage_id=stage, receipt={"status": "succeeded", **answer(stage).get("receipt", {})})
+given = [sys.argv[i + 1] for i, a in enumerate(sys.argv) if a == "--input"]
 for _ in range(flow["limit"]):
-    hand_out("stage", "build", text=flow["text"])
+    hand_out("stage", "build", text=" ".join([flow["text"], *given]))
     receipt = {"status": "succeeded", "tests_passed": True, **flow.get("receipt", {}), **answer("build").get("receipt", {})}
     say(type="client.reply", root=True, kind="receipt", stage_id="build", receipt=receipt)
     if receipt["status"] == "succeeded":
@@ -62,6 +67,24 @@ say(type="run.finished", status="finished", detail="expired" if expired else a.g
 '''
 
 
+# tamma's batch command (tamma#801) in front of RUNNER: each line's run in a process of its own, its events in
+# <out>/<id>.jsonl, and a line on stdout as each ends.
+BATCH = r'''
+import json, pathlib, subprocess, sys
+single, rest = sys.argv[1], sys.argv[2:]
+if not rest or rest[0] != "batch":
+    sys.exit(subprocess.run([sys.executable, single, *rest]).returncode)
+out = pathlib.Path(rest[rest.index("--out") + 1]); out.mkdir(parents=True)
+lines = [json.loads(l) for l in sys.stdin.read().splitlines() if l.strip()]
+if any("id" not in l or "args" not in l for l in lines):
+    sys.exit(2)
+for l in lines:
+    r = subprocess.run([sys.executable, single, *l["args"]], capture_output=True)
+    (out / f"{l['id']}.jsonl").write_bytes(r.stdout)
+    print(json.dumps({"id": l["id"], "exit": r.returncode, "stderr": r.stderr.decode()[-2000:]}), flush=True)
+'''
+
+
 def flow(**changes) -> dict:
     wait = {"type": "Tamma.BrainCell.WaitForHumanResponseActivity",
             "timeoutSeconds": {"expression": {"type": "Variable", "value": {}}}}
@@ -74,7 +97,7 @@ def deadline(seconds: int) -> dict:
 
 class Scenarios(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
+        self.tmp = tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.expected, self.actual, self.definitions = (Path(tmp.name) / x for x in ("expected", "actual", "definitions"))
         (Path(tmp.name) / "runner.py").write_text(RUNNER)
@@ -86,12 +109,12 @@ class Scenarios(unittest.TestCase):
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(json.dumps(doc))
 
-    def check(self, record=False, part="") -> str:
-        wrong, different, _ = b.check(self.runner, self.definitions, self.expected, self.actual, record, part)
+    def check(self, record=False, only=None, memo=None) -> str:
+        wrong, different, _ = b.check(self.runner, self.definitions, self.expected, self.actual, record, only, memo=memo)
         return "\n".join(wrong + different)
 
     def notes(self, readings=None) -> list[str]:
-        wrong, _, notes = b.check(self.runner, self.definitions, self.expected, self.actual, True, "", readings)
+        wrong, _, notes = b.check(self.runner, self.definitions, self.expected, self.actual, True, None, readings)
         self.assertEqual(wrong, [])
         return notes
 
@@ -112,6 +135,54 @@ class Scenarios(unittest.TestCase):
         # The plan reaches a reviewer on a real Desktop, so a dry run that passes it hides nothing.
         self.put(flow(steps=[["plan", "planner", "Plan it."], ["review", "reviewer", "Review it against the plan."]]))
         self.assertEqual(self.notes({"brain/alpha/1.0.0": {"review": ["plan"]}}), [])
+
+    def test_the_stand_in_refuses_a_call_type_the_released_gateway_or_desktop_does_not_know(self):
+        self.put(flow(steps=[["file", "orchestrator", "File it."]], call="tracker_action"))
+        refusal = "alpha@1.0.0: step file sends tracker_action, which the released gateway or Desktop doesn't know"
+        known = {"provider_turn", "verify_gate", "git_action", "mcp_tool"}
+        wrong, _, notes = b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={}, calls=known)
+        self.assertEqual(wrong, [refusal])
+        wrong, _, notes = b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={}, calls=known,
+                                  held={"alpha"})
+        self.assertEqual((wrong, notes[-1:]), ([], [refusal + " (disabled)"]))  # nobody can start it
+        wrong, _, notes = b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={}, calls=known,
+                                  excused={"alpha": {"tracker_action"}})
+        self.assertEqual((wrong, notes[-1:]), ([], [refusal + " (excepted: being fixed)"]))
+        wrong, _, _ = b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={}, calls=known,
+                              excused={"alpha": {"file_issue"}})
+        self.assertEqual(wrong, [refusal])
+        self.put(flow(steps=[["file", "orchestrator", "File it."]]))
+        self.assertEqual(b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={}, calls=known)[0], [])
+
+    def test_the_known_call_types_come_from_the_published_protocol_files_at_the_released_commits(self):
+        protocol_rs = """pub enum ExactCall { ProviderTurn {}, FileIssue(FileIssueCall) }
+impl ExactCall {
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            ExactCall::ProviderTurn { .. } => "provider_turn",
+            ExactCall::VerifyGate { .. } => "verify_gate",
+            ExactCall::GitAction { .. } => "git_action",
+            ExactCall::McpTool { .. } => "mcp_tool",
+            ExactCall::FileIssue(_) => "file_issue",
+        }
+    }
+}
+"""
+        catalog = json.dumps({"actions": [{"id": "provider_turn"}, {"id": "verify_gate"}, {"id": "git_action"}, {"id": "mcp_tool"}]})
+        self.assertEqual(b.desktop_call_types(protocol_rs), {"provider_turn", "verify_gate", "git_action", "mcp_tool", "file_issue"})
+        layout = json.loads((Path(__file__).resolve().parent.parent / "flows.json").read_text())
+        asked = []
+
+        def read(repository, commit, path):
+            asked.append((repository, commit, path))
+            return protocol_rs if path.endswith(".rs") else catalog
+        # Full passes the gateway too: file_issue counts only once both list it.
+        self.assertEqual(b.known_calls(layout, read), {"provider_turn", "verify_gate", "git_action", "mcp_tool"})
+        self.assertEqual(sorted(asked), sorted([
+            ("Tam-ma/tamma-desktop", layout["sources"]["shared"]["tooling"]["released"], "crates/tamma-brain-client/src/protocol.rs"),
+            ("Tam-ma/tamma-brain", layout["sources"]["lite"]["tooling"]["released"], "schemas/flows/v1/lite-catalog.json")]))
+        with self.assertRaises(ValueError):  # a file that moved lists nothing: the check never quietly passes
+            b.known_calls(layout, lambda *a: "{}" if a[2].endswith(".json") else protocol_rs)
 
     def test_recorded_results_match_the_next_run(self):
         self.assertIn("does not exist", self.check())
@@ -148,28 +219,151 @@ class Scenarios(unittest.TestCase):
         self.put(flow(text="Old changed."))
         self.assertIn("1.0.0.json (expected)", self.check())
 
-    def test_the_parts_together_do_what_the_whole_does(self):
+    def test_the_versions_run_apart_do_what_all_of_them_do(self):
         self.put(flow(text="New."), version="1.1.0")
         self.check()
-        whole = {f.name: f.read_bytes() for f in self.actual.rglob("*.json")}
+        whole = {f.relative_to(self.actual): f.read_bytes() for f in self.actual.rglob("*.json")}
         together = {}
-        for part in ("checks", "alpha@1.0.0", "alpha@1.1.0"):
-            self.assertIn("does not exist", self.check(part=part))
-            together |= {f.name: f.read_bytes() for f in self.actual.rglob("*.json")}
+        for only in ([], ["alpha@1.0.0"], ["alpha@1.1.0"]):
+            self.assertIn("does not exist", self.check(only=only))  # pools.json, at least
+            together |= {f.relative_to(self.actual): f.read_bytes() for f in self.actual.rglob("*.json")}
         self.assertEqual(together, whole)
+        self.assertEqual(self.check(only=["alpha@1.0.0", "alpha@1.1.0"]), self.check())
         self.check(record=True)
         (self.expected / "alpha/0.9.0.json").write_text("{}")
-        self.assertIn("belongs to no flow version", self.check(part="checks"))
-        self.assertEqual(self.check(part="alpha@1.0.0"), "")
+        self.assertIn("belongs to no flow version", self.check(only=[]))  # checked whatever runs
+        self.assertIn("belongs to no flow version", self.check(only=["alpha@1.0.0"]))
+        (self.expected / "alpha/0.9.0.json").unlink()
+        self.assertEqual(self.check(only=["alpha@1.0.0"]), "")
 
-    def test_a_part_that_runs_nothing_says_why(self):
+    def test_a_version_that_runs_nothing_says_why(self):
         self.put(flow(child=True, listed_child=True), id="kid")
-        self.assertEqual(self.check(part="kid@1.0.0"), "")  # the runner says only other flows start it
-        self.assertIn("does not list it", self.check(part="kid@2.0.0"))
+        self.check(record=True)
+        self.assertEqual(self.check(only=["kid@1.0.0"]), "")  # the runner says only other flows start it
+        self.assertIn("does not list it", self.check(only=["kid@2.0.0"]))
 
-    def test_a_part_runs_something_unless_the_runner_says_why_not(self):
+    def test_a_version_runs_something_unless_the_runner_says_why_not(self):
         self.put(flow(child=True), id="other")  # neither a root nor a child the runner lists
-        self.assertIn("runs nothing, and the runner does not say", self.check(part="other@1.0.0"))
+        self.assertIn("runs nothing, and the runner does not say", self.check(only=["other@1.0.0"]))
+
+    def batch_runner(self) -> list[str]:
+        (Path(self.tmp.name) / "batch.py").write_text(BATCH)
+        return [sys.executable, str(Path(self.tmp.name) / "batch.py"), self.runner[1]]
+
+    def test_a_runner_with_the_batch_command_runs_the_same(self):
+        self.put(flow(text="New."), version="1.1.0")
+        self.put(flow(stuck=True), id="other")
+        self.check()
+        one_by_one = {f.relative_to(self.actual): f.read_bytes() for f in self.actual.rglob("*.json")}
+        wrong_one_by_one = self.check()
+        single, self.runner = self.runner, self.batch_runner()
+        self.assertTrue(b.batches(self.runner))
+        self.assertFalse(b.batches(single))  # no batch command: one process a run, as before
+        self.assertEqual(self.check(), wrong_one_by_one)  # the stuck run is wrong either way
+        self.assertIn("exit 4, max_interactions", self.check())
+        self.assertEqual({f.relative_to(self.actual): f.read_bytes() for f in self.actual.rglob("*.json")}, one_by_one)
+
+    def test_a_batch_that_says_nothing_of_a_run_is_wrong(self):
+        self.runner = self.batch_runner()
+        # A batch that ends without a line for its runs.
+        silent = Path(self.tmp.name) / "silent.py"
+        silent.write_text("import pathlib, sys\nif sys.argv[2:3] == ['batch']:\n"
+                          "    pathlib.Path(sys.argv[sys.argv.index('--out') + 1]).mkdir(); sys.stdin.read(); sys.exit(0)\n"
+                          f"exec(open({str(Path(self.tmp.name) / 'batch.py')!r}).read())\n")
+        self.runner = [sys.executable, str(silent), self.runner[2]]
+        self.assertIn("the batch says nothing of this run", self.check())
+        refusing = Path(self.tmp.name) / "refusing.py"
+        refusing.write_text("import pathlib, sys\nif sys.argv[2:3] == ['batch'] and sys.stdin.read():\n    sys.exit(2)\n"
+                            "if sys.argv[2:3] == ['batch']: pathlib.Path(sys.argv[sys.argv.index('--out') + 1]).mkdir(); sys.exit(0)\n"
+                            f"exec(open({str(Path(self.tmp.name) / 'batch.py')!r}).read())\n")
+        self.runner = [sys.executable, str(refusing), self.runner[2]]
+        self.assertIn("batch: exit 2", self.check())
+
+    def fake_batch(self, body: str) -> None:
+        """A runner whose batch command does `body` (Python, with the batch's lines in `lines` and `out`)."""
+        f = Path(self.tmp.name) / "fake_batch.py"
+        f.write_text("import json, pathlib, sys\nif sys.argv[2:3] == ['batch']:\n"
+                     "    out = pathlib.Path(sys.argv[sys.argv.index('--out') + 1]); out.mkdir()\n"
+                     "    lines = [json.loads(l) for l in sys.stdin.read().splitlines() if l.strip()]\n"
+                     + "".join(f"    {x}\n" for x in body.splitlines()) + "    sys.exit(0)\n"
+                     f"exec(open({str(Path(self.tmp.name) / 'batch.py')!r}).read())\n")
+        (Path(self.tmp.name) / "batch.py").write_text(BATCH)
+        self.runner = [sys.executable, str(f), self.runner[1] if len(self.runner) == 2 else self.runner[2]]
+
+    def test_a_batch_that_ends_a_run_twice_or_a_run_it_was_not_given_is_wrong(self):
+        self.fake_batch("for l in lines: print(json.dumps({'id': l['id'], 'exit': 1}))\n"
+                        "for l in lines: (out / (l['id'] + '.jsonl')).write_text(''); print(json.dumps({'id': l['id'], 'exit': 0}))")
+        self.assertIn("has one already", self.check())
+        self.fake_batch("print(json.dumps({'id': 'r999', 'exit': 0}))")
+        self.assertIn("not one run of this batch", self.check())
+
+    def test_a_runner_whose_batch_command_breaks_is_wrong_not_run_another_way(self):
+        crash = Path(self.tmp.name) / "crash.py"
+        crash.write_text("import sys\nif sys.argv[1] == 'batch': sys.exit(134)\n"
+                         f"exec(open({self.runner[1]!r}).read())\n")
+        self.runner = [sys.executable, str(crash)]
+        self.assertIn("the runner's batch command: exit 134", self.check())
+
+    def test_messages_never_carry_a_secret(self):
+        with unittest.mock.patch.dict(os.environ, {"SOME_API_TOKEN": "s3cr3t-value-123"}):
+            self.assertEqual(b.redact("failed with s3cr3t-value-123"), "failed with <SOME_API_TOKEN>")
+
+    def test_a_long_error_is_redacted_before_it_is_cut(self):
+        tail = Path(self.tmp.name) / "tail.py"
+        tail.write_text("import sys\nif sys.argv[1] == 'batch':\n"
+                        "    sys.stderr.write('x' * 990 + 's3cr3t-value-123' + 'y' * 5); sys.exit(134)\n"
+                        f"exec(open({self.runner[1]!r}).read())\n")
+        self.runner = [sys.executable, str(tail)]
+        with unittest.mock.patch.dict(os.environ, {"SOME_API_TOKEN": "s3cr3t-value-123"}):
+            text = str(self.check())
+        self.assertNotIn("s3cr3t", text)
+        self.assertNotIn("value-123", text)
+
+    def test_kept_runs_depend_on_every_flow_a_run_may_reach(self):
+        defs = Path(self.tmp.name) / "deep" / "definitions"
+        def put(id, v, calls=()):
+            f = defs / id / f"{v}.json"
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps({"definitionId": id, "requires": {"flows": {c: "^1.0.0" for c in calls}}}))
+        put("top", "1.0.0", ["cycle"]); put("cycle", "1.0.0", ["alpha"]); put("alpha", "1.0.0"); put("other", "1.0.0")
+        key = lambda: b.memo_key("e", defs, "top", "1.0.0", {})
+        first = key()
+        put("other", "1.1.0")
+        self.assertEqual(key(), first)  # a flow it never reaches
+        put("alpha", "1.1.0")  # two calls down
+        self.assertNotEqual(key(), first)
+
+    def test_a_check_of_every_version_finds_one_that_runs_nothing(self):
+        self.put(flow(child=True), id="other")  # neither a root nor a child the runner lists
+        self.assertIn("other@1.0.0: runs nothing, and the runner does not say", self.check())
+
+    def test_an_engine_is_its_built_files(self):
+        runner = Path(self.tmp.name) / "built"
+        runner.mkdir()
+        (runner / "Tamma.FlowRunner.dll").write_bytes(b"one")
+        first = b.engine_id(runner)
+        (runner / "Tamma.ElsaServer.staticwebassets.runtime.json").write_text('{"where": "/tmp/x"}')  # names the folder
+        self.assertEqual(b.engine_id(runner), first)
+        (runner / "Tamma.FlowRunner.dll").write_bytes(b"two")
+        self.assertNotEqual(b.engine_id(runner), first)
+
+    def test_kept_runs_are_used_only_for_the_same_inputs(self):
+        memo = (Path(self.tmp.name) / "memo", "engine-1")
+        self.check(record=True, memo=memo)
+        self.assertEqual(len(list(memo[0].glob("*.json"))), 1)
+        real = self.runner
+        # From here a run fails; the manifest still works.
+        no_runs = Path(self.tmp.name) / "no_runs.py"
+        no_runs.write_text("import runpy, sys\nif 'dry-run' in sys.argv: sys.exit(3)\n"
+                           f"sys.argv = [{real[1]!r}, *sys.argv[1:]]\nrunpy.run_path({real[1]!r}, run_name='__main__')\n")
+        self.runner = [sys.executable, str(no_runs)]
+        self.assertEqual(self.check(memo=memo), "")
+        self.assertIn("exit 3", self.check(memo=(memo[0], "engine-2")))  # another engine
+        self.assertIn("exit 3", self.check())  # none kept
+        self.put(flow(text="Changed."))
+        self.assertIn("exit 3", self.check(memo=memo))  # another flow file
+        self.runner = real
+        self.assertIn("Changed.", self.check(memo=memo))
 
     def test_every_root_the_manifest_lists_runs(self):
         self.put(flow(text="Catalog."), id="catalog")
@@ -177,8 +371,8 @@ class Scenarios(unittest.TestCase):
         self.check(record=True)
         self.assertEqual(sorted(f.parent.name for f in self.expected.glob("*/1.0.0.json")), ["alpha", "catalog"])
         self.assertIn("Catalog.", (self.expected / "catalog/1.0.0.json").read_text())
-        self.assertEqual(self.check(part="catalog@1.0.0"), "")
-        self.assertEqual(self.check(part="checks"), "")  # its recorded file belongs to a version
+        self.assertEqual(self.check(only=["catalog@1.0.0"]), "")
+        self.assertEqual(self.check(only=[]), "")  # its recorded file belongs to a version
 
     def test_different_results_are_told_from_what_is_wrong(self):
         self.put(flow(text="Other."), version="1.1.0")
@@ -209,6 +403,34 @@ class Scenarios(unittest.TestCase):
         self.assertEqual(self.check(), "")
         self.assertFalse(self.actual.exists())
 
+    def test_a_version_with_cases_of_its_own_runs_those_instead(self):
+        self.put(flow(text="New."), version="1.1.0")
+        (self.expected / "alpha/cases").mkdir(parents=True)
+        (self.expected / "alpha/cases.json").write_text(json.dumps({"build is stuck": {"build": {"receipt": {"status": "blocked"}}}}))
+        (self.expected / "alpha/cases/1.1.0.json").write_text(json.dumps({"build is late": {"build": [{"receipt": {"status": "failed"}}, {}]}}))
+        self.check(record=True)
+        old = json.loads((self.expected / "alpha/1.0.0.json").read_text())["runs"]
+        new = json.loads((self.expected / "alpha/1.1.0.json").read_text())["runs"]
+        self.assertIn("v3, build is stuck", old)
+        self.assertNotIn("v3, build is late", old)
+        self.assertIn("v3, build is late", new)
+        self.assertNotIn("v3, build is stuck", new)
+        self.assertEqual(self.check(), "")
+        self.assertEqual(self.check(only=["alpha@1.0.0"]), "", "the cases of a version belong to it, also when it does not run")
+        (self.expected / "alpha/cases/0.9.0.json").write_text("{}")
+        self.assertIn("alpha/cases/0.9.0.json belongs to no flow version", self.check(only=["alpha@1.0.0"]))
+
+    def test_a_case_can_start_with_inputs(self):
+        (self.expected / "alpha").mkdir(parents=True)
+        (self.expected / "alpha/cases.json").write_text(json.dumps({"push only": {"$inputs": {"trigger": "agent-push"},
+                                                                                  "build": {"receipt": {"status": "blocked"}}}}))
+        self.assertEqual(self.check(record=True), "")
+        got = json.loads((self.expected / "alpha/1.0.0.json").read_text())
+        self.assertIn("Build it. trigger=agent-push", json.dumps(got["directives"]))
+        self.assertTrue(any(str(x).startswith("  -> build blocked") for x in got["runs"]["v3, push only"]))
+        self.assertIn("v3, push only, approve answered no", got["runs"], "the follow-ups start the same way")
+        self.assertEqual(json.dumps(got["runs"]["v3, pass"]).count("trigger"), 0)
+
     def test_results_of_no_version(self):
         self.check(record=True)
         (self.expected / "alpha/0.9.0.json").write_text("{}")
@@ -220,12 +442,23 @@ class Scenarios(unittest.TestCase):
         self.assertEqual(steps["ask"][1], {**b.FAILED, "choice": "later"})
         self.assertEqual(steps["ask"][2], b.FAILED)
 
+    def test_an_answer_takes_the_place_of_the_one_a_case_gave(self):
+        steps = {"ask": [{**b.FAILED, "choice": "again"}, {"receipt": {}}]}
+        self.assertEqual(b.with_answer(steps, "ask", 0, {"expired": True})["ask"][0], {**b.FAILED, "expired": True})
+        self.assertEqual(b.with_answer(steps, "ask", 0, {"choice": "stop"})["ask"][0], {**b.FAILED, "choice": "stop"})
+        self.assertEqual(steps["ask"][0]["choice"], "again", "the case itself is left as it was")
+
     def test_generated_ids_of_any_length_are_left_out(self):
         for wait in ("wait-e54720fb14b", "wait-e54720fb1"):
             self.assertEqual(b.clean({"wait_id": wait, "elsa_instance_id": "4f5a1bbaffab11"}, {}, {}),
                              {"wait_id": "<generated>", "elsa_instance_id": "<id 1>"})
         for wait in ("wait-design-1", "wait-triage.mark-2"):
             self.assertEqual(b.clean({"wait_id": wait}, {}, {}), {"wait_id": wait})
+
+    def test_a_child_run_keeps_one_name_for_its_ids(self):
+        # The engine gives a child run a new instance id each time; the parent's step and the fan-in both name it.
+        got = b.clean({"child_instance_ids": ["a1", "b2"], "children": [{"child_run_id": "b2"}, {"child_run_id": "a1"}]}, {}, {})
+        self.assertEqual(got, {"child_instance_ids": ["<id 1>", "<id 2>"], "children": [{"child_run_id": "<id 2>"}, {"child_run_id": "<id 1>"}]})
 
     def test_the_same_directive_keeps_its_name(self):
         t = b.Trace()
