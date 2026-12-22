@@ -69,7 +69,7 @@ import enabled  # noqa: E402
 import review_status  # noqa: E402
 import routes  # noqa: E402
 from layout import (  # noqa: E402
-    FLOW_PATH, ID, ROOT, SOURCES, VERSION, Tree, commit_tree, git, check_layout, identity, load_layout, meets, minimum, requires, semver, sha256, work_tree,
+    FLOW_PATH, ID, ROOT, SOURCES, VERSION, Tree, clean_env, commit_tree, git, check_layout, identity, load_layout, meets, minimum, requires, semver, sha256, work_tree,
 )
 
 
@@ -326,7 +326,7 @@ def run(cmd: list[str], cwd: Path, **env: str) -> None:
     exe = shutil.which(cmd[0])
     if not exe:
         raise SystemExit(f"{cmd[0]} is not installed")
-    subprocess.run([exe, *cmd[1:]], cwd=cwd, env={**os.environ, **env}, stdout=sys.stderr, check=True)
+    subprocess.run([exe, *cmd[1:]], cwd=cwd, env=clean_env(**env), stdout=sys.stderr, check=True)
 
 
 def place(tree: Tree, tier: str, target: Path) -> None:
@@ -514,7 +514,7 @@ def dry_run(clone: Path, definitions: Path, old: str | None, new: str) -> None:
     def runner(what: str, *args: str) -> subprocess.CompletedProcess:
         cmd = ["dotnet", str(clone / "runner/Tamma.FlowRunner.dll"), *args]
         try:
-            return subprocess.run(cmd, cwd=clone, capture_output=True, timeout=300)
+            return subprocess.run(cmd, cwd=clone, env=clean_env(), capture_output=True, timeout=300)
         except subprocess.TimeoutExpired:
             print(f"{what}: no end after 300 s", file=sys.stderr)
             raise subprocess.CalledProcessError(1, args[0]) from None
@@ -599,7 +599,7 @@ def check_lite_store(flows: list[str], clone: Path, head: Tree) -> None:
             print(f"lite: no {r['channel']} store to check: {r['reason']}", file=sys.stderr)
             raise subprocess.CalledProcessError(1, "store")
         out = subprocess.run([*flows, "store", str(store), "--channel", r["channel"], "--keys", str(keys)],
-                             cwd=clone, stdout=subprocess.PIPE, check=True).stdout
+                             cwd=clone, env=clean_env(), stdout=subprocess.PIPE, check=True).stdout
         starts = json.loads(out)["packs"]
         print(f"lite {r['channel']} store: new runs start on {starts}", file=sys.stderr)
         # The gateway falls back to an older version it can run. Versions this one is too old for are not in `head`.
@@ -642,7 +642,7 @@ def desktop_check(clone: Path, args: list[str], files: dict, offer: dict[str, st
     refused for that alone."""
     cmd = [*tamma(clone), "flow", "check", *args, "--json"]
     print("+", " ".join(cmd), file=sys.stderr, flush=True)
-    r = subprocess.run(cmd, cwd=clone, stdout=subprocess.PIPE)
+    r = subprocess.run(cmd, cwd=clone, env=clean_env(), stdout=subprocess.PIPE)
     try:
         report = json.loads(r.stdout) if r.returncode in (0, 1) else None
     except ValueError:
@@ -671,7 +671,7 @@ def desktop_check(clone: Path, args: list[str], files: dict, offer: dict[str, st
 
 
 def desktop_offer(clone: Path) -> dict[str, str]:
-    out = subprocess.run([*tamma(clone), "flow", "engine", "--json"], cwd=clone, stdout=subprocess.PIPE, check=True).stdout
+    out = subprocess.run([*tamma(clone), "flow", "engine", "--json"], cwd=clone, env=clean_env(), stdout=subprocess.PIPE, check=True).stdout
     return {"engine": str(json.loads(out)["engineApiVersion"])}
 
 

@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import check as cr  # noqa: E402
+from layout import run_git  # noqa: E402
 
 
 def brain(id="alpha", v="1.0.0", **more):
@@ -255,12 +256,12 @@ class CheckRepo(unittest.TestCase):
             calls = []
             with self.subTest(base=base), tempfile.TemporaryDirectory() as tmp:
                 clone = Path(tmp)
-                subprocess.run(["git", "init", "-q", tmp], check=True)
+                run_git(tmp, "init", "-q", check=True)
                 (clone / ".gitignore").write_text("*.log\n")  # as tamma-brain's
 
                 def run(cmd, cwd):
                     if cmd[0] == "git":
-                        return subprocess.run(cmd, cwd=cwd, check=True, capture_output=True)
+                        return run_git(cwd, *cmd[1:], check=True, capture_output=True)
                     calls.append(cmd)
                     self.assertEqual(cr.commit_tree(clone, "HEAD"), {p: d for p, d in base.items() if p.startswith("lite/")})
                     self.assertEqual({p.relative_to(clone).as_posix(): p.read_bytes() for p in (clone / "lite").rglob("*.json")},
@@ -315,10 +316,10 @@ class CheckRepo(unittest.TestCase):
         left = [f"brain/a/{n}" for n in (".DS_Store", "Thumbs.db", "desktop.ini", ".flow-editor/1.0.0.json")]
         for any_case in ("true", "false"):
             with self.subTest(any_case=any_case), tempfile.TemporaryDirectory() as tmp:
-                subprocess.run(["git", "init", "-q", tmp], check=True)
+                run_git(tmp, "init", "-q", check=True)
                 # Without the ignore rules of whoever runs this.
                 for setting in (("core.excludesFile", str(Path(tmp) / "none")), ("core.ignoreCase", any_case)):
-                    subprocess.run(["git", "-C", tmp, "config", *setting], check=True)
+                    run_git(tmp, "config", *setting, check=True)
                 (Path(tmp) / ".gitignore").write_bytes((cr.ROOT / ".gitignore").read_bytes())
                 for name in (*flows, *left, "brain/a/notes.txt"):
                     f = Path(tmp) / name
@@ -344,7 +345,7 @@ class CheckRepo(unittest.TestCase):
     def test_a_flow_branch_changes_no_modes_links_or_submodules(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            def g(*args): subprocess.run(["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *args], check=True, capture_output=True)
+            def g(*args): run_git(tmp, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *args, check=True, capture_output=True)
             g("init", "-q")
             (root / "README.md").write_text("x")
             g("add", "-A"); g("commit", "-q", "-m", "base")
