@@ -34,8 +34,8 @@ tools. The product repos are public: never copy a definition into their fixtures
    [Expected results](#expected-results-of-the-brain-flows).
 4. Open a pull request. Branch `flow/<folder>-<id>-<version>`, title
    `<folder>/<id>@<version>: <what changes>`. The first paragraph of the body is the changelog note; a
-   Lite playbook also carries its own `changelog`. A `flow/*` branch changes only flow versions and their
-   expected results in `expected/brain/`; CI refuses anything else there, and `check.py --branch <name>` does
+   Lite playbook also carries its own `changelog`. A `flow/*` branch changes only flow versions, their
+   expected results in `expected/brain/`, and the new versions' lines in `engine-needs.json`; CI refuses anything else there, and `check.py --branch <name>` does
    locally. The flow editor has a model review the change before it opens the pull request, puts the result in the
    body, and merges for the person once every check is green. Without the editor: one review by someone (or a
    model) other than the author.
@@ -76,6 +76,19 @@ deploys or announces something is a bookkeeping step with that action key, or an
 run as `not_delivered`; nothing runs after it. A key the matrix lacks is a warning, and fails on a gate. The newest
 published version of a flow that breaks these rules is listed as a note.
 
+A step sees an earlier step's output only when Desktop passes it, and today Desktop passes only the issue cycle's: the
+plan to tester, implementer, repairer and reviewer steps, the test spec to implementer steps, and the last review to
+the implementer that answers it and to the next review (`tools/step_outputs.py` has the exact rule). Any other step
+that reads an earlier step's output gets nothing on a real Desktop, and that includes a verify step's written report:
+Desktop gives a reviewer its own test output, not the report. [`review/step-reads.json`](review/step-reads.json) records what each step of each Brain
+version reads, read by hand; a version without one is judged by its briefs' wording, which catches only some. The
+check notes each step of a new Brain or Lite version that reads an output a real Desktop would not pass it, and the
+Brain dry runs note it for the order their steps really ran in. A step's own `reads_stages` and what is read by
+hand or inferred stay apart: once Desktop forwards declared stages, only those are passed, and anything else a
+step reads is still a finding. These are notes until Desktop releases that forwarding. The pull request that moves
+tamma-desktop's `released` in `flows.json` to that release sets `READS_STAGES = True` in `tools/step_outputs.py`,
+and from then on a new version with a finding fails the check.
+
 A tier takes flows once its product checks are wired in `flows.json` and `tools/check.py`.
 
 ### Expected results of the Brain flows
@@ -99,6 +112,108 @@ CI runs each Brain version in a job of its own, and a version only other flows s
 the only thing wrong is that expected results are missing or different. `results` lists the files in
 `brain-results`. Without that artifact, something else
 failed. `check.py --json` has the same field.
+
+## Engine features: when a version becomes active
+
+A version may use what the engines don't have yet. It is merged and stored like any other, but it becomes
+`active` only once the release its target is checked against (`released` in `flows.json`) has everything it
+needs. Until then the newest version that can run stays active, and the deploy report lists the held-back
+version under `held`, with what it waits for.
+
+**Desktop features.** Brain, shared and Local flows run their steps on Desktop. The features Desktop is adding
+are in [`engine-features.json`](engine-features.json), each with the Desktop version that brings it (`null`
+while there is none):
+
+| Feature | What | A version uses it when it has |
+|---|---|---|
+| `step-outputs` | a step reads earlier steps' outputs | `reads_stages` |
+| `plan-approval` | an approval shows the full plan, bound to its hash | (no field yet: declare it) |
+| `subflow-call` | a step calls a sub-flow by id and exact version | `workflow_id` with `version` (Brain: also `sub_flow`, or a shared flow in `requires.flows`) |
+| `for-each-target` | a step repeats per target | `for_each` |
+| `on-fail-route` | a failed step goes to another; undo stages | `on_fail`, `only_on_fail` |
+
+A version declares the ones it uses:
+- **Brain**: `customProperties["tamma:needsEngine"]`, a list of feature ids. tamma's schema allows other keys
+  there.
+- **shared and Local**: [`engine-needs.json`](engine-needs.json), `{"shared/<id>@<version>": ["step-outputs"]}`.
+  Desktop's schema refuses unknown fields, so the file itself can't say it. A version's line is added with
+  the version and never changes afterwards.
+- **Lite** needs none: its steps don't run on Desktop.
+
+The check fails on an unknown feature id, and on a new version that uses a feature (by the fields in the
+table, `detect` in the registry) without declaring it. A new feature is a new entry in the registry, with its
+fields once the products have agreed them.
+
+**Engine versions.** Full and Lite say in their own catalogs which engine added each field: tamma's activity
+catalog lists `spec_fields_added` per engine, tamma-brain's catalog has `engine.features`. A new version has to
+declare `requires.engine` at least as high as every field it uses needs; the product check reads the tables
+from the product clone. A Brain version using `reads_stages`, for example, needs `>=3`: an older cell drops the
+field without a word. A Brain or Lite version whose `requires` the released tamma or tamma-brain does not meet
+is held back the same way. `reads_stages` in a Brain catalog spec also has to follow Full's rules: only on
+`work` and `review_vote` stages; ids of letters, digits and `. _ - :`, at most 64 characters; no gate, itself or
+repeats; at most 8; and a later stage only when revise steps (not a gate's) lead back within `max_revise_rounds`.
+
+**What the targets have.** `targets` in `engine-features.json` pins what each target's released commit offers:
+Desktop's version and engine API version, tamma's engine, and tamma-brain's engine and gateway. A version whose
+`requires` the pinned release does not meet is held back too, in every target. A deploy has no product clone, so
+it reads these; the product checks make sure they match the `released` commits, and fail if the catalog, engine
+table or Desktop file they read is gone. When a product releases, move `released` and its pin in the same pull
+request. That is what makes a held-back version active.
+
+A Desktop feature can become supported only in a change that also moves Desktop's `released` in `flows.json`,
+whether its Desktop version is lowered, a feature is added, or the release pin moves. The check of that commit
+then also requires the feature's fields (`detect.desktop`) in the released Desktop's flow schema. A feature
+with no field yet, like `plan-approval`, has only the release rule.
+
+`tests/fixtures/active-baseline.json` freezes which version was active for every flow when this came in; a test
+makes sure those versions still activate the same way.
+
+## Holding a flow back
+
+A flow a person must not start until its rewritten version is live goes in [`held.json`](held.json), the only list
+of them, by tier and then by id:
+
+```json
+{"brain": {"db": {"reason": "Being rewritten so it checks what it changes.", "until_version": "1.1.0"},
+           "runbook": {"reason": "Acts on an earlier step's output that the app doesn't pass yet."}},
+ "lite": {}}
+```
+
+- **Ids:** the id a person starts. That is a Full flow's id, or for Lite a workflow's `workflow_id` in the newest pack
+  (not the pack id).
+- **`reason`:** for the owner, and it stays here. Clients are only told "being rewritten".
+- **`until_version`:** optional. It is the rewritten version that may lift the hold.
+
+Deploy publishes the list as a signed holds document in the Lite store (see [docs/STORE.md](docs/STORE.md#holds)).
+Tamma's gateway reads it and refuses those starts on both the Full and Lite routes with `WORKFLOW.NOT_AVAILABLE`.
+The flow indexes don't change.
+
+**Lifting a hold.** A hold lifts by itself only when all of these are true:
+- its tier's product reads its store (`read_by_product` in `flows.json`);
+- the hold has an `until_version`;
+- the version that the same deploy published and read back from that tier's store, on the same channel, is at
+  `until_version` or above. For Lite, that is the workflow's own `version` in the store's active pack.
+
+If that tier's deploy failed, the hold stays. Brain's servers run a pinned image, so today every Full hold lifts
+only when someone removes it from `held.json`. When a Full flow's rewritten version is active, the check prints
+"rewritten version … is active in the store; remove from held.json once Brain runs it". When a hold lifted by
+itself, the check prints that the entry is stale and can be deleted.
+
+**The check** fails when:
+- a held id isn't in its tier;
+- an id is in both tiers;
+- `reason` is empty, longer than 200 characters, or more than one line;
+- an entry added or changed here has an `until_version` that isn't above the active version, because then it holds
+  nothing.
+
+A `flow/*` branch can't change the list.
+
+**Check ids.** `CHECK_IDS` in [`tools/held.py`](tools/held.py) lists made-up ids, held only to test the refusal
+live. Today that is `hold-check`, held in both tiers with no `until_version`. Check ids are exempt from "is in its
+tier" and "is in both tiers", and from nothing else. The check fails if a check id is ever a real flow, pack or
+workflow id. Remove the entries by hand after the test.
+
+`entries` in `tools/held.py` is the one loader of the list, so computed holds can join it there.
 
 ## Calling other flows
 
@@ -143,7 +258,11 @@ publish callers at once each lock against `main`; the second to merge fails unti
 the first one's entry and picks up any newer sub-flow. The
 file keeps its ranges byte for byte, and the deploy puts the pins into the store index as the version's `calls`
 ([docs/STORE.md](docs/STORE.md)). The deploy refuses a caller the lock does not pin, a pin that does not fit or is
-not here, and a published version whose pins changed.
+not here, and a published version whose pins changed. A caller version is active in a target only when every
+sub-flow version it pins, and every one those pin, can be active there too ("Engine features"); otherwise it is held
+back with them, and the deploy report lists the pins it waits for under `sub_flows`. A sub-flow run uses its exact
+pin and is never moved to an older version; a product that cannot run the pin refuses the run. A Lite pack never
+waits on another flow: its children are inside it.
 
 **Inputs and outputs.** A sub-flow declares
 ```json

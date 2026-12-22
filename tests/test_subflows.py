@@ -328,7 +328,7 @@ class Deploy(unittest.TestCase):
 
     def test_the_index_has_the_exact_versions_a_version_calls(self):
         tree = with_lock({**CHILD, "brain/add-logging/1.0.0.json": caller()})
-        flows, _ = dp.build_flows(tree, ("brain",))
+        flows, _, _ = dp.build_flows(tree, ("brain",))
         self.assertEqual(flows["add-logging"]["versions"]["1.0.0"]["calls"], {"review-and-fix": "1.1.0"})
         self.assertNotIn("calls", flows["review-and-fix"]["versions"]["1.0.0"])
 
@@ -504,7 +504,7 @@ class Assembly(unittest.TestCase):
         head = {**SOURCES, "lite/reference/1.5.0.json": self.assembled()}
         self.assertEqual(cr.problems({}, head), [])
         self.assertEqual(cr.requires("lite", json.loads(head["lite/reference/1.5.0.json"])), {"engine": ">=2"})
-        flows, objects = dp.build_flows(with_lock(head), ("lite",))
+        flows, objects, _ = dp.build_flows(with_lock(head), ("lite",))
         self.assertEqual(list(objects), ["flows/reference/1.5.0.json"])  # a pack stays one file
         self.assertEqual(objects["flows/reference/1.5.0.json"], head["lite/reference/1.5.0.json"])
 
@@ -649,3 +649,120 @@ class Branches(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+REGISTRY = json.loads((ROOT / "engine-features.json").read_text("utf-8"))
+
+
+def registry(desktop="0.1.68") -> bytes:
+    """This repository's feature registry, pinned to a Desktop with or without step-outputs (0.1.69)."""
+    r = json.loads(json.dumps(REGISTRY))
+    r["targets"] = {"desktop": {"release": desktop, "engine": "1"}, "brain": {"engine": "9"},
+                    "lite": {"engine": "4", "gateway": "0.4.0"}}
+    return json.dumps(r).encode()
+
+
+def needing(data: bytes, *needs) -> bytes:
+    doc = json.loads(data)
+    doc["customProperties"]["tamma:needsEngine"] = list(needs)
+    return j(doc)
+
+
+class Activation(unittest.TestCase):
+    """A caller is active only when every sub-flow version it pins, and theirs, can be active in that target."""
+
+    def build(self, tree, desktop="0.1.68"):
+        return dp.build_flows(with_lock({**tree, "engine-features.json": registry(desktop)}), ("brain",), "brain")
+
+    def test_a_held_child_holds_its_caller(self):
+        tree = {**CHILD, "brain/review-and-fix/1.1.0.json": needing(CHILD["brain/review-and-fix/1.1.0.json"], "step-outputs"),
+                "brain/add-logging/1.0.0.json": caller()}
+        flows, objects, held = self.build(tree)
+        self.assertEqual(flows["review-and-fix"]["active"], "1.0.0")  # 1.1.0 waits; the caller is not moved onto 1.0.0
+        self.assertNotIn("add-logging", flows)
+        self.assertIn("flows/add-logging/1.0.0.json", objects)
+        self.assertEqual(held, [
+            {"flow": "add-logging", "version": "1.0.0", "waiting_for": [], "requires": {}, "sub_flows": ["review-and-fix@1.1.0"]},
+            {"flow": "review-and-fix", "version": "1.1.0", "waiting_for": ["step-outputs"], "requires": {}}])
+        flows, _, held = self.build(tree, desktop="0.1.69")
+        self.assertEqual((flows["add-logging"]["active"], flows["review-and-fix"]["active"], held), ("1.0.0", "1.1.0", []))
+
+    def test_an_older_caller_on_a_child_that_runs_stays_active(self):
+        old = {**CHILD, "brain/add-logging/1.0.0.json": caller(sub=call(version="1.0.0", checklist="x"))}
+        tree = {**with_lock(old), "brain/review-and-fix/1.1.0.json": needing(CHILD["brain/review-and-fix/1.1.0.json"], "step-outputs"),
+                "brain/add-logging/1.1.0.json": caller("1.1.0", sub=call(version="1.1.0", checklist="x"))}
+        tree = with_lock(tree, with_lock(old))
+        flows, _, held = self.build(tree)
+        self.assertEqual(flows["add-logging"]["active"], "1.0.0")
+        self.assertEqual(flows["add-logging"]["versions"]["1.0.0"]["calls"], {"review-and-fix": "1.0.0"})
+        self.assertEqual([(h["flow"], h["version"], h.get("sub_flows")) for h in held],
+                         [("add-logging", "1.1.0", ["review-and-fix@1.1.0"]), ("review-and-fix", "1.1.0", None)])
+
+    def test_a_held_grandchild_holds_both(self):
+        inner = brain("inner-check", iface=IFACE, stages=[stage("check", brief="Check it")])
+        middle = brain("review-and-fix", iface=IFACE, stages=[{**stage("review"), "sub_flow": call("inner-check", "1.0.0", checklist="x")}],
+                       flows={"inner-check": "1.0.0"})
+        tree = {"brain/inner-check/1.0.0.json": needing(inner, "step-outputs"), "brain/review-and-fix/1.0.0.json": middle,
+                "brain/add-logging/1.0.0.json": caller(sub=call(version="1.0.0", checklist="x"))}
+        flows, _, held = self.build(tree)
+        self.assertEqual(flows, {})
+        self.assertEqual([(h["flow"], h.get("sub_flows")) for h in held],
+                         [("add-logging", ["review-and-fix@1.0.0"]), ("inner-check", None), ("review-and-fix", ["inner-check@1.0.0"])])
+        self.assertEqual(sorted(self.build(tree, desktop="0.1.69")[0]), ["add-logging", "inner-check", "review-and-fix"])
+
+    def test_a_caller_held_for_its_own_reason_says_both(self):
+        doc = json.loads(caller())
+        doc["requires"]["engine"] = ">=10"  # the pinned tamma is engine 9
+        tree = {**CHILD, "brain/review-and-fix/1.1.0.json": needing(CHILD["brain/review-and-fix/1.1.0.json"], "step-outputs"),
+                "brain/add-logging/1.0.0.json": j(doc)}
+        held = self.build(tree, desktop="0.1.69")[2]
+        self.assertEqual(held, [{"flow": "add-logging", "version": "1.0.0", "waiting_for": [], "requires": {"engine": ">=10"}}])
+        held = self.build(tree)[2]
+        self.assertEqual(held[0], {"flow": "add-logging", "version": "1.0.0", "waiting_for": [], "requires": {"engine": ">=10"},
+                                   "sub_flows": ["review-and-fix@1.1.0"]})
+
+    def test_a_flow_that_calls_itself(self):
+        tree = {"brain/loop/1.0.0.json": brain("loop", iface=IFACE, stages=[{**stage("again"), "sub_flow": call("loop", "1.0.0", checklist="x")}],
+                                               flows={"loop": "1.0.0"})}
+        flows, _, held = self.build(tree)
+        self.assertEqual((flows["loop"]["active"], held), ("1.0.0", []))
+
+    def test_a_sub_flow_runs_its_exact_pin_or_not_at_all(self):
+        tree = {**CHILD, "brain/add-logging/1.0.0.json": caller()}
+        flows = self.build(tree, desktop="0.1.69")[0]
+        self.assertEqual(dp.sub_flow_version(flows, "add-logging", "1.0.0", "review-and-fix", {"engine": "1"}), "1.1.0")
+        flows["review-and-fix"]["versions"]["1.1.0"]["requires"] = {"engine": ">=3"}
+        # 1.0.0 would run, but a sub-flow is never swapped for another version: the product refuses the run.
+        self.assertIsNone(dp.sub_flow_version(flows, "add-logging", "1.0.0", "review-and-fix", {"engine": "2"}))
+        self.assertIsNone(dp.sub_flow_version(flows, "add-logging", "1.0.0", "review-and-fix", {"engine": "3"}, refused={"1.1.0"}))
+        self.assertIsNone(dp.sub_flow_version(flows, "add-logging", "1.0.0", "other", {"engine": "3"}))
+        flows["review-and-fix"]["versions"]["1.1.0"]["features"] = ["step-outputs"]
+        self.assertIsNone(dp.sub_flow_version(flows, "add-logging", "1.0.0", "review-and-fix", {"engine": "3"}))
+        self.assertEqual(dp.sub_flow_version(flows, "add-logging", "1.0.0", "review-and-fix", {"engine": "3"}, has={"step-outputs"}), "1.1.0")
+
+    def test_the_deploy_report_says_why(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        old = os.environ.get("FLOWS_SIGNING_KEY")
+        os.environ["FLOWS_SIGNING_KEY"] = TEST_KEY
+        self.addCleanup(lambda: os.environ.pop("FLOWS_SIGNING_KEY", None) if old is None else os.environ.update(FLOWS_SIGNING_KEY=old))
+        tree = with_lock({**CHILD, "brain/review-and-fix/1.1.0.json": needing(CHILD["brain/review-and-fix/1.1.0.json"], "step-outputs"),
+                          "brain/add-logging/1.0.0.json": caller(), "engine-features.json": registry()})
+        got = dp.deploy_target("brain", ("brain",), tree, dp.FolderStore(Path(tmp.name)), 1, "c" * 40, KEYS)
+        self.assertEqual([r["status"] for r in got], ["deployed", "deployed"])
+        self.assertEqual(got[1]["held"][0]["sub_flows"], ["review-and-fix@1.1.0"])
+        self.assertEqual(got[1]["active"], {"review-and-fix": "1.0.0"})
+
+    def test_a_lite_pack_never_waits_for_another_flow(self):
+        sources = {"subflows/lite/lite-review-and-fix/1.0.0.json": j(lite_child())}
+        tree = with_lock({**sources, "lite/reference/1.5.0.json": sf.assemble(pack(), sources), "engine-features.json": registry()})
+        flows, _, held = dp.build_flows(tree, ("lite",), "lite")
+        self.assertEqual((flows["reference"]["active"], held), ("1.5.0", []))
+
+    def test_the_published_lite_reference_2_0_0_is_never_assembled(self):
+        tree = cr.work_tree(ROOT)
+        self.assertIn("lite/reference/2.0.0.json", tree)
+        base = {p: d for p, d in tree.items() if p.startswith(("lite/", "subflows/"))}  # as on main
+        with self.assertRaisesRegex(sf.Problem, "lite/reference/2.0.0.json is published"):
+            sf.assemble_paths(["lite/reference/2.0.0.json"], base, tree)
+        self.assertFalse(any("lite/reference/2.0.0.json" in p for p in sf.problems(base, tree)[0]))

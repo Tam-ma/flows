@@ -247,7 +247,7 @@ class Deploy(unittest.TestCase):
         with self.assertRaisesRegex(dp.Failed, "a.b@1.0.0 calls flows that subflows/lock.json does not pin"):
             dp.build_flows(tree, ("shared",))
         tree["subflows/lock.json"] = json.dumps({"calls": {"shared/a.b/1.0.0.json": {"repo.find": "1.9.0"}}}).encode()
-        flows, _ = dp.build_flows(tree, ("shared",))
+        flows, _, _ = dp.build_flows(tree, ("shared",))
         self.assertEqual(flows["a.b"]["versions"]["1.0.0"]["requires"], {"engine": ">=2"})
         self.assertEqual(flows["a.b"]["versions"]["1.0.0"]["calls"], {"repo.find": "1.9.0"})
         self.assertNotIn("calls", flows["repo.find"]["versions"]["1.9.0"])
