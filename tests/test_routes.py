@@ -65,15 +65,15 @@ class KeysAreClosed(Base):
 class EveryDeclaredValueNeedsARoute(Base):
     def test(self):
         self.accepted("", S("a", ' "result": ["x", "y"], "routes": {"x": "next", "y": "halt"} '))
-        self.refused("no route for 'y'", "", S("a", ' "result": ["x", "y"], "routes": {"x": "next"} '))
-        self.refused("no route for 'y'", "", Gate("g", ' "choices": {"x": "X", "y": "Y"}, "routes": {"x": "next"} '))
-        self.refused("no route for 'x'", "", S("a", ' "result": ["x"] '))
+        self.refused("no route for result 2", "", S("a", ' "result": ["x", "y"], "routes": {"x": "next"} '))
+        self.refused("no route for choice 2", "", Gate("g", ' "choices": {"x": "X", "y": "Y"}, "routes": {"x": "next"} '))
+        self.refused("no route for result 1", "", S("a", ' "result": ["x"] '))
 
 
 class ResultsChoicesAndNamesAreIds(Base):
     def test(self):
         self.refused("an id is lower-case", "", S("a", ' "result": ["Not ok"], "routes": {"Not ok": "next"} '))
-        self.refused("'failed' is a reserved key", "", S("a", ' "result": ["failed"], "routes": {"failed": "next"} '))
+        self.refused("result: value 1 is a reserved key", "", S("a", ' "result": ["failed"], "routes": {"failed": "next"} '))
         self.refused("repeats a value", "", S("a", ' "result": ["x", "x"], "routes": {"x": "next"} '))
         self.refused("a gate has choices", "", Gate("g", ' "result": ["x"], "routes": {"x": "next"} '))
         self.refused("only allowed on a gate", "", S("a", ' "choices": {"x": "X"}, "routes": {"x": "next"} '))
@@ -107,7 +107,7 @@ class ARouteThatCannotBeReadIsNamed(Base):
             with self.subTest(route=route):
                 self.refused(because, "", R("a", f'"failed": {route}'), S("b"))
                 found = problems("", R("a", f'"failed": {route}'), S("b"))
-                self.assertEqual(len([e for e in found if e.startswith("stage 'a': routes.failed:")]), 1, found)
+                self.assertEqual(len([e for e in found if e.startswith("stage 1: routes.failed:")]), 1, found)
 
 
 class GoingBackNeedsALoop(Base):
@@ -160,7 +160,7 @@ class UndoStagesAreReachedOnlyByAFailureAndOnlyGoOn(Base):
 class EveryStageCanBeReached(Base):
     def test(self):
         self.accepted("", S("a", ' "result": ["x", "y"], "routes": {"x": "next", "y": {"goto": "c"}} '), R("b", ' "pass": "complete" '), S("c"))
-        self.refused("stage 'b': no route leads to it", "", R("a", ' "pass": {"goto": "c"} '), S("b"), S("c"))
+        self.refused("stage 2: no route leads to it", "", R("a", ' "pass": {"goto": "c"} '), S("b"), S("c"))
         self.refused("only_on_fail, but no failed", "", R("a", ' "pass": "next" '), S("u", UNDO))
         self.refused("only_on_fail, but no failed", "", R("a", ' "failed": {"goto": "u"} '), R("u", ' "pass": "halt" ', UNDO), S("v", UNDO))
         self.refused("at least one stage without", "", S("t", ' "finally": true '))
@@ -182,10 +182,10 @@ class AStageThatChangesSomethingReadsOnlyWhatAlwaysRan(Base):
             return S("a", ' "result": ["x", "y"], "routes": {"x": "next", "y": {"goto": "c"}} ')
         self.accepted("", branch(), S("b"), S("c", ' "reads_stages": ["b"] '))
         self.accepted("", branch(), S("b"), S("c", ' "reads_stages": ["a"] ' + EDITS))
-        self.refused("reads_stages 'b' can be skipped", "", branch(), S("b"), S("c", ' "reads_stages": ["b"] ' + EDITS))
-        self.refused("reads_stages 'c' can be skipped", LOOPS, S("a"), S("b", ' "reads_stages": ["c"] ' + EDITS), R("c", ' "revise": {"goto": "b", "loop": "l"} '))
-        self.refused("'b' always runs later", "", R("a", ' "pass": "next" ', ' "reads_stages": ["b"] '), S("b"))
-        self.refused("'t' runs only at the end", "", S("t", ' "finally": true '), S("a", ' "reads_stages": ["t"] '))
+        self.refused("stage 3: reads_stages 1 names stage 2, which can be skipped", "", branch(), S("b"), S("c", ' "reads_stages": ["b"] ' + EDITS))
+        self.refused("stage 2: reads_stages 1 names stage 3, which can be skipped", LOOPS, S("a"), S("b", ' "reads_stages": ["c"] ' + EDITS), R("c", ' "revise": {"goto": "b", "loop": "l"} '))
+        self.refused("stage 1: reads_stages 1 names stage 2, which always runs later", "", R("a", ' "pass": "next" ', ' "reads_stages": ["b"] '), S("b"))
+        self.refused("stage 2: reads_stages 1 names stage 1, which runs only at the end", "", S("t", ' "finally": true '), S("a", ' "reads_stages": ["t"] '))
         self.accepted("", R("a", ' "failed": {"goto": "u"} '), S("u", UNDO + ', "reads_stages": ["a"] ' + EDITS),
                       S("t", ' "finally": true, "reads_stages": ["a"] ' + EDITS))
 
@@ -195,8 +195,8 @@ class ARefusedOrUnansweredApprovalLeavesNoOutput(Base):
         for routes_ in (' "denied": "next" ', ' "timed_out": "next" ', ' "denied": {"ask": {"choices": {"skip": "next"}}} ',
                         ' "failed": "next", "denied": {"goto": "b", "loop": "l"} '):
             with self.subTest(routes=routes_):
-                self.refused("reads_stages 'b' can be skipped", LOOPS, S("a"), R("b", routes_, ASKS), S("c", ' "reads_stages": ["b"] ' + EDITS))
-                self.refused("reads_stages 'b' can be skipped", LOOPS, R("b", routes_, ASKS), S("c", ' "reads_stages": ["b"] ' + EDITS))
+                self.refused("stage 3: reads_stages 1 names stage 2, which can be skipped", LOOPS, S("a"), R("b", routes_, ASKS), S("c", ' "reads_stages": ["b"] ' + EDITS))
+                self.refused("stage 2: reads_stages 1 names stage 1, which can be skipped", LOOPS, R("b", routes_, ASKS), S("c", ' "reads_stages": ["b"] ' + EDITS))
                 self.accepted(LOOPS, S("a"), R("b", routes_, ASKS), S("c", ' "reads_stages": ["b"] '))
 
 
@@ -214,9 +214,9 @@ class AnUndoThatChangesSomethingReadsOnlyWhatAlwaysRan(Base):
         self.accepted("", S("a"), R("b", undo, ASKS), S("u", reads("b") + EDITS))
         self.accepted("", R("a", undo), R("b", undo), S("u", reads("a") + EDITS))
         self.accepted("", R("a", undo), R("b", undo), S("u", reads("b")))
-        self.refused("reads_stages 'b' can be skipped", "", R("a", undo), R("b", undo), S("u", reads("b") + EDITS))
-        self.refused("reads_stages 'b' can be skipped", "", S("a"), R("b", undo + ', "denied": {"goto": "u"} ', ASKS), S("u", reads("b") + EDITS))
-        self.refused("reads_stages 'u' can be skipped", "", R("a", undo), R("b", ' "failed": {"goto": "v"} '), S("u", UNDO), S("v", reads("u") + EDITS))
+        self.refused("stage 3: reads_stages 1 names stage 2, which can be skipped", "", R("a", undo), R("b", undo), S("u", reads("b") + EDITS))
+        self.refused("stage 3: reads_stages 1 names stage 2, which can be skipped", "", S("a"), R("b", undo + ', "denied": {"goto": "u"} ', ASKS), S("u", reads("b") + EDITS))
+        self.refused("stage 4: reads_stages 1 names stage 3, which can be skipped", "", R("a", undo), R("b", ' "failed": {"goto": "v"} '), S("u", UNDO), S("v", reads("u") + EDITS))
 
 
 class AFinallyStageThatChangesSomethingReadsOnlyWhatAlwaysRan(Base):
@@ -226,21 +226,21 @@ class AFinallyStageThatChangesSomethingReadsOnlyWhatAlwaysRan(Base):
         self.accepted("", S("a"), S("b"), S("t", reads("a") + EDITS))
         self.accepted("", S("a"), S("b"), S("t", reads("b")))
         self.accepted("", S("a"), S("s", ' "finally": true '), S("t", reads("s") + EDITS))
-        self.refused("reads_stages 'b' can be skipped", "", S("a"), S("b"), S("t", reads("b") + EDITS))
-        self.refused("reads_stages 'a' can be skipped", "", S("a", ASKS), S("t", reads("a") + EDITS))
-        self.refused("reads_stages 'u' can be skipped", "", R("a", ' "failed": {"goto": "u"} '), S("u", UNDO), S("t", reads("u") + EDITS))
-        self.refused("reads_stages 's' can be skipped", "", S("a"), S("s", ' "finally": true, "human_approval_action": "sample.apply" '), S("t", reads("s") + EDITS))
+        self.refused("stage 3: reads_stages 1 names stage 2, which can be skipped", "", S("a"), S("b"), S("t", reads("b") + EDITS))
+        self.refused("stage 2: reads_stages 1 names stage 1, which can be skipped", "", S("a", ASKS), S("t", reads("a") + EDITS))
+        self.refused("stage 3: reads_stages 1 names stage 2, which can be skipped", "", R("a", ' "failed": {"goto": "u"} '), S("u", UNDO), S("t", reads("u") + EDITS))
+        self.refused("stage 3: reads_stages 1 names stage 2, which can be skipped", "", S("a"), S("s", ' "finally": true, "human_approval_action": "sample.apply" '), S("t", reads("s") + EDITS))
 
 
 class AGateFailsOnlyWhereSomethingFallsBackOnFailed(Base):
     def test(self):
         one = ' "choices": {"x": "X"}, "routes": {"x": "complete", "failed": {"goto": "b"} '
-        self.refused("stage 'b': no route leads to it", "", Gate("g", one + ', "timed_out": "halt"} '), S("b"))
+        self.refused("stage 2: no route leads to it", "", Gate("g", one + ', "timed_out": "halt"} '), S("b"))
         self.accepted("", Gate("g", one + "}"), S("b"))
         self.accepted(LOOPS, S("a"), Gate("g", ' "choices": {"x": "X", "y": "Y"}, "routes": {"x": "complete", "y": {"goto": "a", "loop": "l"}, "failed": {"goto": "b"}, "timed_out": "halt"} '), S("b"))
         plain = ' "routes": {"pass": "complete", "failed": {"goto": "b"}, "timed_out": "halt" '
         self.accepted("", Gate("g", plain + "}"), S("b"))
-        self.refused("stage 'b': no route leads to it", "", Gate("g", plain + ', "denied": "halt"} '), S("b"))
+        self.refused("stage 2: no route leads to it", "", Gate("g", plain + ', "denied": "halt"} '), S("b"))
         self.accepted("", Gate("g", ' "routes": {"denied": "ask", "timed_out": "halt", "failed": {"goto": "u"}} '), S("u", UNDO))
         self.refused("only_on_fail, but no failed", "", Gate("g", ' "routes": {"denied": "halt", "timed_out": "halt", "failed": {"goto": "u"}} '), S("u", UNDO))
 
@@ -420,7 +420,7 @@ class CheckRunsItOnNewBrainVersions(Base):
         self.assertEqual(check.route_problems({}, {"brain/sample/1.0.0.json": good}), [])
         found = check.route_problems({}, {"brain/sample/1.0.0.json": bad})
         self.assertEqual(len(found), 1, found)
-        self.assertTrue(found[0].startswith("brain/sample/1.0.0.json: routes: stage 'a': routes.pass: not a route word"), found)
+        self.assertTrue(found[0].startswith("brain/sample/1.0.0.json: routes: stage 1: routes.pass: not a route word"), found)
 
 
 class TheEngineFeatureTooling(Base):
@@ -531,7 +531,7 @@ class ALiteralSpecIsReadAsTammaReadsIt(Base):
         spec = {"stages": [{"stage_id": "a", "title": "A", "role": "developer", "kind": "work",
                             "routes": {"failed": "complete"}, "max_retries": 0}]}
         self.assertEqual(through_check(literal_spec(spec)),
-                         ["routes: stage 'a': routes.failed: only a pass, a result or a person's choice may complete the run"])
+                         ["routes: stage 1: routes.failed: only a pass, a result or a person's choice may complete the run"])
         self.assertEqual(through_check(literal_spec(json.dumps(spec))), through_check(literal_spec(spec)))
 
     def test_other_values(self):
@@ -545,7 +545,7 @@ class ALiteralSpecIsReadAsTammaReadsIt(Base):
 class ANullOnFailTargetIsRefused(Base):
     def test(self):
         spec = '{"stages":[{' + STAGE_A + ',"routes":{"pass":"next"},"on_fail":{"goto":null},"max_retries":0}]}'
-        self.assertEqual(through_check(string_spec(spec)), ["routes: stage 'a': on_fail.goto does not match any stage_id"])
+        self.assertEqual(through_check(string_spec(spec)), ["routes: stage 1: on_fail.goto does not match any stage_id"])
         self.refused("either on_fail or routes.failed", "", R("a", ' "failed": "escalate" ', '"on_fail": {"goto": null}'))
         self.refused("a finally stage cannot have on_fail", "", R("a", ' "pass": "next" '), S("f", ' "finally": true, "on_fail": {"goto": null} '))
 
@@ -554,7 +554,7 @@ class OnFailRefusesOnlyRetriesAboveZero(Base):
     def test(self):
         undo = '{"stage_id":"u","title":"U","role":"developer","kind":"work","only_on_fail":true}'
         for retries, found in (("-1", []), ("0", []),
-                               ("1", ["routes: stage 'a': on_fail goes to the undo at once, so max_retries must be 0; use routes.failed to retry first"])):
+                               ("1", ["routes: stage 1: on_fail goes to the undo at once, so max_retries must be 0; use routes.failed to retry first"])):
             with self.subTest(max_retries=retries):
                 spec = '{"stages":[{' + STAGE_A + ',"routes":{"pass":"next"},"on_fail":{"goto":"u"},"max_retries":' + retries + '},' + undo + ']}'
                 self.assertEqual(through_check(string_spec(spec)), found)
@@ -565,7 +565,7 @@ class AFieldWrittenTwice(Base):
     route object, an ask, its choices and a retry."""
 
     def test_refused_in_a_route(self):
-        twice = "routes: stage 'a': routes.failed: a field is written twice"
+        twice = "routes: stage 1: routes.failed: a field is written twice"
         for routes_ in ('{"failed":{"goto":"b","goto":"b"}}', '{"failed":{"ask":{"reason":"x","reason":"y"}}}',
                         '{"failed":{"ask":{"choices":{"x":"retry","x":"escalate"}}}}', '{"failed":{"retry":{"attempts":1,"attempts":1}}}'):
             with self.subTest(routes=routes_):
@@ -746,3 +746,25 @@ class OfferedFlowsAreFoundOnEveryRoute(unittest.TestCase):
         ]}
         self.assertEqual(routes.offered_flows(spec), {"one", "two", "three"})
         self.assertEqual(routes.offered_flows({}), set())
+
+
+class NoValueOfADefinitionIsPrinted(Base):
+    """CI logs are public: a message names a stage by its place and a field by its name, never a value it holds."""
+    M = "secret-marker"
+
+    def test(self):
+        m = self.M
+        top = f'"loops": {{"l": {{"max": 2}}}}, "outcomes": {{"{m}": "complete"}}'
+        specs = [
+            Flow("", S(m, f' "role": "{m}", "kind": "{m}", "proof_kind": "{m}", "recommended_tier": "{m}", "on_revise_stage": "{m}" '), S(m)),
+            Flow(top, S(m, f' "result": ["{m}", "failed", "x"], "routes": {{"x": {{"goto": "{m}", "loop": "{m}"}}, "{m}-2": "next", '
+                            f'"failed": {{"end": "{m}x"}}}}, "reads_stages": ["{m}", "{m}", "{m}!", "b"], "allowed_tools": ["edit"] '),
+                 S("b", f' "reads_stages": ["{m}"], "kind": "gate" '), S("c", f' "reads_stages": ["b"], "finally": true ')),
+            Flow("", Gate(m, f' "choices": {{"{m}": "Go", "y": "Y"}}, "routes": {{"{m}": "next"}} '), S("a")),
+            Flow("", R("a", f' "failed": "{m}", "pass": {{"goto": "a", "{m}": 1}} '), S("u", f' "only_on_fail": true, "reads_stages": ["a"] ')),
+        ]
+        for spec in specs:
+            with self.subTest(spec=spec):
+                found = routes.validate(spec) + through_check(brain_file(spec)) + through_check(string_spec(spec))
+                self.assertTrue(found)
+                self.assertFalse([f for f in found if m in f], found)

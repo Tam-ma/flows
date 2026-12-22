@@ -366,29 +366,29 @@ def validate(spec) -> list[str]:
     if len(raw["stages"]) > MAX_STAGES:
         errors.append(f"catalog spec exceeds maximum stage count ({MAX_STAGES})")
     ids: set = set()
-    for s in raw["stages"]:
+    for n, s in enumerate(raw["stages"], 1):
         sid = s.get("stage_id")
         if _blank(sid):
-            errors.append("stage_id is required")
+            errors.append(f"stage {n}: stage_id is required")
         elif sid in ids:
-            errors.append(f"duplicate stage_id '{sid}'")
+            errors.append(f"stage {n}: stage_id repeats an earlier one")
         else:
             ids.add(sid)
         if _blank(s.get("title")):
-            errors.append(f"stage '{sid}': title is required")
+            errors.append(f"stage {n}: title is required")
         role = s.get("role")
         if _blank(role) or role.strip() not in ROLES:
-            errors.append(f"stage '{sid}': role '{role}' is not one of the 15 canonical roles")
+            errors.append(f"stage {n}: role is not one of the 15 canonical roles")
         if s.get("kind") not in KINDS:
-            errors.append(f"stage '{sid}': invalid kind '{s.get('kind')}'")
+            errors.append(f"stage {n}: kind is not one of {', '.join(KINDS)}")
         if s.get("proof_kind") not in (None, "", *PROOF_KINDS):
-            errors.append(f"stage '{sid}': invalid proof_kind '{s.get('proof_kind')}'")
+            errors.append(f"stage {n}: proof_kind is not a known proof kind")
         tier = s.get("recommended_tier")
         if tier is not None and tier.strip().lower() not in TIERS:
-            errors.append(f"stage '{sid}': invalid recommended_tier '{tier}'")
-    for s in raw["stages"]:
+            errors.append(f"stage {n}: recommended_tier is not a known tier")
+    for n, s in enumerate(raw["stages"], 1):
         if not _blank(s.get("on_revise_stage")) and s["on_revise_stage"] not in ids:
-            errors.append(f"stage '{s.get('stage_id')}': on_revise_stage '{s['on_revise_stage']}' does not match any stage_id")
+            errors.append(f"stage {n}: on_revise_stage does not match any stage_id")
     if uses_routes(raw):
         _validate_routes(raw, errors)
     return errors
@@ -443,10 +443,10 @@ def declared_keys(stage: Stage) -> list:
 def _validate_routes(raw: dict, errors: list[str]) -> None:
     if "max_revise_rounds" in raw:
         errors.append("max_revise_rounds cannot be used with routes; name a loop instead")
-    for s in raw["stages"]:
+    for n, s in enumerate(raw["stages"], 1):
         for f in REPLACED_STAGE_FIELDS:
             if f in s:
-                errors.append(f"stage '{s.get('stage_id')}': {f} cannot be used with routes")
+                errors.append(f"stage {n}: {f} cannot be used with routes")
     loops = raw.get("loops")
     if loops is not None:
         if len(loops) > MAX_LOOPS:
@@ -482,19 +482,28 @@ def _validate_routes(raw: dict, errors: list[str]) -> None:
     _validate_graph(raw, stages, errors)
 
 
+def _key_name(stage: Stage, key: str) -> str:
+    """A route key by where the stage declares it, as a definition's own values never go into a message."""
+    if key in RESERVED:
+        return key
+    if key in (stage.result or []):
+        return f"result {list(stage.result).index(key) + 1}"
+    return f"choice {list(stage.choices or {}).index(key) + 1}"
+
+
 def _validate_stage(raw: dict, stages: list[Stage], index: int, errors: list[str]) -> None:
     stage = stages[index]
     loops = raw.get("loops") or {}
 
     def error(text: str) -> None:
-        errors.append(f"stage '{stage.id}': {text}")
+        errors.append(f"stage {index + 1}: {text}")
 
     def check_ids(field: str, values) -> None:
-        for v in values:
+        for n, v in enumerate(values, 1):
             if not _is_id(v):
                 error(f"{field}: an id is lower-case letters, digits, _ and -, at most 32, starting with a letter")
             elif v in RESERVED:
-                error(f"{field}: '{v}' is a reserved key")
+                error(f"{field}: value {n} is a reserved key")
 
     if stage.result is not None:
         results = stage.result
@@ -543,11 +552,11 @@ def _validate_stage(raw: dict, stages: list[Stage], index: int, errors: list[str
     declared = declared_keys(stage)
     for missing in dict.fromkeys(declared):
         if missing not in routes:
-            error(f"routes has no route for '{missing}'")
+            error(f"routes has no route for {_key_name(stage, missing)}")
     reserved = reserved_keys(stage)
 
     def check_route(route: Route | None, key: str, by_person: bool, elses: int) -> None:
-        at = f"routes.{key}"
+        at = f"routes.{key}" if key in RESERVED else f"the route of {_key_name(stage, key)}"
         if route is None or route.kind == "invalid":
             error(f"{at}: {route.problem if route and route.problem else 'a route is a word or an object'}")
             return
@@ -737,8 +746,8 @@ def _validate_graph(raw: dict, stages: list[Stage], errors: list[str]) -> None:
     for i, s in enumerate(stages):
         if s.final or i in reached:
             continue
-        errors.append(f"stage '{s.id}': only_on_fail, but no failed, denied or timed_out route leads to it" if s.only_on_fail
-                      else f"stage '{s.id}': no route leads to it")
+        errors.append(f"stage {i + 1}: only_on_fail, but no failed, denied or timed_out route leads to it" if s.only_on_fail
+                      else f"stage {i + 1}: no route leads to it")
     ends = {END}
     while True:
         more = [i for i in range(len(stages)) if i not in ends and edges[i] & ends]
@@ -746,7 +755,7 @@ def _validate_graph(raw: dict, stages: list[Stage], errors: list[str]) -> None:
             break
         ends.update(more)
     for stuck in sorted(i for i in reached if i != END and i not in ends):
-        errors.append(f"stage '{stages[stuck].id}': none of its routes ever ends the run")
+        errors.append(f"stage {stuck + 1}: none of its routes ever ends the run")
 
     _validate_reads(stages, errors, lambda a, b: stages[b].final or any(e != END and b in reach(e) for e in edges[a]))
 
@@ -765,10 +774,10 @@ def _validate_graph(raw: dict, stages: list[Stage], errors: list[str]) -> None:
     for i, s in enumerate(stages):
         if not s.changes:
             continue
-        for r in s.reads or []:
+        for k, r in enumerate(s.reads or [], 1):
             j = _index(stages, r)
             if j >= 0 and j != i and can_skip(j, i):
-                errors.append(f"stage '{s.id}': reads_stages '{r}' can be skipped on the way here, and this stage changes something")
+                errors.append(f"stage {i + 1}: reads_stages {k} names stage {j + 1}, which can be skipped on the way here, and this stage changes something")
 
 
 def _validate_reads(stages: list[Stage], errors: list[str], can_run_before) -> None:
@@ -778,35 +787,35 @@ def _validate_reads(stages: list[Stage], errors: list[str], can_run_before) -> N
         if not reads:
             continue
         if not s.ai:
-            errors.append(f"stage '{s.id}': reads_stages is only allowed on work and review_vote stages")
+            errors.append(f"stage {i + 1}: reads_stages is only allowed on work and review_vote stages")
         if len(reads) > MAX_READS:
-            errors.append(f"stage '{s.id}': reads_stages names more than {MAX_READS} stages")
+            errors.append(f"stage {i + 1}: reads_stages names more than {MAX_READS} stages")
             continue
         seen: set = set()
-        for r in reads:
+        for k, r in enumerate(reads, 1):
             if r is None or not _stage_id_ok(r):
-                errors.append(f"stage '{s.id}': reads_stages holds a value that is not a stage id (letters, digits, . _ - :, at most 64)")
+                errors.append(f"stage {i + 1}: reads_stages holds a value that is not a stage id (letters, digits, . _ - :, at most 64)")
                 continue
             if r in seen:
-                errors.append(f"stage '{s.id}': reads_stages repeats '{r}'")
+                errors.append(f"stage {i + 1}: reads_stages {k} repeats an earlier one")
                 continue
             seen.add(r)
             j = _index(stages, r)
             if j < 0:
-                errors.append(f"stage '{s.id}': reads_stages '{r}' does not match any stage_id")
+                errors.append(f"stage {i + 1}: reads_stages {k} does not match any stage_id")
             elif j == i:
-                errors.append(f"stage '{s.id}': reads_stages must not name the stage itself")
+                errors.append(f"stage {i + 1}: reads_stages must not name the stage itself")
             elif stages[j].gate:
-                errors.append(f"stage '{s.id}': reads_stages '{r}' is a gate, which has no output")
+                errors.append(f"stage {i + 1}: reads_stages {k} names stage {j + 1}, which is a gate and has no output")
             elif stages[j].only_on_fail and not s.only_on_fail and not s.final:
-                errors.append(f"stage '{s.id}': reads_stages '{r}' runs only after a failure")
+                errors.append(f"stage {i + 1}: reads_stages {k} names stage {j + 1}, which runs only after a failure")
             elif stages[j].only_on_fail and not s.final and not all(
                     x.only_on_fail or x.final for x in stages[min(i, j):max(i, j) + 1]):
-                errors.append(f"stage '{s.id}': reads_stages '{r}' belongs to another undo")
+                errors.append(f"stage {i + 1}: reads_stages {k} names stage {j + 1}, which belongs to another undo")
             elif stages[j].final and not (s.final and j < i):
-                errors.append(f"stage '{s.id}': reads_stages '{r}' runs only at the end")
+                errors.append(f"stage {i + 1}: reads_stages {k} names stage {j + 1}, which runs only at the end")
             elif not can_run_before(j, i):
-                errors.append(f"stage '{s.id}': reads_stages '{r}' always runs later")
+                errors.append(f"stage {i + 1}: reads_stages {k} names stage {j + 1}, which always runs later")
 
 
 # --- engines (CatalogFlowPolicy.RequiredEngine, activity-catalog.json) --------------------------------------
