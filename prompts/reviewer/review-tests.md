@@ -1,4 +1,5 @@
 ---
+variables: testDiff, evidence, candidates, requirements, conventions
 enableTools: true
 maxTokens: 8192
 version: 1
@@ -39,3 +40,40 @@ When things go wrong:
 - The report and the diff disagree: trust the diff and report the difference.
 
 Limits: describe a missing test; do not write it.
+
+## Standalone input and reply
+
+[test_diff]
+{{testDiff}}
+[/test_diff]
+
+[evidence]
+{{evidence}}
+[/evidence]
+
+[candidates]
+{{candidates}}
+[/candidates]
+
+[requirements]
+{{requirements}}
+[/requirements]
+
+[conventions]
+{{conventions}}
+[/conventions]
+
+`[test_diff]` holds the new and changed tests; `[evidence]` the mutation and coverage results, and which of them the task requires; `[candidates]` the tests proposed for removal or change and the coverage exclusions, each with its reason; `[requirements]` what the tests are meant to check, and whether this review comes before the code exists.
+
+Reply with one JSON object of this shape:
+```json
+{"status": "succeeded|blocked|failed", "summary": "…", "data": {"approved": true, "targets": [{"ref": "path:line", "kind": "test|candidate|exclusion", "verdict": "keep|change|remove|accept|reject", "reason": "…", "citations": ["path:line"]}], "issues": [{"ref": "path:line", "blocking": true, "problem": "…", "missed_fault": "…", "fix": "…"}], "missing_evidence": ["…"], "open_questions": [{"question": "…", "reason": "…"}]}, "files": []}
+```
+Field rules:
+- `status`: `succeeded` when every target has a verdict, whether approved or not; `blocked` when the code under test cannot be read or the task asks for what the role must not do; `failed` when a tool needed for the review fails.
+- `approved`: true only when no issue is blocking and `missing_evidence` is empty; false otherwise; null when `status` is not `succeeded`.
+- `targets`: every new or changed test, removal or change candidate, and coverage exclusion, once each. Empty only when the inputs hold none.
+- `issues`: each problem, with `missed_fault` the fault the test would miss or the cause of its flakiness (empty string for a rejected exclusion or removal). `blocking` follows the method's list. Empty when there are none.
+- `missing_evidence`: each piece of required evidence that is absent. Empty when all is present.
+- `open_questions`: `{question, reason}` for every unresolved question, carried ones included. Empty when none.
+- `files`: always `[]`; this action writes no file.
