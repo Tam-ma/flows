@@ -1,0 +1,860 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "cloud-architecture",
+  "name": "Cloud architecture",
+  "description": "Cloud architecture design. States the request, gathers the repository facts and the cloud estate it uses, then designs the topology and services, IAM and a priced monthly cost, and disaster recovery with numeric RPO/RTO; a security review and a well-architected review check the design; every citation is re-checked; the document is written, reviewed and accepted, and the run reports what was done and what is left.",
+  "version": 2,
+  "requires": {
+    "engine": ">=6",
+    "flows": {
+      "gather-repo-facts": "1.0.0",
+      "understand-target": "1.0.0",
+      "verify-citations": "1.0.0",
+      "write-and-review-brief": "1.0.0"
+    }
+  },
+  "customProperties": {
+    "tamma:flowVersion": "1.1.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "cloud-architecture",
+      "max_steps": 70,
+      "max_revise_rounds": 2,
+      "stages": [
+        {
+          "stage_id": "state_request",
+          "title": "State the request",
+          "role": "product_owner",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "tracker_read",
+            "forge_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Before anything is gathered or drafted, read the request (and its tracker issue or pull request, if it has one) and state it. Do not design or answer anything here. Reply data: `asked` (string): the cloud architecture to design, in one sentence; always present; `scope` (list of string): the workloads and components in scope, the environments and the regions or providers the request names; always present; `constraints` (list of {text, source}): requirements, limits and deadlines the request states, each quoted with where it came from; empty when the request states none; `out_of_scope` (list of string): what this run will not cover; empty when nothing is left out; `commit` (string): the full HEAD SHA; always present; `open_questions` (list of {question, reason}): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the request does not say which workloads are in scope, or leaves open a provider or region choice only the person can make. Return `failed` when no request text can be read.",
+          "acceptance_checks": [
+            "asked names what the document must decide or describe",
+            "Every constraint is quoted with where it came from",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ]
+        },
+        {
+          "stage_id": "gather_repo_facts",
+          "title": "Gather the repository facts",
+          "role": "researcher",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "gather-repo-facts",
+            "version": "1.0.0",
+            "inputs": {
+              "focus": "cloud, infrastructure-as-code, deploy and CI files, and any architecture notes"
+            },
+            "reads_stages": [
+              "state_request"
+            ]
+          }
+        },
+        {
+          "stage_id": "understand_cloud",
+          "title": "Understand the cloud estate",
+          "role": "devops",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "understand-target",
+            "version": "1.0.0",
+            "inputs": {
+              "kind": "cloud accounts, regions and managed services the project uses or will use"
+            },
+            "reads_stages": [
+              "state_request",
+              "gather_repo_facts"
+            ]
+          }
+        },
+        {
+          "stage_id": "design_cloud_topology",
+          "title": "Design the topology and services",
+          "role": "architect",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "web_search",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Choose a service for each component in scope, tied to a requirement, and lay out regions, network edges and the identity landing zone. Act on the issues of `security_review` and `well_architected_review` whose owner is `design_cloud_topology`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `state_request`: `asked`, `scope`, `constraints`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `understand_cloud`: `targets`, `identities`, `methods`, `unknowns`, `open_questions` and its files; from `security_review`: `issues`, `open_questions` (absent on the first pass); from `well_architected_review`: `issues`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `components` (list of {id, component, service, managed, alternatives, reason, requirement, exists_today, doc_url}): one per component in scope, ids D1, D2, ...; exists_today is a citation or 'new'; always present; `regions` (list of {region, role}): the regions and their roles; always present; `network_edges` (list of string): entry and exit points; empty when there are none; `landing_zone` (list of {unit, policies, roles}): accounts or projects with their policies and roles; always present; `security_controls` (list of {component, encryption_at_rest, encryption_in_transit, secrets_store, status: existing | proposed, evidence}): one per component that holds or moves data, each setting named; evidence is a file:line when existing and the doc_url when proposed; empty when no component holds or moves data; `public_endpoints` (list of {endpoint, component, reason, evidence}): every endpoint reachable from the internet, each with why it must be; empty when nothing is reachable from the internet; `changes_made` (list of {issue_id, change}): one per issue of the review, saying what changed; empty when this is the first pass; `unknowns` (list of {item, source, reason}): every fact this step could not establish, with the reason, including each the review found unsupported; empty when every fact was established; `open_questions` (list of {question, reason}): those of every step read, plus your own; empty when there are none. Reply files: a design titled 'Cloud design' with the sections 'Components and services', 'Regions', 'Network edges', 'Identity landing zone', 'Security controls', 'Public endpoints', 'Changes made'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "Every review issue owned by design_cloud_topology is answered in changes_made",
+            "Every component has a service with alternatives, a reason, a requirement and a doc_url",
+            "Every component that holds or moves data has its encryption settings and secrets store with evidence",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "gather_repo_facts",
+            "understand_cloud",
+            "security_review",
+            "well_architected_review"
+          ]
+        },
+        {
+          "stage_id": "estimate_iam_and_cost",
+          "title": "Specify IAM and price the monthly cost",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Give each role least privilege and price each billable item from the provider's pricing page read in this run. A price that cannot be read is left out of the total, which then says it is partial. Act on the issues of `security_review` and `well_architected_review` whose owner is `estimate_iam_and_cost`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `state_request`: `constraints`, `open_questions`; from `understand_cloud`: `identities`, `open_questions`; from `design_cloud_topology`: `components`, `landing_zone`, `open_questions`; from `security_review`: `issues`, `open_questions` (absent on the first pass); from `well_architected_review`: `issues`, `open_questions` (absent on the first pass). Reply data: `roles` (list of {role, permissions: list of {permission, reason}, iac_location}): one per role; always present; `cost_lines` (list of {service, unit, unit_price, quantity, basis, monthly, pricing_url}): one per billable item; unit_price null when it cannot be read; always present; `total_monthly` (number): the sum of the priced lines; always present; `total_partial` (boolean): true when a line has no price; always present; `assumptions` (list of string): what the quantities assume; empty when there are none; `unknowns` (list of {item, source, reason}): every fact this step could not establish, with the reason, including each the review found unsupported; empty when every fact was established; `changes_made` (list of {issue_id, change}): one per review issue owned by this step; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of {question, reason}): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'IAM and cost' with the sections 'Roles', 'Cost per month', 'Assumptions'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "Every review issue owned by estimate_iam_and_cost is answered in changes_made",
+            "Every permission has a reason",
+            "total_monthly equals the sum of the priced lines",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "understand_cloud",
+            "design_cloud_topology",
+            "security_review",
+            "well_architected_review"
+          ]
+        },
+        {
+          "stage_id": "design_dr_and_rpo_rto",
+          "title": "Design disaster recovery",
+          "role": "sre",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Set recovery targets per component from the requirements and outline the failover runbook. Act on the issues of `well_architected_review` whose owner is `design_dr_and_rpo_rto`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `state_request`: `constraints`, `open_questions`; from `understand_cloud`: `identities`, `open_questions`; from `design_cloud_topology`: `components`, `regions`, `open_questions`; from `well_architected_review`: `issues`, `open_questions` (absent on the first pass); from `estimate_iam_and_cost`: `open_questions`. Reply data: `recovery` (list of {component, rpo_minutes, rto_minutes, source, backup: {frequency, retention, location, doc_url}}): one per component; rpo and rto are null when no requirement states them, with the question in open_questions; always present; `failover_steps` (list of {n, action, who, success_check}): the runbook outline in order; always present; `unknowns` (list of {item, source, reason}): every fact this step could not establish, with the reason, including each the review found unsupported; empty when every fact was established; `changes_made` (list of {issue_id, change}): one per review issue owned by this step; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of {question, reason}): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Disaster recovery' with the sections 'Recovery targets', 'Backups', 'Failover runbook'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "Every review issue owned by design_dr_and_rpo_rto is answered in changes_made",
+            "Every component has numeric RPO and RTO with their source, or null with an open question",
+            "Every failover step says who acts and how success is checked",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "understand_cloud",
+            "design_cloud_topology",
+            "well_architected_review",
+            "estimate_iam_and_cost"
+          ]
+        },
+        {
+          "stage_id": "security_review",
+          "title": "Review the design's security",
+          "role": "pentester",
+          "kind": "review_vote",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "review_approved",
+          "max_retries": 2,
+          "on_revise_stage": "design_cloud_topology",
+          "brief": "Check the design's security. Default: open the sources of at least 5 items stated as facts, or all of them when there are fewer. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Approve only if every role is least privilege; every entry of security_controls names its encryption at rest and in transit and its secrets store with evidence; and every network edge reachable from the internet is in public_endpoints with its reason. Each issue's owner is the step that must make the change: `design_cloud_topology`, `estimate_iam_and_cost`. Reads from `understand_cloud`: `identities`, `open_questions`; from `design_cloud_topology`: `components`, `network_edges`, `landing_zone`, `security_controls`, `public_endpoints`, `open_questions` and its files; from `estimate_iam_and_cost`: `roles`, `open_questions`; from `design_dr_and_rpo_rto`: `recovery`, `open_questions`. Open the files with read. Reply data: `approved` (true, false or null): true only when every required item is present and supported and every sampled outcome is holds; false when any required item is missing, cannot be opened, is unsupported or is contradicted, each with an issue; never null; always present; `issues` (list of {id, owner, where, problem, change}): one per required change, ids R1, R2, ...; owner is one of the steps named above; an item whose source does not support it is moved to that owner's unknowns; empty when approved is true; `sampled` (list of {item, source_opened, outcome: holds | wrong | could_not_open, reason}): each item opened; always present; `policy_used` (list of {rule, value, source: default | project, citation}): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of {question, reason}): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: a source that cannot be opened is a could_not_open outcome and an issue. Return `failed` when a step it reads gave nothing to check, or a tool error stopped the check; that is an execution failure, never the verdict.",
+          "acceptance_checks": [
+            "sampled holds as many items stated as facts as the sample rule in policy_used asks, each with the source opened; no unknown is sampled",
+            "approved is true only when every sampled outcome is holds and no required item is missing",
+            "When approved is false, issues has one entry per required change, each with its owner",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "understand_cloud",
+            "design_cloud_topology",
+            "estimate_iam_and_cost",
+            "design_dr_and_rpo_rto"
+          ]
+        },
+        {
+          "stage_id": "well_architected_review",
+          "title": "Review against the well-architected pillars",
+          "role": "reviewer",
+          "kind": "review_vote",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "review_approved",
+          "max_retries": 2,
+          "on_revise_stage": "design_cloud_topology",
+          "brief": "Check the design against the six well-architected pillars. Default: open the sources of at least 5 items stated as facts, or all of them when there are fewer. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Approve only if no pillar fails. Each issue's owner is the step that must make the change: `design_cloud_topology`, `estimate_iam_and_cost`, `design_dr_and_rpo_rto`. Reads from `design_cloud_topology`: `components`, `regions`, `open_questions` and its files; from `estimate_iam_and_cost`: `cost_lines`, `total_monthly`, `total_partial`, `open_questions`; from `design_dr_and_rpo_rto`: `recovery`, `failover_steps`, `open_questions`; from `security_review`: `open_questions`. Open the files with read. Reply data: `approved` (true, false or null): true only when every required item is present and supported and every sampled outcome is holds; false when any required item is missing, cannot be opened, is unsupported or is contradicted, each with an issue; never null; always present; `issues` (list of {id, owner, where, problem, change}): one per required change, ids R1, R2, ...; owner is one of the steps named above; an item whose source does not support it is moved to that owner's unknowns; empty when approved is true; `sampled` (list of {item, source_opened, outcome: holds | wrong | could_not_open, reason}): each item opened; always present; `policy_used` (list of {rule, value, source: default | project, citation}): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `pillars` (list of {pillar, verdict: pass | fail, reason}): one per pillar: operational excellence, security, reliability, performance efficiency, cost optimisation, sustainability; always present; `open_questions` (list of {question, reason}): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: a source that cannot be opened is a could_not_open outcome and an issue. Return `failed` when a step it reads gave nothing to check, or a tool error stopped the check; that is an execution failure, never the verdict.",
+          "acceptance_checks": [
+            "sampled holds as many items stated as facts as the sample rule in policy_used asks, each with the source opened; no unknown is sampled",
+            "approved is true only when every sampled outcome is holds and no required item is missing",
+            "When approved is false, issues has one entry per required change, each with its owner",
+            "pillars has all six, each with a reason",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "design_cloud_topology",
+            "estimate_iam_and_cost",
+            "design_dr_and_rpo_rto",
+            "security_review"
+          ]
+        },
+        {
+          "stage_id": "verify_evidence",
+          "title": "Verify every citation",
+          "role": "researcher",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "verify-citations",
+            "version": "1.0.0",
+            "inputs": {
+              "evidence": "state_request, gather_repo_facts, understand_cloud, design_cloud_topology, estimate_iam_and_cost, design_dr_and_rpo_rto"
+            },
+            "reads_stages": [
+              "state_request",
+              "gather_repo_facts",
+              "understand_cloud",
+              "design_cloud_topology",
+              "estimate_iam_and_cost",
+              "design_dr_and_rpo_rto",
+              "well_architected_review"
+            ]
+          }
+        },
+        {
+          "stage_id": "write_and_review",
+          "title": "Write and review the cloud architecture",
+          "role": "tech_writer",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "write-and-review-brief",
+            "version": "1.0.0",
+            "inputs": {
+              "document": "Cloud architecture",
+              "sections": "Context; Requirements; Current estate; Topology and services; Security controls and public endpoints; Identity and access; Cost per month; Disaster recovery; Security review; Well-architected review; Risks",
+              "checks": "every service choice has alternatives, a reason and a documentation link; every cost line has a pricing link; RPO and RTO are numbers or open"
+            },
+            "reads_stages": [
+              "state_request",
+              "verify_evidence",
+              "design_cloud_topology",
+              "estimate_iam_and_cost",
+              "design_dr_and_rpo_rto",
+              "security_review",
+              "well_architected_review"
+            ]
+          }
+        },
+        {
+          "stage_id": "accept_cloud_architecture",
+          "title": "Accept the cloud architecture",
+          "role": "orchestrator",
+          "kind": "gate",
+          "human_approval_action": "doc.accept.design",
+          "human_approval_question": "Accept the cloud architecture: the document returned by the step 'Write and review the cloud architecture'? Its open sections and this run's open questions are listed in that step's result. Approving records that document as accepted as it is shown; it authorises no change and no spending. Declining ends the run without a record.",
+          "max_retries": 0
+        },
+        {
+          "stage_id": "report",
+          "title": "Report what was done and what is left",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report the run from the request and the reviewed document, which the person accepted. Add nothing the document does not say. Reads from `state_request`: `asked`, `out_of_scope`, `open_questions`; from `write_and_review`: `sections`, `decisions`, `unknowns`, `review`, `open_questions` and its files. Open the files with read. Reply data: `done` (list of string): what the document decides or describes, one line per section; always present; `not_done` (list of {item, why}): what was out of scope and every open section; empty when nothing was left undone; `left` (list of {item, who}): every unknown and next step, with who should act where the evidence names them; empty when nothing is left; `document` (string): the path of the reviewed document, from the result of write_and_review; always present; `open_questions` (list of {question, reason}): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when the reviewed document did not arrive.",
+          "acceptance_checks": [
+            "Every unknown and open question of the document is in left or open_questions",
+            "document is the path of the reviewed document",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "write_and_review"
+          ]
+        }
+      ]
+    },
+    "tamma:needsEngine": [
+      "step-outputs",
+      "subflow-call"
+    ]
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}
