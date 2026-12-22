@@ -1,0 +1,1753 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "desktop-issue-cycle",
+  "name": "Desktop Issue Cycle",
+  "description": "Takes an issue from plan to merge: a plan, its parts built by desktop-coding, verification and repair, the base merged in, a review, final acceptance, then a commit, push, pull request and merge. A refused delivery ends not delivered.",
+  "version": 3,
+  "requires": {
+    "engine": ">=12",
+    "flows": {
+      "desktop-coding": "2.1.0"
+    }
+  },
+  "customProperties": {
+    "tamma:flowVersion": "2.1.0",
+    "tamma:pools": [
+      "desktop"
+    ],
+    "tamma:needsEngine": [
+      "routes",
+      "step-outputs",
+      "step-report",
+      "open-wait",
+      "calls-and-fill",
+      "subflow-call",
+      "for-each-target",
+      "for-each-flows",
+      "seats",
+      "file-issue"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "desktop-issue-cycle",
+      "max_steps": 200,
+      "inputs": {
+        "task": {
+          "values": [
+            "code",
+            "other"
+          ],
+          "from_labels": {
+            "tamma:docs": "other",
+            "tamma:chore": "other",
+            "tamma:design": "other",
+            "tamma:investigation": "other",
+            "tamma:question": "other",
+            "tamma:test": "other",
+            "docs": "other",
+            "chore": "other",
+            "design": "other",
+            "investigation": "other",
+            "question": "other",
+            "test": "other",
+            "*": "code"
+          }
+        },
+        "plan_approval": {
+          "values": [
+            "no",
+            "yes"
+          ],
+          "from_labels": {
+            "plan-approval": "yes",
+            "require-plan-approval": "yes",
+            "plan-decision": "yes",
+            "*": "no"
+          }
+        }
+      },
+      "loops": {
+        "verify_rounds": {
+          "max": 3
+        },
+        "base_moved": {
+          "max": 3
+        },
+        "runaway": {
+          "max": 10
+        },
+        "accept_rounds": {
+          "max": 2
+        },
+        "settle_rounds": {
+          "max": 1
+        },
+        "deferrals": {
+          "max": 2
+        },
+        "person": {}
+      },
+      "outcomes": {
+        "delivered": "complete",
+        "merged-locally": "complete",
+        "local-branch-ready": "escalate",
+        "plan_rejected": "escalate",
+        "child_not_completed": "escalate",
+        "retries_exhausted": "escalate",
+        "needs_person": "escalate"
+      },
+      "stages": [
+        {
+          "stage_id": "plan",
+          "title": "Write the plan",
+          "role": "architect",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "frontier",
+          "max_retries": 2,
+          "brief": "Use the developer plan-implementation prompt. Needs: the issue, and on this computer what sent the last plan back. Read the code the issue touches and write an implementation plan: the files to change, the order, and how each change is tested. Split it into 1 to 8 parts that can be built and tested apart, one part when it cannot be split; with a fanout:N label, N parts. Change no files. Produces: the plan on this computer, and the number of parts as targets. Done when both are reported.",
+          "acceptance_checks": [
+            "plan lists every file to change",
+            "plan names the tests that prove the change"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "plan_decision",
+          "title": "Approve the plan",
+          "role": "orchestrator",
+          "kind": "gate",
+          "max_retries": 0,
+          "timeout": "none",
+          "human_approval_question": "Approve the plan for this issue?",
+          "choices": {
+            "approve": "Approve plan",
+            "change": "Revise plan",
+            "abort": "Abort run"
+          },
+          "routes": {
+            "approve": "next",
+            "change": {
+              "goto": "plan",
+              "loop": "person"
+            },
+            "abort": {
+              "end": "plan_rejected"
+            }
+          },
+          "when": [
+            {
+              "input": "plan_approval",
+              "in": [
+                "yes"
+              ]
+            }
+          ]
+        },
+        {
+          "stage_id": "implement",
+          "title": "Build the parts",
+          "role": "developer",
+          "kind": "work",
+          "when": [
+            {
+              "input": "task",
+              "in": [
+                "code"
+              ]
+            }
+          ],
+          "for_each": {
+            "from_stage": "plan",
+            "max": 8,
+            "mode": "parallel",
+            "on_error": "continue"
+          },
+          "sub_flow": {
+            "workflow_id": "desktop-coding",
+            "version": "2.1.0",
+            "inputs": {
+              "pass": "first"
+            },
+            "reads_stages": [
+              "plan"
+            ]
+          },
+          "routes": {
+            "completed": {
+              "goto": "verify"
+            },
+            "escalated": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "implement",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "end": "child_not_completed"
+                  }
+                },
+                "reason": "child_not_completed"
+              }
+            },
+            "halted": {
+              "end": "child_not_completed"
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "implement",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "end": "child_not_completed"
+                  }
+                },
+                "reason": "child_not_completed"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "implement_here",
+          "title": "Do the work",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "edit",
+            "write",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "max_retries": 3,
+          "brief": "Use the developer implement-feature prompt. Needs: the plan. This issue is not a code change (docs, a chore, a design, an investigation, a question or tests): do the work of the plan in this run. Keep the change small and add or update tests where it changes behaviour. Do not commit: the commit stage does. Produces: the change. Done when every part of the plan is done.",
+          "acceptance_checks": [
+            "code compiles",
+            "new behaviour is covered by tests"
+          ],
+          "reads_stages": [
+            "plan"
+          ],
+          "when": [
+            {
+              "input": "task",
+              "in": [
+                "other"
+              ]
+            }
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "verify",
+          "title": "Verify",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Run the build, the tests and the linter, and report each result. Needs: the change. Produces: the results. Done when every check has run.",
+          "call": {
+            "type": "verify_gate",
+            "checks": [
+              "build",
+              "tests",
+              "lint"
+            ]
+          },
+          "routes": {
+            "pass": {
+              "goto": "sync"
+            },
+            "revise": "next",
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "repair",
+          "title": "Repair",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "edit",
+            "write",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "max_retries": 3,
+          "brief": "Use the developer implement-fix prompt. Needs: the failures the verification reported, on this computer. Verification failed. Find the cause from the reported failures and fix it without weakening any test. Do not commit: the commit stage does. Produces: the fix. Done when the failures are fixed.",
+          "acceptance_checks": [
+            "the reported failures are fixed",
+            "no test was deleted or skipped"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "pass": {
+              "goto": "verify",
+              "loop": "verify_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "choices": {
+                    "retry": {
+                      "goto": "verify",
+                      "loop": "person",
+                      "reset": [
+                        "verify_rounds",
+                        "base_moved",
+                        "accept_rounds",
+                        "deferrals"
+                      ]
+                    },
+                    "abort": {
+                      "end": "retries_exhausted"
+                    }
+                  },
+                  "reason": "retries_exhausted"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "sync",
+          "title": "Bring the branch up to date",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "edit",
+            "write",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "max_retries": 3,
+          "brief": "Use the devops sync-branch prompt. Needs: the branch and its base branch. Fetch the base and merge it in with git merge --no-commit; the commit stage commits it. Resolve any conflicts keeping the intent of both sides. If a conflict is in a migration or in CI or deploy config, or you are not sure how to resolve a file, stop and report blocked. Produces: the merged tree, and the outcome base_moved when the branch got new commits, else up_to_date. Done when that is reported.",
+          "acceptance_checks": [
+            "the branch contains the latest base",
+            "no conflict markers remain"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "up_to_date": "next",
+            "base_moved": {
+              "goto": "verify",
+              "loop": "base_moved",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "choices": {
+                    "retry": {
+                      "goto": "verify",
+                      "loop": "person",
+                      "reset": [
+                        "verify_rounds",
+                        "base_moved",
+                        "accept_rounds",
+                        "deferrals"
+                      ]
+                    },
+                    "abort": {
+                      "end": "retries_exhausted"
+                    }
+                  },
+                  "reason": "retries_exhausted"
+                }
+              }
+            }
+          },
+          "result": [
+            "up_to_date",
+            "base_moved"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "up_to_date",
+                  "base_moved"
+                ]
+              }
+            },
+            "result_from": "outcome"
+          }
+        },
+        {
+          "stage_id": "review",
+          "title": "Review",
+          "role": "reviewer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "frontier",
+          "max_retries": 2,
+          "brief": "Use the senior_developer code-review prompt. Needs: the change (git diff base...HEAD), the issue and the plan, and on this computer the findings of earlier rounds. Review the change against the issue and the plan. Approve it, or list the changes it needs, each finding with a short stable id, a severity and a category; keep the id of an earlier finding, and say which came back after a fix. Produces: the findings on this computer, and review_approved true, or false when a change is needed. Done when that is reported.",
+          "acceptance_checks": [
+            "every requirement of the issue is met"
+          ],
+          "proof_kind": "review_approved",
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "pass": "next",
+            "revise": {
+              "goto": "revise"
+            }
+          }
+        },
+        {
+          "stage_id": "accept",
+          "title": "Final acceptance",
+          "role": "reviewer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "frontier",
+          "max_retries": 2,
+          "brief": "Use the tester verify-acceptance prompt. Needs: the issue's accepted acceptance criteria, the change (git diff base...HEAD) and the last verify results. Check the change against the criteria one by one: first, as tester, mark each criterion met, unmet or untested, with evidence; then decide. Never add, split or reword criteria. Write the per-criterion results and the gap list to the run folder's acceptance.json, and write nothing on the tracker. Produces: the counts criteria, met, unmet and untested, and the outcome accepted when all are met, gaps, or no_criteria when the issue has none. When the run folder has deferred.md, also give its issue_title and issue_body on this computer and report its priority; otherwise report priority p3. Done when that is reported.",
+          "acceptance_checks": [
+            "each criterion is marked met, unmet or untested with evidence"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "accepted": {
+              "goto": "file_tech_debt"
+            },
+            "gaps": {
+              "goto": "revise",
+              "loop": "accept_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "choices": {
+                    "retry": {
+                      "goto": "verify",
+                      "loop": "person",
+                      "reset": [
+                        "verify_rounds",
+                        "base_moved",
+                        "accept_rounds",
+                        "deferrals"
+                      ]
+                    },
+                    "abort": {
+                      "end": "retries_exhausted"
+                    }
+                  },
+                  "reason": "retries_exhausted"
+                }
+              }
+            },
+            "no_criteria": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "accept": {
+                    "goto": "file_tech_debt"
+                  },
+                  "revise": {
+                    "goto": "revise",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "end": "needs_person"
+                  }
+                },
+                "reason": "no_criteria"
+              }
+            }
+          },
+          "result": [
+            "accepted",
+            "gaps",
+            "no_criteria"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "accepted",
+                  "gaps",
+                  "no_criteria"
+                ]
+              },
+              "criteria": {
+                "count": true
+              },
+              "met": {
+                "count": true
+              },
+              "unmet": {
+                "count": true
+              },
+              "untested": {
+                "count": true
+              },
+              "priority": {
+                "enum": [
+                  "p0",
+                  "p1",
+                  "p2",
+                  "p3"
+                ]
+              }
+            },
+            "result_from": "outcome",
+            "rules": [
+              {
+                "if": {
+                  "eq": [
+                    "criteria",
+                    0
+                  ]
+                },
+                "result": "no_criteria"
+              },
+              {
+                "if": {
+                  "ne": [
+                    "met",
+                    "criteria"
+                  ]
+                },
+                "result": "gaps"
+              }
+            ],
+            "local": {
+              "issue_title": {
+                "max_chars": 150
+              },
+              "issue_body": {
+                "max_chars": 3800
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "revise",
+          "title": "Fix the findings",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "edit",
+            "write",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "max_retries": 3,
+          "brief": "Use the developer implement-fix prompt. Needs: the review findings or the acceptance gaps, and any direction, on this computer. Fix each finding everywhere the same pattern occurs, not only the line named, and add a test for each place you fix. When a finding came back after a fix, take a different approach. Change nothing else, and do not commit: the commit stage does. Produces: the fix. Done when every finding is fixed.",
+          "acceptance_checks": [
+            "every finding is fixed",
+            "no test was deleted or skipped"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "pass": {
+              "goto": "verify",
+              "loop": "runaway",
+              "else": {
+                "goto": "settle_orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "settle_orchestrator",
+          "title": "Settle the review",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "frontier",
+          "max_retries": 1,
+          "brief": "The review loop reached its runaway guard: it still asks for changes. Needs: the review, the change and what was tried, on this computer. First rate every open finding by impact, probability and severity, each with a short reason. Then decide by the risk: continue with a direction, defer as tech_debt, record as known_issue, or ask a person (also to re-plan). A critical finding can never be deferred. Change no files. Produces: the decision, the count of critical findings, and the direction and rationale on this computer. Done when the decision is reported. Also rate the priority of the open findings, p0 (most urgent) to p3, from the most urgent finding. Whatever you decide, write on this computer the issue that would file them if they are deferred: issue_title, one line naming the findings' ids; issue_body, each finding with its id, severity, category and risk, what was tried, your decision and reason, and the suggested fix.",
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "continue": {
+              "goto": "revise",
+              "loop": "settle_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "choices": {
+                    "retry": {
+                      "goto": "revise",
+                      "loop": "person",
+                      "reset": [
+                        "runaway"
+                      ]
+                    },
+                    "replan": {
+                      "goto": "plan",
+                      "loop": "person",
+                      "reset": [
+                        "runaway",
+                        "verify_rounds",
+                        "base_moved",
+                        "accept_rounds",
+                        "settle_rounds",
+                        "deferrals"
+                      ]
+                    },
+                    "tech_debt": {
+                      "goto": "defer_tech_debt"
+                    },
+                    "known_issue": {
+                      "goto": "defer_known_issue"
+                    },
+                    "abort": "halt"
+                  },
+                  "reason": "stuck"
+                }
+              }
+            },
+            "tech_debt": "next",
+            "known_issue": {
+              "goto": "defer_known_issue"
+            },
+            "person": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "revise",
+                    "loop": "person",
+                    "reset": [
+                      "runaway"
+                    ]
+                  },
+                  "replan": {
+                    "goto": "plan",
+                    "loop": "person",
+                    "reset": [
+                      "runaway",
+                      "verify_rounds",
+                      "base_moved",
+                      "accept_rounds",
+                      "settle_rounds",
+                      "deferrals"
+                    ]
+                  },
+                  "tech_debt": {
+                    "goto": "defer_tech_debt"
+                  },
+                  "known_issue": {
+                    "goto": "defer_known_issue"
+                  },
+                  "abort": "halt"
+                },
+                "reason": "stuck"
+              }
+            }
+          },
+          "result": [
+            "continue",
+            "tech_debt",
+            "known_issue",
+            "person"
+          ],
+          "output": {
+            "report": {
+              "decision": {
+                "enum": [
+                  "continue",
+                  "tech_debt",
+                  "known_issue",
+                  "person"
+                ]
+              },
+              "critical": {
+                "count": true
+              },
+              "priority": {
+                "enum": [
+                  "p0",
+                  "p1",
+                  "p2",
+                  "p3"
+                ]
+              }
+            },
+            "result_from": "decision",
+            "rules": [
+              {
+                "if": {
+                  "gt": [
+                    "critical",
+                    0
+                  ]
+                },
+                "result": "person"
+              }
+            ],
+            "local": {
+              "issue_title": {
+                "max_chars": 150
+              },
+              "issue_body": {
+                "max_chars": 3800
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "defer_tech_debt",
+          "title": "Defer as tech debt",
+          "role": "orchestrator",
+          "kind": "gate",
+          "max_retries": 0,
+          "timeout": "none",
+          "human_approval_question": "The settle chose to defer the open review findings as tech debt. They are filed as an issue once acceptance passes. Go with it, give a direction, or stop?",
+          "choices": {
+            "approve": "Go with the Orchestrator's choice",
+            "direction": "Continue with my direction",
+            "abort": "Cancel the run"
+          },
+          "routes": {
+            "approve": {
+              "goto": "deferred_tech_debt"
+            },
+            "direction": {
+              "goto": "revise",
+              "loop": "person"
+            },
+            "abort": "halt"
+          }
+        },
+        {
+          "stage_id": "defer_known_issue",
+          "title": "Record a known issue",
+          "role": "orchestrator",
+          "kind": "gate",
+          "max_retries": 0,
+          "timeout": "none",
+          "human_approval_question": "The settle chose to record the open review findings as a known issue. They are filed as an issue once acceptance passes. Go with it, give a direction, or stop?",
+          "choices": {
+            "approve": "Go with the Orchestrator's choice",
+            "direction": "Continue with my direction",
+            "abort": "Cancel the run"
+          },
+          "routes": {
+            "approve": {
+              "goto": "deferred_known_issue"
+            },
+            "direction": {
+              "goto": "revise",
+              "loop": "person"
+            },
+            "abort": "halt"
+          }
+        },
+        {
+          "stage_id": "deferred_tech_debt",
+          "title": "Record the tech debt",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "fast",
+          "max_retries": 1,
+          "brief": "A person approved that the open review findings are deferred as tech debt. Write to the run folder's deferred.md, on this computer, the issue title, body and priority the settle wrote for them, so they are filed as an issue once acceptance passes. Change no other files. Produces: deferred.md and the result tech_debt. Done when it is reported.",
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "tech_debt": {
+              "goto": "accept",
+              "loop": "deferrals",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "choices": {
+                    "retry": {
+                      "goto": "verify",
+                      "loop": "person",
+                      "reset": [
+                        "verify_rounds",
+                        "base_moved",
+                        "accept_rounds",
+                        "deferrals"
+                      ]
+                    },
+                    "abort": {
+                      "end": "retries_exhausted"
+                    }
+                  },
+                  "reason": "retries_exhausted"
+                }
+              }
+            }
+          },
+          "result": [
+            "tech_debt"
+          ],
+          "output": {
+            "report": {
+              "deferral": {
+                "enum": [
+                  "tech_debt"
+                ]
+              }
+            },
+            "result_from": "deferral"
+          }
+        },
+        {
+          "stage_id": "deferred_known_issue",
+          "title": "Record the known issue",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "fast",
+          "max_retries": 1,
+          "brief": "A person approved that the open review findings are recorded as a known issue. Write to the run folder's deferred.md, on this computer, the issue title, body and priority the settle wrote for them, so they are filed as an issue once acceptance passes. Change no other files. Produces: deferred.md and the result known_issue. Done when it is reported.",
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "known_issue": {
+              "goto": "accept",
+              "loop": "deferrals",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "choices": {
+                    "retry": {
+                      "goto": "verify",
+                      "loop": "person",
+                      "reset": [
+                        "verify_rounds",
+                        "base_moved",
+                        "accept_rounds",
+                        "deferrals"
+                      ]
+                    },
+                    "abort": {
+                      "end": "retries_exhausted"
+                    }
+                  },
+                  "reason": "retries_exhausted"
+                }
+              }
+            }
+          },
+          "result": [
+            "known_issue"
+          ],
+          "output": {
+            "report": {
+              "deferral": {
+                "enum": [
+                  "known_issue"
+                ]
+              }
+            },
+            "result_from": "deferral"
+          }
+        },
+        {
+          "stage_id": "file_tech_debt",
+          "title": "File the tech debt",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "File the open findings, deferred as tech debt, as one tracker issue. Needs: the issue title, body and priority written for them. Produces: the filed issue, or the open one with the same title. Done when the call reports done.",
+          "call": {
+            "type": "tracker_action",
+            "key": "file_issue",
+            "params": {
+              "title": {
+                "fill": "Tech debt: {accept.issue_title}"
+              },
+              "body": {
+                "fill": "{accept.issue_body}"
+              },
+              "labels": [
+                "tech-debt",
+                {
+                  "fill": "tamma:{accept.priority}"
+                }
+              ]
+            }
+          },
+          "reads_stages": [
+            "accept"
+          ],
+          "routes": {
+            "pass": "next",
+            "denied": "next",
+            "blocked": "next",
+            "failed": "next"
+          },
+          "when": [
+            {
+              "stage": "deferred_tech_debt",
+              "in": [
+                "tech_debt"
+              ]
+            }
+          ]
+        },
+        {
+          "stage_id": "file_known_issue",
+          "title": "File the known issue",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "File the open findings, recorded as a known issue, as one tracker issue. Needs: the issue title, body and priority written for them. Produces: the filed issue, or the open one with the same title. Done when the call reports done.",
+          "call": {
+            "type": "tracker_action",
+            "key": "file_issue",
+            "params": {
+              "title": {
+                "fill": "Known issue: {accept.issue_title}"
+              },
+              "body": {
+                "fill": "{accept.issue_body}"
+              },
+              "labels": [
+                "known-issue",
+                {
+                  "fill": "tamma:{accept.priority}"
+                }
+              ]
+            }
+          },
+          "reads_stages": [
+            "accept"
+          ],
+          "routes": {
+            "pass": "next",
+            "denied": "next",
+            "blocked": "next",
+            "failed": "next"
+          },
+          "when": [
+            {
+              "stage": "deferred_known_issue",
+              "in": [
+                "known_issue"
+              ]
+            }
+          ]
+        },
+        {
+          "stage_id": "commit",
+          "title": "Commit",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Commit what the run changed since the parts were committed: repairs, the merge of the base, and fixes. Needs: the verified, reviewed change. Produces: one commit, or none when nothing is left to commit. Done when the call reports done.",
+          "call": {
+            "type": "git_action",
+            "key": "commit"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "push",
+          "title": "Push",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Push the branch according to the user's automation level. Needs: the committed branch. Produces: the pushed branch, and the outcome pushed or no-remote. If the repository has no remote, nothing is pushed: the call still reports done with the note git_action.no_remote. Then report no-remote, never pushed. If the push is refused, push nothing and merge nothing locally. Done when the call reports the outcome.",
+          "call": {
+            "type": "git_action",
+            "key": "push"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "pushed": "next",
+            "no-remote": "next"
+          },
+          "result": [
+            "pushed",
+            "no-remote"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "pushed",
+                  "no-remote"
+                ]
+              }
+            },
+            "result_from": "outcome"
+          }
+        },
+        {
+          "stage_id": "open_pull_request",
+          "title": "Open a pull request",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Open a pull request according to the user's automation level. Needs: the pushed branch. Produces: the outcome opened, merged-locally or local-branch-ready. Without a remote the call merges locally instead: report merged-locally when its result is git_action.merged_locally_no_pr, and local-branch-ready when it is git_action.local_branch_ready; then no pull request was opened, and with local-branch-ready nothing was merged. If the pull request is refused, open nothing and merge nothing locally. Done when the call reports the outcome.",
+          "call": {
+            "type": "git_action",
+            "key": "open_pull_request"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "opened": "next",
+            "merged-locally": {
+              "end": "merged-locally"
+            },
+            "local-branch-ready": {
+              "end": "local-branch-ready"
+            }
+          },
+          "result": [
+            "opened",
+            "merged-locally",
+            "local-branch-ready"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "opened",
+                  "merged-locally",
+                  "local-branch-ready"
+                ]
+              }
+            },
+            "result_from": "outcome"
+          }
+        },
+        {
+          "stage_id": "merge",
+          "title": "Merge",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Merge the pull request according to the user's automation level. Needs: the open pull request. Produces: the merged change. If the merge is refused, merge nothing locally. Done when the call reports done.",
+          "call": {
+            "type": "git_action",
+            "key": "merge"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "pass": {
+              "end": "delivered"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}
