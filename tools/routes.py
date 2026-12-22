@@ -142,6 +142,39 @@ def read(spec) -> dict:
     return spec
 
 
+LATER_SPEC = ("inputs", "hashes")
+LATER_STAGE = ("sub_flow", "for_each", "when", "output", "hash", "binds", "timeout")
+
+
+def later_fields(spec) -> list[str]:
+    """The fields of engine 6 to 8 a spec uses (sub_flow, for_each, and engine 8's values, conditions, locks and
+    open waits). This module does not check those; tamma's own checker does, in the product check."""
+    try:
+        spec = loads(spec) if isinstance(spec, (str, bytes)) else spec
+    except ValueError:
+        return []
+    if not isinstance(spec, dict):
+        return []
+    found = {k for k in LATER_SPEC if spec.get(k) is not None}
+    if isinstance(spec.get("loops"), dict) and any(isinstance(l, dict) and "max" not in l for l in spec["loops"].values()):
+        found.add("loops without max")
+
+    def open_ask(route) -> bool:
+        if not isinstance(route, dict):
+            return False
+        ask = route.get("ask")
+        return (isinstance(ask, dict) and "timeout" in ask) or open_ask(route.get("else")) or (
+            isinstance(ask, dict) and isinstance(ask.get("choices"), dict) and any(open_ask(r) for r in ask["choices"].values()))
+
+    for st in spec.get("stages") or []:
+        if not isinstance(st, dict):
+            continue
+        found |= {f"stages.{k}" for k in LATER_STAGE if st.get(k) is not None}
+        if isinstance(st.get("routes"), dict) and any(open_ask(r) for r in st["routes"].values()):
+            found.add("stages.routes.ask.timeout")
+    return sorted(found)
+
+
 def uses_routes(spec: dict) -> bool:
     """CatalogFlowSpec.UsesRoutes: a version that follows the routing rules."""
     return (spec.get("loops") is not None or spec.get("outcomes") is not None
@@ -812,13 +845,15 @@ def findings(doc: dict, table: dict[str, int] | None = None) -> list[str]:
     for spec in catalog_specs(doc):
         if not isinstance(spec, (dict, str)):
             continue
+        if later_fields(spec):
+            continue  # fields of engine 6 to 8: only tamma's checker, in the product check
         try:
             parsed = read(spec)
         except Invalid as e:
             out.append(f"routes: catalog spec JSON is invalid: {e}")  # tamma's first error, with or without routes
             continue
         if not uses_routes(parsed):
-            continue
+            continue  # the older rules are checked elsewhere
         out += [f"routes: {e}" for e in validate(parsed)]
         need = required_engine(parsed, table or {f: R1_ENGINE for f in R1_FIELDS})
         have = declared_engine(doc)

@@ -132,6 +132,9 @@ while there is none):
 | `for-each-target` | a step repeats per target | `for_each` |
 | `on-fail-route` | a failed step goes to another; undo stages | `on_fail`, `only_on_fail` |
 | `routes` | Full's routing: a step reports a declared result, a person picks a named choice | `routes`, `result`, `choices` on a catalog spec's stage (Brain only; Local and shared take no routes yet) |
+| `step-report` | Full engine 8: a step sends the closed values its `output` declares | `output` on a catalog spec's stage (Brain only) |
+| `hash-lock` | Full engine 8: a step reports the hash of what it made; a gate's answer is for that hash | `hash` or `binds` on a catalog spec's stage (Brain only) |
+| `open-wait` | Full engine 8: a gate or an ask waits until the person answers | `timeout` on a catalog spec's stage (Brain only); an ask's `timeout` inside `routes` is not looked for |
 
 A version declares the ones it uses:
 - **Brain**: `customProperties["tamma:needsEngine"]`, a list of feature ids. tamma's schema allows other keys
@@ -170,7 +173,9 @@ takes `-1` too), and no `hash_changed`, `depth_limit` or `next_flow` yet. A rout
 and a `retry` may not name a field twice; elsewhere the last of two counts, as in tamma. A spec tamma cannot read
 (a wrong type, an unknown loop field, a number as text) is refused whether or not it uses routes, and so is a
 `tamma:catalogSpec` that is neither an object nor a JSON string. A spec written on the `InitCatalogFlow` activity is
-checked too, an object value as its JSON. Such a version declares `requires.engine` `">=5"`, and the `routes`
+checked too, an object value as its JSON. A spec that also uses a field of engine 6 to 8 (`sub_flow`, `for_each`, `inputs`, `hashes`, a loop
+without `max`, or a stage's `when`, `output`, `hash`, `binds` or `timeout`) is checked only by tamma's own checker,
+in the product check. Such a version declares `requires.engine` `">=5"`, and the `routes`
 feature when a stage sets `routes`, `result` or `choices` to a value.
 
 **What the targets have.** `targets` in `engine-features.json` pins what each target's released commit offers:
