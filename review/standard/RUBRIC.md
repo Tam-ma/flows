@@ -1,0 +1,44 @@
+# The standard: what a "detailed" flow is (owner's request: "make sure all flows are detailed")
+
+A flow is detailed when:
+1. understand — it finds out what it is working on before acting (type, versions, how it is connected, who uses it) and asks only for what can't be found.
+2. read — the project's own notes and conventions first, then official documentation for the exact version, links kept as evidence.
+3. method — it chooses how to do the work, with the reason (API or CLI, existing project tool, browser with mouse control as last resort).
+4. check_first — current state, what could go wrong, backup or undo.
+5. plan_approval — a plan and approval exact and specific to this case, not a fixed question.
+6. do — does the work, in small steps where risk calls for it. A plan or draft is an ending only when that is what the job is for.
+7. verify — verifies with evidence that the result really happened, and handles failure: retry, undo or stop.
+8. report — reports what was done, what wasn't and what is left.
+Plus: steps — each step says what it needs, what it produces and what counts as done, specifically enough that an engineer who doesn't know the project could follow it.
+
+Use what fits the job: an ADR needs no undo step; a small job stays small. Detail means the right steps, not more words or questions. Lite may be shorter than Full but never vague. Repeated parts go in shared sub-flows. Behaviour stays in the flow, not in the model's guesswork.
+
+## Grading each point
+"met" | "partial" | "missing" | "n/a" (n/a only when the point truly does not fit the job; say why).
+Overall grade per flow-tier:
+- A: at the standard.
+- B: small gaps (one or two partial points, nothing missing that matters for this job).
+- C: real gaps (a needed point missing, or several partial).
+- D: thin: acts on something it never identifies or checks, or vague steps throughout, or promises an effect no step performs.
+
+risk: "prod" (changes production, data, access, money or releases), "code" (changes code, tests, debugging), "other".
+
+## Output: one JSON file, a list of objects, one per (job, tier) that is implemented
+{
+ "job_id": "...", "area": "...", "tier": "full|lite|local|shared", "flow_id": "...", "version": "x.y.z",
+ "risk": "prod|code|other",
+ "points": {"understand": {"grade": "met|partial|missing|n/a", "why": "one line"}, "read": {...}, "method": {...}, "check_first": {...}, "plan_approval": {...}, "do": {...}, "verify": {...}, "report": {...}, "steps": {...}},
+ "grade": "A|B|C|D",
+ "worst_steps": ["stage id: what is vague or missing", ...],
+ "subflows": ["names of proposed shared sub-flows it should call, from the list below or a new one you propose"],
+ "fix": "two or three sentences: what the next version must add or change"
+}
+
+## Proposed shared sub-flows (use these names; propose new ones in your report if needed)
+- understand-target: find and identify an outside system (provider, type, version, test or production, who uses it), test existing access read-only, request missing access via the secret card, choose the method of control with the reason, save a target profile without secrets.
+- understand-codebase: languages, frameworks and versions, build and test commands, conventions, CI, owners — from the repo itself.
+- read-docs: project notes first, then official docs for the exact versions found, links kept as evidence.
+- preflight: current state snapshot, risks, backup or undo prepared and proven.
+- plan-and-approve: write an exact plan for this case to a document; ask approval pointing at it.
+- verify-and-recover: check the result with evidence; on failure retry, undo or stop.
+- report: done / not done / left, with evidence links.
