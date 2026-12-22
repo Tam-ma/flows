@@ -1,23 +1,25 @@
 # The flow stores
 
-After a merge to `main`, CI sends every flow to its target's R2 bucket. A product that reads its store does so
-at run time. Nothing else writes to a store.
+After a merge to `main`, CI sends every flow to its target's R2 bucket, and every prompt to all three. A product
+that reads its store does so at run time. Nothing else writes to a store.
 
-**Published is not always live.** Today only Lite's gateway reads its store. Brain's servers run a pinned image:
-a new Brain version reaches the store, not the running servers. No released Desktop app reads the store yet.
-`read_by_product` in [`flows.json`](../flows.json) says this per target.
+**Published is not always live.** Lite's gateway reads its store, and so does Desktop from v0.1.69 (see
+"Who reads the index"). Brain's servers run a pinned image: a new Brain version reaches the store, not the running
+servers. `read_by_product` in [`flows.json`](../flows.json) says this per target.
 
 | Target | Bucket | Holds | Made for |
 |---|---|---|---|
-| `desktop` | `tamma-flows-desktop` | `shared/` and `local/` | the Desktop app, at a public read-only address with no listing |
-| `lite` | `tamma-flows-lite` | `lite/` | Tamma's Lite gateway, through a bucket binding |
-| `brain` | `tamma-flows-brain` | `brain/` | Brain cells, with a read-only credential. They don't read it today |
+| `desktop` | `tamma-flows-desktop` | `shared/`, `local/` and `prompts/` | the Desktop app, at a public read-only address with no listing |
+| `lite` | `tamma-flows-lite` | `lite/` and `prompts/` | Tamma's Lite gateway, through a bucket binding |
+| `brain` | `tamma-flows-brain` | `brain/` and `prompts/` | Brain cells, with a read-only credential. They don't read it today |
 
 ## Objects
 
 ```
-<channel>/index.json                  the signed index
-<channel>/flows/<id>/<version>.json   one per version, exactly the bytes in this repository
+<channel>/index.json                              the signed index
+<channel>/flows/<id>/<version>.json               one per version, exactly the bytes in this repository
+<channel>/prompts/<role>/<action>/<sha256>.md     one per text of a prompt, exactly the bytes of prompts/<role>/<action>.md
+<channel>/prompts/<role>/_system/<sha256>.md      one per text of a role's system prompt
 ```
 
 `<channel>` is `staging` or `production`. A reader's only setting is where its channel's folder is, so it
@@ -30,8 +32,8 @@ its exact name, so every shared and Local flow is readable by anyone: the index 
 `staging/` folder is just as public, including a version that fails there and never reaches production. The
 bucket can't be listed or written through the address. The Lite and Brain stores have no public address.
 
-A version object is written once. It is never overwritten or deleted. The index is written last, after
-every object it names.
+A version object and a prompt object are written once. They are never overwritten or deleted: a run paused on
+a version or a prompt text loads it again by its name. The index is written last, after every object it names.
 
 ## The index
 
@@ -50,7 +52,11 @@ The signature covers the bytes `tamma-flow-index.v1\n` followed by the decoded p
  "seq": 12, "commit": "<commit of this repository>",
  "flows": {"<id>": {"source": "shared", "active": "1.1.0", "enabled": true, "versions": {
    "1.0.0": {"path": "flows/<id>/1.0.0.json", "sha256": "<hex>", "size": 1234, "requires": {"engine": ">=1"}},
-   "1.1.0": {"path": "flows/<id>/1.1.0.json", "sha256": "<hex>", "size": 1250, "requires": {"engine": ">=2"}}}}}}
+   "1.1.0": {"path": "flows/<id>/1.1.0.json", "sha256": "<hex>", "size": 1250, "requires": {"engine": ">=2"}}}}},
+ "prompts": {
+   "security/_system":      {"path": "prompts/security/_system/<sha256>.md", "sha256": "<hex>", "size": 1530, "version": 4},
+   "security/threat-model": {"path": "prompts/security/threat-model/<sha256>.md", "sha256": "<hex>", "size": 3920,
+                             "version": 5, "variables": ["workItemJson", "planJson"]}}}
 ```
 
 In the `lite` index a flow is a pack, so the flag is one level down, per workflow of the active pack version:
@@ -62,7 +68,9 @@ In the `lite` index a flow is a pack, so the flag is one level down, per workflo
 
 - `seq` only goes up (it counts the commits on `main`, first parents only, so it can skip; the history of
   `main` is never rewritten). It changes only when the
-  flows or the signing keys do.
+  flows, the prompts or the signing keys do. Flows and prompts share it: a change to a prompt alone is a new index
+  with a new `seq`.
+- `prompts` (see "Prompts") is in every target's index, always written; a reader takes a missing one as empty.
 - `enabled` (Full and Desktop entries) and `workflows.<workflow_id>.enabled` (Lite pack entries) say whether a
   person may start that flow or workflow. They are JSON booleans, set per flow, not per version, and always
   written; a reader takes a missing one as true. A product refuses new starts of one that is false; runs already
@@ -70,7 +78,8 @@ In the `lite` index a flow is a pack, so the flag is one level down, per workflo
   workflows of its active version. The flags come from
   [`enabled.json`](../enabled.json) (see the README's "Turning a flow off").
 - `active` is the newest version the target's supported release can run: one that needs no Desktop feature
-  or engine that release lacks (see "Engine features" in the README). A newer one is listed but held back.
+  or engine that release lacks (see "Engine features" in the README), and whose every pinned sub-flow version
+  (`calls`), and theirs, can be active too. A newer one is listed but held back.
   A flow none of whose versions can be active yet is not in the index; its versions are stored all the same.
   Going back to an older flow is a new version with the old content.
 - Every version ever published stays listed. There is no draining or retired state.
@@ -78,18 +87,66 @@ In the `lite` index a flow is a pack, so the flag is one level down, per workflo
 - `requires` is copied from the file: `engine`, and for Lite also `gateway`. `{}` means the file
   declares none. `requires.flows`, the flows a Desktop or Brain flow starts, is not copied: read it
   from the file. A Lite pack has none; the check refuses it.
+- `calls`, only on a version that starts other flows: `{"<id>": "<exact version>"}`, the version of each it
+  runs, pinned when it was published ([`subflows/lock.json`](../subflows/lock.json)). The file itself may name
+  a range; run the version `calls` gives. A published version's `calls` never change. In the `lite` store these
+  are the children inside the pack.
 - In the `lite` store a flow is a whole pack, and its version the pack's.
 - Unknown fields are allowed and ignored. Any change that would break a reader gets a new `schema`; a
   reader refuses a `schema` it doesn't know. The same goes for the report and for `layout_version`.
 - `index.json` is at most 1 MiB and a version at most 4 MiB; the deploy refuses more. Today's indexes are
-  a few KiB. Cap what you read before verifying it.
+  about 57 KB (`desktop`), 61 KB (`lite`) and 106 KB (`brain`), most of it the prompts. Cap what you read before
+  verifying it.
 
-## holds.json, for now
+An older `<channel>/holds.json` may still be in the Lite store. Deploy no longer writes it, and no product reads it:
+the index's `enabled` is the only switch.
 
-The Lite store also has `<channel>/holds.json`, a signed `tamma.flow-holds.v1` document that tamma-brain's gateway
-still reads and only logs. It lists the disabled ids of each tier. Deploy keeps writing it, with a `seq` that only
-goes up, until tamma-brain confirms that reader is gone; then it goes. Nothing reads it to refuse a start: the
-index's `enabled` does that.
+## Prompts
+
+The source is `prompts/<role>/_system.md` and `prompts/<role>/<action>.md` in this repository (see the README);
+`prompts/_shared/` is a source folder that no store or index holds. Each goes to every store, `desktop`, `lite` and `brain`, as it is: the object's bytes are the file's, front matter
+included, and `sha256` and `size` are of those bytes.
+
+In the index, `prompts` maps `"<role>/<action>"`, or `"<role>/_system"` for the system text, to the current text:
+- `path`, relative to `<channel>/`. Read it; don't build it.
+- `sha256` and `size` of the object.
+- `version`, the file's front matter `version`.
+- `variables`, the front matter's list, left out when it is empty.
+
+An entry always names the current text. When a prompt changes, the deploy writes exactly one new object and new
+indexes; the earlier text stays in the store under its own hash, and no index lists it any more. **Nothing ever
+deletes an object that any published index has listed**, because a paused run may need it.
+
+A prompt's method part is the text above the line `## Standalone input and reply`, or all of it without that line.
+It is what an engine sends; the rest is for callers that are not flows. A flow stage names a prompt as
+`"prompt": {"role": "<role>", "action": "<action>"}`: on a Brain catalog spec's stages, and on the stages of shared,
+Local and Lite flows. A stage uses both `<role>/_system` and `<role>/<action>`. The check refuses a stage when either
+does not exist or its method part does not pass, and refuses removing or renaming a prompt that any published
+version names, active or not, since a product may fall back to it. The deploy refuses an index whose target has an
+active flow that names a prompt, or its role's `_system`, that the index lacks.
+
+**A reader running a step with a prompt:**
+1. Take `<role>/_system` and `<role>/<action>` from the index it trusts.
+2. Fetch each `path` when first needed. Check `size` and `sha256`, then cache it by its hash: it never changes.
+3. Strip the front matter (from the first line `---` to the next) and keep the method part.
+4. Send, in this order: the `<role>/_system` method, the `<role>/<action>` method, then the step's brief.
+5. Record both sha256 with the run. A run that goes on later loads those texts by hash, from its cache or by the
+   path it recorded, whatever the index says by then.
+
+**Logs** name the prompt key, its version and its hash, never its text.
+
+## Who reads the index
+
+Each reader ignores what it doesn't know, so `prompts` changes nothing for one that predates it:
+- **Lite gateway:** tamma-brain `crates/tamma-brain-core/src/flow_store.rs:43` (`FlowIndex`, a serde derive
+  that ignores unknown fields), `verify_index` at :221, and the 1 MiB cap at :21.
+- **Desktop v0.1.69:** tamma-desktop `crates/tamma-workflows/src/flow_store.rs:435-454` reads only `schema`,
+  `target`, `channel`, `seq` and `flows`. The app reads the store at startup and every hour, from
+  `crates/tammad/src/daemon.rs:357-360`.
+- **Brain cells:** read only the keys they know.
+
+The signed envelope has to stay under 1 MiB. With the prompts it is about 57 KB for `desktop`, 61 KB for `lite`
+and 106 KB for `brain` (from 1 KB, 4 KB and 50 KB); a test keeps each under a quarter of the cap.
 
 ## What a reader does
 
@@ -118,6 +175,11 @@ never makes the whole index unusable. Bytes that don't match the index are a bad
 to skip: retry, and don't start that run meanwhile. If none is left,
 the flow is unavailable. `choose` in [`tools/deploy.py`](../tools/deploy.py) is the reference.
 
+**Sub-flows**: a run that a flow starts runs on exactly the version the caller's `calls` names, never another.
+If the product cannot run that one (its `requires`, its `features`, or it cannot load it), it refuses the
+sub-flow run; it does not fall back to an older version. `sub_flow_version` in `tools/deploy.py` is the reference.
+Every active version's pinned sub-flows are active and runnable wherever that version is. A reader that finds otherwise refuses the start.
+
 **Getting a version**: fetch `path` when first needed, check `size` and `sha256`, then keep it. It never
 changes, so a cached copy whose hash matches is always good.
 
@@ -133,7 +195,7 @@ too. If staging fails, production is not touched. Targets are independent: one f
 others, and the run fails if any did.
 
 A deploy refuses to change or drop a version already in the store, and refuses a commit older than the
-store's. Re-running a deploy is safe: what is there already is checked and reported as `unchanged`.
+store's. It deletes nothing, so every prompt text ever listed stays. Re-running a deploy is safe: what is there already is checked and reported as `unchanged`.
 
 ### The report
 
@@ -150,12 +212,10 @@ Every run leaves the artifact `flow-deploy-report` with `flow-deploy-report.json
 - `status` is `deployed`, `unchanged`, `failed` or `skipped` (no flows yet, or the channel before it
   failed); `reason` says why for the last two. `deployed` means it is in the store, which is not always live (above).
 - `held` lists the versions stored but not active: `waiting_for` the Desktop features the pinned Desktop
-  lacks, `requires` what the pinned Desktop, tamma or tamma-brain engine does not meet. Every object written,
+  lacks, `requires` what the pinned Desktop, tamma or tamma-brain engine does not meet, and `sub_flows` (only when
+  there are any) the pinned sub-flow versions, `<id>@<version>`, that are held back themselves or by one they pin. Every object written,
   held ones included, is read back.
 - `disabled` lists the ids the index read back has off: flow ids, or for Lite workflow ids.
-- `holds` has one entry per channel for holds.json: `{"channel", "status", "at", "reason", "seq"}`. Each is signed,
-  checked against the trusted keys before it is written, and read back; production only after staging. A failed
-  holds channel makes `ok` false.
 - `active`, `seq` and `commit` are read back from the store. They are `null` when that was not reached.
   A product whose engine is older than `active` needs runs the version chosen by the rule above.
 - A re-run has the same `run_id` and a higher `run_attempt`. A rollback is an ordinary new version.

@@ -65,8 +65,9 @@ class DesktopPasses(unittest.TestCase):
 
     def test_declared_reads_pass_only_once_desktop_forwards_them(self):
         earlier = [S("inventory", "researcher")]
-        self.assertEqual(so.passed("devops", earlier, ["inventory"]), [])
-        self.assertFalse(so.fails_new_versions())
+        with unittest.mock.patch.object(so, "READS_STAGES", False):
+            self.assertEqual(so.passed("devops", earlier, ["inventory"]), [])
+            self.assertFalse(so.fails_new_versions())
         with unittest.mock.patch.object(so, "READS_STAGES", True):
             self.assertTrue(so.fails_new_versions())
             self.assertEqual(so.passed("devops", earlier, ["inventory"]), ["inventory"])
