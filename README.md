@@ -452,10 +452,26 @@ keeps its own refusal too. Switching a flow off is never refused, and flows alre
  "coded_flows": {"from": "<tamma commit and file>", "flows": ["git-commit-push", "..."]}}
 ```
 
-- **The Desktop key file.** When Desktop exports it, `desktop` pins it, and its copy goes at
-  `action-keys.desktop.json`. The file is read as `{"keys": {"<type>": ["<key>", ...]}, "flows": {"<coded flow>":
-  {"<type>": [...]}}}`; a coded flow's entry names at least one key. `path` is relative to Desktop's repository,
-  with no `.` or `..` part.
+- **The Desktop key file.** Desktop ships it from 0.1.70 at `crates/tammad/contracts/brain-call-keys.v1.json`,
+  tested against its own dispatch code. `desktop` pins it, and its copy goes at `action-keys.desktop.json`, so moving
+  the pin changes only those two files. `path` is relative to Desktop's repository, with no `.` or `..` part.
+  - **Read closed:** schema `tamma.brain-call-keys.v1`, source `tamma-desktop`, and each list: `call_types`,
+    `unsupported_call_types`, `git_action_keys`, `verify_gate_checks`, `tracker_action_keys` (strings) and
+    `mcp_tools` (`{"server", "tool"}` pairs). A wrong or missing one fails the check, and so does a field the check
+    doesn't know, so a new restriction can't be passed over: teach `tools/action_keys.py` it first.
+  - **Per flow:** any list can also come as `<list>_by_flow`, `{"<flow id>": [...]}`. A flow it names uses that
+    list, any other flow the general one. A key is judged with the flow that sends it, so a sub-flow's with the
+    sub-flow. Nothing in the check names a flow.
+  - **What it runs:** a call type in the flow's `unsupported_call_types`, or not among its `call_types`, is
+    refused. A `git_action` is checked against `git_action_keys`, a `verify_gate` check against
+    `verify_gate_checks`, an `mcp_tool` against `mcp_tools` as a server and tool pair, and a `tracker_action`
+    against `tracker_action_keys`. A `file_issue` or `provider_turn` call has no key list. Every call's type is
+    checked, even one with no key; a keyed call with no key, or with malformed checks, runs nowhere. An `mcp_tool`
+    pair is compared as a pair.
+  - **What waits for 0.1.71:** a gate whose `human_approval_action` is `handoff.person_done`, and a call on an
+    earlier stage's list (`params.items`, Desktop's `data_calls`), are refused outright: they need a later Desktop
+    key file that lists them, whose new field this check will refuse until it is taught it. The published-documents
+    store is the tracker key `tracker.doc.publish`, which `tracker_action_keys` covers.
   - The structure check compares the copy with the pin's sha256. The pin's commit has to be the Desktop commit that
     `flows.json` releases against, so the keys move with the release.
   - The product check, at that commit, compares the copy with Desktop's own file.
@@ -469,15 +485,16 @@ keeps its own refusal too. Switching a flow off is never refused, and flows alre
 RepoGitPolicy does this for `git-commit-push` and `repo-hygiene`. `coded_flows` lists them: tamma's
 `RootWorkflows` and `ChildWorkflows` in `BrainCellBridgeService.cs`. The Brain product check, at tamma's released
 commit, fails if the list leaves one out.
-- A coded flow, or a flow that pins one as a sub-flow, cannot be switched on and gets no new version while on. This
-  holds until Desktop's key file names that coded flow's keys under `flows`; those keys are then checked like any
-  others.
+- With no Desktop key file pinned, a coded flow, or a flow that pins one as a sub-flow, cannot be switched on and gets
+  no new version while on.
+- With one, Desktop's file says what it runs for each flow (`call_types` or `call_types_by_flow`), and a coded
+  flow's file keys are checked like any other flow's. There is no refusal list of coded flows of its own.
 - Coded flows that are on today stay on.
 
 We chose this over a key list per coded flow kept here from tamma's code. Such a list would be a second copy of the
 code, and no check could compare it with what the code sends. It would also drift as tamma's main moves ahead of
-the pin. Desktop is the one that has to run the keys, so its file is the right place to name them, and refusing
-until then is the safe default.
+the pin. Desktop is the one that has to run the keys, so its file is the right place to say what each flow may
+use, and refusing until it is pinned is the safe default.
 
 ## Calling other flows
 
