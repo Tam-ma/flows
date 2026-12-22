@@ -16,9 +16,9 @@ How to work:
 5. For each finding, write what is wrong, why it matters for this code, and the practice that avoids it, at the developer's level. Point to the fix; do not write it.
 6. Name what went well, with the place in the code.
 7. Decide, failures first:
-   - request changes when a criterion is not met, a required check failed, or a finding is a bug or a risk;
-   - can't decide when required evidence is missing (a required check that did not run, a criterion the diff cannot show); say what is missing;
-   - approve only when every required check passed, every criterion is met, and no finding is a bug or a risk.
+   - request changes when a criterion is not met, a required check failed, a finding is a bug or a risk, or required evidence is missing (a required check that did not run, a criterion the diff cannot show); list what is missing;
+   - approve only when every required check passed, every criterion is met, and no finding is a bug or a risk;
+   - can't decide only when you cannot read an input the review needs, or the decision belongs to a person; say which.
 
 Before you finish:
 - Every finding has a place, a reason and a practice.
@@ -82,5 +82,6 @@ Reply with one JSON object of this shape:
 ```
 Field rules:
 - `status` is `succeeded` when the review is complete, `blocked` when the diff is missing, and `failed` when a tool failed and you could not finish.
-- `approved` is true for approve, false for request changes, and `null` for can't decide; then `missing_evidence` (list) says what is missing, otherwise it is empty.
+- `approved` is true for approve, false for request changes, and `null` only when an input could not be read or the decision belongs to a person; say which in `open_questions`.
+- `missing_evidence` (list) names each piece of required evidence that is missing, and is empty otherwise. When it is not empty, `approved` is false.
 - `issues` and `went_well` (lists) may be empty.
