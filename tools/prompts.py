@@ -18,6 +18,7 @@ import json
 import re
 
 import features
+import subflows
 from layout import FLOW_PATH, VERSION, Tree, sha256
 
 ROLE = r"[a-z]+(?:_[a-z]+)*"
@@ -485,18 +486,22 @@ def _spawns(workflow: dict) -> set[str]:
     return out
 
 
-def _calls(doc: dict) -> set[str]:
+def _calls(doc: dict, pins: dict[str, str] | None = None) -> set[str]:
     """The exact versions a Brain version starts, as <id>@<version>, as tamma's BrainFlowSubflows.Check reads them
     (BrainFlows/BrainFlowSubflows.cs:33-38, 102): each catalog spec stage's sub_flow, at the version it pins. A bare
-    x.y.z pins it (FlowSemVer.cs:63-72); ^ and ~ pin one only through the index's calls, which no deploy here writes.
-    A flow an end only offers (next_flow) is looked up when the run ends, so it never takes its caller with it."""
+    x.y.z pins it (FlowSemVer.cs:63-72); ^ and ~ pin one only through the index's calls, which the deploy writes
+    from subflows/lock.json (`pins`, this version's entry there). A flow an end only offers (next_flow) is looked up
+    when the run ends, so it never takes its caller with it."""
     out = set()
     for spec in features.catalog_specs(doc):
         for s in spec.get("stages") if isinstance(spec.get("stages"), list) else []:
             sub = s.get("sub_flow") if isinstance(s, dict) else None
-            if (isinstance(sub, dict) and isinstance(sub.get("workflow_id"), str) and isinstance(sub.get("version"), str)
-                    and re.fullmatch(VERSION, sub["version"].strip())):
+            if not (isinstance(sub, dict) and isinstance(sub.get("workflow_id"), str) and isinstance(sub.get("version"), str)):
+                continue
+            if re.fullmatch(VERSION, sub["version"].strip()):
                 out.add(f"{sub['workflow_id']}@{sub['version'].strip()}")
+            elif sub["workflow_id"] in (pins or {}):
+                out.add(f"{sub['workflow_id']}@{pins[sub['workflow_id']]}")
     return out
 
 
@@ -521,6 +526,8 @@ def cell_problems(tree: Tree, index: dict, objects: dict[str, bytes]) -> list[st
     refused = {p: {k for k, f in faults.items() if any(p in who for _, who in f)} for p in (BRAIN, LITE)}
 
     brain: dict[str, dict] = {}
+    lock = subflows.read_lock(tree.get(subflows.LOCK))
+    pins = {f"{p.split('/')[1]}@{p.split('/')[2].removesuffix('.json')}": c for p, c in lock.items() if p.startswith(f"{BRAIN}/")}
     lite: dict[str, tuple[str, dict]] = {}  # "<pack>@<version> workflow <id>": (its pack version, the workflow)
     for path in sorted(tree):
         m = FLOW_PATH.fullmatch(path)
@@ -541,7 +548,7 @@ def cell_problems(tree: Tree, index: dict, objects: dict[str, bytes]) -> list[st
 
     def callers(unit: str) -> set[str]:
         if unit in brain:
-            return {v for v, doc in brain.items() if unit in _calls(doc)}
+            return {v for v, doc in brain.items() if unit in _calls(doc, pins.get(v))}
         pack, w = lite[unit]
         return {u for u, (p, other) in lite.items() if p == pack and w["workflow_id"] in _spawns(other)}
 
@@ -611,7 +618,7 @@ def cell_problems(tree: Tree, index: dict, objects: dict[str, bytes]) -> list[st
     # so a caller whose pinned child is not for one of its pools is left out there.
     # Only that pool's cell leaves them out: a caller goes with them there when it runs in that pool too.
     for v, doc in sorted(brain.items()):
-        for call in sorted(_calls(doc)):
+        for call in sorted(_calls(doc, pins.get(v))):
             for pool in sorted(_pools(doc) - _pools(brain[call])) if call in brain else []:
                 gone, todo = {v}, [v]
                 while todo:

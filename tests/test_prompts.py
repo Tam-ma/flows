@@ -456,6 +456,10 @@ class CellRefuses(unittest.TestCase):
         self.assertIn("unavailable: alpha@1.0.0, and through sub-flow calls beta@1.0.0, gamma@2.0.0", got[0])
         for other in ("delta", "pinned", "ranged", "coded"):
             self.assertNotIn(other, got[0])
+        # The deploy pins a range from subflows/lock.json into the index's calls, and the cell follows that pin.
+        lock = json.dumps({"schema": "tamma.subflow-lock.v1", "calls": {"brain/ranged/1.0.0.json": {"alpha": "1.0.0"}}}).encode()
+        got = self.found({**tree, "subflows/lock.json": lock})
+        self.assertIn("and through sub-flow calls beta@1.0.0, gamma@2.0.0, ranged@1.0.0", got[0])
 
     def test_a_caller_goes_where_its_pinned_child_is_not_for_its_pool(self):
         # tamma#817: a cell sets aside the versions not for its pool before it checks sub-flow calls
