@@ -151,10 +151,11 @@ def expected_pool_refusal(doc: dict, flow: str, version: str, listed: dict[str, 
         return None
     pool, entry = run_pool(doc), listed.get(flow)
     declared = (doc.get("customProperties") or {}).get("tamma:pools")
-    if not isinstance(declared, list) or pool not in declared or entry in ("Both", POOL_NAMES[pool]):
+    # A flow the list does not name is never excused: the cell lets a legacy root through by another rule
+    # (tamma BrainCell/BrainCellFlowRegistry.cs:141-146), so the list would explain nothing.
+    if not isinstance(declared, list) or pool not in declared or entry is None or entry in ("Both", POOL_NAMES[pool]):
         return None
-    says = f"lists {flow} for {entry} only" if entry else f"lists no pool for {flow}"
-    return f"in the {pool} pool, which {flow}@{version} declares, as tamma's pool list ({POOL_LIST}) {says}"
+    return f"in the {pool} pool, which {flow}@{version} declares, as tamma's pool list ({POOL_LIST}) lists {flow} for {entry} only"
 
 
 class Broken(Exception):

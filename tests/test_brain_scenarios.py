@@ -466,9 +466,12 @@ impl ExactCall {
         end = got["runs"]["v3, pass"]
         self.assertEqual(end[-2:], [f"expected refusal: in the desktop pool, which alpha@1.0.0 declares, as tamma's pool list "
                                     f"({b.POOL_LIST}) lists alpha for Saas only", "bridge_error: 422 CELL.UNSUPPORTED_IN_POOL"])
-        # A flow tamma's list does not name at all is refused alike.
-        self.assertEqual(self.pool_check(self.pooled(["desktop", "saas"], None)), "")
-        self.assertIn("lists no pool for alpha", (self.expected / "alpha/1.0.0.json").read_text())
+
+    def test_a_pool_refusal_of_a_flow_tammas_list_does_not_name_breaks_the_run(self):
+        # The cell lets a legacy root the list does not name through another rule (BrainCellFlowRegistry.cs:141-146),
+        # so the list explains nothing there.
+        self.assertIn("exit 4, bridge_error (422 CELL.UNSUPPORTED_IN_POOL)", self.pool_check(self.pooled(["desktop", "saas"], None)))
+        self.assertFalse((self.expected / "alpha/1.0.0.json").exists())
 
     def test_a_pool_the_flow_does_not_declare_breaks_the_run(self):
         # No pool declared: tamma's runner runs it in saas, which the flow never asked for.

@@ -18,7 +18,7 @@ import json
 import re
 
 import features
-from layout import FLOW_PATH, Tree, sha256
+from layout import FLOW_PATH, VERSION, Tree, sha256
 
 ROLE = r"[a-z]+(?:_[a-z]+)*"
 ACTION = r"[a-z]+(?:-[a-z]+)*"
@@ -441,7 +441,7 @@ BRAIN, LITE = "brain", "lite"
 def entry_faults(key: str, entry, objects: dict[str, bytes]) -> list[tuple[str, set[str]]]:
     """Why a product would not use the index's entry `key`: (why, the products that would not). A Brain cell as
     BrainPromptIndexEntry.IsFor (tamma BrainPrompts.cs:21) and BrainPrompts.ResolveAsync (BrainPrompts.cs:103-122);
-    Lite as IndexedPrompt::check (tamma-brain flow_store.rs:100-106) and method_text. Names no text of the prompt."""
+    Lite as check_prompt (tamma-brain flow_store.rs:100-106, which IndexedPrompt::check calls) and method_text. Names no text of the prompt."""
     both = {BRAIN, LITE}
     if not INDEX_KEY.fullmatch(key):
         return [("its name is not <role>/<action> or <role>/_system", both)]
@@ -486,14 +486,17 @@ def _spawns(workflow: dict) -> set[str]:
 
 
 def _calls(doc: dict) -> set[str]:
-    """The flows a Brain version starts: requires.flows, and each catalog spec stage's sub_flow."""
-    named = (doc.get("requires") or {}).get("flows") if isinstance(doc.get("requires"), dict) else None
-    out = set(named) if isinstance(named, dict) else set()
+    """The exact versions a Brain version starts, as <id>@<version>, as tamma's BrainFlowSubflows.Check reads them
+    (BrainFlows/BrainFlowSubflows.cs:33-38, 102): each catalog spec stage's sub_flow, at the version it pins. A bare
+    x.y.z pins it (FlowSemVer.cs:63-72); ^ and ~ pin one only through the index's calls, which no deploy here writes.
+    A flow an end only offers (next_flow) is looked up when the run ends, so it never takes its caller with it."""
+    out = set()
     for spec in features.catalog_specs(doc):
         for s in spec.get("stages") if isinstance(spec.get("stages"), list) else []:
             sub = s.get("sub_flow") if isinstance(s, dict) else None
-            if isinstance(sub, dict) and isinstance(sub.get("workflow_id"), str):
-                out.add(sub["workflow_id"])
+            if (isinstance(sub, dict) and isinstance(sub.get("workflow_id"), str) and isinstance(sub.get("version"), str)
+                    and re.fullmatch(VERSION, sub["version"].strip())):
+                out.add(f"{sub['workflow_id']}@{sub['version'].strip()}")
     return out
 
 
@@ -510,8 +513,12 @@ def cell_problems(tree: Tree, index: dict, objects: dict[str, bytes]) -> list[st
     step can be sent with; Lite counts the least brief (see lite_least_step)."""
     faults = {k: entry_faults(k, e, objects) for k, e in index.items()}
     faults = {k: f for k, f in faults.items() if f}
-    refused = {p: {k for k, f in faults.items() if any(p in who for _, who in f)} for p in (BRAIN, LITE)}
     whole_lite = sorted(k for k, e in index.items() if not (isinstance(e, dict) and lite_entry_ok(k, e)))
+    for k in whole_lite:  # one only Lite refuses, such as a name over 64 characters, refuses its whole index too
+        if not any(LITE in who for _, who in faults.get(k, [])):
+            faults.setdefault(k, []).append(("the Lite gateway may not list it (each name 1 to 64 of a-z 0-9 - _, a "
+                                              f"path of its name and sha256, at most {MAX_PROMPT} bytes)", {LITE}))
+    refused = {p: {k for k, f in faults.items() if any(p in who for _, who in f)} for p in (BRAIN, LITE)}
 
     brain: dict[str, dict] = {}
     lite: dict[str, tuple[str, dict]] = {}  # "<pack>@<version> workflow <id>": (its pack version, the workflow)
@@ -534,8 +541,7 @@ def cell_problems(tree: Tree, index: dict, objects: dict[str, bytes]) -> list[st
 
     def callers(unit: str) -> set[str]:
         if unit in brain:
-            flow = unit.split("@")[0]
-            return {v for v, doc in brain.items() if flow in _calls(doc)}
+            return {v for v, doc in brain.items() if unit in _calls(doc)}
         pack, w = lite[unit]
         return {u for u, (p, other) in lite.items() if p == pack and w["workflow_id"] in _spawns(other)}
 

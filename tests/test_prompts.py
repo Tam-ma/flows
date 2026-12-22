@@ -438,15 +438,24 @@ class CellRefuses(unittest.TestCase):
         self.assertEqual(self.found(self.sized(10, 10, pr.MAX_PROMPT)), [])
 
     def test_callers_through_sub_flows(self):
+        # As tamma's BrainFlowSubflows.Check: a caller goes with the exact version its sub_flow pins (a bare x.y.z;
+        # ^ and ~ pin nothing without the index's calls), and only through a stage that starts it.
+        def calls(id, v, child, pin, **more):
+            return cell_flow(id, v, stages=[{"stage_id": "s", "kind": "work", "title": "T",
+                                             "sub_flow": {"workflow_id": child, "version": pin}}], **more)
         tree = {**self.sized(pr.MAX_PROMPT - 30, pr.MAX_PROMPT - 30, 100),
-                "brain/beta/1.0.0.json": cell_flow("beta", stages=[], flows={"alpha": "^1.0.0"}),
-                "brain/gamma/2.0.0.json": cell_flow("gamma", "2.0.0", stages=[{"stage_id": "s", "kind": "work", "title": "T",
-                                                                              "sub_flow": {"workflow_id": "beta", "version": "=1.0.0"}}]),
+                "brain/alpha/2.0.0.json": cell_flow("alpha", "2.0.0", stages=[]),
+                "brain/beta/1.0.0.json": calls("beta", "1.0.0", "alpha", "1.0.0"),
+                "brain/gamma/2.0.0.json": calls("gamma", "2.0.0", "beta", "1.0.0"),
+                "brain/pinned/1.0.0.json": calls("pinned", "1.0.0", "alpha", "2.0.0"),
+                "brain/ranged/1.0.0.json": calls("ranged", "1.0.0", "alpha", "^1.0.0"),
+                "brain/coded/1.0.0.json": cell_flow("coded", stages=[], flows={"alpha": "^1.0.0"}),
                 "brain/delta/1.0.0.json": cell_flow("delta", stages=[])}
         got = self.found(tree)
         self.assertEqual(len(got), 1, got)
         self.assertIn("unavailable: alpha@1.0.0, and through sub-flow calls beta@1.0.0, gamma@2.0.0", got[0])
-        self.assertNotIn("delta", got[0])
+        for other in ("delta", "pinned", "ranged", "coded"):
+            self.assertNotIn(other, got[0])
 
     def test_only_brain_flows_are_held_to_the_cells_step_limit(self):
         tree = {**self.sized(pr.MAX_PROMPT - 30, pr.MAX_PROMPT - 30, 100), "shared/team.review/1.0.0.json": shared_flow(prompt_ref=REF)}
@@ -554,6 +563,19 @@ class LiteRefuses(unittest.TestCase):
         self.assertIn("prompt product_owner/write-story", got[0])
         self.assertIn("pack@1.0.0 workflow w", got[0])
         self.assertNotIn("whole index", got[0], "a wrong size leaves out only the flows that name it")
+
+    def test_a_name_only_lite_refuses_still_refuses_its_whole_index(self):
+        # A role of 65 letters: a valid name here and for a cell, but not for Lite (1 to 64 of a-z 0-9 - _).
+        role = "r" * 65
+        tree = {**self.tree(), f"prompts/{role}/_system.md": SYSTEM}
+        # The structure check refuses it, with or without a Lite pack in the tree.
+        no_lite = pr.problems({}, {k: v for k, v in tree.items() if not k.startswith("lite/")})
+        self.assertEqual(len(no_lite), 1, no_lite)
+        self.assertIn("the Lite gateway may not list it", no_lite[0])
+        got = self.found(tree)
+        self.assertEqual(len(got), 1, got)
+        self.assertIn(f"prompt {role}/_system: the Lite gateway may not list it", got[0])
+        self.assertIn("a Lite gateway would refuse the whole index", got[0])
 
     def test_an_entry_lite_may_not_list_refuses_its_whole_index(self):
         tree = self.tree()

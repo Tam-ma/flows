@@ -434,8 +434,9 @@ class Prompts(unittest.TestCase):
                            "customProperties": {"tamma:flowVersion": "1.0.0", "tamma:catalogSpec": spec}}).encode()
 
     def test_a_step_a_cell_would_refuse_stops_the_deploy(self):
-        caller = json.dumps({"definitionId": "beta", "requires": {"engine": ">=1", "flows": {"alpha": "^1.0.0"}},
-                             "customProperties": {"tamma:flowVersion": "1.0.0"}}).encode()
+        spec = {"stages": [{"stage_id": "s", "kind": "work", "title": "T", "sub_flow": {"workflow_id": "alpha", "version": "1.0.0"}}]}
+        caller = json.dumps({"definitionId": "beta", "requires": {"engine": ">=1", "flows": {"alpha": "1.0.0"}},
+                             "customProperties": {"tamma:flowVersion": "1.0.0", "tamma:catalogSpec": spec}}).encode()
         big = {**BASE, "prompts/security/_system.md": md("s" * (60 << 10) + "\n"),
                "prompts/security/threat-model.md": md("a" * (60 << 10) + "\n"), "brain/beta/1.0.0.json": caller}
         for target in (("brain", ("brain",)), ("desktop", ("shared", "local"))):
