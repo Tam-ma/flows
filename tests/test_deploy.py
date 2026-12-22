@@ -240,10 +240,17 @@ class Deploy(unittest.TestCase):
             self.assertEqual(dp.choose(f, {"gateway": have}), "1.0.0" if ok else None, (have, need))
         self.assertIsNone(dp.choose(f, {"engine": "1"}))
 
-    def test_the_flows_a_flow_starts_are_not_in_the_index(self):
+    def test_the_flows_a_flow_starts_are_pinned_exactly_in_the_index(self):
+        """requires.flows keeps its ranges in the file; the index has the exact versions subflows/lock.json pinned."""
         doc = {"id": "a.b", "version": "1.0.0", "requires": {"engine": ">=2", "flows": {"repo.find": "^1.2"}}}
-        flows, _ = dp.build_flows({"shared/a.b/1.0.0.json": json.dumps(doc).encode()}, ("shared",))
+        tree = {**BASE, "shared/a.b/1.0.0.json": json.dumps(doc).encode()}
+        with self.assertRaisesRegex(dp.Failed, "a.b@1.0.0 calls flows that subflows/lock.json does not pin"):
+            dp.build_flows(tree, ("shared",))
+        tree["subflows/lock.json"] = json.dumps({"calls": {"shared/a.b/1.0.0.json": {"repo.find": "1.9.0"}}}).encode()
+        flows, _ = dp.build_flows(tree, ("shared",))
         self.assertEqual(flows["a.b"]["versions"]["1.0.0"]["requires"], {"engine": ">=2"})
+        self.assertEqual(flows["a.b"]["versions"]["1.0.0"]["calls"], {"repo.find": "1.9.0"})
+        self.assertNotIn("calls", flows["repo.find"]["versions"]["1.9.0"])
         self.assertEqual(dp.choose(flows["a.b"], {"engine": "2"}), "1.0.0")
 
     def test_the_published_example_is_current(self):

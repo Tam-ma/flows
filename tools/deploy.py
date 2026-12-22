@@ -25,6 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import subflows  # noqa: E402
 from layout import FLOW_PATH, ROOT, Tree, commit_tree, git, load_layout, meets, requires, semver, sha256  # noqa: E402
 
 CHANNELS = ("staging", "production")
@@ -151,10 +152,30 @@ def r2_env() -> tuple[str, dict[str, str]]:
 
 # --- the index ----------------------------------------------------------------
 
+def pinned_calls(tree: Tree, path: str, source: str, doc: dict, lock: dict) -> dict[str, str]:
+    """The exact version of each flow this version starts, as subflows/lock.json pinned it when it was published.
+
+    A product runs these and resolves no range itself; the version's own file keeps its ranges, byte for byte.
+    """
+    found = subflows.calls(source, doc)
+    if not found:
+        return {}
+    flow, version = FLOW_PATH.fullmatch(path).group(2, 3)
+    pins = lock.get(path)
+    if not isinstance(pins, dict):
+        raise Failed(f"{flow}@{version} calls flows that {subflows.LOCK} does not pin")
+    for c in found:
+        pin, rng = pins.get(c.workflow_id), subflows.range_of(source, c)
+        if not (isinstance(pin, str) and rng and pin in subflows.candidates(tree, source, c.workflow_id, doc)[1] and rng.matches(pin)):
+            raise Failed(f"{flow}@{version}: {subflows.LOCK} pins {c.workflow_id}@{pin}, which is not a version here that fits its call")
+    return dict(sorted(pins.items()))
+
+
 def build_flows(tree: Tree, sources) -> tuple[dict, dict[str, bytes]]:
     """The index's `flows`, and each object to store by its path."""
     flows: dict = {}
     objects: dict[str, bytes] = {}
+    lock = subflows.read_lock(tree.get(subflows.LOCK))
     found = [m for m in map(FLOW_PATH.fullmatch, tree) if m and m[1] in sources]
     for m in sorted(found, key=lambda m: (m[2], semver(m[3]))):
         source, flow, version = m.groups()
@@ -166,8 +187,11 @@ def build_flows(tree: Tree, sources) -> tuple[dict, dict[str, bytes]]:
         if entry["source"] != source:
             raise Failed(f"{flow} is in both {entry['source']} and {source}")
         entry["active"] = version  # the newest: a rollback is a new version
+        doc = json.loads(data)
         entry["versions"][version] = {"path": path, "sha256": sha256(data), "size": len(data),
-                                      "requires": requires(source, json.loads(data))}
+                                      "requires": requires(source, doc)}
+        if calls := pinned_calls(tree, m[0], source, doc, lock):
+            entry["versions"][version]["calls"] = calls
         objects[path] = data
     return flows, objects
 
@@ -231,7 +255,7 @@ def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, by
         for flow, entry in old["flows"].items():
             for version, was in entry["versions"].items():
                 now = flows.get(flow, {}).get("versions", {}).get(version)
-                if not now or now["sha256"] != was["sha256"]:
+                if not now or now["sha256"] != was["sha256"] or "calls" in was and now.get("calls") != was["calls"]:
                     raise Failed(f"{flow}@{version} is in the store and changed or missing in {commit[:12]}")
         unchanged = old["flows"] == flows and key_ids(before[0]) == key_ids(sealed)
         if not unchanged and old["seq"] >= seq:

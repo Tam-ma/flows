@@ -107,6 +107,73 @@ same tier, or else a shared one; a shared id is used in no other folder. Brain f
 flows by id yet. Lite's `spawn` names playbooks in the same pack, and a
 playbook that a person can start is in one pack only.
 
+### Shared sub-flows
+
+A part that repeats across flows, like review-and-fix or open-pr-and-wait-for-checks, is a sub-flow of its own:
+its own id and versions, declared inputs and outputs, tests and a page. A flow calls it from a step instead of
+copying its steps. [`tools/subflows.py`](tools/subflows.py) has the rules; `check.py` runs them.
+
+**A call** is the agreed format: a step's `sub_flow` (Brain and Desktop) or an entry of its `spawn` (Lite) with
+`workflow_id`, `version`, `inputs` and, optionally, `reads_stages`. `version` is exact (`1.2.0`) or a range
+(`^1.2`, `^1.2.0`, `~1.2`, the ranges tamma-brain takes). `inputs` are values written in the flow, never ones a
+run fills in (no `{{...}}`). In Brain and Desktop the id is also in `requires.flows`, at the same version. A new
+version fails the check when:
+- the flow it calls is not here (in its tier; a Local flow may call a shared one; a Lite child is in the pack);
+- no version of it fits the range, or the version is neither exact nor a range;
+- it passes an input the sub-flow does not declare, leaves out one it requires, or passes one that is not fixed;
+- the sub-flow declares no inputs and outputs, or `requires.flows` does not list the call or pins it otherwise.
+
+The same in a published version is a note. `requires.flows` alone, as Brain's fan-out uses it, needs only the
+first two.
+
+**Pins.** Products run exact versions; Desktop resolves no range. [`subflows/lock.json`](subflows/lock.json) holds,
+for every version that calls a flow, the exact version of each: the newest that fits when the caller is published.
+`python3 tools/subflows.py lock` writes it; commit it with the new version. Once the caller is on `main` its pins
+never change, though newer sub-flow versions come later: a caller moves to them in a new version of its own. The
+file keeps its ranges byte for byte, and the deploy puts the pins into the store index as the version's `calls`
+([docs/STORE.md](docs/STORE.md)). The deploy refuses a caller the lock does not pin, a pin that does not fit or is
+not here, and a published version whose pins changed.
+
+**Inputs and outputs.** A sub-flow declares
+```json
+{"inputs":  [{"name": "checklist", "meaning": "What the reviewer checks", "required": true}],
+ "outputs": [{"name": "review", "meaning": "The review document"},
+             {"name": "status", "meaning": "How it ended", "codes": ["succeeded", "failed", "approval_denied"]}]}
+```
+Names are ids (`a-z`, `0-9`, `_`). Every output has a meaning, and at least one has `codes`: how it ended, from
+the closed statuses (`succeeded failed skipped unknown failed_and_undone`) and reason codes (`failed
+skipped_after_failure approval_denied plan_changed missing_stage_output truncated_stage_output cancelled
+interrupted timed_out unreachable governance_denied unknown_state too_many_items`). Each tier keeps it where its
+product's own checks accept it:
+
+| Tier | Where | Why |
+|---|---|---|
+| Brain | `customProperties["tamma:subflow"]` in the version | tamma's schema leaves `customProperties` open beyond its own keys and Elsa ignores it, so it travels with the version; Elsa's `inputs`/`outputs` are typed variables that change how a run binds, so they stay as they are |
+| Desktop | `subflows/shared/<id>/<version>.json`: `id`, `version` and the declaration | `tamma flow check` refuses a key its format schema lacks; only shared flows can be called by id |
+| Lite | `subflows/lite/<id>/<version>.json`: the playbook itself, plus the declaration as `subflow` | the pack format refuses unknown fields everywhere; assembly drops the key |
+
+These files are versioned like flows: never changed or removed once published, the path matching the id and
+version inside. A Desktop declaration names a shared flow version that is here.
+
+**Lite pack assembly.** A Lite child has to be in its caller's pack, so a Lite sub-flow's source lives once, in
+`subflows/lite/`, as a `child_only` playbook, and `python3 tools/subflows.py assemble lite/<pack>/<version>.json`
+builds the pack: the pack's own playbooks as they are and in their order, then, by id, the version of each sub-flow
+that fits every call to it in the pack (children's own calls included), without its declaration. Assembling an
+assembled pack gives the same bytes, so the check builds every new pack that uses a sub-flow and fails when the
+committed file differs. A pack stays one file: what is deployed is that committed file, and the pack's own checks
+(`tamma-brain-flows validate` and `versions`, the store read) run on it as on any other pack. A published pack is
+never built again, so a newer sub-flow reaches a pack through a new pack version.
+
+**The copy check** lists steps that do what a shared sub-flow's step does instead of calling it: same tier, the
+same role and tools or action, and a brief (Lite: template; Desktop: the action's parameters) at least 0.85 alike
+(difflib's ratio over words, placeholders left out, both at least four words). On `main` in December 2026, steps
+that alike are one template with a noun changed (Lite's push and verify steps, 0.85 to 0.97); at 0.80 and below,
+steps share a verb but do different things. Only the newest version of each flow counts. It is a warning in CI,
+never a failure. `python3 tools/subflows.py copies --all` compares every step with every other, which shows what
+is worth sharing.
+
+A `flow/*` branch may add sub-flow sources and lock entries along with its flow versions.
+
 ## Deploying
 
 See [docs/STORE.md](docs/STORE.md) for the store contract, the reader rules and the deploy report.

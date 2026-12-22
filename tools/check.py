@@ -16,6 +16,10 @@ CI splits the checks into the jobs that --jobs lists, each with --only, --produc
    --tooling names one for shared or local): every new flow version's approvals
    are for what its steps do. CI always runs it. The newest published version of
    each flow that breaks the rules is listed, and fails nothing.
+4. Shared sub-flows (tools/subflows.py): every call is pinned to a version
+   here that fits, with the inputs its sub-flow declares; subflows/lock.json
+   pins each caller exactly; a new Lite pack is assembled. Steps that copy a
+   shared sub-flow instead of calling it are listed as warnings.
 
 --record rewrites the expected results of the Brain flows (expected/brain/) from
 runs at tamma's main. Review that difference like code.
@@ -42,6 +46,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import approvals  # noqa: E402
 import brain_scenarios  # noqa: E402
 import deploy  # noqa: E402
+import subflows  # noqa: E402
 from layout import (  # noqa: E402
     FLOW_PATH, ID, ROOT, SOURCES, VERSION, Tree, commit_tree, git, check_layout, identity, load_layout, meets, minimum, requires, semver, sha256, work_tree,
 )
@@ -153,8 +158,9 @@ def beyond_a_publish(branch: str, base: Tree, head: Tree, modes: dict[str, str])
         return []
     results = re.compile(rf"expected/brain/(pools|{ID}/{VERSION})\.json")
     changed = {p for p in base.keys() | head.keys() if base.get(p) != head.get(p)} | modes.keys()
-    return [f"{p}: a flow/* branch changes only flow versions and their expected results, as plain files" for p in sorted(changed)
-            if not (FLOW_PATH.fullmatch(p) or results.fullmatch(p)) or modes.get(p, "100644") not in ("100644", "000000")]
+    publish = (FLOW_PATH.fullmatch, results.fullmatch, subflows.SOURCE.fullmatch, subflows.LOCK.__eq__)
+    return [f"{p}: a flow/* branch changes only flow versions, their sub-flow sources and pins, and their expected results, as plain files"
+            for p in sorted(changed) if not any(f(p) for f in publish) or modes.get(p, "100644") not in ("100644", "000000")]
 
 
 def changed_modes(root: Path, base: str) -> dict[str, str]:
@@ -572,6 +578,16 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     found = problems(base, head, tiers) + beyond_a_publish(a.branch, base, head, changed_modes(ROOT, a.base))
+    failed, notes = subflows.problems(base, head)
+    found += failed
+    for n in notes:
+        print(f"note  {n}", file=sys.stderr)
+    copies = subflows.copies(head)
+    for w in copies:  # only a warning: the sub-flow may not fit that flow yet
+        print(f"warn  {w}", file=sys.stderr)
+    if copies and os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"::warning title=Steps that copy a shared sub-flow::{len(copies)} steps copy a shared sub-flow instead of calling it: "
+              + "%0A".join(copies), file=sys.stderr)
     desktop = a.desktop or next((tooling[t] for t in DESKTOP if t in tooling and (Path(tooling[t]) / approvals.MATRIX).exists()), "")
     if desktop:
         failed, notes = approval_problems(base, head, approvals.load_matrix(Path(desktop)))
@@ -614,7 +630,7 @@ def main(argv: list[str] | None = None) -> int:
           f"{sum(f['state'] == 'new' for f in flows)} new", file=sys.stderr)
     if a.json:
         print(json.dumps({"report_version": 1, "ok": ok, "only_results_differ": only_results, "partial": bool(a.only or a.structure_only), "base": a.base, "flows": flows,
-                          "problems": found, "product_checks": checks}, indent=2))
+                          "problems": found, "copies": copies, "product_checks": checks}, indent=2))
     return 0 if ok else 1
 
 

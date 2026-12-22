@@ -61,6 +61,10 @@ The signature covers the bytes `tamma-flow-index.v1\n` followed by the decoded p
 - `requires` is copied from the file: `engine`, and for Lite also `gateway`. `{}` means the file
   declares none. `requires.flows`, the flows a Desktop or Brain flow starts, is not copied: read it
   from the file. A Lite pack has none; the check refuses it.
+- `calls`, only on a version that starts other flows: `{"<id>": "<exact version>"}`, the version of each it
+  runs, pinned when it was published ([`subflows/lock.json`](../subflows/lock.json)). The file itself may name
+  a range; run the version `calls` gives, which is in the same index. A published version's `calls` never
+  change. In the `lite` store these are the children inside the pack.
 - In the `lite` store a flow is a whole pack, and its version the pack's.
 - Unknown fields are allowed and ignored. Any change that would break a reader gets a new `schema`; a
   reader refuses a `schema` it doesn't know. The same goes for the report and for `layout_version`.
