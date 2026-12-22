@@ -41,7 +41,7 @@ week CI runs everything with --all.
    _system, and both method parts pass; one that a published version names cannot be removed or renamed. A change to
    prompts alone runs no product check: those read flow files and pins, never a prompt.
 9. Reply fields (tools/reply_fields.py): tamma's vendored list of what its server reads from each reply matches
-   its pin, and each prompt it covers differs from it in exactly the known ways (contracts/tamma/).
+   its pin, and each prompt it covers matches it (contracts/tamma/).
 
 --record rewrites the expected results of the Brain flows (expected/brain/) from
 runs at tamma's main. Review that difference like code.

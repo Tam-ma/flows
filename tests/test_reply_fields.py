@@ -88,17 +88,15 @@ class Differences(unittest.TestCase):
                 ("approve|request-changes", "APPROVE|request-changes",
                  "decision: values: says APPROVE; tamma: approve|request-changes"),
                 ("MAJOR|minor", "major|minor|nit", "issues[].severity: values: says nit; tamma: major|minor"),
-                ('"line": "12"}', '"line": "12", "extra": {"a": 1}}', "issues[].extra: unknown"),
                 ("`approve` when", "`approve` or `hold` when", "decision: values: says hold"),
                 ('"decision": ', '"verdict": {"blockingIssues": ["x"]}, "decision": ',
                  "verdict.blockingIssues[]: refused: says asks for it")):
             with self.subTest(want=want):
                 got = self.found(GOOD.replace(old, new))
                 self.assertTrue(any(want in d for d in got), got)
-        # Below an unknown field nothing more is listed; a required field counts only where its parent is.
-        got = self.found(GOOD.replace('"line": "12"}', '"line": "12", "extra": {"a": 1}}'))
-        self.assertFalse(any("extra.a" in d for d in got), got)
-        self.assertFalse(any("subject.kind" in d for d in got), got)
+        # Tamma's readers ignore fields a shape lacks; a required field counts only where its parent is.
+        self.assertEqual(self.found(GOOD.replace('"line": "12"}', '"line": "12", "extra": {"a": 1}}')), [])
+        self.assertEqual(self.found(GOOD.replace('"decision": ', '"other": 1, "decision": ')), [])
         # A word in prose that another field allows is about that field.
         self.assertFalse(any("says major" in d for d in self.found(GOOD)))
 
@@ -118,21 +116,18 @@ class Differences(unittest.TestCase):
         self.assertEqual(rf.uncovered(tree(GOOD), DOC), ["prompts/security/other.md"])
 
 
-class Known(unittest.TestCase):
-    def test_only_the_known_differences_pass(self):
-        t = tree(GOOD.replace('"fix": "x", ', ""))
-        now = rf.differences(t, rf.load(t))
-        self.assertEqual(rf.problems({**t, rf.KNOWN: json.dumps(now).encode()}), [])
-        got = rf.problems(t)
-        self.assertTrue(got and all(p.startswith("reply fields: new difference: ") for p in got), got)
-        fixed = tree(GOOD)
-        got = rf.problems({**fixed, rf.KNOWN: json.dumps(now).encode()})
-        self.assertTrue(any(p.startswith(f"reply fields: fixed, so take it out of {rf.KNOWN}") for p in got), got)
+class Problems(unittest.TestCase):
+    def test_any_difference_fails(self):
+        whole = {"prompts/security/gone.md": prompt('Reply with `{"status": "success"}`.\n')}
+        self.assertEqual(rf.problems(tree(GOOD, **whole)), [])
+        got = rf.problems(tree(GOOD.replace('"fix": "x", ', ""), **whole))
+        self.assertEqual(got, ["reply fields: security/review: [review] issues[].fix: missing: says absent; "
+                               "tamma: required string"])
         self.assertEqual(rf.problems({"prompts/security/x.md": b"x"}), [], "no list, nothing to check")
 
 
 class ThisRepository(unittest.TestCase):
-    def test_the_prompts_here_differ_only_as_known(self):
+    def test_the_prompts_here_match(self):
         t = work_tree(ROOT)
         self.assertEqual(rf.problems(t), [])
         pin = json.loads(t[rf.PIN])

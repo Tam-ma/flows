@@ -200,12 +200,11 @@ Tamma publishes the replies it parses, per role and action, in its reply-field l
 [contracts/tamma/reply-fields.v1.json](contracts/tamma/reply-fields.v1.json); `reply-fields.pin.json` beside it records
 the tamma commit it came from and its sha256, and the check refuses a copy that does not match. For each role/action
 the list covers, [tools/reply_fields.py](tools/reply_fields.py) compares the prompt's largest JSON sample with each of
-the cell's shapes: required fields missing, fields the shape lacks, field types, values the prompt allows that tamma
-does not, values tamma refuses, and what the cell's `askFor` names among the matched shape's fields. A cell with
-`text` alone needs no JSON. The differences found today are listed in `contracts/tamma/known-differences.json`: the
-check fails on a new difference and on a listed one that is gone, so the file shrinks as prompts are fixed. These
-prompts leave the baseline above; the rest stay guarded by it. To move the pin, copy the file from the new tamma
-commit, update the commit and sha256 in the pin, and regenerate the known differences.
+the cell's shapes: required fields missing, field types, values the prompt allows that tamma does not, values tamma
+refuses, and what the cell's `askFor` names among the matched shape's fields. Tamma's readers ignore fields a shape
+lacks, so a prompt may state more. A cell with `text` alone needs no JSON. Any difference fails the check. The prompts
+the list covers leave the baseline above; the rest stay guarded by it. To move the pin, copy the file from the new
+tamma commit and update the commit and sha256 in the pin.
 
 A file may hold the line `## Standalone input and reply` once. Above it is the method part, which is all the engines
 send to a step; from it on are the input blocks and the reply format, for callers that are not flows. A file

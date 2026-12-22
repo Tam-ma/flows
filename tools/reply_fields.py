@@ -2,7 +2,6 @@
 
   contracts/tamma/reply-fields.v1.json    tamma's list, vendored byte for byte
   contracts/tamma/reply-fields.pin.json   where it came from: repository, commit, path and sha256
-  contracts/tamma/known-differences.json  the differences the prompts here have today, each to be fixed
 
 In tamma's list a cell is a role/action: `shapes` names the reply shapes the server accepts (a reply must match one),
 `text` says the raw text is used, and `askFor` names what the prompt should ask for (empty: use the shapes). A shape
@@ -12,13 +11,13 @@ for any other. `id` marks a value that names something in the request or reply; 
 reply refused.
 
 For each prompt here that the list covers, the check takes the largest JSON sample the prompt writes (an object as
-tools/prompts.py finds them, or a whole list) as its reply, and compares it with the cell's best-matching shape: required fields missing, fields the shape lacks,
+tools/prompts.py finds them, or a whole list) as its reply, and compares it with the cell's best-matching shape: required fields missing,
 types, values the server does not accept (in samples, and in prose after the field's name on its line), refused fields, and what
-what `askFor` names, among the matched shape's fields, that the prompt never asks for. A field the shape lacks is listed once, not
-again for the fields below it. A cell with no shapes (the raw text is used), or whose prompt states no JSON reply
+what `askFor` names, among the matched shape's fields, that the prompt never asks for. Tamma's readers ignore fields a
+shape lacks, so a prompt may state more. A cell with no shapes (the raw text is used), or whose prompt states no JSON reply
 while its text is used, has nothing to compare.
 
-The check fails when the differences are not exactly the known ones: a new difference, or a fixed one still listed.
+The check fails on any difference. Prompts the list does not name are not checked here.
 Messages name prompts, paths and values, never other text of a prompt.
 """
 from __future__ import annotations
@@ -32,7 +31,6 @@ from layout import Tree, sha256
 DIR = "contracts/tamma/"
 FIELDS = DIR + "reply-fields.v1.json"
 PIN = DIR + "reply-fields.pin.json"
-KNOWN = DIR + "known-differences.json"
 SCHEMA = "tamma.reply-fields.v1"
 TYPES = {bool: "boolean", int: "integer", float: "number", str: "string", list: "array", dict: "object"}
 
@@ -159,9 +157,7 @@ def compare(sample: dict[str, list], prose: dict[str, set[str]], shape: dict) ->
     for path, values in sorted(sample.items()):
         field = fields.get(path)
         if field is None:
-            if parent(path) == "" or parent(path) in fields:  # below an unknown field, the field says it all
-                out.append((path, "unknown", "states it", "not in the shape"))
-            continue
+            continue  # tamma's readers ignore fields the shape lacks
         kinds = {t for t in map(type_of, values) if t}
         want = field["type"]
         ok = {"integer": {"integer"}, "number": {"integer", "number"}, "uuid": {"string"}}.get(want, {want})
@@ -231,18 +227,11 @@ def covered(doc: dict) -> set[str]:
 
 
 def problems(tree: Tree) -> list[str]:
-    """The vendored list matches its pin, and the differences are exactly the known ones."""
+    """The vendored list matches its pin, and no prompt it names differs from it."""
     if not any(p.startswith(DIR) for p in tree):
         return []
     try:
         doc = load(tree)
     except Invalid as e:
         return [str(e)]
-    try:
-        known = json.loads(tree.get(KNOWN, b"[]"))
-    except ValueError:
-        return [f"{KNOWN} is not JSON"]
-    now = differences(tree, doc)
-    out = [f"reply fields: new difference: {d}" for d in now if d not in known]
-    out += [f"reply fields: fixed, so take it out of {KNOWN}: {d}" for d in known if d not in now]
-    return out
+    return [f"reply fields: {d}" for d in differences(tree, doc)]
