@@ -649,7 +649,7 @@
           ],
           "recommended_tier": "balanced",
           "max_retries": 2,
-          "brief": "Fix the root cause with the smallest change; add a regression test when there is no reproduction. Do not catch-all, disable the feature, or skip or weaken a test. Make the failure at the root cause loud and handled, add the logging that would have made this bug obvious, a trace where the path needed one, and tests for the failure path. Logging: log state changes and failures with the ids needed to trace them, following the project's own logging (its logger, levels and format); log no secrets or personal data; add no logging where the project has none and the change does not need it. Remove the hunt's temporary instrumentation or keep it as permanent observability. When the review or Tamma's checks sent the fix back, fix each issue in every place its `where` lists (file and line range) and in every similar place you find; when an approach was sent back, do not repeat it. Run the regression test and the full test suite. Do not commit: the commit stage does. Uses: the reviewed root-cause document and the regression test; and, from the steps that ran, from `fix_review`, `issues` whose goes_to is fix; from `settle_orchestrator`, `direction`. Reply data: `fixed` (list of (issue_id, places: list of string)): one per issue fixed; empty on the first pass; `changed_files` (list of string): always present; `commands` (list of (command, result)): the test runs; always present; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: a document titled 'Fix evidence' with the sections 'Change', 'Commands', 'Observability'. Return `blocked` when the fix needs a choice only the person can make, with each thing the person must answer in open_questions. Return `failed` when the project's tests cannot be run at all. Otherwise return `succeeded`.",
+          "brief": "Fix the root cause with the smallest change; add a regression test when there is no reproduction. Do not catch-all, disable the feature, or skip or weaken a test. Make the failure at the root cause loud and handled, add the logging that would have made this bug obvious, a trace where the path needed one, and tests for the failure path. Logging: log state changes and failures with the ids needed to trace them, following the project's own logging (its logger, levels and format); log no secrets or personal data; add no logging where the project has none and the change does not need it. Remove the hunt's temporary instrumentation or keep it as permanent observability. When an issue of the review says the fix shows that the root cause is wrong (cause_wrong), change no files and report new_cause: the hunt goes back to its hypotheses. Otherwise, when the review or Tamma's checks sent the fix back, fix each issue in every place its `where` lists (file and line range) and in every similar place you find; when an approach was sent back, do not repeat it. Run the regression test and the full test suite. Do not commit: the commit stage does. Uses: the reviewed root-cause document and the regression test; and, from the steps that ran, from `fix_review`, `issues`; from `settle_orchestrator`, `direction`. Reply data: `fixed` (list of (issue_id, places: list of string)): one per issue fixed; empty on the first pass; `changed_files` (list of string): always present; `commands` (list of (command, result)): the test runs; always present; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: a document titled 'Fix evidence' with the sections 'Change', 'Commands', 'Observability'. Report values: `outcome` fixed, or new_cause when a review issue says the root cause is wrong. Return `blocked` when the fix needs a choice only the person can make, with each thing the person must answer in open_questions. Return `failed` when the project's tests cannot be run at all. Otherwise return `succeeded`.",
           "acceptance_checks": [
             "the regression test passes",
             "the failure path has tests",
@@ -666,9 +666,32 @@
               "ask": {
                 "timeout": "none"
               }
+            },
+            "fixed": "next",
+            "new_cause": {
+              "goto": "hypothesize",
+              "loop": "review_rounds",
+              "else": {
+                "goto": "settle_orchestrator"
+              }
             }
           },
-          "proof_kind": "document"
+          "proof_kind": "document",
+          "result": [
+            "fixed",
+            "new_cause"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "fixed",
+                  "new_cause"
+                ]
+              }
+            },
+            "result_from": "outcome"
+          }
         },
         {
           "stage_id": "verify",
@@ -734,7 +757,7 @@
           "stage_id": "fix_review",
           "title": "Review the fix",
           "role": "reviewer",
-          "kind": "work",
+          "kind": "review_vote",
           "allowed_tools": [
             "read",
             "grep",
@@ -746,7 +769,7 @@
             "fix",
             "reproduce"
           ],
-          "brief": "Review the fix (git diff base...HEAD) against the root-cause document. Report every problem in this one pass: do not stop at the first, and hold nothing back for a later round. For each problem, look for the same mistake in every similar place, and list every place in its `where`, each as the file and the exact line range in the code under review (for example src/orders/move.ts:40-52), so that one fix round can fix them all. Check that the fix removes the documented cause and does not hide the symptom (a catch-all, a retry, a disabled path, a weakened test), and that the regression test reproduces the bug and now passes: Tamma's checks ran it. Give each issue a short stable id, a severity (blocking, major, minor or nit) and where its fix goes: `fix` when the code must change; `cause` only when the fix shows that the root cause is wrong. Only a security problem, or a blocking or major issue, stops approval. Approve only with evidence; missing evidence is an issue. On a later round, look only at what changed since your last review: check each earlier issue is fixed in every place it listed, and review the changed lines; do not review unchanged code again. In the same pass, check the logging: state changes and failures are logged with the ids needed to trace them, in the project's own way; nothing secret or personal is logged; no logging was added where the project has none and the change does not need it. A gap is an issue whose fix goes to fix. Change no files. Reads from `fix`: `fixed`, `changed_files`, `commands` and its files; from `reproduce`: the reproduction. Reply data: `approved` (true, false or null): true when nothing stops approval; false when something does or evidence is missing, each with an issue; null only when you cannot decide, with the reason in open_questions; always present; `issues` (list of (id, severity, goes_to: fix | cause, problem, where: list of (file, lines), change)): every problem; empty when there are none; `earlier` (list of (issue_id, fixed: bool)): one per issue of the last round; empty on the first round; `masking` (list of string): each way the fix hides the symptom; empty when there is none; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: a document titled 'Review' with the sections 'Issues', 'Earlier issues'. Report values: `outcome` approved, fix or new_cause; the counts `fix_issues` and `cause_issues` of the issues that stop approval, by where they go. Return `blocked` when the root-cause document cannot be read, with each thing the person must answer in open_questions. Return `failed` when the change cannot be read. Otherwise return `succeeded`.",
+          "brief": "Review the fix (git diff base...HEAD) against the root-cause document. Report every problem in this one pass: do not stop at the first, and hold nothing back for a later round. For each problem, look for the same mistake in every similar place, and list every place in its `where`, each as the file and the exact line range in the code under review (for example src/orders/move.ts:40-52), so that one fix round can fix them all. Check that the fix removes the documented cause and does not hide the symptom (a catch-all, a retry, a disabled path, a weakened test), and that the regression test reproduces the bug and now passes: Tamma's checks ran it. Give each issue a short stable id and a severity (blocking, major, minor or nit), and set cause_wrong only when the fix shows that the root cause is wrong. Only a security problem, or a blocking or major issue, stops approval. Approve only with evidence; missing evidence is an issue. On a later round, look only at what changed since your last review: check each earlier issue is fixed in every place it listed, and review the changed lines; do not review unchanged code again. In the same pass, check the logging: state changes and failures are logged with the ids needed to trace them, in the project's own way; nothing secret or personal is logged; no logging was added where the project has none and the change does not need it. A gap is an issue. Change no files. Reads from `fix`: `fixed`, `changed_files`, `commands` and its files; from `reproduce`: the reproduction. Reply data: `approved` (true, false or null): true when nothing stops approval; false when something does or evidence is missing, each with an issue; null only when you cannot decide, with the reason in open_questions; always present; `issues` (list of (id, severity, cause_wrong: bool, problem, where: list of (file, lines), change)): every problem; empty when there are none; `earlier` (list of (issue_id, fixed: bool)): one per issue of the last round; empty on the first round; `masking` (list of string): each way the fix hides the symptom; empty when there is none; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: a document titled 'Review' with the sections 'Issues', 'Earlier issues'. Report review_approved true when approved is true, and false otherwise: every requested change goes back to the fix with the issues. Return `blocked` when the root-cause document cannot be read, with each thing the person must answer in open_questions. Return `failed` when the change cannot be read. Otherwise return `succeeded`.",
           "acceptance_checks": [
             "the fix removes the documented cause",
             "Every issue names each place as a file and its exact line range",
@@ -767,68 +790,18 @@
                 "timeout": "none"
               }
             },
-            "approved": {
+            "pass": {
               "goto": "commit"
             },
-            "fix": {
+            "revise": {
               "goto": "fix",
-              "loop": "review_rounds",
-              "else": {
-                "goto": "settle_orchestrator"
-              }
-            },
-            "new_cause": {
-              "goto": "hypothesize",
               "loop": "review_rounds",
               "else": {
                 "goto": "settle_orchestrator"
               }
             }
           },
-          "result": [
-            "approved",
-            "fix",
-            "new_cause"
-          ],
-          "output": {
-            "report": {
-              "outcome": {
-                "enum": [
-                  "approved",
-                  "fix",
-                  "new_cause"
-                ]
-              },
-              "fix_issues": {
-                "count": true
-              },
-              "cause_issues": {
-                "count": true
-              }
-            },
-            "result_from": "outcome",
-            "rules": [
-              {
-                "if": {
-                  "gt": [
-                    "cause_issues",
-                    0
-                  ]
-                },
-                "result": "new_cause"
-              },
-              {
-                "if": {
-                  "gt": [
-                    "fix_issues",
-                    0
-                  ]
-                },
-                "result": "fix"
-              }
-            ]
-          },
-          "proof_kind": "document"
+          "proof_kind": "review_approved"
         },
         {
           "stage_id": "settle_orchestrator",
