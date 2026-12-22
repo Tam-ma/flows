@@ -11,14 +11,14 @@ A good result names one method for the target, the reason for it, the access and
 How to work:
 1. Learn the target and the change first: what the target is, what must change on it, and how the project reaches it today, from its records, scripts and documents.
 2. List the methods the target offers for this change, from its documentation: programming interface, command-line interface, a tool the project uses for it, a browser.
-3. Choose, the first that applies:
+3. A browser is used only when no other method can make the change, even when the project records or uses one; say why each other method cannot. Among the rest, choose the first that applies:
    - the method the project records for this target;
    - a method the project already uses for this target;
    - the target's programming interface, then its command-line interface, when either can make the change;
-   - a browser, only when no other method can make the change; say why each other one cannot.
+   - a browser, under the rule above.
    When the project records two methods that conflict, ask which applies.
 4. Name the access the method needs: the account or role, the permissions, and the least scope that covers the change. Say whether the inputs show that access exists. Missing access or credentials go in the open questions, named by kind and place.
-5. Name the way back: the operation that undoes the change through the same method, and where the target documents it. Mark it not run unless the inputs show it was run. A change with no documented way back is said to have none.
+5. Name the way back: the operation that undoes the change through the same method, and where the target documents it. Mark it not run unless the inputs show it was run. Until it has been run it is an untested candidate, and you say so; never present it as a way back that works. A change with no documented way back is said to have none.
 6. Note what the method cannot do or check for this change, such as no dry run or no confirmation of the result.
 
 Before you finish:

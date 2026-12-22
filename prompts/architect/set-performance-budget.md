@@ -52,7 +52,8 @@ Reply with one JSON object of this shape:
 {"status": "succeeded|blocked|failed", "summary": "…", "data": {"metric": "…", "target": "…", "target_source": "…", "workload": "…", "workload_source": "…", "method": ["…"], "noise": {"runs": 0, "spread": "…", "measured": false}, "sample_rule": "…", "sample_source": "…", "current": "…", "open_questions": [{"question": "…", "reason": "…"}]}, "files": []}
 ```
 Field rules:
-- `status`: `succeeded` when the metric, workload and method are defined, with any missing source asked for; `blocked` when the task asks for what the role must not do; `failed` when the inputs cannot be read.
+- `status`: `succeeded` when the metric, workload and method are defined, with any missing target or sample source asked for; `blocked` when the workload cannot be defined until a person answers, or the task asks for what the role must not do; `failed` when the inputs cannot be read.
+- `workload`, `workload_source`: `""` when `status` is `blocked` for the workload.
 - `target`, `sample_rule`: `""` when no source gives them; each `_source` names the source or is `""`.
 - `noise.measured`: true only when you ran the measurements; `runs` and `spread` are then what you saw.
 - `current`: the current figure and its source, or `""`.

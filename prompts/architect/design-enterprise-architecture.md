@@ -54,7 +54,7 @@ Reply with one JSON object of this shape:
 ```
 Field rules:
 - `status`: `succeeded` when the baseline, target, gaps and roadmap are written, with unknowns marked; `blocked` when the vision cannot be read or the task asks for what the role must not do; `failed` when a tool needed fails.
-- `baseline`, `target`, `gaps`, `work_packages`, `transitions`: never empty when `status` is `succeeded`.
+- `baseline`, `target`: never empty when `status` is `succeeded`. `gaps`, `work_packages`, `transitions`: empty only when the baseline already meets the target.
 - `concerns`: `answered_by` is empty for an unanswered concern.
 - `open_questions`: `{question, reason}`, carried ones included, each unknown baseline element and principle conflict too. Empty when none.
 - `files`: the architecture document, with its `path` when you wrote it, or its whole text as `content` instead.

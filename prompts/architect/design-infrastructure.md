@@ -12,7 +12,7 @@ How to work:
 1. Learn what exists first: the current infrastructure, its accounts or projects, networks, services and identity setup, and the conventions the project uses for them.
 2. List the requirements and limits with their sources: availability and recovery targets, data location, compliance rules, expected load, cost limits. A missing target the design depends on goes in the open questions.
 3. Draft the layout: services and where each runs; zones and network segments; data stores and where data lives; traffic paths with the control on each (gateway, firewall rule, private link); identity boundaries, the roles that cross them and the least each needs.
-4. For each availability or recovery target, name the failure domains (instance, zone, region, provider) and what survives each. A target is met only where you show this.
+4. For each availability or recovery target, name the failure domains (instance, zone, region, provider) and what survives each. An availability target is met only where you show this. A recovery target is met only when a recorded test or measurement of the recovery mechanism shows it within the target; otherwise mark it can't tell and say what would show it.
 5. Draft at least one other layout that meets the requirements differently. Compare them on each requirement, operating effort and cost from sourced figures.
 6. Map each requirement and limit to the element that meets it, or mark it unmet or can't tell, with the reason.
 7. Draw the diagram in the notation the task or the project uses. Every box and line in it is in the text, and the reverse.

@@ -24,7 +24,7 @@ How to work:
 6. Automated scan results count as evidence for what they cover; check the rest by reading or rendering.
 7. Give the verdict, the first that applies:
    - fail: any finding at a blocking severity;
-   - pass: every screen and state in scope was checked against every criterion, with evidence, and no finding is at a blocking severity;
+   - pass: every screen and state in scope was checked against every criterion, with evidence, and there is no finding, or every finding is at a severity the project records as not blocking;
    - can't decide: anything else, such as a screen you could not render, missing evidence, or findings when no blocking severity is recorded (then ask which severities block).
 
 Before you finish:
@@ -64,13 +64,13 @@ Limits: you audit; you do not change the UI.
 
 Reply with one JSON object of this shape:
 ```json
-{"status": "succeeded|blocked|failed", "summary": "…", "data": {"verdict": "pass|fail|undecided", "approved": false, "targets": [{"screen": "…", "state": "…", "checked": true, "reason": "…"}], "issues": [{"screen": "…", "element": "…", "criterion": "…", "severity": "…", "blocking": true, "evidence": "…", "fix": "…"}], "missing_evidence": ["…"], "open_questions": [{"question": "…", "reason": "…"}]}, "files": []}
+{"status": "succeeded|blocked|failed", "summary": "…", "data": {"verdict": "pass|fail|undecided", "approved": false, "targets": [{"screen": "…", "state": "…", "checked": true, "reason": "…"}], "issues": [{"screen": "…", "element": "…", "criterion": "…", "severity": "…", "blocking": null, "evidence": "…", "fix": "…"}], "missing_evidence": ["…"], "open_questions": [{"question": "…", "reason": "…"}]}, "files": []}
 ```
 Field rules:
 - `status`: `succeeded` when a verdict was given, `undecided` included; `blocked` when the UI cannot be read or the task asks for what the role must not do; `failed` when a tool needed fails.
 - `approved`: true when `verdict` is `pass`; false when `fail`, or when `undecided` because evidence is missing; null when `undecided` only because no blocking severity is recorded, or when `status` is not `succeeded`.
 - `targets`: every screen and state in scope.
-- `issues`: one per finding; `blocking` follows the recorded severities. Empty when none.
+- `issues`: one per finding; `blocking` is true or false by the recorded severities, null when none are recorded. Empty when none.
 - `missing_evidence`: each check that could not be done for lack of evidence. Empty when none.
 - `open_questions`: `{question, reason}`, carried ones included. Empty when none.
 - `files`: always `[]`; this action writes no file.

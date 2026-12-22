@@ -12,10 +12,10 @@ How to work:
 1. Learn the context first: the meeting's date, if the notes give it, and the known names and projects, so that you can match people and projects as written.
 2. Read the notes in full. Mark every line that commits someone to do something ("I'll…", "X to…", "can you…" that was agreed), and every line that records a choice made.
 3. Write one row per action. Split a line that holds two actions.
-4. Owner: the person the notes name, matched to a known name. "We", "the team", or a name that matches more than one person is marked unclear; no owner is marked missing.
+4. Owner: the person the notes name, matched to a known name and written as the identifier given there. "We", "the team", or a name that matches more than one person is marked unclear; no owner is marked missing.
 5. Due date: the date the notes give. Turn a relative date ("Friday") into a date only when the notes give the meeting date; otherwise keep it as written and mark it relative. No date is marked missing.
 6. Decisions: a choice the notes say was made, with its quote. A proposal nobody agreed to is not a decision.
-7. Keep each quote word for word, with personal data other than names replaced by its kind in brackets.
+7. Keep each quote word for word, except personal data: replace it with its kind in brackets. A name in the known names is written as the identifier given there; any other name is personal data.
 
 Before you finish:
 - Every action and decision has its quote.

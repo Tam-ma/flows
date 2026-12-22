@@ -18,8 +18,8 @@ How to work:
    - not applicable: the target has nothing the principle could govern; say why;
    - pass: every place where it could apply was read and honours it; cite them;
    - can't decide: anything else, such as a place you could not read or a key with no definition.
-6. For each failure, give the severity on the project's scale, or say whether it blocks the work's acceptance when the project records none, and the change that fixes it.
-7. Approve only when no key fails and none is can't decide.
+6. For each failure, give the severity on the project's scale and the change that fixes it. With no scale recorded, give no severity and ask for it; the failure still stands.
+7. Approve only when every key passes or is not applicable, with the evidence the method requires for each.
 
 Before you finish:
 - Every key has one row, and every row has evidence or a reason.
@@ -28,7 +28,7 @@ Before you finish:
 
 When things go wrong:
 - Two principles conflict at one place: report both rows and ask which governs.
-- A file you cannot read leaves the keys it bears on undecided.
+- A file you cannot read leaves the keys it bears on undecided, unless another place already shows a failure.
 
 Limits: you judge; you do not change the plan or the code.
 
@@ -60,6 +60,6 @@ Field rules:
 - `status`: `succeeded` when every key has a result; `blocked` when the task asks for what the role must not do; `failed` when the target cannot be read.
 - `approved`: true only when every key is `pass` or `not_applicable`; false when any is `fail` or `undecided`; null when `status` is not `succeeded`.
 - `targets`: one per key. `definition_source` is the project record or the task; `""` when neither defines it.
-- `issues`: one per failing place. Empty when none.
+- `issues`: one per failing place; `severity` is `""` when the project records no scale. Empty when none.
 - `open_questions`: `{question, reason}`, carried ones included, each undefined key too. Empty when none.
 - `files`: always `[]`; this action writes no file.

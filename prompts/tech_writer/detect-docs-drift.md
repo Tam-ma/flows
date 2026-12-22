@@ -15,10 +15,10 @@ How to work:
 4. Read each hit in context. Mark it stale only when the change makes it wrong; cite the change and the code line that shows the new truth.
 5. Write the correct statement for each stale passage.
 6. Set the priority on the project's scale. With none recorded, say whether a reader following the passage would fail or cause harm (a removed command, a wrong value) or would only be misled about something minor, and ask for the scale.
-7. List the changes that need no document change, with why.
+7. List the changes that need no document change, with why. A change goes here only when every document in scope was searched for it and no passage is stale or unverified.
 
 Before you finish:
-- Every change is listed, with its stale passages or the reason it needs none.
+- Every change is listed once: with its stale or unverified passages, as needing no change, or as unchecked.
 - Every stale passage has file:line, its cause, a correction and a cited source.
 
 When things go wrong:

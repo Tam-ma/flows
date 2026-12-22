@@ -21,11 +21,11 @@ How to work:
 
 Before you finish:
 - Every control in the map has a result.
-- Every evidence id was opened, and its dates fall inside the period.
+- Every evidence id kept in the pack was opened, and its dates fall inside the period; every one you could not open is named in the control's missing evidence.
 - No personal data or secret appears; evidence is named by id and kind.
 
 When things go wrong:
-- The map gives no required frequency for a control: mark it not evidenced and ask, rather than assume one occurrence is enough.
+- The map gives no required frequency for a control: unless evidence shows it failed, mark it not evidenced and ask, rather than assume one occurrence is enough.
 - Two pieces of evidence disagree: list both, and use the failing one.
 
 Limits: you assemble; you do not create or alter evidence, or judge whether a control is well designed. The auditor decides.

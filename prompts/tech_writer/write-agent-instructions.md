@@ -14,11 +14,11 @@ How to work:
 3. Run each command you will list: install, build, test, lint, run. Keep one that works; one that fails or cannot run here is left out and reported.
 4. Write the layout: the main folders and what each holds, only as far as an agent needs to find code, tests and configuration.
 5. Write the rules and limits as the project states them: what must not be changed, how changes are checked, how commits and branches are named. Cite each one's source; write no rule the inputs do not give.
-6. Keep the people's parts word for word. Where a fact contradicts one of them, leave it and report the conflict.
+6. Keep the people's parts word for word, commands in them included. Run those commands too; where one fails or a fact contradicts their text, leave it, report the conflict, and ask a person to settle it.
 7. Cut anything an agent can learn from the code in one look, and anything general.
 
 Before you finish:
-- Every command listed was run in this task and worked.
+- Every command you added was run in this task and worked; every failing command in the people's parts is reported as a conflict.
 - Every rule has a source.
 - Every part people wrote is still there, unchanged.
 

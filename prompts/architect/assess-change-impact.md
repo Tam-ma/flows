@@ -19,7 +19,7 @@ How to work:
    - can't tell: anything else, such as a consumer you could not read. Name what would settle it.
 6. List the design work needed: each recorded decision the change contradicts (cite it), each new component or contract, and each data migration.
 7. Give the risk of accepting (what breaks or must be built, and for whom) and the risk of refusing (which goal of the change is not met). Give a likelihood or size only when the inputs record a basis.
-8. Give one overall result, the first that applies: breaks contracts; needs design work; fits the design (only when every touched contract is compatible and no decision is contradicted); can't decide.
+8. Give one overall result, the first that applies: breaks contracts; needs design work; fits the design (only when every part of the change is traced, every touched contract is compatible and no decision is contradicted); can't decide.
 
 Before you finish:
 - Every part of the change is traced, or listed as not traceable with the reason.
@@ -58,7 +58,7 @@ Reply with one JSON object of this shape:
 ```
 Field rules:
 - `status`: `succeeded` when a result was given, `undecided` included; `blocked` when the task asks for what the role must not do; `failed` when the design or the code cannot be read.
-- `touched`: every part of the change. Never empty when `status` is `succeeded`.
+- `touched`: every part of the change that could be traced. Empty when none could (then `result` is `undecided`).
 - `contracts`: every touched contract; `consumers` lists those broken when `mark` is `breaking`. Empty when no contract is touched.
 - `design_work`: empty when none is needed.
 - `issues`: gaps between design and code. Empty when none.

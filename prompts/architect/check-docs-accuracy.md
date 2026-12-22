@@ -16,8 +16,8 @@ How to work:
 5. List the terms to use: the names the code and the glossary use. Where they disagree, report both and ask.
 6. Extract every statement in the existing documents in scope about components, data flow, interfaces, data stores, dependencies, configuration and defaults.
 7. Check each against the code, and mark it, the first that applies:
-   - wrong: the code shows otherwise; give the correct statement and cite it;
-   - stale: it was true and a change made it wrong; cite the change if the history shows it;
+   - stale: the history shows it was true and a change made it wrong; cite the change, and give the correct statement with its citation;
+   - wrong: the code shows otherwise and no change explains it; give the correct statement and cite it;
    - correct: a line you read shows it;
    - unverifiable: you could not find or read what would settle it; say why.
 

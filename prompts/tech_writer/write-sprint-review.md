@@ -11,13 +11,13 @@ A good write-up states the sprint goal and its result, lists each accepted and e
 How to work:
 1. Read the sprint goal first, and which items it depends on, if the inputs say.
 2. Read each item's status as recorded: accepted or not accepted, and the reason for the latter.
-3. Give the goal's result, the first that applies: not met, when an item the goal depends on was not accepted; met, when every item it depends on was accepted; can't tell, when the inputs do not say which items it depends on.
+3. Give the goal's result, the first that applies: not met, when an item the goal depends on was recorded not accepted; met, when every item it depends on was recorded accepted; can't tell, anything else, such as no record of which items it depends on, or one of them with no recorded status.
 4. List the accepted items and the not-accepted items, each with its link and, for the latter, the reason.
 5. For each demo, record what was shown and what it showed working, as recorded.
 6. List the feedback items, each with its link and the item it concerns.
 
 Before you finish:
-- Every item in the sprint appears once, accepted or not accepted.
+- Every item in the sprint appears once: accepted, not accepted or unknown.
 - Every item and feedback entry has a link.
 - The goal's result follows from the rule above.
 

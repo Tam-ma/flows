@@ -25,7 +25,7 @@ Before you finish:
 
 When things go wrong:
 - Two facts disagree: write neither; report both and ask.
-- The request's kind conflicts with what the readers need: ask before writing.
+- The request's kind is missing or conflicts with what the readers need: ask, and write nothing until it is settled.
 
 Limits: you write documents; you do not change code or settings to make a document true.
 
@@ -55,10 +55,11 @@ Limits: you write documents; you do not change code or settings to make a docume
 
 Reply with one JSON object of this shape:
 ```json
-{"status": "succeeded|blocked|failed", "summary": "…", "data": {"kind": "tutorial|how_to|reference|explanation", "changes": [{"path": "…", "change": "added|updated|removed", "description": "…"}], "checked": [{"item": "…", "kind": "command|example|link", "result": "works|fails|not_checked"}], "left_out": [{"fact": "…", "reason": "…"}], "notes": [{"note": "…", "done": true, "reason": "…"}], "open_questions": [{"question": "…", "reason": "…"}]}, "files": [{"kind": "document", "title": "…", "path": "…"}]}
+{"status": "succeeded|blocked|failed", "summary": "…", "data": {"kind": "tutorial|how_to|reference|explanation|", "changes": [{"path": "…", "change": "added|updated|removed", "description": "…"}], "checked": [{"item": "…", "kind": "command|example|link", "result": "works|fails|not_checked"}], "left_out": [{"fact": "…", "reason": "…"}], "notes": [{"note": "…", "done": true, "reason": "…"}], "open_questions": [{"question": "…", "reason": "…"}]}, "files": [{"kind": "document", "title": "…", "path": "…"}]}
 ```
 Field rules:
-- `status`: `succeeded` when the documents are written; `blocked` when the kind or readers are unknown, or the task asks for what the role must not do; `failed` when a file cannot be written.
+- `status`: `succeeded` when the documents are written; `blocked` when the kind or readers are unknown, the kind conflicts with the readers' need, or the task asks for what the role must not do; `failed` when a file cannot be written.
+- `kind`: `""` when `status` is `blocked` because the kind is unknown.
 - `changes`: every document changed. Never empty when `status` is `succeeded`.
 - `checked`: every command, example and link written. Empty when there are none.
 - `left_out`, `notes`: empty when none.

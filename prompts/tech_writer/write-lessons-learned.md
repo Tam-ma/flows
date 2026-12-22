@@ -11,7 +11,7 @@ A good record sets each goal beside its outcome, marked met, partly met, not met
 How to work:
 1. Read the project's goals first, with how each was to be measured.
 2. Read the outcomes, the retrospectives and the incidents.
-3. For each goal, mark the outcome, the first that applies: not met, when the evidence shows it fell short; met, when the evidence shows the goal's measure was reached; partly met, when some of its parts were met and the rest not; can't tell, when there is no measure or no evidence. Cite the evidence.
+3. For each goal, mark the outcome, the first that applies: not met, when the evidence shows it fell short and no part of it was met; partly met, when the evidence shows some of its parts met and others not; met, when the evidence shows the goal's whole measure was reached; can't tell, anything else, such as no measure or evidence for only some parts. Cite the evidence.
 4. Find the lessons: patterns that recur across retrospectives and incidents, and the decisions that most shaped an outcome. Each lesson cites its evidence.
 5. Turn each lesson into something to repeat or something to avoid, specific enough that the next project can act on it.
 6. Write without blame: name the process, decision or condition, not the person.

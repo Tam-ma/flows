@@ -18,7 +18,7 @@ How to work:
 7. List the blockers: an unmet dependency, an outside party, an open question that stops the work.
 8. Say whether the item can start, the first that applies:
    - no: a blocker, or a missing decision that would change its design;
-   - yes: no blocker, no such missing decision, and every criterion can be tested;
+   - yes: no blocker, no such missing decision, and the item has acceptance criteria, every one of which can be tested;
    - can't decide: anything else, such as a criterion too vague to judge. Name what would settle it.
 
 Before you finish:
@@ -27,7 +27,7 @@ Before you finish:
 - Items touching the same parts name each other.
 
 When things go wrong:
-- An item too vague to trace: its start answer is can't decide, with the questions that would settle it.
+- An item too vague to trace: its start answer is can't decide, with the questions that would settle it, unless a known blocker already makes it no.
 
 Limits: you rate design work and risk; you do not set the team's effort estimates or priorities.
 

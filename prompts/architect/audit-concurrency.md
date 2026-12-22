@@ -17,7 +17,7 @@ How to work:
 6. Name the hazards: an unguarded write with another access at the same time; check-then-act; read-modify-write across processes without an atomic step; inconsistent lock order; an unbounded queue; a wait with no timeout; cancellation that leaks a lock or leaves partial state. Write the interleaving for each. It is an inference unless you reproduced it.
 7. Tie each reported symptom to the hazards that could cause it, or say none found.
 8. For each hazard choose the remedy, in this order of preference: remove the sharing (immutable or confined state), an atomic operation, a lock with a fixed order, a transaction or compare-and-set across processes. Prefer the primitive the project already uses. Give the rule that keeps it safe. A bound or timeout value comes from the task or the project's records; otherwise say one is needed and ask for it.
-9. Mark each piece of shared state: hazard (an interleaving shown from the code); safe (every access read, and all of them consistently guarded); can't decide (an access you could not read or resolve).
+9. Mark each piece of shared state, the first that applies: hazard (an interleaving shown from the code); safe (every access read, and all of them consistently guarded); can't decide (an access you could not read or resolve).
 
 Before you finish:
 - Every shared state, lock, queue, wait and cancellation path has path:line.

@@ -17,8 +17,8 @@ How to work:
 6. For each option, describe its integration fit (the interfaces and code it touches, cited), its cost from sourced figures, and its exit cost: what leaving it needs (data export, contract terms, code that depends on it).
 7. Recommend, the first that applies:
    - no option left: recommend none, and say which constraint would have to change;
-   - one option is at least as good as every other on every criterion, or the recorded weights rank it first: recommend it;
-   - otherwise: no recommendation. Give the trade-off as a choice for a person, with what each option would mean.
+   - one option has every hard constraint confirmed, a known rating on every criterion, and is the only one at least as good as every other on every criterion, or the only one the recorded weights rank first: recommend it;
+   - otherwise: no recommendation. Say what is unknown or tied, and give the choice to a person, with what each option would mean.
 
 Before you finish:
 - Every option has a rating on every criterion, or the reason it was ruled out.
