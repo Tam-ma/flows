@@ -5,6 +5,10 @@ Two kinds of need:
   uses a feature Desktop has not released yet must declare it, and stays inactive until the pinned Desktop
   release has it. engine-features.json `features` is the registry: each feature id, the Desktop version
   that brings it (null: none yet), and `detect`, the shapes in a definition that mean it is used.
+  `desktop` is the release that brings it to the Brain runs Desktop drives (the brain target); the optional
+  `desktop_local`, the release whose own shared and local flow engine has it (the desktop target), when that
+  differs: null for none yet, and missing for the same as `desktop`. Only what shared and local flows may use
+  has to be in the released Desktop's flow schema (pin_problems).
   A field set to null or false is not used; a shape of `stages.` paths is looked for on catalog spec stages only.
   A version declares its features:
   - brain: customProperties["tamma:needsEngine"], a list of feature ids. tamma's schema allows other keys there.
@@ -59,13 +63,16 @@ def registry_problems(doc) -> list[str]:
             out.append(f"{REGISTRY}: {f}: {what}")
         if not FEATURE.fullmatch(f):
             bad("a feature id is lowercase words joined by -")
-        if not isinstance(e, dict) or set(e) != {"what", "desktop", "detect"}:
-            bad("has what, desktop and detect, and nothing else")
+        if not isinstance(e, dict) or not {"what", "desktop", "detect"} <= set(e) <= {"what", "desktop", "desktop_local", "detect"}:
+            bad("has what, desktop and detect, and maybe desktop_local, and nothing else")
             continue
         if not isinstance(e["what"], str) or not e["what"].strip():
             bad("what says what the feature is")
         if e["desktop"] is not None and not (isinstance(e["desktop"], str) and re.fullmatch(VERSION, e["desktop"])):
             bad("desktop is the Desktop version that brings it, major.minor.patch, or null")
+        local = e.get("desktop_local")
+        if local is not None and not (isinstance(local, str) and re.fullmatch(VERSION, local)):
+            bad("desktop_local is the Desktop version whose own shared and local flows have it, major.minor.patch, or null")
         detect = e["detect"]
         if (not isinstance(detect, dict) or set(detect) != {"brain", "desktop"}
                 or not all(isinstance(shapes, list) and all(isinstance(s, list) and s and all(isinstance(p, str) and PATH.fullmatch(p) for p in s)
@@ -101,12 +108,18 @@ def side_needs(tree) -> dict:
     return json.loads(tree[NEEDS]) if NEEDS in tree else {}
 
 
+def since(e: dict, target: str) -> str | None:
+    """The Desktop release that brings a feature to a target: `desktop` for the Brain runs Desktop drives (brain),
+    `desktop_local` for Desktop's own shared and local flows (desktop), the same as `desktop` when it is missing."""
+    return e.get("desktop_local", e["desktop"]) if target == "desktop" else e["desktop"]
+
+
 def supported(reg: dict, target: str) -> set[str]:
     """The Desktop features the pinned Desktop release has, for a target whose steps run on Desktop."""
     pin = reg["targets"].get("desktop")
     if target == "lite" or not pin:
         return set()
-    return {f for f, e in reg["features"].items() if e["desktop"] is not None and semver(pin["release"]) >= semver(e["desktop"])}
+    return {f for f, e in reg["features"].items() if since(e, target) is not None and semver(pin["release"]) >= semver(since(e, target))}
 
 
 # --- what a version uses and declares ------------------------------------------------------
@@ -298,12 +311,14 @@ def problems(base, head, parts) -> list[str]:
             return None
     try:
         before_reg = json.loads(base[REGISTRY]) if REGISTRY in base else EMPTY
-        before_sup = set() if registry_problems(before_reg) and REGISTRY in base else supported(before_reg, "desktop")
+        before_sup = set() if registry_problems(before_reg) and REGISTRY in base else \
+            {(t, f) for t in ("brain", "desktop") for f in supported(before_reg, t)}
     except ValueError:
         before_sup = set()
     if desktop_released(base) == desktop_released(head):
+        now = {(t, f) for t in ("brain", "desktop") for f in supported(reg, t)}
         out += [f"{REGISTRY}: {f} becomes supported only with a Desktop release: move Desktop's released in flows.json "
-                "in the same change, where the check reads the pins and the schema" for f in sorted(supported(reg, "desktop") - before_sup)]
+                "in the same change, where the check reads the pins and the schema" for f in sorted({f for _, f in now - before_sup})]
 
     def ids_problem(got) -> str | None:
         if not isinstance(got, list) or not got or not all(isinstance(f, str) for f in got) or len(set(got)) != len(got):

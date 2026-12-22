@@ -119,10 +119,10 @@ Desktop gives a reviewer its own test output, not the report. [`review/step-read
 version reads, read by hand; a version without one is judged by its briefs' wording, which catches only some. The
 check notes each step of a new Brain or Lite version that reads an output a real Desktop would not pass it, and the
 Brain dry runs note it for the order their steps really ran in. A step's own `reads_stages` and what is read by
-hand or inferred stay apart: once Desktop forwards declared stages, only those are passed, and anything else a
-step reads is still a finding. These are notes until Desktop releases that forwarding. The pull request that moves
-tamma-desktop's `released` in `flows.json` to that release sets `READS_STAGES = True` in `tools/step_outputs.py`,
-and from then on a new version with a finding fails the check.
+hand or inferred stay apart: Desktop forwards declared stages, only those are passed, and anything else a step
+reads is still a finding. Desktop 0.1.69 (tamma-desktop#1056) forwards a Brain step's declared `reads_stages`, and
+the pin to it set `READS_STAGES = True` in `tools/step_outputs.py`: a new version with a finding fails the check,
+and a published version's findings stay notes.
 
 A tier takes flows once its product checks are wired in `flows.json` and `tools/check.py`.
 
@@ -176,7 +176,11 @@ version under `held`, with what it waits for.
 
 **Desktop features.** Brain, shared and Local flows run their steps on Desktop. The features Desktop is adding
 are in [`engine-features.json`](engine-features.json), each with the Desktop version that brings it (`null`
-while there is none):
+while there is none). `desktop` is the release that brings it to the Brain runs Desktop drives. An optional
+`desktop_local` is the release whose own shared and Local flows have it, when that differs (`null`: none yet;
+missing: the same as `desktop`). 0.1.69 has `reads_stages`, `for_each` and `on_fail` in Brain runs only, so those
+three features have `desktop_local: null`: a shared or Local version that uses them stays held, and only what
+shared and Local flows may use has to be in the released Desktop's flow schema.
 
 | Feature | What | A version uses it when it has |
 |---|---|---|
