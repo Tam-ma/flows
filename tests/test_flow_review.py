@@ -63,6 +63,7 @@ AREA_SLUGS = {
 
 
 def _load_module():
+    sys.path.insert(0, str(SCRIPT_PATH.parent))  # it imports layout, beside it in tools/
     spec = importlib.util.spec_from_file_location("flow_review", SCRIPT_PATH)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
