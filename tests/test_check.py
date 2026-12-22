@@ -734,7 +734,8 @@ class HeldBrainVersions(unittest.TestCase):
     @staticmethod
     def registry(desktop="0.1.68", brain_engine="2", step_outputs="0.1.69") -> bytes:
         r = json.loads((Path(__file__).resolve().parent.parent / "engine-features.json").read_text("utf-8"))
-        r["targets"]["desktop"]["release"], r["targets"]["brain"]["engine"] = desktop, brain_engine
+        r["targets"]["desktop"].update(release=desktop, floor=desktop)
+        r["targets"]["brain"]["engine"] = brain_engine
         r["features"]["step-outputs"]["desktop"] = step_outputs
         return json.dumps(r).encode()
 

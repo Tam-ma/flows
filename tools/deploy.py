@@ -170,9 +170,11 @@ def build_flows(tree: Tree, sources, target: str | None = None) -> tuple[dict, d
     """The index's `flows`, each object to store by its path, and the versions held back.
 
     With `target`, a flow's `active` is its newest version that target's pinned release can run: it has the
-    Desktop features the version declares and meets its `requires` (tools/features.py). A newer one is stored and listed, but held back: products start runs only on a
-    version at or below `active`. A flow none of whose versions can be active yet is left out of the index;
-    its versions are stored all the same.
+    Desktop features the version declares and meets its `requires` (tools/features.py). For the Desktop index
+    that release is the floor, the oldest Desktop it serves. A newer one is stored and listed, but held back:
+    products start runs only on a version at or below `active`, except a Desktop that picks by `min_desktop`,
+    which each version of the Desktop index has. A flow none of whose versions can be active yet is left out of
+    the index; its versions are stored all the same.
     """
     flows: dict = {}
     objects: dict[str, bytes] = {}
@@ -197,6 +199,9 @@ def build_flows(tree: Tree, sources, target: str | None = None) -> tuple[dict, d
         needed = features.declared(source, flow, version, doc, needs)  # Desktop features; none for Lite
         if needed:
             entry["versions"][version]["features"] = needed
+        oldest = features.min_desktop(source, flow, version, doc, reg, needs)  # shared and Local only
+        if oldest:
+            entry["versions"][version]["min_desktop"] = oldest
         why = target and features.held(target, source, flow, version, doc, reg, needs)
         if why:
             held.append({"flow": flow, "version": version, **why})
@@ -250,14 +255,19 @@ def key_ids(data: bytes) -> list[str]:
     return sorted(s["key_id"] for s in json.loads(data)["signatures"])
 
 
-def choose(flow: dict, product: dict[str, str], refused=frozenset(), has=frozenset()) -> str | None:
+def choose(flow: dict, product: dict[str, str], refused=frozenset(), has=frozenset(), desktop: str | None = None) -> str | None:
     """The version a product starts new runs on: the reference for docs/STORE.md, "Choosing a version".
 
     `product` is what it offers, e.g. {"engine": "3", "gateway": "0.2.0"}; `refused` holds versions it could not load;
-    `has` the engine features it has (a version's `features` must all be among them).
+    `has` the engine features it has (a version's `features` must all be among them). `desktop`: the version of a
+    Desktop that picks by `min_desktop` instead of `active`; a version without min_desktop is bounded by `active`.
     """
+    def allowed(v: str, d: dict) -> bool:
+        if desktop and "min_desktop" in d:
+            return semver(d["min_desktop"]) <= semver(desktop)
+        return semver(v) <= semver(flow["active"])
     fits = [v for v, d in flow["versions"].items()
-            if v not in refused and semver(v) <= semver(flow["active"])
+            if v not in refused and allowed(v, d)
             and meets(product, d["requires"]) and set(d.get("features", ())) <= set(has)]
     return max(fits, key=semver, default=None)
 

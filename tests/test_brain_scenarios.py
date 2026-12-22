@@ -185,7 +185,7 @@ class Scenarios(unittest.TestCase):
                               "customProperties": {"tamma:flowVersion": "1.0.0", "tamma:needsEngine": ["step-outputs"]}})
 
         def run_with_desktop(release: str) -> tuple[list[str], list[str]]:
-            registry["targets"]["desktop"]["release"] = release
+            registry["targets"]["desktop"].update(release=release, floor=release)
             tree = {"engine-features.json": json.dumps(registry).encode(), "brain/alpha/1.0.0.json": version.encode()}
             wrong, _, notes = b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={},
                                       calls=known, excused=b.EXCUSED, waiting=cr.held_brain(tree))

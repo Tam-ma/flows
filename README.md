@@ -252,7 +252,9 @@ A version declares the ones it uses:
   there.
 - **shared and Local**: [`engine-needs.json`](engine-needs.json), `{"shared/<id>@<version>": ["step-outputs"]}`.
   Desktop's schema refuses unknown fields, so the file itself can't say it. A version's line is added with
-  the version and never changes afterwards.
+  the version and never changes afterwards. A version that needs a newer Desktop than its features say
+  declares it there: `{"shared/<id>@<version>": {"features": ["step-outputs"], "min_desktop": "0.1.70"}}`
+  (`features` may be left out). The check fails on a `min_desktop` lower than its features need.
 - **Lite** needs none: its steps don't run on Desktop.
 
 The check fails on an unknown feature id, and on a new version that uses a feature (by the fields in the
@@ -296,6 +298,14 @@ Desktop's version and engine API version, tamma's engine, and tamma-brain's engi
 it reads these; the product checks make sure they match the `released` commits, and fail if the catalog, engine
 table or Desktop file they read is gone. When a product releases, move `released` and its pin in the same pull
 request. That is what makes a held-back version active.
+
+**The Desktop floor.** `targets.desktop.floor` is the oldest Desktop the `desktop` store serves, at most the pinned
+release; no product commit is checked for it. That store's `active` is for the floor, so an app that reads only
+`active` stays on what it can run. Each of its versions has `min_desktop`, the oldest Desktop that runs it: the
+newest `desktop_local` among the features it uses or declares, at least the floor, or a higher one it declares.
+Desktop 0.1.70 and later pick the newest version whose `min_desktop` they meet (docs/STORE.md, "Choosing a
+version"). Moving the floor up is what makes such a version active for every app. Brain and Lite have no floor:
+Brain runs are held for the pinned release.
 
 A Desktop feature can become supported only in a change that also moves Desktop's `released` in `flows.json`,
 whether its Desktop version is lowered, a feature is added, or the release pin moves. The check of that commit
