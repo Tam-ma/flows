@@ -90,7 +90,8 @@ In the `lite` index a flow is a pack, so the flag is one level down, per workflo
 - Unknown fields are allowed and ignored. Any change that would break a reader gets a new `schema`; a
   reader refuses a `schema` it doesn't know. The same goes for the report and for `layout_version`.
 - `index.json` is at most 1 MiB and a version at most 4 MiB; the deploy refuses more. Today's indexes are
-  a few KiB. Cap what you read before verifying it.
+  about 57 KB (`desktop`), 61 KB (`lite`) and 106 KB (`brain`), most of it the prompts. Cap what you read before
+  verifying it.
 
 An older `<channel>/holds.json` may still be in the Lite store. Deploy no longer writes it, and no product reads it:
 the index's `enabled` is the only switch.
@@ -114,8 +115,10 @@ deletes an object that any published index has listed**, because a paused run ma
 A prompt's method part is the text above the line `## Standalone input and reply`, or all of it without that line.
 It is what an engine sends; the rest is for callers that are not flows. A flow stage names a prompt as
 `"prompt": {"role": "<role>", "action": "<action>"}`: on a Brain catalog spec's stages, and on the stages of shared,
-Local and Lite flows. The check refuses a stage that names a prompt that does not exist or whose method part does
-not pass, and the deploy refuses an index whose target has an active flow that names a prompt the index lacks.
+Local and Lite flows. A stage uses both `<role>/_system` and `<role>/<action>`. The check refuses a stage when either
+does not exist or its method part does not pass, and refuses removing or renaming a prompt that any published
+version names, active or not, since a product may fall back to it. The deploy refuses an index whose target has an
+active flow that names a prompt, or its role's `_system`, that the index lacks.
 
 **A reader running a step with a prompt:**
 1. Take `<role>/_system` and `<role>/<action>` from the index it trusts.

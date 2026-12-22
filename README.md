@@ -145,15 +145,21 @@ flows ([docs/STORE.md](docs/STORE.md#prompts)).
 To change one, edit the file and raise its `version`. Unlike a flow version, the file itself changes: the store keeps
 every text it ever published, so a run that recorded an earlier one still finds it. The structure check
 (`tools/prompts.py`) checks names and front matter, that every `{{variable}}` is listed and every listed one used,
-64 KiB at most, no secret or machine path, and a `_system.md` for every role.
+64 KiB at most, no secret, credential or machine path (documentation placeholders such as `/home/user/` or
+`example.com` are allowed), and a `_system.md` for every role.
 
 A file may hold the line `## Standalone input and reply` once. Above it is the method part, which is all the engines
 send to a step; from it on are the input blocks and the reply format, for callers that are not flows. A file
 without that line is all method. A method part may use only `{{role}}` and `{{conventions}}`, and has no
-`[name]…[/name]` input block and no reply format. A flow stage names a prompt as `"prompt": {"role": …, "action": …}`
-(from engine 13); it may name only one that exists and whose method part passes, and a prompt that an active flow
-version names cannot be removed or renamed. Today no action's method part passes: they still carry their inputs
-and replies, and splitting them comes next.
+`[name]…[/name]` input block and no reply format: no "Reply with", "Respond with" or "Output" line, no "return only
+JSON", no "in this format" or "of this shape", no field rules or JSON sample, and no format for "your final" summary.
+A system text may say "Reply with exactly the output the task specifies.", which defers to the task. A flow stage
+names a prompt as `"prompt": {"role": …, "action": …}` (from engine 13). The engines send the role's `_system` and
+then the action, so a stage may name only an action that exists and whose method part passes, and whose role's
+`_system` passes too. A prompt that any published flow version names cannot be removed or renamed, active or not:
+a product may fall back to an older listed version. Today the 11 `_system` texts pass and no action does: the copied
+actions still carry their inputs and replies, and `developer/implement-tdd` sets the format of its final summary.
+Splitting them comes next.
 
 A change to prompts alone runs the structure check and the tests, no product build: the products' checks read flow
 files and pins, never a prompt.

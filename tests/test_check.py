@@ -370,14 +370,13 @@ class CheckRepo(unittest.TestCase):
         self.assertEqual(cr.brain_versions(base, head), set())
         self.assertIn("tools/prompts.py", cr.CHECKER)
 
-    def test_prompts_named_by_active_versions_are_found_in_every_target(self):
+    def test_the_structure_check_covers_prompts(self):
         stage = {"stage_id": "s", "kind": "agent", "prompt": {"role": "security", "action": "scan"}}
         flow = json.dumps({"id": "team.scan", "version": "1.0.0", "requires": {"engine": ">=1"}, "stages": [stage]}).encode()
-        tree = {**cr.work_tree(cr.ROOT), "shared/team.scan/1.0.0.json": flow,
+        tree = {"shared/team.scan/1.0.0.json": flow, "prompts/security/_system.md": b"---\nversion: 1\n---\nYou scan.\n",
                 "prompts/security/scan.md": b"---\nversion: 1\n---\nScan.\n"}
-        self.assertIn("shared/team.scan/1.0.0.json", cr.active_versions(tree))
         gone = {k: v for k, v in tree.items() if k != "prompts/security/scan.md"}
-        found = cr.prompt_problems(tree, gone)
+        found = cr.problems(tree, gone, ("shared",))
         self.assertTrue(any("cannot be removed or renamed" in p for p in found), found)
 
     def test_the_checker_list_has_every_file_the_product_checks_use(self):

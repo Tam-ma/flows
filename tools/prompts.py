@@ -34,10 +34,16 @@ KEYS = ("version", "variables", "enableTools", "maxTokens")
 
 # An input block: a line [name], later a line [/name]. A block named inside a sentence is not one.
 BLOCK = re.compile(r"^\[([A-Za-z][A-Za-z0-9_-]*)\][ \t]*$.*?^\[/\1\][ \t]*$", re.M | re.S)
-# What says how to reply: the reply's shape (Reply with / in, Respond with), its field rules, a JSON sample, or a
-# heading about the reply. A system text's "Reply with exactly the output the task specifies" defers to the task.
-REPLY = re.compile(r"^(?:(?:Reply|Respond) (?:with|in) (?!exactly the output the task specifies)|Field rules\b|```json\b"
-                   r"|#+ .*\b(?:[Rr]eply|[Oo]utput|[Rr]esponse) (?:format|shape)\b)", re.M)
+# What says how to reply. A reply's shape (a line, indented or not, that starts Reply with / in, Respond with or
+# Output), "return only JSON", "in this format / of this shape", its field rules, a JSON sample, a heading about the
+# reply, or what "your final" summary or reply is to be.
+REPLY = re.compile(r"^[ \t]*(?:(?:Reply|Respond) (?:with|in)\b|Output\b|Field rules\b|```json\b)"
+                   r"|\b[Rr]eturn (?:only )?(?:the |a |one )?JSON\b"
+                   r"|\b(?:in|of) (?:this|the following) (?:format|shape|structure)\b"
+                   r"|^#+ .*\b(?:[Rr]eply|[Oo]utput|[Rr]esponse) (?:format|shape)\b"
+                   r"|\b[Yy]our final\b[^.\n]*\b(?:summary|reply|answer|output|report|message)\b", re.M)
+# The one exception, in a system text only: this sentence, which defers to the task's own format.
+DEFERS = re.compile(r"^Reply with exactly the output the task specifies\.(?= |$)", re.M)
 
 # The secret scan. This repository is public: a prompt holds no credential and no path of anyone's machine.
 SECRETS = {
@@ -48,10 +54,34 @@ SECRETS = {
     "an API key": r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}",
     "a Google API key": r"\bAIza[0-9A-Za-z_-]{35}",
     "a JSON web token": r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.",
-    "an absolute machine path": r"(?:(?<![\w.~])/(?:Users|home)/[A-Za-z0-9._-]+/|\b[A-Za-z]:\\Users\\|(?<![\w.])/private/(?:tmp|var)/"
-                                r"|(?<![\w.])/var/folders/)",
+    "an absolute machine path": r"(?<![\w.~/])/(?:private/tmp|private/var|var/folders|tmp)/\S",
 }
 SECRET_RES = {what: re.compile(p) for what, p in SECRETS.items()}
+# Checked one by one against the allowlists below.
+CREDENTIAL = re.compile(r"(?i)\b[\w-]*(?:password|passwd|secret|api[_-]?key|token|access[_-]?key)[ \t]*[:=][ \t]*[\"']?"
+                        r"([^\s\"'`,;]{12,})")
+HOME = re.compile(r"(?:(?<![\w.~/])/(?:Users|home)/|(?<![\w])[A-Za-z]:[\\/]Users[\\/])([A-Za-z0-9._-]+)")
+DRIVE = re.compile(r"(?<![\w])[A-Za-z]:[\\/](?!Users[\\/])")
+# Documentation placeholders, not anyone's: a home folder of these names, and a credential value that is a
+# placeholder (<…>, ${…}, {{…}}, $NAME, one character repeated), names an example domain, or has no digit.
+PLACEHOLDER_USERS = {"user", "username", "you", "yourname", "your-name", "name", "me", "example"}
+
+
+def placeholder_value(value: str) -> bool:
+    return (value.startswith(("<", "${", "{{", "$", "%")) or "example" in value.lower()
+            or re.fullmatch(r"(.)\1+", value) is not None or not re.search(r"[0-9]", value)
+            or not re.search(r"[A-Za-z]", value))
+
+
+def scan(text: str) -> list[str]:
+    """What kinds of secret or machine path `text` seems to hold. Never the text itself."""
+    found = [what for what, r in SECRET_RES.items() if r.search(text)]
+    if any(not placeholder_value(m[1]) for m in CREDENTIAL.finditer(text)):
+        found.append("a credential")
+    if "an absolute machine path" not in found and (
+            any(m[1].lower() not in PLACEHOLDER_USERS for m in HOME.finditer(text)) or DRIVE.search(text)):
+        found.append("an absolute machine path")
+    return found
 
 
 class Invalid(ValueError):
@@ -110,21 +140,22 @@ def method_part(body: str) -> str:
     return "\n".join(lines[:lines.index(STANDALONE)]) + "\n" if STANDALONE in lines else body
 
 
-def method_problems(body: str) -> list[str]:
-    """What keeps a prompt's method part from being sent as a step's method. Empty when it passes."""
+def method_problems(body: str, system: bool = False) -> list[str]:
+    """What keeps a prompt's method part from being sent as a step's method. Empty when it passes. `system`: it is a
+    role's _system text, which the engines send before every action's."""
     method = method_part(body)
     out = [f"its method part uses {{{{{v}}}}}; only {', '.join('{{%s}}' % m for m in METHOD_VARIABLES)} may be there"
            for v in sorted(set(placeholders(method)) - set(METHOD_VARIABLES))]
     if BLOCK.search(method):
         out.append("its method part has an input block [name]…[/name]")
-    if REPLY.search(method):
+    if REPLY.search(DEFERS.sub("", method) if system else method):
         out.append("its method part has a reply format")
     return out
 
 
-def method_passes(data: bytes) -> bool:
+def method_passes(path: str, data: bytes) -> bool:
     try:
-        return not method_problems(parse(data)[1])
+        return not method_problems(parse(data)[1], system=path.endswith(f"/{SYSTEM}.md"))
     except Invalid:
         return False
 
@@ -147,7 +178,7 @@ def file_problems(path: str, data: bytes) -> list[str]:
     if body.split("\n").count(STANDALONE) > 1:
         out.append(f"{path}: the line {STANDALONE} comes more than once")
     text = data.decode("utf-8")
-    out += [f"{path}: holds what looks like {what}" for what, r in SECRET_RES.items() if r.search(text)]
+    out += [f"{path}: holds what looks like {what}" for what in scan(text)]
     return out
 
 
@@ -176,10 +207,10 @@ def prompt_file(role: str, action: str) -> str:
     return f"prompts/{role}/{action}.md"
 
 
-def problems(base: Tree, head: Tree, active=frozenset()) -> list[str]:
-    """Every prompt file is valid, every role has its system text, and every prompt a new or `active` flow version
-    (paths like shared/<id>/<version>.json) names is here and its method part passes. A prompt that was on the base
-    and that an active version names cannot be removed or renamed."""
+def problems(base: Tree, head: Tree) -> list[str]:
+    """Every prompt file is valid and every role has its system text. Every prompt a flow version's stage names is here,
+    with its role's _system, and both method parts pass. A prompt that a published flow version names cannot be removed
+    or renamed, whether that version is active or not: a product may fall back to any listed version (deploy.choose)."""
     out = []
     roles: set[str] = set()
     for path in sorted(p for p in head if p.startswith("prompts/")):
@@ -191,24 +222,27 @@ def problems(base: Tree, head: Tree, active=frozenset()) -> list[str]:
         roles.add(m[1])
         out += file_problems(path, head[path])
     out += [f"prompts/{r} has no _system.md" for r in sorted(roles) if prompt_file(r, SYSTEM) not in head]
-    for path in sorted(p for p in head if FLOW_PATH.fullmatch(p) and (p not in base or p in active)):
+    for path in sorted(p for p in head if FLOW_PATH.fullmatch(p)):
+        new = path not in base
         try:
             doc = json.loads(head[path])
             refs = stage_prompts(FLOW_PATH.fullmatch(path)[1], doc) if isinstance(doc, dict) else []
         except (ValueError, AttributeError, TypeError):
             continue  # check.py says what is wrong with the file
+        found = []
         for ref in dict.fromkeys(refs):
             if ref is None:
-                if path not in base:
-                    out.append(f'{path}: a stage\'s prompt is {{"role", "action"}}: a role and an action as prompts/ names them')
+                if new:
+                    found.append(f'{path}: a stage\'s prompt is {{"role", "action"}}: a role and an action as prompts/ names them')
                 continue
-            f = prompt_file(*ref)
-            if f not in head:
-                gone = f in base and path in active
-                out.append(f"{path}: {'/'.join(ref)} " + ("cannot be removed or renamed: this active version names it"
-                                                          if gone else "is no such prompt"))
-            elif not method_passes(head[f]):
-                out.append(f"{path}: names {'/'.join(ref)}, whose method part does not pass (tools/prompts.py)")
+            for role, action in ((ref[0], SYSTEM), ref):  # the engines send both
+                f = prompt_file(role, action)
+                if f not in head:
+                    found.append(f"{path}: {role}/{action} " + ("cannot be removed or renamed: this published version names it"
+                                                                if f in base and not new else "is no such prompt"))
+                elif not method_passes(f, head[f]):
+                    found.append(f"{path}: names {role}/{action}, whose method part does not pass (tools/prompts.py)")
+        out += dict.fromkeys(found)
     return out
 
 
@@ -244,6 +278,10 @@ def missing(tree: Tree, flows: dict, index: dict) -> list[str]:
         except (KeyError, ValueError):
             continue
         for ref in dict.fromkeys(stage_prompts(entry["source"], doc) if isinstance(doc, dict) else []):
-            if ref is None or "/".join(ref) not in index:
-                out.append(f"{flow}@{entry['active']} names prompt " + ("/".join(ref) if ref else "that is not {role, action}"))
-    return out
+            if ref is None:
+                out.append(f"{flow}@{entry['active']} names prompt that is not {{role, action}}")
+                continue
+            for key in (f"{ref[0]}/{SYSTEM}", "/".join(ref)):  # the engines send both
+                if key not in index:
+                    out.append(f"{flow}@{entry['active']} names prompt {key}")
+    return list(dict.fromkeys(out))
