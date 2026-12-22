@@ -1696,14 +1696,14 @@
     {
       "workflow_id": "lite-spec",
       "version": "2.0.0",
-      "changelog": "polish_spec requires the summary its tech_writer turn reports (it required a patch and could never pass). Tamma runs the project's tests and lint before review_spec, which Desktop needs before any push. A denied push or pull request ends the run as not_delivered (merge_local is gone).",
+      "changelog": "draft_spec (planner, new entry) researches and drafts the epic and stories as the plan Desktop hands to the writer and the reviewer (research is folded into it: a researcher's output reaches no later step on Desktop). polish_spec is an implementer, so it gets that plan and reports the patch its stage requires. Tamma runs the project's tests and lint before review_spec, which Desktop needs before any push; a rejected review goes back to polish_spec. A denied push or pull request ends the run as not_delivered (merge_local is gone).",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
       },
       "title": "Lite epic and story specification",
       "min_protocol": 2,
-      "entry": "research",
+      "entry": "draft_spec",
       "limits": {
         "max_total_steps": 40,
         "max_loops": 4,
@@ -1732,59 +1732,21 @@
       },
       "stages": [
         {
-          "stage_id": "research",
-          "title": "Research feature context and existing specs",
-          "role": "researcher",
+          "stage_id": "draft_spec",
+          "title": "Research and draft the epic and its stories",
+          "role": "planner",
           "tier": "balanced",
           "kind": "work",
-          "template": "Research existing repository specs, architecture docs, and code relevant to: {{issue.title}}\n\n{{issue.summary}}\n\nCite existing spec conventions, directory layout, and related epics/stories.",
+          "template": "Draft the epic and its ordered stories for: {{issue.title}}\n\n{{issue.summary}}\n\n1. Research the repository first: its existing specs, architecture docs, spec conventions and directory layout, and the code this touches. Cite each with its path.\n2. Draft the epic (goals, non-goals) and its ordered stories, each with testable acceptance criteria and its dependencies, and say which file each goes in.\n\nChange no file. Report it as a plan: the writer and the reviewer both get it.",
           "acceptance_checks": [
-            "Existing spec conventions and codebase constraints are cited"
+            "Existing spec conventions and constraints are cited",
+            "Every story has testable acceptance criteria and explicit dependencies"
           ],
           "max_retries": 1,
           "requires": {
             "documents": [
-              "summary"
-            ]
-          },
-          "on_pass": {
-            "goto": "draft_spec"
-          },
-          "on_fail": "retry",
-          "on_exhausted": "escalate",
-          "exact_calls": [
-            {
-              "type": "provider_turn",
-              "role": "researcher",
-              "tier": "balanced",
-              "allowed_tools": [
-                "read_file",
-                "search"
-              ]
-            }
-          ]
-        },
-        {
-          "stage_id": "draft_spec",
-          "title": "Draft epic and ordered stories",
-          "role": "product_owner",
-          "tier": "frontier",
-          "kind": "work",
-          "template": "Draft the epic specification and ordered story breakdown with testable acceptance criteria for: {{issue.title}}\n\nResearch:\n{{prior.summary}}\n\nEnsure epic goals, non-goals, story dependencies, and per-story AC align 100%.",
-          "acceptance_checks": [
-            "Epic scope and ordered stories defined",
-            "Every story has testable acceptance criteria and explicit dependencies"
-          ],
-          "max_retries": 2,
-          "requires": {
-            "documents": [
               "plan"
-            ],
-            "document_aliases": {
-              "plan": [
-                "summary"
-              ]
-            }
+            ]
           },
           "on_pass": {
             "goto": "polish_spec"
@@ -1794,8 +1756,8 @@
           "exact_calls": [
             {
               "type": "provider_turn",
-              "role": "product_owner",
-              "tier": "frontier",
+              "role": "planner",
+              "tier": "balanced",
               "allowed_tools": [
                 "read_file",
                 "search"
@@ -1805,11 +1767,11 @@
         },
         {
           "stage_id": "polish_spec",
-          "title": "Polish and write spec files with AC traceability",
-          "role": "tech_writer",
+          "title": "Write the epic and story files",
+          "role": "implementer",
           "tier": "balanced",
           "kind": "work",
-          "template": "Write and polish the epic and story markdown files in the repository for: {{issue.title}}\n\nDraft spec:\n{{prior.summary}}\n\nVerify terminology consistency, cross-links between epic and stories, and 100% AC traceability from epic goals to individual stories.",
+          "template": "Write the epic and story markdown files the plan describes, for: {{issue.title}}\n\nYou get the plan and any review this change answers. Keep the project's terminology, cross-link the epic and its stories, and trace every epic goal to the stories that meet it.",
           "acceptance_checks": [
             "Epic and story files written cleanly to the repository",
             "AC traceability between epic and all stories verified"
@@ -1817,7 +1779,7 @@
           "max_retries": 2,
           "requires": {
             "documents": [
-              "summary"
+              "patch"
             ]
           },
           "on_pass": {
@@ -1828,7 +1790,7 @@
           "exact_calls": [
             {
               "type": "provider_turn",
-              "role": "tech_writer",
+              "role": "implementer",
               "tier": "balanced",
               "allowed_tools": [
                 "read_file",
@@ -1885,14 +1847,14 @@
         },
         {
           "stage_id": "review_spec",
-          "title": "Review epic and story specifications",
+          "title": "Review the epic and story files",
           "role": "reviewer",
-          "tier": "frontier",
+          "tier": "balanced",
           "kind": "review",
-          "template": "Review the written epic and story files for: {{issue.title}}\n\nPolish report:\n{{prior.summary}}\n\nVerify no story file is missing, AC are testable and match epic scope, and links are valid. Explicitly set review_approved to true or false (omitting review_approved pauses for human review).",
+          "template": "Review the epic and story files for: {{issue.title}}\n\n{{issue.summary}}\n\nYou did not write this change. Read it in the diff Tamma gives you (and the files around it), with the check output Tamma measured.\n\n1. Every story the plan names has its file, with testable acceptance criteria that match the epic's scope.\n2. Links between the epic and its stories are valid.\n3. The checks Tamma ran passed.\n\nApprove only when every point holds. Otherwise request changes, naming each problem with file:line.",
           "acceptance_checks": [
-            "All epic and story files verified complete and traceable",
-            "review_approved is explicitly reported"
+            "Every point above is checked against the diff and the files",
+            "The verdict is explicit"
           ],
           "max_retries": 1,
           "requires": {
@@ -1905,22 +1867,18 @@
           },
           "on_fail": "retry",
           "on_revise": {
-            "goto": "draft_spec"
+            "goto": "polish_spec"
           },
           "on_exhausted": "escalate",
           "exact_calls": [
             {
               "type": "provider_turn",
               "role": "reviewer",
-              "tier": "frontier",
+              "tier": "balanced",
               "allowed_tools": [
                 "read_file",
                 "search"
               ]
-            },
-            {
-              "type": "git_action",
-              "action_key": "diff_stat"
             }
           ]
         },
@@ -6819,7 +6777,7 @@
     {
       "workflow_id": "lite-branch-sync",
       "version": "2.0.0",
-      "changelog": "A reviewer approves the synced branch after its checks: Desktop pushes only a verified, approved change, so before this the push could never run. A denied push or pull request ends the run as not_delivered; the feature branch is never merged into its target (merge_local is gone).",
+      "changelog": "A reviewer approves the synced branch after its checks: Desktop pushes only a verified, approved change, so before this the push could never run; a rejection goes to the person. resolve_conflicts is a repairer, the role Desktop hands the diff and its check output. A denied push or pull request ends the run as not_delivered; the feature branch is never merged into its target (merge_local is gone).",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -6882,14 +6840,14 @@
         },
         {
           "stage_id": "resolve_conflicts",
-          "title": "Resolve non-migration/non-CI merge conflicts",
-          "role": "developer",
+          "title": "Repair the synced branch",
+          "role": "repairer",
           "tier": "balanced",
           "kind": "work",
-          "template": "Inspect and resolve merge/rebase conflicts cleanly for: {{issue.title}}\n\nSync output:\n{{prior.summary}}\n\nHuman decisions:\n{{user.decisions}}\n\nCRITICAL: If any conflict touches database migrations or CI/CD workflows (`.github/workflows/**`), report the step as BLOCKED and escalate to the human rather than auto-resolving.",
+          "template": "Repair the synced branch for: {{issue.title}}\n\nYou get the diff and the check output Tamma measured. Fix what the checks report and any conflict marker left, keeping both sides' intent and dropping no fix.\n\nHuman decisions:\n{{user.decisions}}\n\nIf a database migration or a CI workflow (`.github/workflows/**`) is involved, report the step as blocked for the person rather than resolving it.",
           "acceptance_checks": [
-            "All non-migration/non-CI conflicts resolved cleanly with zero conflict markers",
-            "Any DB migration or CI conflict was escalated to human"
+            "The failing checks are fixed with no conflict marker left",
+            "A migration or CI conflict is handed to the person"
           ],
           "max_retries": 2,
           "requires": {
@@ -6905,7 +6863,7 @@
           "exact_calls": [
             {
               "type": "provider_turn",
-              "role": "developer",
+              "role": "repairer",
               "tier": "balanced",
               "allowed_tools": [
                 "read_file",
@@ -6930,7 +6888,7 @@
           "role": "tester",
           "tier": "fast",
           "kind": "verify",
-          "template": "Run the project's test suite and linters on the synced branch for: {{issue.title}}\n\nDo not modify code in this step.",
+          "template": "Tamma runs the project's confirmed test and lint commands on the synced branch for: {{issue.title}}\n\nDo not modify code in this step; the commands' result decides it.",
           "acceptance_checks": [
             "Full test suite and linters pass after branch sync"
           ],
@@ -6992,9 +6950,7 @@
             "goto": "push"
           },
           "on_fail": "retry",
-          "on_revise": {
-            "goto": "resolve_conflicts"
-          },
+          "on_revise": "escalate",
           "on_exhausted": "escalate",
           "exact_calls": [
             {
