@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -335,12 +336,10 @@ class CheckRepo(unittest.TestCase):
                              ["README.md", "brain/alpha/1.0.0.json", "vendor/foo"])
 
     def test_jobs(self):
-        head = {"brain/alpha/1.0.0.json": brain(), "brain/alpha/1.1.0.json": brain(v="1.1.0"), "lite/pack/1.0.0.json": lite()}
-        jobs = [(j["n"], j["tier"], j["product"], j["part"]) for j in cr.ci_jobs(["brain", "lite"], head, {"brain": "b", "lite": "l"})]
-        self.assertEqual(jobs, [(0, "brain", "released", ""), (1, "brain", "main", "checks"), (2, "brain", "main", "alpha@1.0.0"),
-                                (3, "brain", "main", "alpha@1.1.0"), (4, "lite", "released", ""), (5, "lite", "main", "")])
-        self.assertEqual(cr.ci_jobs([], head, {}), [])
-        self.assertEqual({j["main"] for j in cr.ci_jobs(["lite"], head, {"lite": "l"})}, {"l"})
+        # One job a tier: it builds the product once and runs every check of that tier from the build.
+        self.assertEqual(cr.ci_jobs(["brain", "lite"], {"brain": "b", "lite": "l"}),
+                         [{"n": 0, "tier": "brain", "main": "b"}, {"n": 1, "tier": "lite", "main": "l"}])
+        self.assertEqual(cr.ci_jobs([], {}), [])
 
     def test_different_results_are_reported_apart_from_failures(self):
         for error, only in ((cr.ResultsDiffer(1, "x"), True), (subprocess.CalledProcessError(1, "x"), False)):
@@ -353,14 +352,57 @@ class CheckRepo(unittest.TestCase):
         self.assertEqual(cr.changed_tiers(base, {**base, "lite/pack/1.0.0.json": lite()}), ["lite"])
         self.assertEqual(cr.changed_tiers(base, {**base, "expected/brain/alpha/1.0.0.json": b""}), ["brain"])
         self.assertEqual(cr.changed_tiers(base, {**base, "docs/x.md": b""}), [])
-        # A change to the checks themselves runs every product's checks.
-        self.assertEqual(cr.changed_tiers(base, {**base, "tools/x.py": b""}), ["brain", "lite"])
+        # Tooling that is not part of the product checks, and the tests, run no product build.
+        for other in ("tools/flow_review.py", "tools/ci_report.py", "tests/test_check.py", "review/x.html", "README.md",
+                      ".github/workflows/deploy.yml"):
+            self.assertEqual(cr.changed_tiers(base, {**base, other: b""}), [], other)
+        # A change to the checks themselves, or to a pin, runs every product's checks.
+        for checker in cr.CHECKER:
+            self.assertEqual(cr.changed_tiers(base, {**base, checker: b"x"}), ["brain", "lite"], checker)
+
+    def test_the_checker_list_has_every_file_the_product_checks_use(self):
+        tools = cr.ROOT / "tools"
+        seen, todo = set(), ["check"]
+        while todo:
+            name = todo.pop()
+            if name in seen or not (tools / f"{name}.py").exists():
+                continue
+            seen.add(name)
+            text = (tools / f"{name}.py").read_text()
+            todo += re.findall(r"^\s*import (\w+)", text, re.M) + re.findall(r"^\s*from (\w+) import", text, re.M)
+            todo += [f"__mjs__{m}" for m in re.findall(r"(\w[\w-]*)\.mjs", text)]
+        mjs = {n[len("__mjs__"):] for n in todo if n.startswith("__mjs__")}
+        used = {f"tools/{n}.py" for n in seen} | {f"tools/{n}.mjs" for n in mjs if (tools / f"{n}.mjs").exists()}
+        self.assertLessEqual(used, set(cr.CHECKER))
+        for path in ("tools/check.py", "tools/brain_scenarios.py", "tools/sign.mjs", ".github/workflows/check.yml"):
+            self.assertIn(path, cr.CHECKER)
+
+    def test_only_the_brain_versions_a_change_can_alter_run(self):
+        caller = json.dumps({"definitionId": "cycle", "customProperties": {"tamma:flowVersion": "1.0.0"},
+                             "requires": {"flows": {"alpha": "^1.0.0"}}}).encode()
+        top = json.dumps({"definitionId": "top", "customProperties": {"tamma:flowVersion": "1.0.0"},
+                          "requires": {"flows": {"cycle": "^1.0.0"}}}).encode()
+        base = {"brain/alpha/1.0.0.json": brain(), "brain/beta/1.0.0.json": brain("beta"),
+                "brain/cycle/1.0.0.json": caller, "brain/top/1.0.0.json": top}
+        v = cr.brain_versions
+        self.assertEqual(v(base, base), set())
+        self.assertEqual(v(base, {**base, "brain/beta/1.1.0.json": brain("beta", "1.1.0")}), {"beta@1.1.0"})
+        # A flow that starts a changed one, and so on up, runs too.
+        self.assertEqual(v(base, {**base, "brain/alpha/1.1.0.json": brain(v="1.1.0")}),
+                         {"alpha@1.1.0", "cycle@1.0.0", "top@1.0.0"})
+        self.assertEqual(v(base, {**base, "expected/brain/beta/1.0.0.json": b"{}"}), {"beta@1.0.0"})
+        two = {**base, "brain/beta/1.1.0.json": brain("beta", "1.1.0")}
+        self.assertEqual(v(two, {**two, "expected/brain/beta/cases.json": b"{}"}), {"beta@1.0.0", "beta@1.1.0"})
+        self.assertEqual(v(base, {**base, "expected/brain/pools.json": b"{}"}), set())  # checked on every run
+        self.assertEqual(v(base, {**base, "docs/x.md": b"", "tools/flow_review.py": b""}), set())
+        self.assertIsNone(v(base, {**base, "tools/brain_scenarios.py": b""}))  # every one
+        self.assertIsNone(v(base, {**base, "flows.json": b"{}"}))
 
     def test_one_desktop_check_covers_shared_and_local(self):
         desktop = ("shared", "local", "brain")
         self.assertEqual(cr.changed_tiers({}, {"local/a.b/1.0.0.json": b""}, desktop), ["local"])
         self.assertEqual(cr.changed_tiers({}, {"local/a.b/1.0.0.json": b"", "shared/c.d/1.0.0.json": b""}, desktop), ["shared"])
-        self.assertEqual(cr.changed_tiers({}, {"tools/x.py": b""}, desktop), ["shared", "brain"])
+        self.assertEqual(cr.changed_tiers({}, {"tools/check.py": b""}, desktop), ["shared", "brain"])
         # The samples are checked with the app's rules too.
         self.assertEqual(cr.changed_tiers({}, {"examples/flows/local/a.b/1.0.0.json": b""}, desktop), ["shared", "brain"])
 

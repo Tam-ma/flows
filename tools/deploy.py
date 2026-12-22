@@ -22,6 +22,7 @@ import sys
 import tempfile
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -240,6 +241,16 @@ def label(path: str) -> str:
     return f"{flow}@{name.removesuffix('.json')}"
 
 
+# Each store call is a process and a round trip; one after another, a deploy of every version took 17 minutes.
+STORE_CALLS = 16
+
+
+def each(call, items: list) -> list:
+    """call(item) for every item, side by side, in order. The first error is raised, after all have ended."""
+    with ThreadPoolExecutor(STORE_CALLS) as pool:
+        return list(pool.map(call, items))
+
+
 def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, bytes], store, seq: int, commit: str,
                    keys: Path, result: dict) -> None:
     index_key = f"{channel}/index.json"
@@ -264,13 +275,15 @@ def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, by
         if not unchanged and old["seq"] >= seq:
             raise Failed(f"the store is at number {old['seq']}, this commit is {seq}: an index only moves forward")
 
-    for path, data in objects.items():
+    def write(item: tuple[str, bytes]) -> str | None:
+        path, data = item
         if store.create(f"{channel}/{path}", data):
-            result["written"].append(label(path))
-        else:
-            there = store.get(f"{channel}/{path}")
-            if not there or there[0] != data:
-                raise Failed(f"{label(path)} is in the store with other content")
+            return label(path)
+        there = store.get(f"{channel}/{path}")
+        if not there or there[0] != data:
+            raise Failed(f"{label(path)} is in the store with other content")
+        return None
+    result["written"] += [w for w in each(write, list(objects.items())) if w]
     if not unchanged:
         done = store.replace(index_key, sealed, before[1]) if before else store.create(index_key, sealed)
         if not done:
@@ -281,13 +294,16 @@ def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, by
     if not after or after[0] != (before[0] if unchanged else sealed):
         raise Failed("the index read back is not the one deployed")
     live = open_index(after[0], keys)
-    for entry in live["flows"].values():
-        for v in entry["versions"].values():
-            got = store.get(f"{channel}/{v['path']}")
-            if not got or sha256(got[0]) != v["sha256"] or len(got[0]) != v["size"]:
-                raise Failed(f"{label(v['path'])} read back does not match the index")
+    listed = [v for entry in live["flows"].values() for v in entry["versions"].values()]
+    # Each object once, whether the index names it or it is held back.
+    names = list(dict.fromkeys([f"{channel}/{v['path']}" for v in listed] + [f"{channel}/{path}" for path in objects]))
+    read = dict(zip(names, each(store.get, names)))
+    for v in listed:
+        got = read[f"{channel}/{v['path']}"]
+        if not got or sha256(got[0]) != v["sha256"] or len(got[0]) != v["size"]:
+            raise Failed(f"{label(v['path'])} read back does not match the index")
     for path, data in objects.items():  # held-back versions too, which the index may not name
-        got = store.get(f"{channel}/{path}")
+        got = read[f"{channel}/{path}"]
         if not got or got[0] != data:
             raise Failed(f"{label(path)} read back does not match what was written")
     result.update(status="unchanged" if unchanged else "deployed", seq=live["seq"], commit=live["commit"],
