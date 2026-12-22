@@ -460,7 +460,7 @@ class Report(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             dp.main(["--report", str(self.dir / "r.json"), "--folder", str(self.dir / "s"), "--keys", str(KEYS)])
         self.assertIn("held back desktop a.b@1.1.0: waiting for plan-approval", out.getvalue())
-        report = json.loads((self.dir / "r.json").read_text())
+        report = json.loads((self.dir / "r.json").read_text(encoding="utf-8"))
         self.assertEqual({r["target"]: len(r["held"]) for r in report["targets"]}, {"desktop": 1, "lite": 0, "brain": 0})
 
     def test_every_object_written_is_read_back_held_ones_too(self):
@@ -683,8 +683,8 @@ class ProductCatalogs(unittest.TestCase):
             clone = Path(tmp)
             (clone / "schemas/flows/v1").mkdir(parents=True)
             (clone / "deploy/lite/releases").mkdir(parents=True)
-            (clone / "schemas/flows/v1/lite-catalog.json").write_text(json.dumps(LITE_CATALOG))
-            (clone / "deploy/lite/releases/0.4.0.json").write_text("{}")
+            (clone / "schemas/flows/v1/lite-catalog.json").write_text(json.dumps(LITE_CATALOG), encoding="utf-8")
+            (clone / "deploy/lite/releases/0.4.0.json").write_text("{}", encoding="utf-8")
             head = {ft.REGISTRY: reg(), "lite/pack/1.0.0.json": lite(reads_stages=["a"])}
             quiet = contextlib.redirect_stderr(io.StringIO())
             quiet.__enter__()
@@ -776,7 +776,7 @@ class MissingCatalogs(unittest.TestCase):
                     with self.assertRaises(cr.subprocess.CalledProcessError):
                         cr.engine_checks(tier, clone, commit, head, head)
                     (clone / path).parent.mkdir(parents=True)
-                    (clone / path).write_text(json.dumps(tableless))
+                    (clone / path).write_text(json.dumps(tableless), encoding="utf-8")
                     with self.assertRaises(cr.subprocess.CalledProcessError):
                         cr.engine_checks(tier, clone, commit, head, head)
         self.assertEqual(ft.catalog_table("brain", {"engines": [{"engine": 1, "activities_added": []}]}), {})  # before #791: no spec fields yet

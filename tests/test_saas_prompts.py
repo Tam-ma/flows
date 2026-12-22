@@ -14,8 +14,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 import prompts as pr  # noqa: E402
 from layout import work_tree  # noqa: E402
 
-CONTRACT = json.loads((ROOT / "tests/fixtures/saas-prompts.json").read_text())
-BASELINE = json.loads((ROOT / pr.REPLY_BASELINE).read_text())["prompts"]
+CONTRACT = json.loads((ROOT / "tests/fixtures/saas-prompts.json").read_text(encoding="utf-8"))
+BASELINE = json.loads((ROOT / pr.REPLY_BASELINE).read_text(encoding="utf-8"))["prompts"]
 
 
 def options(value: str) -> list[str]:
@@ -78,7 +78,7 @@ class Fixture(unittest.TestCase):
                     self.assertTrue(part["sources"])
                     for source in part["sources"]:
                         self.assertRegex(source, r"^src/\S+\.cs:\d+(?:-\d+)?(?:,\d+(?:-\d+)?)* \S")
-        acceptance = json.loads((ROOT / "tests/fixtures/orchestrator-acceptance.json").read_text())
+        acceptance = json.loads((ROOT / "tests/fixtures/orchestrator-acceptance.json").read_text(encoding="utf-8"))
         self.assertEqual(acceptance["commit"], CONTRACT["commit"], "both fixtures read the same tamma")
 
 

@@ -11,8 +11,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 import prompts as pr  # noqa: E402
 from layout import work_tree  # noqa: E402
 
-CONTRACT = json.loads((ROOT / "tests/fixtures/orchestrator-acceptance.json").read_text())
-DEFAULTS = json.loads((ROOT / "tests/fixtures/saas-prompts.json").read_text())["decide-acceptance"]
+CONTRACT = json.loads((ROOT / "tests/fixtures/orchestrator-acceptance.json").read_text(encoding="utf-8"))
+DEFAULTS = json.loads((ROOT / "tests/fixtures/saas-prompts.json").read_text(encoding="utf-8"))["decide-acceptance"]
 DECIDE = "prompts/orchestrator/decide-acceptance.md"
 SUMMARIZE = "prompts/orchestrator/summarize-conversation.md"
 SYSTEM = "prompts/orchestrator/_system.md"
