@@ -312,10 +312,17 @@ class Deploy(unittest.TestCase):
             self.assertEqual(dp.choose(f, {"gateway": have}), "1.0.0" if ok else None, (have, need))
         self.assertIsNone(dp.choose(f, {"engine": "1"}))
 
-    def test_the_flows_a_flow_starts_are_not_in_the_index(self):
+    def test_the_flows_a_flow_starts_are_pinned_exactly_in_the_index(self):
+        """requires.flows keeps its ranges in the file; the index has the exact versions subflows/lock.json pinned."""
         doc = {"id": "a.b", "version": "1.0.0", "requires": {"engine": ">=2", "flows": {"repo.find": "^1.2"}}}
-        flows, _, _ = dp.build_flows({"shared/a.b/1.0.0.json": json.dumps(doc).encode()}, ("shared",))
+        tree = {**BASE, "shared/a.b/1.0.0.json": json.dumps(doc).encode()}
+        with self.assertRaisesRegex(dp.Failed, "a.b@1.0.0 calls flows that subflows/lock.json does not pin"):
+            dp.build_flows(tree, ("shared",))
+        tree["subflows/lock.json"] = json.dumps({"calls": {"shared/a.b/1.0.0.json": {"repo.find": "1.9.0"}}}).encode()
+        flows, _, _ = dp.build_flows(tree, ("shared",))
         self.assertEqual(flows["a.b"]["versions"]["1.0.0"]["requires"], {"engine": ">=2"})
+        self.assertEqual(flows["a.b"]["versions"]["1.0.0"]["calls"], {"repo.find": "1.9.0"})
+        self.assertNotIn("calls", flows["repo.find"]["versions"]["1.9.0"])
         self.assertEqual(dp.choose(flows["a.b"], {"engine": "2"}), "1.0.0")
 
     def test_the_published_example_is_current(self):
@@ -438,7 +445,8 @@ class Prompts(unittest.TestCase):
         caller = json.dumps({"definitionId": "beta", "requires": {"engine": ">=1", "flows": {"alpha": "1.0.0"}},
                              "customProperties": {"tamma:flowVersion": "1.0.0", "tamma:catalogSpec": spec}}).encode()
         big = {**BASE, "prompts/security/_system.md": md("s" * (60 << 10) + "\n"),
-               "prompts/security/threat-model.md": md("a" * (60 << 10) + "\n"), "brain/beta/1.0.0.json": caller}
+               "prompts/security/threat-model.md": md("a" * (60 << 10) + "\n"), "brain/beta/1.0.0.json": caller,
+               "subflows/lock.json": json.dumps({"calls": {"brain/beta/1.0.0.json": {"alpha": "1.0.0"}}}).encode()}
         for target in (("brain", ("brain",)), ("desktop", ("shared", "local"))):
             with self.subTest(target=target[0]):
                 got = self.deploy({**big, "brain/alpha/1.0.0.json": self.brain_naming(brief="b" * ((7 << 10) + 1))}, target=target)

@@ -33,6 +33,10 @@ week CI runs everything with --all.
    with no reading in review/step-reads.json; the newest published versions are counted. Brain's
    dry runs note the same for the order their steps really ran in. Notes fail nothing until Desktop
    forwards reads_stages: then step_outputs.READS_STAGES is set, and a new version's findings fail.
+6. Shared sub-flows (tools/subflows.py): every call is pinned to a version
+   here that fits, with the inputs its sub-flow declares; subflows/lock.json
+   pins each caller exactly; a new Lite pack is assembled. Steps that copy a
+   shared sub-flow instead of calling it are listed as warnings.
 7. Routes (tools/routes.py): a new Brain version that uses Full's routing fields (engine 5) has to pass
    tamma's routing rules, and declare the engine they need. At the product check, tamma's catalog has
    to put those fields at the engine routes.py expects.
@@ -75,6 +79,7 @@ import standard  # noqa: E402
 import deploy  # noqa: E402
 import features  # noqa: E402
 import enabled  # noqa: E402
+import subflows  # noqa: E402
 import prompts  # noqa: E402
 import reply_fields  # noqa: E402
 import review_status  # noqa: E402
@@ -253,9 +258,11 @@ def beyond_a_publish(branch: str, base: Tree, head: Tree, modes: dict[str, str])
     changed = {p for p in base.keys() | head.keys() if base.get(p) != head.get(p)} | modes.keys()
     # The one other file: enabled.json, to add its own new flow ids as false (tools/review_status.py, rule 2).
     own_off = enabled.FILE in changed and review_status.adds_own_flag_off(branch, base, head)
-    return [f"{p}: a flow/* branch changes only flow versions, their expected results and own cases, and {features.NEEDS}, as plain files"
+    publish = (FLOW_PATH.fullmatch, results.fullmatch, subflows.SOURCE.fullmatch, subflows.LOCK.__eq__, features.NEEDS.__eq__)
+    return [f"{p}: a flow/* branch changes only flow versions, their sub-flow sources and pins, their expected results "
+            f"and own cases, and {features.NEEDS}, as plain files"
             for p in sorted(changed)
-            if not (FLOW_PATH.fullmatch(p) or results.fullmatch(p) or p == features.NEEDS or (p == enabled.FILE and own_off))
+            if not (any(f(p) for f in publish) or (p == enabled.FILE and own_off))
             or modes.get(p, "100644") not in ("100644", "000000")]
 
 
@@ -273,8 +280,8 @@ DESKTOP = ("shared", "local")
 # all. Other tooling, the tests, docs and review pages run no product check. tests/test_check.py keeps this list whole.
 CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tools/check.py", "tools/brain_scenarios.py",
            "tools/step_outputs.py", "tools/features.py", "tools/routes.py", "tools/enabled.py", enabled.FILE, "tools/layout.py",
-           "tools/approvals.py", "tools/standard.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json", "review/step-reads.json",
-           "tools/review_status.py", "tools/prompts.py", "tools/reply_fields.py")
+           "tools/approvals.py", "tools/standard.py", "tools/subflows.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json",
+           "review/step-reads.json", "tools/review_status.py", "tools/prompts.py", "tools/reply_fields.py")
 
 
 def changed(base: Tree, head: Tree) -> set[str]:
@@ -629,6 +636,12 @@ EXAMPLE_KEY = "example-only:" + "A" * 42 + "E"  # signs nothing real
 
 
 def check_lite(clone: Path, base: Tree, head: Tree, released: bool) -> None:
+    if released:  # the Lite sub-flow rules allow only the spawn keys this engine takes
+        wrong = subflows.lite_catalog_problems(json.loads((clone / "schemas/flows/v1/lite-catalog.json").read_text("utf-8")))
+        for w in wrong:
+            print(f"lite: {w}", file=sys.stderr)
+        if wrong:
+            raise subprocess.CalledProcessError(1, "lite catalog")
     folder, published = clone / "lite", any(p.startswith("lite/") for p in base)
     if published:
         place(base, "lite", folder)
@@ -918,6 +931,16 @@ def main(argv: list[str] | None = None) -> int:
     for target, ids in sorted(enabled.transitions(base, head).items()):
         for i, on in sorted(ids.items()):
             print(f"note  {enabled.FILE}: {'opens' if on else 'closes'} {target} {i}", file=sys.stderr)
+    failed, notes = subflows.problems(base, head)
+    found += failed
+    for n in notes:
+        print(f"note  {n}", file=sys.stderr)
+    copies = subflows.copies(head)
+    for w in copies:  # only a warning: the sub-flow may not fit that flow yet
+        print(f"warn  {w}", file=sys.stderr)
+    if copies and os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"::warning title=Steps that copy a shared sub-flow::{len(copies)} steps copy a shared sub-flow instead of calling it: "
+              + "%0A".join(copies), file=sys.stderr)
     desktop = a.desktop or next((tooling[t] for t in DESKTOP if t in tooling and (Path(tooling[t]) / approvals.MATRIX).exists()), "")
     if desktop:
         failed, notes = approval_problems(base, head, approvals.load_matrix(Path(desktop)))
@@ -966,7 +989,7 @@ def main(argv: list[str] | None = None) -> int:
           f"{sum(f['state'] == 'new' for f in flows)} new", file=sys.stderr)
     if a.json:
         print(json.dumps({"report_version": 1, "ok": ok, "only_results_differ": only_results, "partial": bool(a.only or a.structure_only), "base": a.base, "flows": flows,
-                          "problems": found, "step_output_notes": step_notes, "product_checks": checks}, indent=2))
+                          "problems": found, "step_output_notes": step_notes, "copies": copies, "product_checks": checks}, indent=2))
     return 0 if ok else 1
 
 
