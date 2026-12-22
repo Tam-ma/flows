@@ -397,6 +397,58 @@ versions are published.
 The Brain dry runs refuse every call type that the released gateway's or Desktop's protocol file doesn't list
 (`known_calls` in `tools/brain_scenarios.py`). A flow that sends one fails the check unless it is off.
 
+### Switching on: the keys a flow makes Desktop run
+
+A Brain cell or Lite's gateway sends each step's exact calls to Desktop, which runs them. When a flow is switched on
+(its flag goes from `false` to `true`, or a new flow id isn't `false`), or a flow that is on gets a new version, the
+check ([`tools/action_keys.py`](tools/action_keys.py)) refuses a key the pinned Desktop release can't run. Desktop
+keeps its own refusal too. Switching a flow off is never refused, and flows already on are not checked again.
+
+**A version's keys**, as `<type>:<key>`:
+- **Brain:**
+  - a bookkeeping stage's `action_key`, which tamma sends as a `tracker_action`;
+  - a stage's `call`, and each of a work stage's `after` (engine 14);
+  - a `verify_gate`, as one `verify_gate:<check>` per check;
+  - the keys of each Brain sub-flow version it pins.
+- **Lite:** each workflow's `exact_calls`:
+  - a `git_action`'s `action_key`;
+  - a `verify_gate`'s `required_checks`;
+  - an `mcp_tool` as `mcp_tool:<server>.<tool>`.
+- **Not counted:** a shared or Local flow's actions. Desktop's own check refuses an action the app lacks.
+
+**What Desktop can run** comes from [`action-keys.json`](action-keys.json):
+
+```json
+{"schema": "flows.action-keys.v1",
+ "desktop": {"repository": "Tam-ma/tamma-desktop", "path": "<the file in Desktop's repo>",
+             "commit": "<Desktop's released commit, as flows.json pins it>", "sha256": "<of that file>"},
+ "coded_flows": {"from": "<tamma commit and file>", "flows": ["git-commit-push", "..."]}}
+```
+
+- **The Desktop key file.** When Desktop exports it, `desktop` pins it, and its copy goes at
+  `action-keys.desktop.json`. The file is read as `{"keys": {"<type>": ["<key>", ...]}, "flows": {"<coded flow>":
+  {"<type>": [...]}}}`.
+  - The structure check compares the copy with the pin's sha256. The pin's commit has to be the Desktop commit that
+    `flows.json` releases against, so the keys move with the release.
+  - The product check, at that commit, compares the copy with Desktop's own file.
+- **Until then** (`desktop` is `null`): a key is runnable only if the newest version of a flow that is on already
+  uses it. That means a Brain or Desktop flow's newest version, or a Lite workflow in its newest or active pack, as
+  the base of the change has them. Two flows switched on together cannot vouch for each other.
+
+**Coded flows.** Some Brain flows run tamma code that sends keys their flow file doesn't show; for example,
+RepoGitPolicy does this for `git-commit-push` and `repo-hygiene`. `coded_flows` lists them: tamma's
+`RootWorkflows` and `ChildWorkflows` in `BrainCellBridgeService.cs`. The Brain product check, at tamma's released
+commit, fails if the list leaves one out.
+- A coded flow, or a flow that pins one as a sub-flow, cannot be switched on and gets no new version while on. This
+  holds until Desktop's key file names that coded flow's keys under `flows`; those keys are then checked like any
+  others.
+- Coded flows that are on today stay on.
+
+We chose this over a key list per coded flow kept here from tamma's code. Such a list would be a second copy of the
+code, and no check could compare it with what the code sends. It would also drift as tamma's main moves ahead of
+the pin. Desktop is the one that has to run the keys, so its file is the right place to name them, and refusing
+until then is the safe default.
+
 ## Calling other flows
 
 A flow names the flows it starts in `requires.flows`, by id and version range. An id means a flow of the
