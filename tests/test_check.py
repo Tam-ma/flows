@@ -591,7 +591,9 @@ class HeldBrainVersions(unittest.TestCase):
         with unittest.mock.patch.object(cr, "work_tree", return_value=self.tree()), \
                 unittest.mock.patch.object(cr.brain_scenarios, "check", check), \
                 unittest.mock.patch.object(cr.brain_scenarios, "known_calls", return_value=set()), \
+                unittest.mock.patch.object(cr.brain_scenarios, "pool_list", return_value={"alpha": "Saas"}), \
                 unittest.mock.patch.object(cr, "CACHE", None):
             cr.check_brain_results(Path("clone"), Path("definitions"), False, None)
         self.assertEqual(got["waiting"], cr.held_brain(self.tree()))
+        self.assertEqual(got["pool_list"], {"alpha": "Saas"}, "tamma's pool list at the pinned commit")
         self.assertEqual(got["excused"], cr.brain_scenarios.EXCUSED, "EXCUSED is passed as before")
