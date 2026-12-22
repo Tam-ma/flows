@@ -11,7 +11,11 @@ if (!/^[a-z0-9-]+$/.test(keyId ?? "") || !/^[A-Z_]+$/.test(secret ?? "")) {
   process.exit(2);
 }
 const { d, x } = generateKeyPairSync("ed25519").privateKey.export({ format: "jwk" });
+// gh gets no GIT_* variable but those that ask for a password (tools/layout.py: clean_env): one set by a hook or a
+// harness would point any git it runs at another repository.
+const KEEP = new Set(["GIT_TERMINAL_PROMPT", "GIT_ASKPASS", "GIT_SSH_COMMAND"]);
+const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_") || KEEP.has(k)));
 const r = spawnSync("gh", ["secret", "set", secret, "--repo", "Tam-ma/flows", "--env", "flows-deploy"],
-  { input: `${keyId}:${d}`, stdio: ["pipe", "ignore", "inherit"] });
+  { input: `${keyId}:${d}`, stdio: ["pipe", "ignore", "inherit"], env: cleanEnv });
 if (r.status !== 0) process.exit(1);
 console.log(JSON.stringify({ key_id: keyId, public_key: x }));

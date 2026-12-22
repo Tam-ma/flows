@@ -28,7 +28,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import features  # noqa: E402
 import enabled  # noqa: E402
-from layout import FLOW_PATH, ROOT, Tree, commit_tree, git, load_layout, meets, requires, semver, sha256  # noqa: E402
+from layout import FLOW_PATH, ROOT, Tree, clean_env, commit_tree, git, load_layout, meets, requires, semver, sha256  # noqa: E402
 
 CHANNELS = ("staging", "production")
 MAX_INDEX, MAX_VERSION = 1 << 20, 4 << 20  # docs/STORE.md; readers cap what they read
@@ -214,7 +214,7 @@ def build_flows(tree: Tree, sources, target: str | None = None) -> tuple[dict, d
 
 
 def node(*args: str, data: bytes) -> bytes:
-    r = subprocess.run(["node", SIGN, *args], input=data, capture_output=True)
+    r = subprocess.run(["node", SIGN, *args], input=data, env=clean_env(), capture_output=True)
     if r.returncode:
         raise Failed(r.stderr.decode(errors="replace").strip())
     return r.stdout

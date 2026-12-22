@@ -2634,7 +2634,7 @@ def publish_to_lawh(
     lawh_cli: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     cli = lawh_cli or default_lawh_cli()
-    env = dict(os.environ)
+    env = clean_env()
     env.setdefault("LAWH_AGENT", "antigravity")
     cmd = [
         "node",

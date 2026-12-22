@@ -35,6 +35,7 @@ from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
 import step_outputs
+from layout import clean_env
 
 # What a client that could not do a step reports, over the step's normal outputs.
 TROUBLE = {"tests_passed": False, "lint_passed": False, "review_approved": False, "changed": False, "outcome": None,
@@ -390,7 +391,7 @@ def _ask(runner: list[str], key: tuple[str, ...]) -> bool:
     runner that does not work, never a reason to run another way."""
     with tempfile.TemporaryDirectory() as tmp:
         r = subprocess.run([*runner, "batch", "--out", str(Path(tmp) / "out")], input=b"", cwd=tmp,
-                           capture_output=True, timeout=120)
+                           env=clean_env(), capture_output=True, timeout=120)
     err = r.stderr.decode(errors="replace")
     if r.returncode not in (0, 2) or (r.returncode == 2 and "unknown command 'batch'" not in err):
         raise Broken(redact(f"the runner's batch command: exit {r.returncode}: {err}")[-1500:])
@@ -426,7 +427,7 @@ def runs_of(runner: list[str], definitions: Path, flow: str, version: str, cases
         def run(job: tuple[int, tuple[str, list[str], dict]]) -> list[dict]:
             n, (name, args, steps) = job
             r = subprocess.run([*runner, *args_of(n, name, args, steps)],
-                               cwd=tmp, capture_output=True, timeout=300)  # it leaves lock files where it runs
+                               cwd=tmp, env=clean_env(), capture_output=True, timeout=300)  # it leaves lock files where it runs
             return judge(name, r.returncode, r.stdout, r.stderr.decode(errors="replace"))
 
         def run_batch(jobs: list[tuple[int, tuple[str, list[str], dict]]]) -> list[list[dict] | Broken]:
@@ -435,7 +436,7 @@ def runs_of(runner: list[str], definitions: Path, flow: str, version: str, cases
             lines = "".join(json.dumps({"id": f"r{n}", "args": args_of(n, *job)}) + "\n" for n, job in jobs)
             with _ONE_BATCH:
                 r = subprocess.run([*runner, "batch", "--out", str(out), "--parallel", str(WORKERS)], input=lines.encode(),
-                                   cwd=tmp, capture_output=True, timeout=300 + 60 * len(jobs))
+                                   cwd=tmp, env=clean_env(), capture_output=True, timeout=300 + 60 * len(jobs))
             if r.returncode:
                 raise Broken(redact(f"batch: exit {r.returncode}: {r.stderr.decode(errors='replace')}")[-1500:])
             ends: dict[str, dict] = {}
@@ -513,7 +514,7 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
     lack for it) keeps inactive, or for a call type `excused` names for its flow."""
     if not os.environ.get("CI") and shutil.which("nice"):
         runner = ["nice", "-n", "15", *runner]
-    r = subprocess.run([*runner, "manifest", "--flows", str(definitions)], capture_output=True, timeout=300)
+    r = subprocess.run([*runner, "manifest", "--flows", str(definitions)], env=clean_env(), capture_output=True, timeout=300)
     if r.returncode:
         return [f"manifest: exit {r.returncode}: {r.stderr.decode(errors='replace')[-1000:]}"], [], []
     manifest = json.loads(r.stdout)

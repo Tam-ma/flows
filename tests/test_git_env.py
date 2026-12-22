@@ -21,12 +21,100 @@ import check as cr  # noqa: E402
 import layout  # noqa: E402
 
 NO_GIT = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+TOOLS = HERE.parent / "tools"
 
 
 def plain_git(root: Path, *args: str) -> bytes:
     """Git without any GIT_* variable, to set up and read the decoy: not the code under test."""
     return subprocess.run(["git", "-C", str(root), "-c", "user.name=d", "-c", "user.email=d@example.invalid",
                            "-c", "commit.gpgsign=false", *args], env=NO_GIT, check=True, capture_output=True).stdout
+
+
+def state(repo: Path) -> dict:
+    """Everything a stray git command could change: refs, HEAD, every object (a blob `git add` wrote is reachable
+    from nothing), config, index, and the working tree's files with their contents."""
+    g = repo / ".git"
+    return {"refs": plain_git(repo, "for-each-ref", "--format=%(refname) %(objectname)"), "head": (g / "HEAD").read_bytes(),
+            "objects": plain_git(repo, "cat-file", "--batch-all-objects", "--batch-check"),
+            "config": (g / "config").read_bytes(), "index": (g / "index").read_bytes(),
+            "files": {p.relative_to(repo).as_posix(): p.read_bytes() for p in sorted(repo.rglob("*"))
+                      if ".git" not in p.relative_to(repo).parts and p.is_file()}}
+
+
+class TheSnapshot(unittest.TestCase):
+    def test_it_sees_a_stray_object_and_a_changed_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            plain_git(repo, "init", "-q")
+            (repo / "kept.txt").write_text("kept\n")
+            plain_git(repo, "add", "-A")
+            plain_git(repo, "commit", "-q", "-m", "decoy")
+            before = state(repo)
+            (repo / "stray.txt").write_text("stray\n")
+            plain_git(repo, "hash-object", "-w", "stray.txt")  # what `git add` leaves: reachable from nothing
+            (repo / "stray.txt").unlink()
+            self.assertNotEqual(state(repo), before)
+            self.assertEqual(state(repo)["files"], before["files"])
+            (repo / "kept.txt").write_text("changed\n")
+            self.assertNotEqual(state(repo)["files"], before["files"])
+
+
+class EachTestFile(unittest.TestCase):
+    def test_each_test_module_loads_in_a_fresh_python(self):
+        """The full run imports them all in one process, where one module's sys.path change hides another's need."""
+        for f in sorted(HERE.glob("test_*.py")):
+            with self.subTest(f.stem), tempfile.TemporaryDirectory() as tmp:
+                r = subprocess.run([sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, {str(HERE)!r}); import {f.stem}"],
+                                   cwd=tmp, env=NO_GIT, capture_output=True, text=True, timeout=120)
+                self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+
+
+class ChildProcesses(unittest.TestCase):
+    """A command these tools start (node, gh, the flow runner) may itself run git: it gets no GIT_* either."""
+
+    def envs(self, call, *args, **kw):
+        seen = []
+
+        def fake(cmd, *a, **k):
+            seen.append(k.get("env"))
+            return subprocess.CompletedProcess(cmd, 1, b"", b"stopped here")
+        with unittest.mock.patch.dict(os.environ, GIT_DIR="/nowhere", GIT_INDEX_FILE="/nowhere/index"), \
+                unittest.mock.patch.object(subprocess, "run", fake):
+            try:
+                call(*args, **kw)
+            except (SystemExit, Exception):
+                pass
+        self.assertTrue(seen, call)
+        for env in seen:
+            self.assertIsNotNone(env, call)
+            self.assertFalse([k for k in env if k.startswith("GIT_") and k not in layout.GIT_KEEP], call)
+
+    def test_each_tool_that_starts_a_command(self):
+        import brain_scenarios
+        import deploy
+        import flow_review
+        import record_deploys
+        with tempfile.TemporaryDirectory() as tmp:
+            self.envs(deploy.node, "sign", data=b"")
+            self.envs(record_deploys.post, "repos/x/deployments", {})
+            self.envs(flow_review.publish_to_lawh, Path(tmp), project="p", slug="s", title="t", summary="s",
+                      decisions_path=None, lawh_cli=Path(tmp) / "cli.mjs")
+            self.envs(brain_scenarios._ask, ["runner"], ("runner",))
+            self.envs(brain_scenarios.check, ["runner"], Path(tmp), Path(tmp), Path(tmp), False)
+
+    def test_new_key_starts_gh_without_git_variables(self):
+        # A stand-in gh, first on PATH, records the GIT_* variables it gets and nothing else: no real secret is set.
+        with tempfile.TemporaryDirectory() as tmp:
+            seen = Path(tmp) / "seen"
+            gh = Path(tmp) / "gh"
+            gh.write_text('#!/bin/sh\ncat > /dev/null\nenv | grep "^GIT_" > "$SEEN"; echo done >> "$SEEN"\n')
+            gh.chmod(0o755)
+            env = {**NO_GIT, "PATH": f"{tmp}{os.pathsep}{NO_GIT.get('PATH', '')}", "SEEN": str(seen),
+                   "GIT_DIR": "/nowhere", "GIT_WORK_TREE": "/nowhere", "GIT_TERMINAL_PROMPT": "0"}
+            r = subprocess.run(["node", str(TOOLS / "new-key.mjs"), "test-only", "TEST_ONLY"], env=env, cwd=tmp,
+                               capture_output=True, text=True, timeout=60)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(seen.read_text().split(), ["GIT_TERMINAL_PROMPT=0", "done"])
 
 
 class Decoy(unittest.TestCase):
@@ -46,11 +134,7 @@ class Decoy(unittest.TestCase):
         self.addCleanup(patch.stop)
 
     def state(self):
-        g = self.decoy / ".git"
-        return {"refs": plain_git(self.decoy, "for-each-ref", "--format=%(refname) %(objectname)"),
-                "head": (g / "HEAD").read_bytes(), "commits": plain_git(self.decoy, "rev-list", "--all"),
-                "config": (g / "config").read_bytes(), "index": (g / "index").read_bytes(),
-                "files": sorted(p.relative_to(self.decoy).as_posix() for p in self.decoy.rglob("*") if ".git" not in p.parts)}
+        return state(self.decoy)
 
     def tearDown(self):
         self.assertEqual(self.state(), self.before)
