@@ -2,7 +2,7 @@
   "$schema": "../../schema/brain-flow.schema.json",
   "definitionId": "desktop-issue-cycle",
   "name": "Desktop Issue Cycle",
-  "description": "Takes an issue from plan to merge: a plan, its parts built by desktop-coding, verification and repair, the base merged in, a review, final acceptance, then a commit, push, pull request and merge. A refused delivery ends not delivered.",
+  "description": "Takes an issue from plan to merge: a plan, its parts built by desktop-coding (each with its own review), Tamma's own checks and repair, the base merged in, one final acceptance that also reviews any code no part's review saw, then a commit, push, pull request and merge. A refused delivery ends not delivered.",
   "version": 2,
   "requires": {
     "engine": ">=11",
@@ -435,40 +435,6 @@
           }
         },
         {
-          "stage_id": "review",
-          "title": "Review",
-          "role": "reviewer",
-          "kind": "work",
-          "allowed_tools": [
-            "read",
-            "grep",
-            "glob"
-          ],
-          "recommended_tier": "frontier",
-          "max_retries": 2,
-          "brief": "Use the senior_developer code-review prompt. Needs: the change (git diff base...HEAD), the issue and the plan, and on this computer the findings of earlier rounds. Review the change against the issue and the plan. Approve it, or list the changes it needs, each finding with a short stable id, a severity and a category; keep the id of an earlier finding, and say which came back after a fix. Produces: the findings on this computer, and review_approved true, or false when a change is needed. Done when that is reported.",
-          "acceptance_checks": [
-            "every requirement of the issue is met"
-          ],
-          "proof_kind": "review_approved",
-          "routes": {
-            "failed": {
-              "ask": {
-                "timeout": "none"
-              }
-            },
-            "blocked": {
-              "ask": {
-                "timeout": "none"
-              }
-            },
-            "pass": "next",
-            "revise": {
-              "goto": "revise"
-            }
-          }
-        },
-        {
           "stage_id": "accept",
           "title": "Final acceptance",
           "role": "reviewer",
@@ -480,9 +446,13 @@
           ],
           "recommended_tier": "frontier",
           "max_retries": 2,
-          "brief": "Use the tester verify-acceptance prompt. Needs: the issue's accepted acceptance criteria, the change (git diff base...HEAD) and the last verify results. Check the change against the criteria one by one: first, as tester, mark each criterion met, unmet or untested, with evidence; then decide. Never add, split or reword criteria. Write the per-criterion results and the gap list to the run folder's acceptance.json, and write nothing on the tracker. Produces: the counts criteria, met, unmet and untested, and the outcome accepted when all are met, gaps, or no_criteria when the issue has none. Done when that is reported.",
+          "brief": "Final acceptance. Check the change (git diff base...HEAD) against the issue's acceptance criteria one by one: mark each checkable criterion met, unmet or untested, with evidence (Tamma's checks ran on this code). Never add, split or reword criteria. Never try to check a criterion the requirements mark as not checkable here; list those once in not_checked, for the person. Also review the code no part's own review approved: how the parts fit together, the repairs after Tamma's checks, the base merge, and, for a task built without desktop-coding, the whole change. Do not review again code a part's review approved and nothing changed since. Report every problem in this one pass, each with every place the same mistake occurs. On a later pass, check only the gaps and issues of the last pass and the code changed since; an issue a deferral recorded is not raised again. In the same pass, check the logging: state changes and failures are logged with the ids needed to trace them, in the project's own way; nothing secret or personal is logged; no logging was added where the project has none and the change does not need it. A gap is an issue whose fix goes to revise. Write nothing on the tracker and change no files. Reads from `plan`: the parts; and uses its own last pass's `criteria` and `issues` when there was one. Reply data: `approved` (true, false or null): true when every checkable criterion is met and no issue stops approval; null only when you cannot decide, with the reason in open_questions; always present; `criteria` (list of (id, result: met | unmet | untested, evidence)): each checkable criterion; empty when the issue has none; `issues` (list of (id, severity, problem, where: list of string, change)): every problem in the code reviewed here, and one per unmet or untested criterion; empty when there are none; `not_checked` (list of (criterion, reason)): the criteria marked not checkable here; empty when there are none; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: a document titled 'Acceptance' with the sections 'Criteria', 'Issues', 'Not checked'. Report values: the counts `criteria` (checkable ones), `met`, `unmet`, `untested` and `code_issues` (blocking or major problems in the code reviewed here), and the outcome accepted, gaps, or no_criteria when the issue has no checkable criterion. Return `blocked` when the issue's criteria cannot be read, with each thing the person must answer in open_questions. Return `failed` when the change cannot be read. Otherwise return `succeeded`.",
           "acceptance_checks": [
-            "each criterion is marked met, unmet or untested with evidence"
+            "each criterion is marked met, unmet or untested with evidence",
+            "Code a part's review approved is not reviewed again unless it changed",
+            "Every problem is reported in this pass, with every place the same mistake occurs",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
           ],
           "routes": {
             "failed": {
@@ -502,25 +472,7 @@
               "goto": "revise",
               "loop": "accept_rounds",
               "else": {
-                "ask": {
-                  "timeout": "none",
-                  "choices": {
-                    "retry": {
-                      "goto": "verify",
-                      "loop": "person",
-                      "reset": [
-                        "verify_rounds",
-                        "base_moved",
-                        "accept_rounds",
-                        "deferrals"
-                      ]
-                    },
-                    "abort": {
-                      "end": "retries_exhausted"
-                    }
-                  },
-                  "reason": "retries_exhausted"
-                }
+                "goto": "settle_orchestrator"
               }
             },
             "no_criteria": {
@@ -567,10 +519,22 @@
               },
               "untested": {
                 "count": true
+              },
+              "code_issues": {
+                "count": true
               }
             },
             "result_from": "outcome",
             "rules": [
+              {
+                "if": {
+                  "gt": [
+                    "code_issues",
+                    0
+                  ]
+                },
+                "result": "gaps"
+              },
               {
                 "if": {
                   "eq": [
@@ -590,7 +554,10 @@
                 "result": "gaps"
               }
             ]
-          }
+          },
+          "reads_stages": [
+            "plan"
+          ]
         },
         {
           "stage_id": "revise",
@@ -607,10 +574,12 @@
           ],
           "recommended_tier": "balanced",
           "max_retries": 3,
-          "brief": "Use the developer implement-fix prompt. Needs: the review findings or the acceptance gaps, and any direction, on this computer. Fix each finding everywhere the same pattern occurs, not only the line named, and add a test for each place you fix. When a finding came back after a fix, take a different approach. Change nothing else, and do not commit: the commit stage does. Produces: the fix. Done when every finding is fixed.",
+          "brief": "Fix the gaps and issues the final acceptance reported, or follow the direction given. Fix each issue in every place its `where` lists and in every similar place you find, and add a test for each place you fix. When an issue came back after a fix, take a different approach. Logging: log state changes and failures with the ids needed to trace them, following the project's own logging (its logger, levels and format); log no secrets or personal data; add no logging where the project has none and the change does not need it. Change nothing else. Do not commit: the commit stage does. Uses, from the steps that ran: from `accept`, `issues`, `criteria`; from `settle_orchestrator`, `direction`. Reply data: `fixed` (list of (issue_id, places: list of string)): one per issue fixed; always present; `changed_files` (list of string): always present; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: none. Return `blocked` when an issue asks for a choice only the person can make, with each thing the person must answer in open_questions. Return `failed` when the project's tests cannot be run at all. Otherwise return `succeeded`.",
           "acceptance_checks": [
             "every finding is fixed",
-            "no test was deleted or skipped"
+            "no test was deleted or skipped",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
           ],
           "routes": {
             "failed": {
@@ -634,7 +603,7 @@
         },
         {
           "stage_id": "settle_orchestrator",
-          "title": "Settle the review",
+          "title": "Settle the acceptance",
           "role": "orchestrator",
           "kind": "work",
           "allowed_tools": [
@@ -765,7 +734,10 @@
                 "result": "person"
               }
             ]
-          }
+          },
+          "reads_stages": [
+            "accept"
+          ]
         },
         {
           "stage_id": "defer_tech_debt",
@@ -774,7 +746,7 @@
           "kind": "gate",
           "max_retries": 0,
           "timeout": "none",
-          "human_approval_question": "The Orchestrator chose to defer the open review findings as tech debt. Go with it, give a direction, or stop?",
+          "human_approval_question": "The Orchestrator chose to defer the open acceptance findings as tech debt. Go with it, give a direction, or stop?",
           "choices": {
             "approve": "Go with the Orchestrator's choice",
             "direction": "Continue with my direction",
@@ -798,7 +770,7 @@
           "kind": "gate",
           "max_retries": 0,
           "timeout": "none",
-          "human_approval_question": "The Orchestrator chose to record the open review findings as a known issue. Go with it, give a direction, or stop?",
+          "human_approval_question": "The Orchestrator chose to record the open acceptance findings as a known issue. Go with it, give a direction, or stop?",
           "choices": {
             "approve": "Go with the Orchestrator's choice",
             "direction": "Continue with my direction",
