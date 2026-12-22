@@ -36,6 +36,10 @@ PASS, REVISE, FAILED, BLOCKED, DENIED, NEEDS_APPROVAL, TIMED_OUT = (
 HASH_CHANGED, DEPTH_LIMIT = "hash_changed", "depth_limit"
 RESERVED = frozenset({PASS, REVISE, FAILED, BLOCKED, DENIED, NEEDS_APPROVAL, TIMED_OUT, HASH_CHANGED, DEPTH_LIMIT})
 CHOICE = "choice"  # the key of a route a person picked
+HALTED = "halted"  # a child flow that did not finish (OutcomeHalted)
+ORCHESTRATOR, NO_TIMEOUT = "orchestrator", "none"  # CatalogAnswerRules.Orchestrator, CatalogFlowPolicy.NoTimeout
+# AskRoutes (CatalogFlowPolicy.Routes.cs:427-438): the options of an ask without choices.
+CHOICE_RETRY, CHOICE_ABORT, CHOICE_APPROVE, CHOICE_DENY = "retry", "abort", "approve", "deny"
 
 ID = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 KINDS = ("work", "review_vote", "gate", "bookkeeping")
@@ -149,10 +153,10 @@ FILLED = ("brief", "human_approval_question")
 
 
 def later_fields(spec) -> list[str]:
-    """The fields of engine 6 to 15 a spec uses (sub_flow, for_each, engine 8's values, conditions, locks and
-    open waits, engine 9's calls, filled texts and local questions, engine 10's seats and next_flow, and engine 15's
-    asks the Orchestrator may answer). This
-    module does not check those; tamma's own checker does, in the product check."""
+    """The fields of engine 6 to 11 a spec uses (sub_flow, for_each, engine 8's values, conditions, locks and
+    open waits, engine 9's calls, filled texts and local questions, and engine 10's seats and next_flow). This
+    module does not check those; tamma's own checker does, in the product check. Engine 15's `answers` is checked
+    here."""
     try:
         spec = loads(spec) if isinstance(spec, (str, bytes)) else spec
     except ValueError:
@@ -182,9 +186,7 @@ def later_fields(spec) -> list[str]:
             continue
         found |= {f"stages.{k}" for k in LATER_STAGE if st.get(k) is not None}
         found |= {f"stages.{k}.fill" for k in FILLED if isinstance(st.get(k), dict)}
-        # answers (engine 15): an ask the Orchestrator may answer too. TODO(engine 15): check the field's name and engine
-        # against tamma's activity catalog once the commit lands; tamma's checker applies its rules in the product check.
-        for field in ("timeout", "questions_from", "answers"):
+        for field in ("timeout", "questions_from"):
             if isinstance(st.get("routes"), dict) and any(asks(r, field) for r in st["routes"].values()):
                 found.add(f"stages.routes.ask.{field}")
         if isinstance(st.get("routes"), dict) and any(offers(r) for r in st["routes"].values()):
@@ -228,9 +230,11 @@ class Route:
     """kind: next, goto, end, escalate, halt, ask, retry or invalid."""
 
     def __init__(self, kind, target=None, loop=None, other=None, reset=None, ask=None, choices=None,
-                 reason=None, attempts=None, problem=None):
+                 reason=None, attempts=None, problem=None, orchestrator=False, questions_from=None):
         self.kind, self.target, self.loop, self.other, self.reset = kind, target, loop, other, reset
         self.ask, self.choices, self.reason, self.attempts, self.problem = ask, choices, reason, attempts, problem
+        # "answers": "orchestrator" (engine 15): the client's Orchestrator may pick a choice that keeps the run going.
+        self.orchestrator, self.questions_from = orchestrator, questions_from
 
 
 WORDS = {"next": ("next", None), "complete": ("end", COMPLETED), "escalate": ("escalate", None), "halt": ("halt", None),
@@ -294,12 +298,19 @@ def _parse_object(e: dict) -> Route:
         _only(fields, "ask")
         ask = fields["ask"]
         if not isinstance(ask, dict):
-            raise ValueError("ask is an object with choices and reason")
+            raise ValueError("ask is an object with choices, reason, timeout, answers and questions_from")
         _fields(ask)
-        _only(ask, "choices", "reason")
+        _only(ask, "choices", "reason", "timeout", "answers", "questions_from")
+        # CatalogRoutes.cs:163-169. timeout and questions_from are later fields (later_fields), read here only so
+        # that answers can be refused next to questions_from.
+        if "timeout" in ask and _text(ask, "timeout") != NO_TIMEOUT:
+            raise ValueError("timeout is none, or left out")
+        if "answers" in ask and _text(ask, "answers") != ORCHESTRATOR:
+            raise ValueError("answers is orchestrator, or left out")
         choices = {k: parse(v) for k, v in _fields(ask["choices"]).items()} if "choices" in ask else None
         reason = _text(ask, "reason") if "reason" in ask else None
-        return Route("ask", ask=True, choices=choices, reason=reason)
+        return Route("ask", ask=True, choices=choices, reason=reason, orchestrator="answers" in ask,
+                     questions_from=ask.get("questions_from"))
     if "retry" in fields:
         _only(fields, "retry")
         inner = _fields(fields["retry"])
@@ -347,6 +358,8 @@ class Stage:
         self.requires_approval = self.gate or not _blank(raw.get("human_approval_action"))
         self.changes = (any(t not in READ_ONLY_TOOLS for t in raw.get("allowed_tools") or [])
                         or not _blank(raw.get("action_key")) or not _blank(raw.get("human_approval_action")))
+        self.when = raw.get("when") is not None
+        self.hash_match = isinstance(raw.get("hash"), dict) and raw["hash"].get("match") is not None
         self.sub_flow = raw.get("sub_flow") is not None
         self.for_each = raw.get("for_each") is not None
         # Engine 9's calls and filled texts are tamma's to read (findings() leaves such a spec to it). Here any call
@@ -447,6 +460,16 @@ def next_finally(stages, start):
 def next_in_undo(stages, start):
     n = _next(stages, start, lambda s: not s.final)
     return n if n != END and stages[n].only_on_fail else END
+
+
+def may_run_nothing(stages: list[Stage], start: int) -> bool:
+    """MayRunNothing (CatalogFlowPolicy.When.cs:158-163): no stage from `start` on always runs; each has a `when`."""
+    i = start
+    while i != END:
+        if not stages[i].when:
+            return False
+        i = next_normal(stages, i)
+    return True
 
 
 def _complete_outcome(raw: dict, outcome) -> bool:
@@ -615,6 +638,11 @@ def _validate_stage(raw: dict, stages: list[Stage], index: int, errors: list[str
         elif route.kind == "ask":
             if route.reason is not None and not _is_id(route.reason):
                 error(f"{at}: the ask reason is not an id")
+            # CatalogFlowPolicy.Routes.cs:718-719 (tamma#826)
+            if route.orchestrator and route.questions_from is not None:
+                error(f"{at}: questions_from asks the person, so answers must not be orchestrator")
+            if route.orchestrator and key == NEEDS_APPROVAL:
+                error(f"{at}: only a person approves, so answers must not be orchestrator")
             if route.choices is None:
                 return
             if not 0 < len(route.choices) <= MAX_CHOICES:
@@ -852,6 +880,80 @@ def _validate_reads(stages: list[Stage], errors: list[str], can_run_before) -> N
                 errors.append(f"stage {i + 1}: reads_stages {k} names stage {j + 1}, which always runs later")
 
 
+# --- asks the Orchestrator may answer (tamma#826, engine 15) ---------------------------------------------------
+# What the cell does at run time, for a flow's own tests and reviews; the checker above refuses only what
+# CatalogFlowPolicy.Routes.cs:718-719 refuses.
+
+def keeps_going(raw: dict, stages: list[Stage], index: int, route: Route | None) -> bool:
+    """KeepsGoing (CatalogFlowPolicy.Routes.cs:461-472): the Orchestrator may pick this route. Not when it could
+    end the run (escalate, halt, end; a next or goto with no stage from there on that always runs; a goto to an
+    only_on_fail stage, which undoes and ends; a loop with a max whose else is one of these, or that has none), nor
+    a retry of a step with a hash to match: whether its lock has an approval (MatchProblem,
+    CatalogFlowPolicy.Hashes.cs:77) is in the run, which this module does not read, so the person decides."""
+    if route is None:
+        return False
+    if route.kind == "ask":
+        return True
+    if route.kind == "retry":
+        return not stages[index].hash_match
+    if route.kind == "next":
+        return not may_run_nothing(stages, next_normal(stages, index))
+    if route.kind == "goto":
+        to = _index(stages, route.target)
+        loop = (raw.get("loops") or {}).get(route.loop) if route.loop is not None else None
+        return (to >= 0 and not stages[to].only_on_fail and not may_run_nothing(stages, to)
+                and (not isinstance(loop, dict) or loop.get("max") is None or keeps_going(raw, stages, index, route.other)))
+    return False
+
+
+def _ask_reached(route: Route | None) -> Route | None:
+    """The ask a route leads to by itself: the route, or the else of a loop that ran out."""
+    while route is not None and route.kind == "goto":
+        route = route.other
+    return route if route is not None and route.kind == "ask" else None
+
+
+def orchestrator_options(spec, stage_id: str, key: str, declined: bool = False) -> dict[str, bool]:
+    """{option: the Orchestrator may pick it} of the ask that stage `stage_id`'s route `key` leads to, {} when it
+    leads to none (AskWaitOf, CatalogFlowPolicy.Routes.cs:440-456). Only an ask with `answers` and not on
+    needs_approval marks any; and none after a person declined an approval (`declined`, Routes.cs:180), which
+    holds through a loop that ran out."""
+    raw = loads(spec) if isinstance(spec, (str, bytes)) else spec  # also a spec with engine 6 to 11 fields
+    stages = [Stage(s) for s in raw["stages"]]
+    index = _index(stages, stage_id)
+    ask = _ask_reached(stages[index].route_for(key)) if index >= 0 else None
+    if ask is None:
+        return {}
+    approval = key == NEEDS_APPROVAL
+    options = ask.choices if ask.choices is not None else (
+        {CHOICE_APPROVE: Route("retry"), CHOICE_DENY: Route("escalate")} if approval
+        else {CHOICE_RETRY: Route("retry"), CHOICE_ABORT: Route("escalate")})
+    marks = ask.orchestrator and not approval and not declined
+    return {k: marks and keeps_going(raw, stages, index, r) for k, r in options.items()}
+
+
+def child_stop_cancels(stage: Stage) -> bool:
+    """When a person stopped the child flow, an ask with `answers` that `halted` leads to is not asked: the run
+    ends as cancelled (CatalogFlowPolicy.Routes.cs:165, SubFlows.cs:133). Also through a loop that ran out."""
+    ask = _ask_reached(stage.route_for(HALTED))
+    return ask is not None and ask.orchestrator
+
+
+def _label(choice: str) -> str:
+    """LabelOf (CatalogFlowPolicy.Routes.cs:474-479)."""
+    if choice == CHOICE_RETRY:
+        return "Try again"
+    if choice == CHOICE_ABORT:
+        return "Stop the run"
+    return choice[0].upper() + choice[1:].replace("_", " ").replace("-", " ")
+
+
+def wait_options(marks: dict[str, bool]) -> list[dict]:
+    """The wait's options as the cell sends them (OptionsJsonOf, DesktopWaitOption): `"orchestrator": true` on
+    each the Orchestrator may pick, and no such field on the others."""
+    return [{"id": k, "label": _label(k), **({"orchestrator": True} if m else {})} for k, m in marks.items()]
+
+
 # --- engines (CatalogFlowPolicy.RequiredEngine, activity-catalog.json) --------------------------------------
 
 def engine_fields(catalog: dict) -> dict[str, int]:
@@ -861,6 +963,15 @@ def engine_fields(catalog: dict) -> dict[str, int]:
         for f in e.get("spec_fields_added") or []:
             out.setdefault(f, e["engine"])
     return out
+
+
+def _orchestrator_ask(route) -> bool:
+    """HasOrchestratorAsk (CatalogFlowPolicy.Routes.cs:817-819): an ask on this route, its else or a choice has `answers`."""
+    if not isinstance(route, dict):
+        return False
+    ask = route.get("ask")
+    return (isinstance(ask, dict) and "answers" in ask) or _orchestrator_ask(route.get("else")) or (
+        isinstance(ask, dict) and isinstance(ask.get("choices"), dict) and any(_orchestrator_ask(r) for r in ask["choices"].values()))
 
 
 def fields_used(spec: dict) -> set[str]:
@@ -875,6 +986,9 @@ def fields_used(spec: dict) -> set[str]:
         for f in ("only_on_fail", "finally"):
             if s.get(f) is True:
                 used.add(f"stages.{f}")
+        # CatalogFlowPolicy.cs:619, BrainEngine.SpecAskAnswers
+        if isinstance(s.get("routes"), dict) and any(_orchestrator_ask(r) for r in s["routes"].values()):
+            used.add("stages.routes.ask.answers")
     return used
 
 
