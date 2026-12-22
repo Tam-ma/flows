@@ -15,12 +15,15 @@ import json, pathlib, sys, time, uuid
 def option(name, default=None): return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
 now = int(time.time() * 1000)
 def say(**e): print(json.dumps(e))
+coded = pathlib.Path(__file__).with_name("coded.json")
+coded = set(json.loads(coded.read_text())) if coded.exists() else set()
 if sys.argv[1] == "manifest":
     files = sorted(pathlib.Path(option("--flows")).glob("*/*.json"))
     flows = [{"flow_id": f.parent.name, "version": f.stem, "pools": json.loads(f.read_text())["pools"]} for f in files]
     # Like tamma's runner since #817 (Program.cs ManifestText): every flow is a root but the coded children (listed_child
-    # here) and a flow whose newest version has customProperties["tamma:subflow"], which are `children`.
-    def sub(f): return "tamma:subflow" in (json.loads(f.read_text()).get("customProperties") or {})
+    # here) and a catalog flow whose newest version has customProperties["tamma:subflow"], which are `children`. A coded
+    # flow (coded.json here, RootWorkflows and ChildWorkflows there) is never sorted by its file.
+    def sub(f): return f.parent.name not in coded and "tamma:subflow" in (json.loads(f.read_text()).get("customProperties") or {})
     newest = {}
     for f in files:
         if f.parent.name not in newest or tuple(map(int, f.stem.split("."))) > tuple(map(int, newest[f.parent.name].stem.split("."))):
@@ -33,7 +36,9 @@ if sys.argv[1] == "manifest":
 if sys.argv[1] != "dry-run":
     sys.exit(print(f"unknown command '{sys.argv[1]}'", file=sys.stderr) or 2)  # as tamma's runner says it
 flow = json.loads(pathlib.Path(option("--definition")).read_text())
-if flow.get("child") or "tamma:subflow" in (flow.get("customProperties") or {}):
+# BrainCellFlowRegistry.IsOnlyForFlows: a coded root stays a root, whatever its file says.
+if flow.get("child") or ("tamma:subflow" in (flow.get("customProperties") or {})
+                         and pathlib.Path(option("--definition")).parent.name not in coded):
     say(type="run.finished", status="not_a_root", detail="only started by another flow")
     sys.exit(2)
 steps = json.loads(pathlib.Path(option("--stubs")).read_text())["steps"] if "--stubs" in sys.argv else {}
@@ -121,8 +126,9 @@ class Scenarios(unittest.TestCase):
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(json.dumps(doc))
 
-    def check(self, record=False, only=None, memo=None) -> str:
-        wrong, different, _ = b.check(self.runner, self.definitions, self.expected, self.actual, record, only, memo=memo)
+    def check(self, record=False, only=None, memo=None, coded=frozenset()) -> str:
+        wrong, different, _ = b.check(self.runner, self.definitions, self.expected, self.actual, record, only, memo=memo,
+                                      coded=coded)
         return "\n".join(wrong + different)
 
     def notes(self, readings=None) -> list[str]:
@@ -483,6 +489,34 @@ impl ExactCall {
         self.put(flow(**sub), id="turn", version="1.1.0")  # a sub-flow now: its older root still runs
         self.assertEqual(self.check(record=True), "")
         self.assertEqual(sorted(f.name for f in (self.expected / "turn").glob("*.json")), ["1.0.0.json"])
+
+    def test_a_coded_root_runs_every_version_alone_whatever_its_file_says(self):
+        """tamma (BrainCellFlowRegistry.IsOnlyForFlows): a coded root stays a root, whatever its file says; only a
+        catalog flow's tamma:subflow, or a coded child, makes a version one that only other flows start."""
+        coded = {"coder", "helper"}
+        (Path(self.tmp.name) / "coded.json").write_text(json.dumps(sorted(coded)))
+        sub = {"customProperties": {"tamma:subflow": {"inputs": [], "outputs": []}}}
+        self.put(flow(**sub), id="coder")
+        self.put(flow(text="Newer.", **sub), id="coder", version="1.1.0")
+        self.put(flow(child=True, listed_child=True), id="helper")
+        self.put(flow(**sub), id="part")  # a catalog flow: it still runs only in the flows that start it
+        self.assertEqual(self.check(record=True, coded=coded), "")
+        self.assertEqual(sorted(f.name for f in (self.expected / "coder").glob("*.json")), ["1.0.0.json", "1.1.0.json"])
+        self.assertIn("Newer.", (self.expected / "coder/1.1.0.json").read_text())
+        self.assertFalse((self.expected / "helper").exists(), "a coded child runs only in the flows that start it")
+        self.assertFalse((self.expected / "part").exists())
+        self.assertEqual(self.check(only=["coder@1.1.0", "helper@1.0.0", "part@1.0.0"], coded=coded), "")
+        self.assertEqual(self.check(coded=coded), "")
+
+    def test_a_coded_flow_that_is_both_a_root_and_a_child_runs_alone(self):
+        """tamma lists desktop-coding in RootWorkflows and in ChildWorkflows; IsCodedChildOnly leaves out a root."""
+        (Path(self.tmp.name) / "coded.json").write_text(json.dumps(["both"]))
+        self.put(flow(listed_child=True), id="both")
+        self.put(flow(text="Newer.", listed_child=True, customProperties={"tamma:subflow": {"inputs": [], "outputs": []}}),
+                 id="both", version="1.1.0")
+        self.assertEqual(self.check(record=True, coded={"both"}), "")
+        self.assertEqual(sorted(f.name for f in (self.expected / "both").glob("*.json")), ["1.0.0.json", "1.1.0.json"])
+        self.assertEqual(self.check(coded={"both"}), "")
 
     def test_a_run_without_an_end_is_never_recorded(self):
         self.put(flow(hangs=True))
