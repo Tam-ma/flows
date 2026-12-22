@@ -255,8 +255,8 @@ def changed_tiers(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
 
 def brain_versions(base: Tree, head: Tree) -> set[str] | None:
     """The Brain versions a change can make run differently, as id@version, or None for every one: the versions that
-    changed, those whose expected results changed (all of a flow's for its cases.json), and every version that starts
-    one of their flows, and so on up."""
+    changed, those whose expected results changed (all of a flow's for its cases.json, one for its own
+    cases/<version>.json), and every version that starts one of their flows, and so on up."""
     paths = changed(base, head)
     if runs_everything(paths):
         return None
@@ -269,8 +269,13 @@ def brain_versions(base: Tree, head: Tree) -> set[str] | None:
     for path in paths:
         m = FLOW_PATH.fullmatch(path)
         e = re.fullmatch(r"expected/brain/([^/]+)/([^/]+)\.json", path)
+        own = re.fullmatch(r"expected/brain/([^/]+)/cases/([^/]+)\.json", path)
         if m and m[1] == "brain" and path in head:
             chosen.add((m[2], m[3]))
+        elif own and own[2] in versions.get(own[1], ()):  # a version's own cases
+            chosen.add((own[1], own[2]))
+        elif own:  # of no version: the flow's run, so that the check says so
+            chosen |= {(own[1], v) for v in versions.get(own[1], ())}
         elif e and e[2] == "cases":
             chosen |= {(e[1], v) for v in versions.get(e[1], ())}
         elif e and e[2] in versions.get(e[1], ()):
@@ -439,6 +444,19 @@ def started(events: bytes) -> set[str]:
     return {e["run_flow_id"] for e in lines if e.get("type") == "bridge.directive" and e.get("run_flow_id")}
 
 
+def flow_list_problems(doc: dict, ran: set[str]) -> tuple[set[str], set[str]]:
+    """(flows the dry runs started that requires.flows does not list, listed flows they never started). A flow an end
+    only offers (next_flow) is listed and never started; it is excused unless a stage also starts it as a child. Every
+    catalog spec counts: tamma:catalogSpec as an object or a JSON string, and one on an InitCatalogFlow activity."""
+    listed = set((doc.get("requires") or {}).get("flows") or {})
+    specs = features.catalog_specs(doc)
+    offered = set().union(*(routes.offered_flows(s) for s in specs))
+    children = {st["sub_flow"].get("workflow_id") for s in specs for st in s.get("stages") or []
+                if isinstance(st, dict) and isinstance(st.get("sub_flow"), dict)}
+    excused = offered - children
+    return ran - listed, listed - excused - ran
+
+
 def dry_run(clone: Path, definitions: Path, old: str | None, new: str) -> None:
     def runner(what: str, *args: str) -> subprocess.CompletedProcess:
         cmd = ["dotnet", str(clone / "runner/Tamma.FlowRunner.dll"), *args]
@@ -471,13 +489,10 @@ def dry_run(clone: Path, definitions: Path, old: str | None, new: str) -> None:
             failed(fanned, f)
         print(f"{fanned}: finished", file=sys.stderr)
         doc = json.loads(Path(file(new)).read_bytes())
-        listed = set((doc.get("requires") or {}).get("flows") or {})
-        ran = (started(r.stdout) | started(f.stdout)) - {new.split("/")[1]}
-        # A flow an end only offers is listed too, and never started.
-        offered = routes.offered_flows((doc.get("customProperties") or {}).get("tamma:catalogSpec") or {}) - ran
-        if ran != listed - offered:  # a cell refuses the first kind; the second is untested, or should not be listed
-            print(f"{what}: started but not in requires.flows: {sorted(ran - listed)}; listed but never started: "
-                  f"{sorted(listed - ran)}", file=sys.stderr)
+        unlisted, unstarted = flow_list_problems(doc, (started(r.stdout) | started(f.stdout)) - {new.split("/")[1]})
+        if unlisted or unstarted:  # a cell refuses the first kind; the second is untested, or should not be listed
+            print(f"{what}: started but not in requires.flows: {sorted(unlisted)}; listed but never started: "
+                  f"{sorted(unstarted)}", file=sys.stderr)
             raise subprocess.CalledProcessError(1, "dry-run")
     if not old or end == "not_a_root":
         return

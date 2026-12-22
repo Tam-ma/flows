@@ -308,8 +308,8 @@ def problems(base, head, parts) -> list[str]:
     def ids_problem(got) -> str | None:
         if not isinstance(got, list) or not got or not all(isinstance(f, str) for f in got) or len(set(got)) != len(got):
             return "a non-empty list of feature ids, each once"
-        unknown = sorted(f for f in got if f not in known)
-        return f"unknown feature ids {unknown}; {REGISTRY} lists them" if unknown else None
+        unknown = [str(n) for n, f in enumerate(got, 1) if f not in known]  # by place: its own text is the definition's
+        return f"item {', '.join(unknown)} is not a feature id {REGISTRY} lists" if unknown else None
 
     def read_needs(tree) -> dict | None:
         try:
@@ -330,7 +330,7 @@ def problems(base, head, parts) -> list[str]:
                 out.append(f"{NEEDS}: {key} was published with these needs; they never change")
             continue
         if not m:
-            out.append(f"{NEEDS}: {key}: a key is <shared|local>/<id>@<major.minor.patch>")
+            out.append(f"{NEEDS}: a key is not <shared|local>/<id>@<major.minor.patch>")
             continue
         if path not in head:
             out.append(f"{NEEDS}: {key}: no such flow version")
