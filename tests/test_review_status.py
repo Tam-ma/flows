@@ -224,10 +224,10 @@ class InTheCheck(unittest.TestCase):
     def test_a_flow_branch_may_not_change_it(self):
         base = {FILE: status()}
         self.assertEqual(cr.beyond_a_publish("flow/brain-research-1.1.0", base, {FILE: status(entry())}, {}),
-                         [f"{FILE}: a flow/* branch changes only flow versions, their expected results and engine-needs.json, "
-                          "as plain files"])
+                         [f"{FILE}: a flow/* branch changes only flow versions, their expected results and own cases, "
+                          "and engine-needs.json, as plain files"])
 
-    RULE = "enabled.json: a flow/* branch changes only flow versions, their expected results and engine-needs.json, as plain files"
+    RULE = "enabled.json: a flow/* branch changes only flow versions, their expected results and own cases, and engine-needs.json, as plain files"
 
     def test_a_flow_branch_may_add_its_own_new_id_as_false(self):
         base = {**TREE, "enabled.json": flags(research=True), FILE: status()}
