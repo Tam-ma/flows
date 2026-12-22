@@ -8,7 +8,7 @@ at Tam-ma/tamma 69db5bf). The structure check runs it, so a wrong bump fails bef
 - patch: anything else. A version that changes nothing is refused, and one that names tamma:rollbackOf with exactly
   that earlier version's content needs only a patch.
 
-Each version's `version` (Elsa's), when it has one, is its place in the flow's history: 1, 2, 3, ...
+Each version's `version` (Elsa's), a whole number, is its place in the flow's history: 1, 2, 3, ...
 """
 from __future__ import annotations
 
@@ -22,9 +22,37 @@ ROLLBACK_OF = "tamma:rollbackOf"
 FLOW_VERSION = "tamma:flowVersion"
 
 
+class Num(str):
+    """A JSON number as written: tamma compares a number's own text (1.0 is not 1.00)."""
+
+
+def _load(data) -> object:
+    return json.loads(data, parse_int=Num, parse_float=Num)
+
+
+def _json(o, sort: bool) -> str:
+    """JSON text of a value with numbers as written; keys sorted for a canonical form (FlowBumpRules.Canonical) or
+    in their own order (ToJsonString)."""
+    if isinstance(o, dict):
+        items = sorted(o.items()) if sort else o.items()
+        return "{" + ",".join(json.dumps(k, ensure_ascii=False) + ":" + _json(v, sort) for k, v in items) + "}"
+    if isinstance(o, list):
+        return "[" + ",".join(_json(v, sort) for v in o) + "]"
+    if isinstance(o, Num):
+        return str(o)
+    return json.dumps(o, ensure_ascii=False)
+
+
 def _engine(doc: dict) -> int:
-    m = re.fullmatch(r"\s*>=\s*(\d+)\s*", str((doc.get("requires") or {}).get("engine", "")))
-    return int(m[1]) if m else 0
+    """BrainFlowCatalog.ParseEngineRequirement: ">=N" or ">=N.M...", raised to N+1 when a later part is not 0."""
+    text = (doc.get("requires") or {}).get("engine") if isinstance(doc.get("requires"), dict) else None
+    if not isinstance(text, str) or not text.startswith(">="):
+        return 0
+    parts = text[2:].split(".")
+    if not all(re.fullmatch(r"[0-9]+", p) for p in parts) or any(int(p) > 2**31 - 1 for p in parts):
+        return 0
+    n = [int(p) for p in parts]
+    return n[0] + 1 if any(n[1:]) and n[0] < 2**31 - 1 else n[0]
 
 
 def _pools(doc: dict) -> list[str]:
@@ -38,20 +66,24 @@ def _subflows(doc: dict) -> str:
     return ";".join(f"{k}={str(v).strip()}" for k, v in sorted(flows.items()))
 
 
-def _canonical(o) -> str:
-    return json.dumps(o, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-
-
 def content(doc: dict) -> str:
     """The definition with its version markers taken out, canonical (FlowBumpRules.Content)."""
     doc = {k: v for k, v in doc.items() if k not in ("$schema", "version")}
     if isinstance(doc.get("customProperties"), dict):
         doc["customProperties"] = {k: v for k, v in doc["customProperties"].items() if k not in (FLOW_VERSION, ROLLBACK_OF)}
-    return _canonical(doc)
+    return _json(doc, sort=True)
+
+
+def _type(o: dict) -> str:
+    """o["type"]?.ToJsonString() ?? o["typeName"]?.ToJsonString() ?? "": a null is as good as absent."""
+    for k in ("type", "typeName"):
+        if o.get(k) is not None:
+            return _json(o[k], sort=False)
+    return ""
 
 
 def _named(items) -> dict[str, str]:
-    return {o["name"]: _canonical(o.get("type", o.get("typeName", ""))) for o in items if isinstance(o, dict)
+    return {o["name"]: _type(o) for o in items if isinstance(o, dict)
             and isinstance(o.get("name"), str)} if isinstance(items, list) else {}
 
 
@@ -127,14 +159,15 @@ def problems(base: Tree, head: Tree) -> list[str]:
         docs = []
         for _, path in found:
             try:
-                doc = json.loads(head[path])
+                doc = _load(head[path])
             except ValueError:
                 doc = None
             docs.append(doc if isinstance(doc, dict) else None)
         for i, (version, path) in enumerate(found):
             if path in base or docs[i] is None:
                 continue
-            if "version" in docs[i] and docs[i]["version"] != i + 1:  # one with none, tamma's own parse refuses
+            elsa = json.loads(head[path]).get("version")
+            if type(elsa) is not int or elsa != i + 1:
                 out.append(f"{path}: version (Elsa's) is {i + 1}, its place in the history of {flow}")
             if i == 0 or docs[i - 1] is None:
                 continue
