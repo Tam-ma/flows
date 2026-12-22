@@ -260,6 +260,10 @@ or size) makes the gateway refuse the whole index, which the message says.
 A change to prompts alone runs the structure check and the tests, no product build: the products' checks read flow
 files and pins, never a prompt.
 
+## Steps shared across tiers
+
+When the same steps run in more than one tier, such as Brain `desktop-coding` and Desktop's local `adl.coding`, their text has one source: `steps/<name>.json`. It lists the two or more flow versions that use it (`targets`) and, for each shared stage id, the role, the stored prompt and the brief. Every file under `steps/` is such a source. `tools/steps.py` (run by `check.py`) makes sure that each target in the tree has a stage for every shared step, with that role. Its brief must start with the shared brief; only the tier's own text follows, such as what it reports and where it routes. It must name that prompt. A prompt that can't yet be sent as a step's method (`tools/prompts.py`) may be left out until it can, but a target never names another one. A shared brief holds no braces: a placeholder is the tier's own text.
+
 ## Engine features: when a version becomes active
 
 A version may use what the engines don't have yet. It is merged and stored like any other, but it becomes
