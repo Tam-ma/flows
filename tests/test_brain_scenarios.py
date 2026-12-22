@@ -74,7 +74,7 @@ def deadline(seconds: int) -> dict:
 
 class Scenarios(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
+        self.tmp = tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.expected, self.actual, self.definitions = (Path(tmp.name) / x for x in ("expected", "actual", "definitions"))
         (Path(tmp.name) / "runner.py").write_text(RUNNER)
@@ -86,12 +86,12 @@ class Scenarios(unittest.TestCase):
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(json.dumps(doc))
 
-    def check(self, record=False, part="") -> str:
-        wrong, different, _ = b.check(self.runner, self.definitions, self.expected, self.actual, record, part)
+    def check(self, record=False, only=None, memo=None) -> str:
+        wrong, different, _ = b.check(self.runner, self.definitions, self.expected, self.actual, record, only, memo=memo)
         return "\n".join(wrong + different)
 
     def notes(self, readings=None) -> list[str]:
-        wrong, _, notes = b.check(self.runner, self.definitions, self.expected, self.actual, True, "", readings)
+        wrong, _, notes = b.check(self.runner, self.definitions, self.expected, self.actual, True, None, readings)
         self.assertEqual(wrong, [])
         return notes
 
@@ -148,28 +148,78 @@ class Scenarios(unittest.TestCase):
         self.put(flow(text="Old changed."))
         self.assertIn("1.0.0.json (expected)", self.check())
 
-    def test_the_parts_together_do_what_the_whole_does(self):
+    def test_the_versions_run_apart_do_what_all_of_them_do(self):
         self.put(flow(text="New."), version="1.1.0")
         self.check()
-        whole = {f.name: f.read_bytes() for f in self.actual.rglob("*.json")}
+        whole = {f.relative_to(self.actual): f.read_bytes() for f in self.actual.rglob("*.json")}
         together = {}
-        for part in ("checks", "alpha@1.0.0", "alpha@1.1.0"):
-            self.assertIn("does not exist", self.check(part=part))
-            together |= {f.name: f.read_bytes() for f in self.actual.rglob("*.json")}
+        for only in ([], ["alpha@1.0.0"], ["alpha@1.1.0"]):
+            self.assertIn("does not exist", self.check(only=only))  # pools.json, at least
+            together |= {f.relative_to(self.actual): f.read_bytes() for f in self.actual.rglob("*.json")}
         self.assertEqual(together, whole)
+        self.assertEqual(self.check(only=["alpha@1.0.0", "alpha@1.1.0"]), self.check())
         self.check(record=True)
         (self.expected / "alpha/0.9.0.json").write_text("{}")
-        self.assertIn("belongs to no flow version", self.check(part="checks"))
-        self.assertEqual(self.check(part="alpha@1.0.0"), "")
+        self.assertIn("belongs to no flow version", self.check(only=[]))  # checked whatever runs
+        self.assertIn("belongs to no flow version", self.check(only=["alpha@1.0.0"]))
+        (self.expected / "alpha/0.9.0.json").unlink()
+        self.assertEqual(self.check(only=["alpha@1.0.0"]), "")
 
-    def test_a_part_that_runs_nothing_says_why(self):
+    def test_a_version_that_runs_nothing_says_why(self):
         self.put(flow(child=True, listed_child=True), id="kid")
-        self.assertEqual(self.check(part="kid@1.0.0"), "")  # the runner says only other flows start it
-        self.assertIn("does not list it", self.check(part="kid@2.0.0"))
+        self.check(record=True)
+        self.assertEqual(self.check(only=["kid@1.0.0"]), "")  # the runner says only other flows start it
+        self.assertIn("does not list it", self.check(only=["kid@2.0.0"]))
 
-    def test_a_part_runs_something_unless_the_runner_says_why_not(self):
+    def test_a_version_runs_something_unless_the_runner_says_why_not(self):
         self.put(flow(child=True), id="other")  # neither a root nor a child the runner lists
-        self.assertIn("runs nothing, and the runner does not say", self.check(part="other@1.0.0"))
+        self.assertIn("runs nothing, and the runner does not say", self.check(only=["other@1.0.0"]))
+
+    def test_kept_runs_depend_on_every_flow_a_run_may_reach(self):
+        defs = Path(self.tmp.name) / "deep" / "definitions"
+        def put(id, v, calls=()):
+            f = defs / id / f"{v}.json"
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps({"definitionId": id, "requires": {"flows": {c: "^1.0.0" for c in calls}}}))
+        put("top", "1.0.0", ["cycle"]); put("cycle", "1.0.0", ["alpha"]); put("alpha", "1.0.0"); put("other", "1.0.0")
+        key = lambda: b.memo_key("e", defs, "top", "1.0.0", {})
+        first = key()
+        put("other", "1.1.0")
+        self.assertEqual(key(), first)  # a flow it never reaches
+        put("alpha", "1.1.0")  # two calls down
+        self.assertNotEqual(key(), first)
+
+    def test_a_check_of_every_version_finds_one_that_runs_nothing(self):
+        self.put(flow(child=True), id="other")  # neither a root nor a child the runner lists
+        self.assertIn("other@1.0.0: runs nothing, and the runner does not say", self.check())
+
+    def test_an_engine_is_its_built_files(self):
+        runner = Path(self.tmp.name) / "built"
+        runner.mkdir()
+        (runner / "Tamma.FlowRunner.dll").write_bytes(b"one")
+        first = b.engine_id(runner)
+        (runner / "Tamma.ElsaServer.staticwebassets.runtime.json").write_text('{"where": "/tmp/x"}')  # names the folder
+        self.assertEqual(b.engine_id(runner), first)
+        (runner / "Tamma.FlowRunner.dll").write_bytes(b"two")
+        self.assertNotEqual(b.engine_id(runner), first)
+
+    def test_kept_runs_are_used_only_for_the_same_inputs(self):
+        memo = (Path(self.tmp.name) / "memo", "engine-1")
+        self.check(record=True, memo=memo)
+        self.assertEqual(len(list(memo[0].glob("*.json"))), 1)
+        real = self.runner
+        # From here a run fails; the manifest still works.
+        no_runs = Path(self.tmp.name) / "no_runs.py"
+        no_runs.write_text("import runpy, sys\nif 'dry-run' in sys.argv: sys.exit(3)\n"
+                           f"sys.argv = [{real[1]!r}, *sys.argv[1:]]\nrunpy.run_path({real[1]!r}, run_name='__main__')\n")
+        self.runner = [sys.executable, str(no_runs)]
+        self.assertEqual(self.check(memo=memo), "")
+        self.assertIn("exit 3", self.check(memo=(memo[0], "engine-2")))  # another engine
+        self.assertIn("exit 3", self.check())  # none kept
+        self.put(flow(text="Changed."))
+        self.assertIn("exit 3", self.check(memo=memo))  # another flow file
+        self.runner = real
+        self.assertIn("Changed.", self.check(memo=memo))
 
     def test_every_root_the_manifest_lists_runs(self):
         self.put(flow(text="Catalog."), id="catalog")
@@ -177,8 +227,8 @@ class Scenarios(unittest.TestCase):
         self.check(record=True)
         self.assertEqual(sorted(f.parent.name for f in self.expected.glob("*/1.0.0.json")), ["alpha", "catalog"])
         self.assertIn("Catalog.", (self.expected / "catalog/1.0.0.json").read_text())
-        self.assertEqual(self.check(part="catalog@1.0.0"), "")
-        self.assertEqual(self.check(part="checks"), "")  # its recorded file belongs to a version
+        self.assertEqual(self.check(only=["catalog@1.0.0"]), "")
+        self.assertEqual(self.check(only=[]), "")  # its recorded file belongs to a version
 
     def test_different_results_are_told_from_what_is_wrong(self):
         self.put(flow(text="Other."), version="1.1.0")

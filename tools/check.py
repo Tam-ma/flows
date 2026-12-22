@@ -5,7 +5,9 @@
   check.py --structure-only [--base REV] [--branch NAME] [--desktop DIR] [--json]
   check.py --record --tooling brain=DIR
 
-CI splits the checks into the jobs that --jobs lists, each with --only, --product and --part.
+CI runs the product checks in the jobs that --jobs lists, one a tier, each with --only. A tier's
+checks run only when something they read changed (changed_tiers); of the Brain versions, only those
+whose runs could differ (brain_versions). Once a week CI runs everything with --all.
 
 1. Structure: paths, identity, and that nothing published (= on the base, by
    default origin/main) changed or went away.
@@ -44,6 +46,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -208,15 +211,62 @@ def changed_modes(root: Path, base: str) -> dict[str, str]:
 DESKTOP = ("shared", "local")
 
 
+# What the product checks are made of: the pins, and the code that runs them. A change to one runs them all. Other
+# tooling, the tests, docs and review pages run no product check. tests/test_check.py keeps this list whole.
+CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tools/check.py", "tools/brain_scenarios.py",
+           "tools/step_outputs.py", "tools/features.py", "tools/held.py", "tools/layout.py", "tools/approvals.py",
+           "tools/deploy.py", "tools/sign.mjs", "examples/keys.json", "review/step-reads.json")
+
+
+def changed(base: Tree, head: Tree) -> set[str]:
+    return {p for p in base.keys() | head.keys() if base.get(p) != head.get(p)}
+
+
+def runs_everything(paths: set[str]) -> bool:
+    return any(p in CHECKER or p.startswith("examples/flows/") for p in paths)
+
+
 def changed_tiers(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
-    changed = {p for p in base.keys() | head.keys() if base.get(p) != head.get(p)}
-    if any(p in ("flows.json", features.REGISTRY) or p.startswith(("tools/", ".github/", "examples/flows/")) for p in changed):
+    paths = changed(base, head)
+    if runs_everything(paths):
         found = list(tiers)
     else:
-        found = [t for t in tiers if any(p.startswith((t + "/", f"expected/{t}/")) for p in changed)]
-        if held.FILE in changed and "lite" in tiers and "lite" not in found:  # the Lite store check deploys the holds too
+        found = [t for t in tiers if any(p.startswith((t + "/", f"expected/{t}/")) for p in paths)]
+        if held.FILE in paths and "lite" in tiers and "lite" not in found:  # the Lite store check deploys the holds too
             found.append("lite")
     return [t for t in found if not (t == "local" and "shared" in found)]
+
+
+def brain_versions(base: Tree, head: Tree) -> set[str] | None:
+    """The Brain versions a change can make run differently, as id@version, or None for every one: the versions that
+    changed, those whose expected results changed (all of a flow's for its cases.json), and every version that starts
+    one of their flows, and so on up."""
+    paths = changed(base, head)
+    if runs_everything(paths):
+        return None
+    versions: dict[str, set[str]] = {}
+    for path in head:
+        m = FLOW_PATH.fullmatch(path)
+        if m and m[1] == "brain":
+            versions.setdefault(m[2], set()).add(m[3])
+    chosen = set()
+    for path in paths:
+        m = FLOW_PATH.fullmatch(path)
+        e = re.fullmatch(r"expected/brain/([^/]+)/([^/]+)\.json", path)
+        if m and m[1] == "brain" and path in head:
+            chosen.add((m[2], m[3]))
+        elif e and e[2] == "cases":
+            chosen |= {(e[1], v) for v in versions.get(e[1], ())}
+        elif e and e[2] in versions.get(e[1], ()):
+            chosen.add((e[1], e[2]))
+    calls = {(flow, v): set((json.loads(head[f"brain/{flow}/{v}.json"]).get("requires") or {}).get("flows") or {})
+             for flow, vs in versions.items() for v in vs}
+    while True:
+        flows = {flow for flow, _ in chosen}
+        more = {fv for fv, callees in calls.items() if callees & flows} - chosen
+        if not more:
+            return {f"{flow}@{v}" for flow, v in chosen}
+        chosen |= more
 
 
 # --- product checks -----------------------------------------------------------
@@ -242,36 +292,63 @@ class ResultsDiffer(subprocess.CalledProcessError):
     """Nothing is wrong except that expected results are missing or different."""
 
 
+# tamma pins its .NET SDK in this folder's global.json. dotnet looks for that file only in the folder it runs in and
+# the folders above, so every build and test runs from here; elsewhere the newest SDK on the machine would be used.
+ELSA = "apps/tamma-elsa"
+
+
+# CI keeps what it builds and runs here between runs (FLOWS_BRAIN_CACHE): the runner of each tamma commit, and the runs
+# of each Brain version at each engine (brain_scenarios.run_version's memo).
+CACHE = os.environ.get("FLOWS_BRAIN_CACHE", "")
+
+
 def build_runner(clone: Path) -> None:
-    run(["dotnet", "build", "apps/tamma-elsa/tools/Tamma.FlowRunner", "--nologo", "-v", "quiet", "-c", "Release", "-o", str(clone / "runner")], clone)
+    out = clone / "runner"
+    kept = Path(CACHE) / "runners" / git(clone, "rev-parse", "HEAD").decode().strip() if CACHE else None
+    if kept and (kept / "Tamma.FlowRunner.dll").is_file():
+        print(f"brain: the runner built earlier at {kept.name[:12]}", file=sys.stderr)
+        shutil.copytree(kept, out, dirs_exist_ok=True)
+        kept.touch()
+        return
+    # The same bytes from the same code, wherever it is built: brain_scenarios.engine_id tells engines apart by them.
+    run(["dotnet", "build", "tools/Tamma.FlowRunner", "--nologo", "-v", "quiet", "-c", "Release", "-o", str(out),
+         "-p:ContinuousIntegrationBuild=true", "-p:Deterministic=true", "-p:EnableSourceLink=false",
+         "-p:IncludeSourceRevisionInInformationalVersion=false"], clone / ELSA)
+    if kept:
+        shutil.copytree(out, kept, dirs_exist_ok=True)
 
 
-def check_brain(clone: Path, base: Tree, head: Tree, released: bool, record: bool = False, part: str = "") -> None:
+def check_brain(clone: Path, base: Tree, head: Tree, released: bool, record: bool = False,
+                versions: set[str] | None = None) -> None:
+    """`versions` are the ones to dry run and run the scenarios of (brain_versions()); None is all."""
     definitions = clone / "apps/tamma-elsa/flows/brain/definitions"
     shutil.rmtree(definitions, ignore_errors=True)
     place(head, "brain", definitions)
-    if part not in ("", "checks"):
-        build_runner(clone)
-        return check_brain_results(clone, definitions, record, part)
     # The update switch only rewrites files generated from the flows; every rule still runs.
-    run(["dotnet", "test", "apps/tamma-elsa/tests/Tamma.Activities.Tests", "--nologo", "--filter",
-         "FullyQualifiedName~Tamma.Activities.Tests.BrainCell.BrainFlows"], clone,
+    run(["dotnet", "--version"], clone / ELSA)  # in the log: the SDK the pin chose
+    run(["dotnet", "test", "tests/Tamma.Activities.Tests", "--nologo", "--filter",
+         "FullyQualifiedName~Tamma.Activities.Tests.BrainCell.BrainFlows"], clone / ELSA,
         TAMMA_UPDATE_BRAIN_FLOWS="1", TAMMA_FLOW_DEFINITIONS=str(definitions))  # named, the folder has to have flows
     runner = clone / "apps/tamma-elsa/tools/Tamma.FlowRunner"
     if released and not runner.is_dir():
         print("brain: this release has no flow runner; dry runs at main only", file=sys.stderr)
         return
     build_runner(clone)
-    for old, new in to_run(base, head, "brain"):
-        dry_run(clone, definitions, old, new)
+    pairs = [(old, new) for old, new in to_run(base, head, "brain")
+             if versions is None or "@".join(FLOW_PATH.fullmatch(new).group(2, 3)) in versions]
+    with ThreadPoolExecutor(brain_scenarios.WORKERS) as pool:  # each waits on a runner process
+        failed = [f.exception() for f in [pool.submit(dry_run, clone, definitions, *pair) for pair in pairs]]
+    if any(failed):
+        raise next(e for e in failed if e)
     if not released:  # the expected results are those of main; another commit's engine may word things differently
-        check_brain_results(clone, definitions, record, part)
+        check_brain_results(clone, definitions, record, versions)
 
 
-def check_brain_results(clone: Path, definitions: Path, record: bool, part: str) -> None:
+def check_brain_results(clone: Path, definitions: Path, record: bool, versions: set[str] | None) -> None:
+    memo = (Path(CACHE) / "runs", brain_scenarios.engine_id(clone / "runner")) if CACHE else None
     wrong, different, notes = brain_scenarios.check(["dotnet", str(clone / "runner/Tamma.FlowRunner.dll")], definitions,
-                                                    ROOT / "expected/brain", ROOT / "actual/brain", record, part,
-                                                    step_outputs.load_readings())
+                                                    ROOT / "expected/brain", ROOT / "actual/brain", record, versions,
+                                                    step_outputs.load_readings(), memo)
     for n in notes:
         print(f"note  step outputs: {n}", file=sys.stderr)
     for w in wrong + different:
@@ -382,7 +459,7 @@ def dry_run(clone: Path, definitions: Path, old: str | None, new: str) -> None:
         # No full recording to compare with. (One that ended at an escalation is full.) The new version may be the fix for exactly this, so it is not held back.
         print(f"{what}: not possible, {old} does not finish a dry run itself", file=sys.stderr)
         return
-    recording = clone / "recording.jsonl"
+    recording = clone / f"recording-{new.replace('/', '-')}.jsonl"  # dry runs run side by side
     recording.write_bytes(r.stdout)
     r = runner(what, "replay", "--definition", file(old), "--recording", str(recording), "--against", file(new))
     differences = replay_differences(r.returncode, r.stdout)
@@ -582,8 +659,7 @@ def product_check(tier: str, source: Path, commit: str, released: bool, base: Tr
                 # It must still be able to pick an older version. main has to take every version.
                 offer = offer_of(tier, clone)
                 base, head = runnable(base, tier, offer), runnable(head, tier, offer)
-            if options.get("part", "") in ("", "checks"):
-                engine_checks(tier, clone, commit, base, head)
+            engine_checks(tier, clone, commit, base, head)
             CHECKS[tier](clone, base, head, released, **options)
             return {"status": "passed", "only_results_differ": False}
         except subprocess.CalledProcessError as e:
@@ -591,17 +667,10 @@ def product_check(tier: str, source: Path, commit: str, released: bool, base: Tr
             return {"status": "failed", "only_results_differ": isinstance(e, ResultsDiffer)}
 
 
-def ci_jobs(tiers: list[str], head: Tree, mains: dict[str, str]) -> list[dict]:
-    """The product checks that apply, split so that they can run side by side: the runs of each Brain version, and the
-    rest. Each names its product's main commit, so that all of them, and a later re-run, check the same one."""
-    jobs: list[dict] = []
-    for tier in tiers:
-        jobs.append({"tier": tier, "product": "released", "part": ""})
-        jobs.append({"tier": tier, "product": "main", "part": "checks" if tier == "brain" else ""})
-        if tier == "brain":
-            found = sorted(p for p in map(parts, head) if p and p[0] == tier)
-            jobs += [{"tier": tier, "product": "main", "part": f"{flow}@{'.'.join(map(str, v))}"} for _, flow, v in found]
-    return [{"n": n, **job, "main": mains[job["tier"]]} for n, job in enumerate(jobs)]
+def ci_jobs(tiers: list[str], mains: dict[str, str]) -> list[dict]:
+    """One CI job for each tier whose product checks apply: it builds the product once at each commit and runs all
+    that tier's checks from that build. Each names its product's main commit, so that a re-run checks the same one."""
+    return [{"n": n, "tier": tier, "main": mains[tier]} for n, tier in enumerate(tiers)]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -615,7 +684,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--only", choices=sorted(CHECKS), help="run one tier's product checks (for CI, which splits them)")
     ap.add_argument("--product", choices=("released", "main"), help="with --only: check at this commit alone (for CI)")
     ap.add_argument("--main", default="", metavar="COMMIT", help="with --only: the product's main, instead of its clone's origin/main (for CI)")
-    ap.add_argument("--part", default="", help="with --only brain --product main: the runs of one version, as id@version, or \"checks\" for the rest (for CI)")
+    ap.add_argument("--all", action="store_true", help="check every tier and every Brain version, whatever changed (the weekly check)")
     ap.add_argument("--desktop", default="", metavar="DIR", help="a tamma-desktop clone: check approvals against its action matrix")
     ap.add_argument("--jobs", action="store_true", help="print the product checks that apply, as the jobs CI runs side by side")
     a = ap.parse_args(argv)
@@ -627,8 +696,6 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("--product needs --only TIER and its --tooling")
     if a.main and not a.only:
         ap.error("--main needs --only TIER")
-    if a.part and (a.only, a.product) != ("brain", "main"):
-        ap.error("--part needs --only brain --product main")
     if a.record:
         if a.structure_only or a.only or list(tooling) != ["brain"]:
             ap.error("--record goes with --tooling brain=DIR alone")
@@ -641,17 +708,16 @@ def main(argv: list[str] | None = None) -> int:
     layout = load_layout(ROOT)
     tiers = wired(layout)
     base, head = commit_tree(ROOT, a.base), work_tree(ROOT)
-    applies = changed_tiers(base, head, tiers)
+    applies = list(tiers) if a.all else changed_tiers(base, head, tiers)
+    applies = [t for t in applies if not (t == "local" and "shared" in applies)]
     if a.only in DESKTOP and set(applies) & set(DESKTOP):  # one check covers both
         applies = [a.only if t in DESKTOP else t for t in applies]
     if a.only:
         if a.only not in applies and not a.record:
             ap.error(f"--only {a.only}: no check of it applies to this change")
         applies = [a.only]
-    if a.part not in ("", *(j["part"] for j in ci_jobs(["brain"], head, {"brain": ""}))):
-        ap.error(f"--part {a.part}: no such version")
     if a.jobs:
-        print(json.dumps(ci_jobs(applies, head, {t: remote_main(layout["sources"][t]["tooling"]["repository"]) for t in applies})))
+        print(json.dumps(ci_jobs(applies, {t: remote_main(layout["sources"][t]["tooling"]["repository"]) for t in applies})))
         return 0
 
     found = problems(base, head, tiers) + beyond_a_publish(a.branch, base, head, changed_modes(ROOT, a.base))
@@ -685,7 +751,8 @@ def main(argv: list[str] | None = None) -> int:
             # No point in running a product's checks on files already known to be wrong.
             if not a.structure_only and tier in tooling and not found:
                 result = product_check(tier, Path(tooling[tier]), commit, product == "released", base, head,
-                                       **({"record": a.record, "part": a.part} if tier == "brain" else {}))
+                                       **({"record": a.record, "versions": None if a.all or a.record else brain_versions(base, head)}
+                                          if tier == "brain" else {}))
             checks.append({"source": tier, "repository": tool["repository"], "product": product,
                            "commit": commit, **result})
     ok = not found and (a.structure_only or all(c["status"] == "passed" for c in checks))
