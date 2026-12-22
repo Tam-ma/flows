@@ -508,6 +508,16 @@ impl ExactCall {
         self.assertEqual(self.check(only=["coder@1.1.0", "helper@1.0.0", "part@1.0.0"], coded=coded), "")
         self.assertEqual(self.check(coded=coded), "")
 
+    def test_a_coded_flow_that_is_both_a_root_and_a_child_runs_alone(self):
+        """tamma lists desktop-coding in RootWorkflows and in ChildWorkflows; IsCodedChildOnly leaves out a root."""
+        (Path(self.tmp.name) / "coded.json").write_text(json.dumps(["both"]))
+        self.put(flow(listed_child=True), id="both")
+        self.put(flow(text="Newer.", listed_child=True, customProperties={"tamma:subflow": {"inputs": [], "outputs": []}}),
+                 id="both", version="1.1.0")
+        self.assertEqual(self.check(record=True, coded={"both"}), "")
+        self.assertEqual(sorted(f.name for f in (self.expected / "both").glob("*.json")), ["1.0.0.json", "1.1.0.json"])
+        self.assertEqual(self.check(coded={"both"}), "")
+
     def test_a_run_without_an_end_is_never_recorded(self):
         self.put(flow(hangs=True))
         self.assertIn("no end", self.check(record=True))

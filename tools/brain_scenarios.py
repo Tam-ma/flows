@@ -543,9 +543,9 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
     # tamma's runner (since #817) sorts a catalog flow into roots or children by its newest version, but runs each
     # version by its own file: one with tamma:subflow ends alone as not_a_root, any other runs. A coded flow is sorted
     # by tamma's code, never by its file (BrainCellFlowRegistry.IsOnlyForFlows): a coded root runs every version alone,
-    # and a coded child (desktop-subtask) none.
+    # even one tamma also lists as a child (desktop-coding), and a coded child that is no root (desktop-subtask) none.
     def only_for_flows(flow: str, version: str) -> bool:
-        return flow in started_by_others if flow in coded else sub_flow(definitions, flow, version)
+        return flow not in roots if flow in coded else sub_flow(definitions, flow, version)
 
     catalog_children = {f for f in started_by_others - set(coded) for v in pools.get(f, {}) if sub_flow(definitions, f, v)}
     versions = [(flow, version) for flow in sorted((set(roots) | catalog_children) & set(pools)) for version in pools[flow]
