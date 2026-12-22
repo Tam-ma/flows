@@ -191,11 +191,12 @@ def build_flows(tree: Tree, sources, target: str | None = None) -> tuple[dict, d
             entry["active"] = version  # the newest it can be: a rollback is a new version
         objects[path] = data
     flows = {f: e for f, e in flows.items() if e["active"]}
+    packs = {f: tree[f"{e['source']}/{f}/{e['active']}.json"] for f, e in flows.items()}
     try:
-        flows = enabled.apply(tree, sources, flows, {f: tree[f"{e['source']}/{f}/{e['active']}.json"] for f, e in flows.items()})
+        flows = enabled.apply(tree, sources, flows, packs)
     except enabled.Invalid as e:
         raise Failed(str(e)) from None
-    wrong = enabled.entry_problems(enabled.target_of(sources), flows)
+    wrong = enabled.entry_problems(enabled.target_of(sources), flows, packs)
     if wrong:
         raise Failed("; ".join(wrong))
     return flows, objects, held
@@ -343,20 +344,32 @@ HOLDS_KEY, HOLDS_SCHEMA = "{channel}/holds.json", "tamma.flow-holds.v1"
 
 
 def write_holds(channel: str, tree: Tree, store, seq: int, commit: str, keys: Path) -> dict:
+    """Signed with keys that `keys` trusts, checked before it is written, and read back after: an index or holds
+    document no reader trusts never replaces the last good one."""
     r = {"channel": channel, "status": "failed", "at": now(), "reason": None, "seq": None}
     try:
         flags = enabled.read(tree)
         new = {"schema": HOLDS_SCHEMA, "channel": channel, "seq": seq, "commit": commit, "reason": "being rewritten",
                "held": {t: {i: {} for i, on in sorted(flags.get(t, {}).items()) if not on} for t in ("brain", "lite")}}
-        key, before = HOLDS_KEY.format(channel=channel), store.get(HOLDS_KEY.format(channel=channel))
+        sealed = seal(new, "holds")
+        if open_index(sealed, keys, "holds") != new:  # before any write
+            raise Failed("the signed holds document does not read back")
+        key = HOLDS_KEY.format(channel=channel)
+        before = store.get(key)
         old = open_index(before[0], keys, "holds") if before else None
-        if old and old["seq"] >= seq:
-            r.update(status="unchanged" if old == new else "failed", seq=old["seq"],
-                     reason=None if old == new else f"the holds in the store are from number {old['seq']}, this commit is {seq}")
-            return r
-        if not (store.replace(key, seal(new, "holds"), before[1]) if before else store.create(key, seal(new, "holds"))):
+        if old and (old.get("schema"), old.get("channel")) != (HOLDS_SCHEMA, channel):
+            raise Failed(f"the holds document in the store is not one for {channel}")
+        if old and old["seq"] > seq:
+            raise Failed(f"the holds in the store are from number {old['seq']}, this commit is {seq}: holds only move forward")
+        if old and old["seq"] == seq and old != new:
+            raise Failed(f"the holds in the store are from this commit ({seq}) and say something else; they stay")
+        unchanged = bool(old) and old == new
+        if not unchanged and not (store.replace(key, sealed, before[1]) if before else store.create(key, sealed)):
             raise Failed("the holds document changed in the store while deploying")
-        r.update(status="deployed", seq=seq)
+        after = store.get(key)
+        if not after or after[0] != (before[0] if unchanged else sealed) or open_index(after[0], keys, "holds") != new:
+            raise Failed("the holds document read back is not the one deployed")
+        r.update(status="unchanged" if unchanged else "deployed", seq=seq)
     except (Failed, enabled.Invalid) as e:
         r["reason"] = str(e)
     except Exception as e:  # its text could hold content
@@ -365,9 +378,17 @@ def write_holds(channel: str, tree: Tree, store, seq: int, commit: str, keys: Pa
 
 
 def deploy_holds(tree: Tree, stores: dict, seq: int, commit: str, keys: Path) -> list[dict]:
-    if "lite" not in stores:
-        return [{"channel": c, "status": "failed", "at": now(), "reason": "the Lite store is not reachable", "seq": None} for c in CHANNELS]
-    return [write_holds(c, tree, stores["lite"], seq, commit, keys) for c in CHANNELS]
+    """Staging, then production only if staging worked."""
+    out = []
+    for c in CHANNELS:
+        if "lite" not in stores:
+            out.append({"channel": c, "status": "failed", "at": now(), "reason": "the Lite store is not reachable", "seq": None})
+        elif out and out[-1]["status"] == "failed":
+            out.append({"channel": c, "status": "skipped", "at": now(), "reason": f"{out[-1]['channel']} failed", "seq": None})
+        else:
+            out.append(write_holds(c, tree, stores["lite"], seq, commit, keys))
+    return out
+
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

@@ -185,8 +185,11 @@ index target, and each maps the id a person starts to `true` or `false`:
   Full, the gateway for Lite.
 - **To open a flow,** change `false` to `true` in a pull request, with proof that it runs. Nothing computes the
   flags, and nothing lifts one by itself.
-- **The check** fails a flag that isn't `true` or `false`, a section that isn't a target, and an id no flow has
-  (for Lite: no workflow of a newest pack, so typos are caught). A `flow/*` branch can't change the file.
+- **The check** fails a flag that isn't `true` or `false`, a section that isn't a target, and an id no flow has.
+  For Lite that is a workflow in neither the newest pack version nor the one deploy makes active (a newer one can
+  be held back), so typos are caught. A `flow/*` branch can't change the file.
+- **A flag that moves** is listed by the check (`opens` or `closes`), and runs the product checks of its tier: a
+  Full flow that opens goes through the Brain checks.
 
 The flows off today are those that need what the released app or cell lacks. Full: a tool the released Desktop's
 Brain executor doesn't take, a bookkeeping step (`tracker_action`), a step `skill`, git action keys Desktop blocks,

@@ -15,45 +15,19 @@ from layout import work_tree  # noqa: E402
 TEST_KEY = "example-only:" + "A" * 42 + "E"
 KEYS = ROOT / "examples/keys.json"
 
-# The flags this change sets: Full flows that need what the released app or cell lacks, and Lite playbooks Desktop
-# runs standalone that edit, run commands or need an earlier step's output. Opening one is a reviewed change here.
-FULL_OFF = [
-    "access-change", "access-review", "add-logging", "adr", "api-migration", "artifact-publish", "backend-test",
-    "backlog-prioritization", "backlog-refinement", "backport", "bisect", "branch-cleanup", "branch-sync",
-    "capacity-review", "cert-watch", "change-freeze", "ci-health", "ci-maintenance", "cloud-architecture",
-    "compliance-evidence", "concurrency", "container-image", "coverage-audit", "coverage-policy", "daily-scrum",
-    "data-model-design", "db", "db-health", "db-profile", "decommission", "dependency-updates",
-    "deployment-pipeline", "design-principles", "diagram-update", "dns-change", "docs-drift-scan", "docs-task",
-    "domain-model", "emergency-rollback", "enterprise-architecture", "escalation", "feature-flag", "flag-rollout",
-    "flake-hunt", "git-commit-push", "golden-update", "host-maintenance", "hosting", "hotfix", "iac-drift",
-    "iac-state", "incident-response", "load-test", "meeting-actions", "mentorship", "mobile-test", "network-design",
-    "new-project", "onboarding", "oncall-setup", "perf-investigation", "perf-regression-gate", "pipeline-setup",
-    "plan", "postmortem", "pr-review", "pr-review-feedback", "preview-env", "prod-logging-setup", "project-charter",
-    "project-close", "project-plan", "refactor", "regression-management", "release", "release-train",
-    "reliability-review", "repo-hygiene", "research", "resilience-test", "restore-drill", "retrospective", "revert",
-    "risk-review", "roadmap-planning", "runbook", "scope-change", "secret-leak-response", "secret-rotation",
-    "security-audit", "security-scan", "server-access", "shift-handover", "slo-setup", "solution-design", "spec",
-    "spike", "split-work", "sprint-change", "sprint-close", "sprint-planning", "sprint-review", "status-answer",
-    "status-report", "support-triage", "tech-debt-triage", "tech-selection", "test-authoring", "test-plan",
-    "threat-model", "toil-automation", "toolchain-upgrade", "ui-test", "user-data-access", "ux-design"]
-LITE_OFF = [
-    "lite-adr", "lite-api-migration", "lite-backend-test", "lite-backport", "lite-bisect", "lite-branch-cleanup",
-    "lite-branch-sync", "lite-coding", "lite-concurrency", "lite-coverage-audit", "lite-data-model-design",
-    "lite-design-principles", "lite-diagram-update", "lite-docs-task", "lite-feature-flag", "lite-flake-hunt",
-    "lite-git-commit-push", "lite-golden-update", "lite-meeting-actions", "lite-new-project",
-    "lite-perf-investigation", "lite-plan", "lite-pr-review-feedback", "lite-refactor", "lite-repo-hygiene",
-    "lite-requirements", "lite-research", "lite-revert", "lite-spec", "lite-spike", "lite-split-work",
-    "lite-status-answer", "lite-tech-selection", "lite-test-authoring", "lite-test-plan", "lite-ui-test",
-    "lite-ux-design"]
+# The first flags: Full flows that need what the released app or cell lacks, and Lite playbooks Desktop runs
+# standalone that edit, run commands or need an earlier step's output. enabled.json moves on from here.
+INITIAL = json.loads((ROOT / "tests/fixtures/enabled-initial.json").read_text("utf-8"))["enabled"]
 
 
 def brain(id, v="1.0.0"):
     return json.dumps({"definitionId": id, "customProperties": {"tamma:flowVersion": v}}).encode()
 
 
-def pack(v, workflows):
+def pack(v, workflows, gateway=None):
+    needs = {"requires": {"engine": ">=1", "gateway": f">={gateway}"}} if gateway else {}
     return json.dumps({"pack_id": "reference", "version": v,
-                       "workflows": [{"workflow_id": w, "version": v} for w in workflows]}).encode()
+                       "workflows": [{"workflow_id": w, "version": v, **needs} for w in workflows]}).encode()
 
 
 def shared(id="a.b", v="1.0.0"):
@@ -122,7 +96,7 @@ class Flags(unittest.TestCase):
                          ["reference: a Lite pack entry has no enabled; its workflows have"])
 
     def test_an_id_no_one_starts_fails(self):
-        cases = [({"lite": {"old-one": False}}, "lite old-one: no workflow in the newest Lite pack"),  # only in an older pack
+        cases = [({"lite": {"old-one": False}}, "lite old-one: no workflow in the newest or active Lite pack"),  # only in an older pack
                  ({"lite": {"reference": False}}, "lite reference: no workflow"),  # a pack id is not a workflow id
                  ({"brain": {"lite-coding": False}}, "brain lite-coding: no brain flow"),
                  ({"desktop": {"db": False}}, "desktop db: no desktop flow"),
@@ -144,18 +118,89 @@ class Flags(unittest.TestCase):
     def test_a_change_to_the_flags_runs_the_lite_store_check(self):
         self.assertIn("lite", cr.changed_tiers(TREE, flags({"lite": {"lite-coding": False}}), ("brain", "lite")))
 
-    def test_the_initial_lists(self):
-        tree = work_tree(ROOT)
-        doc = enabled.read(tree)
+    def test_the_initial_snapshot(self):
+        """The first flags, on their own: a later pull request that opens a flow changes enabled.json, not this."""
+        doc = INITIAL
         self.assertEqual(sorted(doc), ["brain", "lite"])
-        self.assertEqual(doc["brain"], {f: False for f in FULL_OFF})
-        self.assertEqual(doc["lite"], {w: False for w in LITE_OFF})
-        self.assertEqual((len(FULL_OFF), len(LITE_OFF)), (115, 37))
-        self.assertEqual(enabled.problems(tree), [])
+        self.assertTrue(all(v is False for ids in doc.values() for v in ids.values()))
+        self.assertEqual((len(doc["brain"]), len(doc["lite"])), (115, 37))
+        real = enabled.startable(work_tree(ROOT))
+        self.assertTrue(set(doc["brain"]) <= real["brain"] and set(doc["lite"]) <= real["lite"])
         live = {"desktop-requirements", "desktop-triage", "desktop-coding", "desktop-issue-cycle", "desktop-debug", "desktop-subtask"}
         self.assertTrue(live.isdisjoint(doc["brain"]))
         self.assertTrue({"issue-to-pr", "bugfix-fast", "lite-triage"}.isdisjoint(doc["lite"]))
         self.assertIn("lite-coding", doc["lite"])  # the live check uses it
+
+    def test_this_repositorys_flags_keep_the_rules(self):
+        self.assertEqual(enabled.problems(work_tree(ROOT)), [])
+
+    def test_opening_a_flow_passes_and_runs_its_tiers_checks(self):
+        base = flags({"brain": {"db": False}, "lite": {"lite-coding": False}, "desktop": {"a.b": False}})
+        for section, flow, tier in (("brain", "db", "brain"), ("lite", "lite-coding", "lite"), ("desktop", "a.b", "shared")):
+            with self.subTest(section=section):
+                opened = json.loads(base[enabled.FILE])
+                opened[section][flow] = True
+                head = {**base, enabled.FILE: json.dumps(opened).encode()}
+                self.assertEqual(enabled.problems(head), [])
+                self.assertEqual(enabled.transitions(base, head), {section: {flow: True}})
+                self.assertIn(tier, cr.changed_tiers(base, head, ("brain", "lite", "shared", "local")))
+                removed = json.loads(base[enabled.FILE])
+                del removed[section][flow]  # a missing flag is true: the same opening
+                self.assertEqual(enabled.transitions(base, {**base, enabled.FILE: json.dumps(removed).encode()}), {section: {flow: True}})
+        # Closing one is a transition too; rewriting the same flags is none.
+        self.assertEqual(enabled.transitions(TREE, base), {"brain": {"db": False}, "lite": {"lite-coding": False}, "desktop": {"a.b": False}})
+        self.assertEqual(enabled.transitions(base, flags({"desktop": {"a.b": False}, "lite": {"lite-coding": False}, "brain": {"db": False, "plan": True}})), {})
+        self.assertNotIn("brain", cr.changed_tiers(base, flags({"brain": {"db": False}, "lite": {"lite-coding": False},
+                                                                  "desktop": {"a.b": False}, }) | {"x.md": b""}, ("brain", "lite")))
+
+    def test_a_held_back_pack_keeps_the_flags_of_the_active_one(self):
+        """2.1.0 drops lite-coding but needs a newer gateway, so 2.0.0 stays active: lite-coding's false flag stays
+        valid, and the index keeps it false."""
+        tree = {**TREE, "engine-features.json": (ROOT / "engine-features.json").read_bytes(),
+                "lite/reference/2.0.0.json": pack("2.0.0", ["lite-coding", "issue-to-pr"]),
+                "lite/reference/2.1.0.json": pack("2.1.0", ["issue-to-pr"], gateway="99.0.0")}
+        del tree["lite/reference/1.0.0.json"], tree["lite/reference/1.1.0.json"]
+        tree = {**tree, enabled.FILE: json.dumps({"lite": {"lite-coding": False}}).encode()}
+        self.assertEqual(enabled.active_packs(tree), {"reference": "lite/reference/2.0.0.json"})
+        self.assertEqual(enabled.problems(tree), [])
+        got, _ = self.index(tree, "lite")
+        self.assertEqual(got["reference"]["active"], "2.0.0")
+        self.assertEqual(got["reference"]["workflows"], {"lite-coding": {"enabled": False}, "issue-to-pr": {"enabled": True}})
+        # Once 2.1.0 can be active, the flag names a workflow no pack starts, and the check says so.
+        runnable = {**tree, "lite/reference/2.1.0.json": pack("2.1.0", ["issue-to-pr"])}
+        self.assertIn("lite lite-coding: no workflow", " ".join(enabled.problems(runnable)))
+
+    def test_the_lite_index_names_exactly_the_active_versions_workflows(self):
+        packs = {"reference": pack("1.1.0", ["lite-coding", "issue-to-pr"])}
+        good = {"lite-coding": {"enabled": False}, "issue-to-pr": {"enabled": True}}
+        self.assertEqual(enabled.entry_problems("lite", {"reference": {"workflows": good}}, packs), [])
+        cases = {"missing map": {}, "empty map": {"workflows": {}},
+                 "one left out": {"workflows": {"issue-to-pr": {"enabled": True}}},
+                 "an extra one": {"workflows": {**good, "old-one": {"enabled": True}}},
+                 "wrong type": {"workflows": {**good, "lite-coding": {"enabled": "false"}}},
+                 "extra key": {"workflows": {**good, "lite-coding": {"enabled": False, "why": "x"}}},
+                 "not an object": {"workflows": {**good, "lite-coding": False}}}
+        for name, entry in cases.items():
+            with self.subTest(name=name):
+                self.assertTrue(enabled.entry_problems("lite", {"reference": entry}, packs))
+
+    def test_holds_json_is_never_replaced_by_one_no_reader_trusts(self):
+        store = dp.FolderStore(self.dir / "lite")
+        tree = flags({"brain": {"db": False}})
+        self.assertEqual([r["status"] for r in dp.deploy_holds(tree, {"lite": store}, 5, "c" * 40, KEYS)], ["deployed"] * 2)
+        good = (self.dir / "lite/production/holds.json").read_bytes()
+        other = self.dir / "other-keys.json"  # a key the readers don't trust
+        other.write_text(json.dumps({"keys": []}))
+        got = dp.deploy_holds(flags({}), {"lite": store}, 6, "d" * 40, other)
+        self.assertEqual([r["status"] for r in got], ["failed", "skipped"])
+        self.assertEqual((self.dir / "lite/production/holds.json").read_bytes(), good)
+
+        class Lossy(dp.FolderStore):  # takes the write, but keeps other bytes
+            def create(self, key, data):
+                return super().create(key, data[:-2] + b"\n\n")
+        got = dp.deploy_holds(tree, {"lite": Lossy(self.dir / "lossy")}, 5, "c" * 40, KEYS)
+        self.assertEqual(got[0]["status"], "failed")
+        self.assertIn("read back", got[0]["reason"])
 
     def test_holds_json_is_still_published_from_the_flags_until_tamma_brains_reader_goes(self):
         store = dp.FolderStore(self.dir / "lite")
@@ -166,7 +211,7 @@ class Flags(unittest.TestCase):
         self.assertEqual(doc, {"schema": "tamma.flow-holds.v1", "channel": "production", "seq": 5, "commit": "c" * 40,
                                "reason": "being rewritten", "held": {"brain": {"db": {}}, "lite": {"lite-coding": {}}}})
         self.assertEqual([r["status"] for r in dp.deploy_holds(tree, {"lite": store}, 5, "c" * 40, KEYS)], ["unchanged"] * 2)
-        self.assertEqual([r["status"] for r in dp.deploy_holds(tree, {"lite": store}, 4, "b" * 40, KEYS)], ["failed"] * 2)
+        self.assertEqual([r["status"] for r in dp.deploy_holds(tree, {"lite": store}, 4, "b" * 40, KEYS)], ["failed", "skipped"])
         self.assertEqual([r["status"] for r in dp.deploy_holds(tree, {}, 6, "c" * 40, KEYS)], ["failed"] * 2)
 
 

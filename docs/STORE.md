@@ -66,7 +66,8 @@ In the `lite` index a flow is a pack, so the flag is one level down, per workflo
 - `enabled` (Full and Desktop entries) and `workflows.<workflow_id>.enabled` (Lite pack entries) say whether a
   person may start that flow or workflow. They are JSON booleans, set per flow, not per version, and always
   written; a reader takes a missing one as true. A product refuses new starts of one that is false; runs already
-  started go on. A Lite pack entry never has `enabled` of its own. The flags come from
+  started go on. A Lite pack entry never has `enabled` of its own, and its `workflows` names exactly the
+  workflows of its active version. The flags come from
   [`enabled.json`](../enabled.json) (see the README's "Turning a flow off").
 - `active` is the newest version the target's supported release can run: one that needs no Desktop feature
   or engine that release lacks (see "Engine features" in the README). A newer one is listed but held back.
@@ -152,7 +153,8 @@ Every run leaves the artifact `flow-deploy-report` with `flow-deploy-report.json
   lacks, `requires` what the pinned Desktop, tamma or tamma-brain engine does not meet. Every object written,
   held ones included, is read back.
 - `disabled` lists the ids the index read back has off: flow ids, or for Lite workflow ids.
-- `holds` has one entry per channel for holds.json: `{"channel", "status", "at", "reason", "seq"}`. A failed
+- `holds` has one entry per channel for holds.json: `{"channel", "status", "at", "reason", "seq"}`. Each is signed,
+  checked against the trusted keys before it is written, and read back; production only after staging. A failed
   holds channel makes `ok` false.
 - `active`, `seq` and `commit` are read back from the store. They are `null` when that was not reached.
   A product whose engine is older than `active` needs runs the version chosen by the rule above.

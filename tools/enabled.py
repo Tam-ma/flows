@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 
+import features
 from layout import FLOW_PATH, Tree, semver
 
 FILE = "enabled.json"
@@ -60,8 +61,29 @@ def workflows(pack: bytes) -> list[str]:
         return []  # check.py says what is wrong with the pack
 
 
+def active_packs(tree: Tree) -> dict[str, str]:
+    """{pack: the path of the version deploy makes active}: its newest version the pinned Lite release can run
+    (tools/features.py, as tools/deploy.py's build_flows decides it). A pack none of whose versions can run is left out."""
+    try:
+        reg, needs = features.registry(tree), features.side_needs(tree)
+    except ValueError:
+        reg, needs = features.EMPTY, {}  # check.py says what is wrong with them
+    found = sorted((m for m in map(FLOW_PATH.fullmatch, tree) if m and m[1] == "lite"), key=lambda m: (m[2], semver(m[3])))
+    out = {}
+    for m in found:
+        try:
+            doc = json.loads(tree[m[0]])
+            if features.held("lite", "lite", m[2], m[3], doc, reg, needs) is None:
+                out[m[2]] = m[0]
+        except (ValueError, AttributeError, TypeError):
+            continue
+    return out
+
+
 def startable(tree: Tree) -> dict[str, set[str]]:
-    """The ids a person can start, by target: Full and Desktop flow ids, and the workflow ids of each newest pack."""
+    """The ids a person can start, by target: Full and Desktop flow ids, and the workflow ids of each pack's newest
+    version and of the version deploy makes active. A newer pack can be held back, and a workflow it drops is still
+    in the active one: its flag must stay."""
     out: dict[str, set[str]] = {t: set() for t in TARGETS}
     newest: dict[str, tuple] = {}
     for path in tree:
@@ -74,8 +96,23 @@ def startable(tree: Tree) -> dict[str, set[str]]:
                 newest[m[2]] = (semver(m[3]), path)
         else:
             out[target].add(m[2])
-    for _, path in newest.values():
+    for path in [p for _, p in newest.values()] + list(active_packs(tree).values()):
         out["lite"] |= set(workflows(tree[path]))
+    return out
+
+
+def transitions(base: Tree, head: Tree) -> dict[str, dict[str, bool]]:
+    """{target: {id: its flag now}} for each flag this change moves (a missing one is true)."""
+    try:
+        before, now = read(base), read(head)
+    except Invalid:
+        return {}
+    out: dict[str, dict[str, bool]] = {}
+    for t in TARGETS:
+        b, n = before.get(t, {}), now.get(t, {})
+        for i in b.keys() | n.keys():
+            if b.get(i, True) != n.get(i, True):
+                out.setdefault(t, {})[i] = n.get(i, True)
     return out
 
 
@@ -86,7 +123,7 @@ def problems(tree: Tree) -> list[str]:
     except Invalid as e:
         return [str(e)]
     real = startable(tree)
-    return [f"{FILE}: {t} {i}: no {'workflow in the newest Lite pack' if t == 'lite' else t + ' flow'} has this id"
+    return [f"{FILE}: {t} {i}: no {'workflow in the newest or active Lite pack' if t == 'lite' else t + ' flow'} has this id"
             for t, ids in sorted(doc.items()) for i in sorted(ids) if i not in real[t]]
 
 
@@ -106,17 +143,23 @@ def apply(tree: Tree, sources, flows: dict, packs: dict[str, bytes]) -> dict:
     return flows
 
 
-def entry_problems(target: str, flows: dict) -> list[str]:
+def entry_problems(target: str, flows: dict, packs: dict[str, bytes] | None = None) -> list[str]:
     """The index's flags as its readers take them: a non-boolean flag makes Lite refuse the whole index, and a pack
-    entry never has `enabled` (Lite reads only its workflows')."""
+    entry never has `enabled` (Lite reads only its workflows'). A Lite entry's `workflows` names exactly the workflows
+    of its active version (`packs`), each {"enabled": <boolean>}: one left out would read as open."""
     out = []
     for flow, e in flows.items():
         if target == "lite":
             if "enabled" in e:
                 out.append(f"{flow}: a Lite pack entry has no enabled; its workflows have")
-            ws = e.get("workflows", {})
-            if not isinstance(ws, dict) or not all(isinstance(w, dict) and set(w) == {"enabled"} and isinstance(w["enabled"], bool)
-                                                   for w in ws.values()):
+            ws = e.get("workflows")
+            want = set(workflows((packs or {}).get(flow, b"{}")))
+            if not isinstance(ws, dict):
+                out.append(f"{flow}: workflows is missing")
+                continue
+            if set(ws) != want:
+                out.append(f"{flow}: workflows names {sorted(ws)}, its active version has {sorted(want)}")
+            if not all(isinstance(w, dict) and set(w) == {"enabled"} and isinstance(w["enabled"], bool) for w in ws.values()):
                 out.append(f"{flow}: each workflow is {{\"enabled\": true|false}}")
         elif not isinstance(e.get("enabled"), bool):
             out.append(f"{flow}: enabled is true or false")

@@ -216,6 +216,9 @@ def changed_tiers(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
         found = [t for t in tiers if any(p.startswith((t + "/", f"expected/{t}/")) for p in changed)]
         if enabled.FILE in changed and "lite" in tiers and "lite" not in found:  # the Lite store check reads the flags too
             found.append("lite")
+        # A flow a flag opens or closes goes through its product's checks: brain's runs it through the protocol.
+        moved = {"desktop": "shared"}
+        found += [t for t in dict.fromkeys(moved.get(m, m) for m in enabled.transitions(base, head)) if t in tiers and t not in found]
     return [t for t in found if not (t == "local" and "shared" in found)]
 
 
@@ -659,6 +662,9 @@ def main(argv: list[str] | None = None) -> int:
 
     found = problems(base, head, tiers) + beyond_a_publish(a.branch, base, head, changed_modes(ROOT, a.base))
     found += enabled.problems(head)
+    for target, ids in sorted(enabled.transitions(base, head).items()):
+        for i, on in sorted(ids.items()):
+            print(f"note  {enabled.FILE}: {'opens' if on else 'closes'} {target} {i}", file=sys.stderr)
     desktop = a.desktop or next((tooling[t] for t in DESKTOP if t in tooling and (Path(tooling[t]) / approvals.MATRIX).exists()), "")
     if desktop:
         failed, notes = approval_problems(base, head, approvals.load_matrix(Path(desktop)))
