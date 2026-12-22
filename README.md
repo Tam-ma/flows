@@ -210,10 +210,11 @@ index target, and each maps the id a person starts to `true` or `false`:
   be held back), so typos are caught. A `flow/*` branch can't change the file.
 - **A flag that moves** is listed by the check (`opens` or `closes`). Any change to `enabled.json` runs every
   product check, so a Full flow that opens goes through the Brain checks.
-- **A Brain or Lite flag that opens** (set `true`, or its line removed) needs an entry in
-  [`review/status.yaml`](review/status.yaml), with `reviewed: true`, for the version that becomes active: the newest
-  Full version the pinned tamma can run, or the workflow's own `version` in the Lite pack deploy makes active. Flags
-  that are already on are not touched.
+- **A Brain or Lite flag that opens** (set `true`, or its line removed), and a new flow id that isn't `false`, need
+  an entry in [`review/status.yaml`](review/status.yaml), with `reviewed: true`, for each version that becomes
+  active: the newest Full version the pinned tamma can run, or the workflow's own `version` in every Lite pack
+  deploy makes active. When all its versions are held, the newest one. Flags that are already on are not touched;
+  if a pin move changes the version one runs and that version has no entry, the check gives a note.
 
 `review/status.yaml` records which flow versions were reviewed, and nothing else:
 
@@ -228,8 +229,8 @@ reviews:
 ```
 
 (The file itself has no comments.) Each entry has exactly these five keys; the flow version must be in the repo,
-the date real, and there is one entry per flow and version. Entries are only added: a change that edits or removes
-one fails. A `flow/*` branch can't change the file. Grades, findings and notes don't go in it.
+the date real, and there is one entry per flow and version. Entries are only added at the end: a change that
+edits, removes, reorders or inserts one fails. A `flow/*` branch can't change the file. Grades, findings and notes don't go in it.
 
 The flows off today are those that need what the released app or cell lacks. Full: a tool the released Desktop's
 Brain executor doesn't take, a bookkeeping step (`tracker_action`), a step `skill`, git action keys Desktop blocks,

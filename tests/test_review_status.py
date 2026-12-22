@@ -1,7 +1,10 @@
 """review/status.yaml: the record of flow reviews (tools/review_status.py)."""
+import contextlib
+import io
 import json
 import sys
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -39,11 +42,19 @@ def flags(**brain_flags) -> bytes:
 
 TREE = {"brain/research/1.0.0.json": brain(v="1.0.0"), "brain/research/1.1.0.json": brain(),
         "lite/reference/1.0.0.json": pack()}
+LEGACY = b"schema_version: 2\nepic: D15\njobs:\n  triage:\n    status: pending\n"
+
+
+def registry(engine: str) -> bytes:
+    """engine-features.json pinning every product at this engine number."""
+    return json.dumps({"schema": rs.features.SCHEMA, "features": {},
+                       "targets": {"brain": {"engine": engine}, "lite": {"engine": engine, "gateway": "1.0.0"},
+                                   "desktop": {"engine": engine, "release": "1.0.0"}}}).encode()
 
 
 class Schema(unittest.TestCase):
     def found(self, data: bytes, tree=None):
-        return rs.problems({}, {**(tree or TREE), FILE: data})
+        return rs.problems(tree or TREE, {**(tree or TREE), FILE: data})
 
     def test_an_empty_record_and_a_good_entry_pass(self):
         self.assertEqual(self.found(status()), [])
@@ -85,7 +96,17 @@ class Schema(unittest.TestCase):
         self.assertNotIn("SECRET", json.dumps(found))
 
     def test_the_old_tracker_is_not_this_schema(self):
-        self.assertTrue(self.found(b"schema_version: 2\nepic: D15\njobs:\n  triage:\n    status: pending\n"))
+        self.assertTrue(self.found(LEGACY))
+
+    def test_duplicate_keys_and_anchors(self):
+        twice = status(entry()).replace(b"    date:", b"    reviewer: gpt-6.3-astra\n    date:")
+        for data in (twice, status(entry()).replace(b"reviewer: gpt", b"reviewer: &who gpt"),
+                     status(entry()).replace(b"  - flow: brain", b"  - &e flow: brain"),
+                     status(entry()) + b"  - *e\n", status(entry()) + b"  - <<: *e\n",
+                     status(entry()).replace(b"    date:", b"    <<: *e\n    date:"),
+                     status(entry()).replace(b"version: 1.1.0", b"version: *v")):
+            found = self.found(data)
+            self.assertTrue(found and all(p.startswith(f"{FILE}: ") for p in found), (data, found))
 
 
 class Opening(unittest.TestCase):
@@ -108,6 +129,62 @@ class Opening(unittest.TestCase):
             f"{FILE}: enabled.json opens lite lite-coding, and there is no entry with reviewed true for lite/lite-coding 1.2.0"])
         self.assertEqual(rs.problems(base, {**head, FILE: status(entry(flow="lite/lite-coding", version="1.2.0"))}), [])
 
+    def test_the_version_that_needs_a_review_is_the_active_one_not_the_newest(self):
+        # The pinned tamma can't run 1.1.0 (it needs engine >=2), so 1.0.0 is the version that becomes active.
+        tree = {**TREE, "brain/research/1.1.0.json": brain(requires={"engine": ">=2"}), "engine-features.json": registry("1")}
+        base = {**tree, "enabled.json": flags(research=False), FILE: status()}
+        head = {**base, "enabled.json": flags(research=True)}
+        self.assertEqual(rs.problems(base, head), [
+            f"{FILE}: enabled.json opens brain research, and there is no entry with reviewed true for brain/research 1.0.0"])
+        self.assertTrue(rs.problems(base, {**head, FILE: status(entry())}))
+        self.assertEqual(rs.problems(base, {**head, FILE: status(entry(version="1.0.0"))}), [])
+
+    def test_opening_a_flow_whose_versions_are_all_held_needs_its_newest_reviewed(self):
+        tree = {**TREE, "brain/research/1.0.0.json": brain(v="1.0.0", requires={"engine": ">=2"}),
+                "brain/research/1.1.0.json": brain(requires={"engine": ">=2"}), "engine-features.json": registry("1")}
+        base = {**tree, "enabled.json": flags(research=False), FILE: status()}
+        head = {**base, "enabled.json": flags(research=True)}
+        self.assertEqual(rs.problems(base, head), [
+            f"{FILE}: enabled.json opens brain research, and there is no entry with reviewed true for brain/research 1.1.0"])
+        self.assertEqual(rs.problems(base, {**head, FILE: status(entry())}), [])
+
+    def test_a_pin_move_that_changes_an_open_flows_version_is_a_note(self):
+        tree = {**TREE, "brain/research/1.1.0.json": brain(requires={"engine": ">=2"}), "enabled.json": flags(research=True)}
+        base = {**tree, "engine-features.json": registry("1"), FILE: status(entry(version="1.0.0"))}
+        head = {**base, "engine-features.json": registry("2")}
+        self.assertEqual(rs.problems(base, head), [])
+        self.assertEqual(rs.notes(base, head), [
+            f"{FILE}: brain research now runs 1.1.0, and there is no entry with reviewed true for brain/research 1.1.0"])
+        self.assertEqual(rs.notes(base, {**head, FILE: status(entry(version="1.0.0"), entry())}), [])
+        self.assertEqual(rs.notes(base, base), [])
+
+    def test_a_new_flow_is_off_or_reviewed(self):
+        base = {**TREE, FILE: status()}
+        head = {**base, "brain/triage/1.0.0.json": brain(id="triage", v="1.0.0")}
+        self.assertEqual(rs.problems(base, head), [
+            f"{FILE}: brain triage is new and on, and there is no entry with reviewed true for brain/triage 1.0.0"])
+        self.assertEqual(rs.problems(base, {**head, "enabled.json": flags(triage=False)}), [])
+        self.assertEqual(rs.problems(base, {**head, "enabled.json": flags(triage=True)}), [
+            f"{FILE}: enabled.json opens brain triage, and there is no entry with reviewed true for brain/triage 1.0.0"])
+        reviewed = status(entry(flow="brain/triage", version="1.0.0"))
+        self.assertEqual(rs.problems(base, {**head, FILE: reviewed}), [])
+        new_lite = {**base, "lite/reference/1.1.0.json": pack("1.1.0", (("lite-coding", "1.2.0"), ("lite-fix", "1.0.0")))}
+        self.assertEqual(rs.problems(base, new_lite), [
+            f"{FILE}: lite lite-fix is new and on, and there is no entry with reviewed true for lite/lite-fix 1.0.0"])
+        self.assertEqual(rs.problems(base, {**new_lite, "enabled.json": json.dumps({"lite": {"lite-fix": False}}).encode()}), [])
+
+    def test_a_workflow_in_two_active_packs_needs_each_version_reviewed(self):
+        tree = {**TREE, "lite/other/1.0.0.json": pack(workflows=(("lite-coding", "2.0.0"),))}
+        base = {**tree, "enabled.json": json.dumps({"lite": {"lite-coding": False}}).encode(), FILE: status()}
+        head = {**base, "enabled.json": b"{}"}
+        self.assertEqual(rs.problems(base, head), [
+            f"{FILE}: enabled.json opens lite lite-coding, and there is no entry with reviewed true for lite/lite-coding 1.2.0",
+            f"{FILE}: enabled.json opens lite lite-coding, and there is no entry with reviewed true for lite/lite-coding 2.0.0"])
+        one = status(entry(flow="lite/lite-coding", version="1.2.0"))
+        self.assertEqual(len(rs.problems(base, {**head, FILE: one})), 1)
+        both = status(entry(flow="lite/lite-coding", version="1.2.0"), entry(flow="lite/lite-coding", version="2.0.0"))
+        self.assertEqual(rs.problems(base, {**head, FILE: both}), [])
+
     def test_flows_already_on_or_closing_are_not_touched(self):
         base = {**TREE, "enabled.json": flags(research=True), FILE: status()}
         self.assertEqual(rs.problems(base, base), [])
@@ -115,18 +192,32 @@ class Opening(unittest.TestCase):
 
 
 class AppendOnly(unittest.TestCase):
+    MOVED = f"{FILE}: entry 1 of the base was changed, removed or moved; entries are only added at the end"
+
     def test_entries_are_only_added(self):
         base = {**TREE, FILE: status(entry(version="1.0.0"))}
         self.assertEqual(rs.problems(base, {**base, FILE: status(entry(version="1.0.0"), entry())}), [])
-        self.assertEqual(rs.problems(base, {**base, FILE: status(entry())}),
-                         [f"{FILE}: entry 1 of the base was changed or removed; entries are only added"])
-        self.assertEqual(rs.problems(base, {**base, FILE: status(entry(version="1.0.0", date="2026-12-21"))}),
-                         [f"{FILE}: entry 1 of the base was changed or removed; entries are only added"])
+        self.assertEqual(rs.problems(base, {**base, FILE: status(entry())}), [self.MOVED])
+        self.assertEqual(rs.problems(base, {**base, FILE: status(entry(version="1.0.0", date="2026-12-21"))}), [self.MOVED])
         self.assertEqual(rs.problems(base, {k: v for k, v in base.items() if k != FILE}), [f"{FILE}: is missing"])
 
+    def test_no_reordering_and_no_insert_in_the_middle(self):
+        lite = entry(flow="lite/lite-coding", version="1.2.0")
+        base = {**TREE, FILE: status(entry(version="1.0.0"), entry())}
+        self.assertEqual(rs.problems(base, {**base, FILE: status(entry(), entry(version="1.0.0"))}), [self.MOVED])
+        self.assertEqual(rs.problems(base, {**base, FILE: status(entry(version="1.0.0"), lite, entry())}),
+                         [self.MOVED.replace("entry 1 ", "entry 2 ")])
+        self.assertEqual(rs.problems(base, {**base, FILE: status(entry(version="1.0.0"), entry(), lite)}), [])
+
     def test_the_switch_from_the_old_tracker_is_allowed(self):
-        base = {**TREE, FILE: b"schema_version: 2\njobs:\n  triage:\n    status: pending\n"}
+        base = {**TREE, FILE: LEGACY}
         self.assertEqual(rs.problems(base, {**base, FILE: status()}), [])
+
+    def test_any_other_base_it_cannot_read_is_an_error(self):
+        for bad in (b"schema: other\nreviews: []\n", b"jobs:\n  triage: {}\n", b"schema_version: 2\n", b"\xff"):
+            base = {**TREE, FILE: bad}
+            self.assertEqual(rs.problems(base, {**base, FILE: status()}),
+                             [f"{FILE}: the base's file is neither this schema nor the old tracker, so what was added can't be told"], bad)
 
 
 class InTheCheck(unittest.TestCase):
@@ -136,8 +227,31 @@ class InTheCheck(unittest.TestCase):
                          [f"{FILE}: a flow/* branch changes only flow versions, their expected results and engine-needs.json, "
                           "as plain files"])
 
-    def test_the_check_runs_it_and_the_committed_record_passes(self):
-        self.assertIn("review_status.problems(", (ROOT / "tools/check.py").read_text())
+    def run_check(self, base, head, *args):
+        err = io.StringIO()
+        with unittest.mock.patch.object(cr, "commit_tree", return_value=base), \
+             unittest.mock.patch.object(cr, "work_tree", return_value=head), \
+             unittest.mock.patch.object(cr, "problems", return_value=[]), \
+             unittest.mock.patch.object(cr, "changed_modes", return_value={}), \
+             unittest.mock.patch.object(cr, "step_output_problems", return_value=([], [])), \
+             contextlib.redirect_stderr(err):
+            code = cr.main(["--structure-only", *args])
+        return code, err.getvalue()
+
+    def test_the_structure_check_fails_on_it_and_prints_its_notes(self):
+        base = {**TREE, "enabled.json": flags(research=False), FILE: status()}
+        code, err = self.run_check(base, {**base, "enabled.json": flags(research=True)})
+        self.assertEqual(code, 1)
+        self.assertIn(f"FAIL  {FILE}: enabled.json opens brain research", err)
+        code, err = self.run_check(base, {**base, "enabled.json": flags(research=True), FILE: status(entry())})
+        self.assertEqual(code, 0, err)
+        moved = {**TREE, "brain/research/1.1.0.json": brain(requires={"engine": ">=2"}), "enabled.json": flags(research=True),
+                 "engine-features.json": registry("1"), FILE: status(entry(version="1.0.0"))}
+        code, err = self.run_check(moved, {**moved, "engine-features.json": registry("2")})
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"note  {FILE}: brain research now runs 1.1.0", err)
+
+    def test_the_committed_record_passes(self):
         tree = cr.work_tree(ROOT)
         self.assertEqual(rs.problems(tree, tree), [])
         self.assertTrue(tree[FILE].startswith(f"schema: {rs.SCHEMA}\n".encode()))

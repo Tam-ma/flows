@@ -721,12 +721,16 @@ def main(argv: list[str] | None = None) -> int:
             ap.error(f"--only {a.only}: no check of it applies to this change")
         applies = [a.only]
     if a.jobs:
+        # Listing only: CI's own structure job runs the checks of the files, review/status.yaml's among them.
         print(json.dumps(ci_jobs(applies, {t: remote_main(layout["sources"][t]["tooling"]["repository"]) for t in applies})))
         return 0
 
     found = problems(base, head, tiers) + beyond_a_publish(a.branch, base, head, changed_modes(ROOT, a.base))
     found += enabled.problems(head)
-    found += review_status.problems(base, head)
+    failed, review_notes = review_status.review(base, head)
+    found += failed
+    for n in review_notes:
+        print(f"note  {n}", file=sys.stderr)
     for target, ids in sorted(enabled.transitions(base, head).items()):
         for i, on in sorted(ids.items()):
             print(f"note  {enabled.FILE}: {'opens' if on else 'closes'} {target} {i}", file=sys.stderr)

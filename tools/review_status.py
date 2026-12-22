@@ -16,10 +16,13 @@ playbook's own `version` inside a pack for Lite. The check (tools/check.py) hold
 1. The schema, exactly: each entry has those five keys and nothing else; the flow and version are here; the date is
    a real date; one entry per flow and version.
 2. The opening rule: a change that turns a Brain or Lite flag in enabled.json from false to on (true, or its line
-   removed) has an entry, reviewed true, for the version that becomes active: the newest Full version the pinned
-   tamma can run, or the workflow's version in the Lite pack deploy makes active. Flags that stay on are not touched.
-3. Append-only: a change adds entries and never changes or removes one the base has. The switch from the old Lawh
-   tracker, which is not this schema, is the one exception.
+   removed), or adds a flow id that is not false there, has an entry, reviewed true, for each version that becomes
+   active: the newest Full version the pinned tamma can run, or the workflow's version in every Lite pack deploy
+   makes active. When all are held, the newest version, which a later pin move activates. A flag that stays on is
+   not touched; when its active version changes (a pin move, an engine-features edit) without an entry, the check
+   gives a note.
+3. Append-only: the base's entries are the first ones of the change, in order and unchanged. The switch from the
+   old Lawh tracker (schema_version 2 with jobs) is the one exception; any other base it can't read fails.
 
 A flow/* branch may not change the file (check.py's beyond_a_publish). Messages name the file, an entry by its
 place and a field, never a value from it.
@@ -131,36 +134,68 @@ def exists(tree: Tree, flow: str, version: str) -> bool:
     return f"{tier}/{fid}/{version}.json" in tree
 
 
-def becomes_active(tree: Tree, target: str, fid: str) -> str | None:
-    """The version of a Brain flow or Lite workflow that deploy makes active, or None when none can be."""
+def ids(tree: Tree, target: str) -> set[str]:
+    """Every Brain flow id, or every Lite workflow id in any pack, here."""
     if target == "lite":
-        for path in enabled.active_packs(tree).values():
-            for w in playbooks(tree[path]):
-                if w.get("workflow_id") == fid and isinstance(w.get("version"), str):
-                    return w["version"]
-        return None
+        return {w for w, _ in lite_versions(tree) if isinstance(w, str)}
+    return {m[2] for m in map(FLOW_PATH.fullmatch, tree) if m and m[1] == "brain"}
+
+
+def active(tree: Tree, target: str, fid: str) -> set[str]:
+    """The versions of a Brain flow or Lite workflow that deploy makes active: the newest Full version the pinned
+    tamma can run, or the workflow's version in each active pack that has it. Empty when none can be."""
+    if target == "lite":
+        return {w["version"] for path in enabled.active_packs(tree).values() for w in playbooks(tree[path])
+                if w.get("workflow_id") == fid and isinstance(w.get("version"), str)}
     try:
         reg, needs = features.registry(tree), features.side_needs(tree)
     except ValueError:
         reg, needs = features.EMPTY, {}  # check.py says what is wrong with them
-    versions = sorted((m[3] for m in map(FLOW_PATH.fullmatch, tree) if m and m[1] == "brain" and m[2] == fid), key=semver)
-    for v in reversed(versions):
+    for v in reversed(versions(tree, fid)):
         try:
-            doc = json.loads(tree[f"brain/{fid}/{v}.json"])
-        except ValueError:
+            if features.held("brain", "brain", fid, v, json.loads(tree[f"brain/{fid}/{v}.json"]), reg, needs) is None:
+                return {v}
+        except (ValueError, AttributeError, TypeError):
             continue
-        if features.held("brain", "brain", fid, v, doc, reg, needs) is None:
-            return v
-    return None
+    return set()
 
 
-def problems(base: Tree, head: Tree) -> list[str]:
+def versions(tree: Tree, fid: str) -> list[str]:
+    return sorted((m[3] for m in map(FLOW_PATH.fullmatch, tree) if m and m[1] == "brain" and m[2] == fid), key=semver)
+
+
+def to_review(tree: Tree, target: str, fid: str) -> set[str]:
+    """What opening a flow puts in front of people: its active versions, or when all are held, the newest, which
+    a later pin move activates. For Lite that is the workflow's version in the newest pack that has it."""
+    found = active(tree, target, fid)
+    if found or target != "lite":
+        return found or set(versions(tree, fid)[-1:])
+    packs = sorted((m for m in map(FLOW_PATH.fullmatch, tree) if m and m[1] == "lite"), key=lambda m: semver(m[3]))
+    for m in reversed(packs):
+        for w in playbooks(tree[m[0]]):
+            if w.get("workflow_id") == fid and isinstance(w.get("version"), str):
+                return {w["version"]}
+    return set()
+
+
+def is_legacy(data: bytes) -> bool:
+    """The old Lawh tracker this record replaced: schema_version 2 with its jobs."""
+    lines = data.decode("utf-8", "replace").split("\n")
+    return "schema_version: 2" in lines and "jobs:" in lines
+
+
+def flag(doc: dict, target: str, fid: str) -> bool:
+    return doc.get(target, {}).get(fid, True)
+
+
+def review(base: Tree, head: Tree) -> tuple[list[str], list[str]]:
+    """(what fails the check, notes for the owner)."""
     if FILE not in head:
-        return [f"{FILE}: is missing"]
+        return [f"{FILE}: is missing"], []
     try:
         entries = parse(head[FILE])
     except Invalid as e:
-        return [f"{FILE}: {e}"]
+        return [f"{FILE}: {e}"], []
     out: list[str] = []
     seen: dict[tuple[str, str], int] = {}
     for i, e in enumerate(entries):
@@ -174,21 +209,46 @@ def problems(base: Tree, head: Tree) -> list[str]:
         if key in seen:
             out.append(f"{FILE}: entry {i + 1}: the same flow and version as entry {seen[key] + 1}")
         seen.setdefault(key, i)
-    try:
-        old = parse(base[FILE]) if FILE in base else []
-    except Invalid:
-        old = []  # the old tracker, or no record yet: nothing to append to
-    now = [tuple(sorted(e.items())) for e in entries]
-    for i, e in enumerate(old):
-        if tuple(sorted(e.items())) not in now:
-            out.append(f"{FILE}: entry {i + 1} of the base was changed or removed; entries are only added")
+
+    # Append-only: the base's entries are the head's first ones, in order and unchanged.
+    if FILE in base:
+        try:
+            old = parse(base[FILE])
+        except Invalid:
+            old = None
+            if not is_legacy(base[FILE]):
+                out.append(f"{FILE}: the base's file is neither this schema nor the old tracker, so what was added can't be told")
+        for i, e in enumerate(old or []):
+            if i >= len(entries) or entries[i] != e:
+                out.append(f"{FILE}: entry {i + 1} of the base was changed, removed or moved; entries are only added at the end")
+                break
+
     reviewed = {(e.get("flow"), e.get("version")) for e in entries if e.get("reviewed") == "true"}
-    for target, ids in sorted(enabled.transitions(base, head).items()):
-        if target not in ("brain", "lite"):
-            continue
-        for fid, on in sorted(ids.items()):
-            version = becomes_active(head, target, fid) if on else None
-            if version and (f"{target}/{fid}", version) not in reviewed:
-                out.append(f"{FILE}: {enabled.FILE} opens {target} {fid}, and there is no entry with reviewed true for "
-                           f"{target}/{fid} {version}")
-    return out
+    try:
+        before, now = enabled.read(base), enabled.read(head)
+    except enabled.Invalid:
+        return out, []  # enabled.problems says what is wrong with it
+    notes: list[str] = []
+    for target in ("brain", "lite"):
+        had = ids(base, target)
+        for fid in sorted(ids(head, target)):
+            if not flag(now, target, fid):
+                continue
+            if fid not in had or not flag(before, target, fid):
+                why = f"{enabled.FILE} opens {target} {fid}" if fid in had or fid in now.get(target, {}) else f"{target} {fid} is new and on"
+                for v in sorted(to_review(head, target, fid), key=semver):
+                    if (f"{target}/{fid}", v) not in reviewed:
+                        out.append(f"{FILE}: {why}, and there is no entry with reviewed true for {target}/{fid} {v}")
+            else:  # on before and after: a pin move or an engine-features edit may change what runs
+                for v in sorted(active(head, target, fid) - active(base, target, fid), key=semver):
+                    if (f"{target}/{fid}", v) not in reviewed:
+                        notes.append(f"{FILE}: {target} {fid} now runs {v}, and there is no entry with reviewed true for {target}/{fid} {v}")
+    return out, notes
+
+
+def problems(base: Tree, head: Tree) -> list[str]:
+    return review(base, head)[0]
+
+
+def notes(base: Tree, head: Tree) -> list[str]:
+    return review(base, head)[1]
