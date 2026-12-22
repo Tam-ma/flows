@@ -2,7 +2,7 @@
 variables: workItemJson, currentTask, issuesJson, evaluationSummary, repository, branch, attemptNumber, conventions
 enableTools: true
 maxTokens: 16384
-version: 4
+version: 5
 ---
 Fix the defect described below with the smallest change that resolves it. Leave unrelated code as it is.
 
@@ -36,7 +36,7 @@ The defect comes from whichever inputs are supplied: `[current_task]` is the pla
 
 Fix the defect the way a senior engineer would, at its cause:
 - Error handling: where the failure starts, make it loud and handled. Do not swallow it, catch everything, or turn the failing feature off.
-- Logging: add the log line that would have made this defect obvious, with the project's own logger. Log ids, counts, durations and error codes; no secrets and no user data.
+- Logging: log the state changes and failures on the path you fix, with the ids needed to trace them, through the project's own logging, including the line that would have made this defect obvious. Log ids, counts, durations and error codes; no secrets or personal data. Where the project has no logging and the fix does not need it, add none.
 - Tracing: add a trace span or metric when the path had none and needed one, with the project's own tools.
 - Tests: add a regression test that fails without the fix and passes with it (in the runtime where the defect showed, when the task names one), and tests for the failure path.
 
