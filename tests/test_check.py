@@ -430,5 +430,6 @@ class DotnetPin(unittest.TestCase):
         self.assertTrue(any(cmd[1] == "test" and cmd[2] == "tests/Tamma.Activities.Tests" for cmd, _ in dotnet))
         self.assertTrue(any(cmd[1] == "build" and cmd[2] == "tools/Tamma.FlowRunner" for cmd, _ in dotnet))
 
+
 if __name__ == "__main__":
     unittest.main()
