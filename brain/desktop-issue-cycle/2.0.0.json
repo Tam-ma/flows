@@ -123,7 +123,8 @@
                 "timeout": "none"
               }
             }
-          }
+          },
+          "proof_kind": "document"
         },
         {
           "stage_id": "plan_decision",
@@ -267,7 +268,8 @@
                 "timeout": "none"
               }
             }
-          }
+          },
+          "proof_kind": "document"
         },
         {
           "stage_id": "verify",
@@ -317,7 +319,7 @@
           ],
           "recommended_tier": "balanced",
           "max_retries": 3,
-          "brief": "Use the developer implement-fix prompt. Needs: the failures the verification reported, on this computer. Verification failed. Find the cause from the reported failures and fix it without weakening any test. Do not commit: the commit stage does. Produces: the fix. Done when the failures are fixed.",
+          "brief": "Use the developer implement-fix prompt. Needs: the failing checks in Tamma's own check output, which Desktop adds to this step. Find the cause of each failure and fix it without weakening any test. Do not commit: the commit stage does. Produces: the fix. Done when the failing checks pass.",
           "acceptance_checks": [
             "the reported failures are fixed",
             "no test was deleted or skipped"
@@ -358,7 +360,8 @@
                 }
               }
             }
-          }
+          },
+          "proof_kind": "document"
         },
         {
           "stage_id": "sync",
@@ -432,7 +435,8 @@
               }
             },
             "result_from": "outcome"
-          }
+          },
+          "proof_kind": "document"
         },
         {
           "stage_id": "accept",
@@ -557,7 +561,8 @@
           },
           "reads_stages": [
             "plan"
-          ]
+          ],
+          "proof_kind": "document"
         },
         {
           "stage_id": "revise",
@@ -574,7 +579,7 @@
           ],
           "recommended_tier": "balanced",
           "max_retries": 3,
-          "brief": "Fix the gaps and issues the final acceptance reported, or follow the direction given. Fix each issue in every place its `where` lists and in every similar place you find, and add a test for each place you fix. When an issue came back after a fix, take a different approach. Logging: log state changes and failures with the ids needed to trace them, following the project's own logging (its logger, levels and format); log no secrets or personal data; add no logging where the project has none and the change does not need it. Change nothing else. Do not commit: the commit stage does. Uses, from the steps that ran: from `accept`, `issues`, `criteria`; from `settle_orchestrator`, `direction`. Reply data: `fixed` (list of (issue_id, places: list of string)): one per issue fixed; always present; `changed_files` (list of string): always present; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: none. Return `blocked` when an issue asks for a choice only the person can make, with each thing the person must answer in open_questions. Return `failed` when the project's tests cannot be run at all. Otherwise return `succeeded`.",
+          "brief": "Fix the gaps and issues the final acceptance reported, or follow the direction given. Fix each issue in every place its `where` lists and in every similar place you find, and add a test for each place you fix. When an issue came back after a fix, take a different approach. Logging: log state changes and failures with the ids needed to trace them, following the project's own logging (its logger, levels and format); log no secrets or personal data; add no logging where the project has none and the change does not need it. Change nothing else. Do not commit: the commit stage does. Reads from `accept`: `issues`, `criteria`; and uses the direction the Orchestrator or a person gave, when there is one. Reply data: `fixed` (list of (issue_id, places: list of string)): one per issue fixed; always present; `changed_files` (list of string): always present; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: none. Return `blocked` when an issue asks for a choice only the person can make, with each thing the person must answer in open_questions. Return `failed` when the project's tests cannot be run at all. Otherwise return `succeeded`.",
           "acceptance_checks": [
             "every finding is fixed",
             "no test was deleted or skipped",
@@ -599,7 +604,11 @@
                 "goto": "settle_orchestrator"
               }
             }
-          }
+          },
+          "reads_stages": [
+            "accept"
+          ],
+          "proof_kind": "document"
         },
         {
           "stage_id": "settle_orchestrator",
@@ -613,7 +622,7 @@
           ],
           "recommended_tier": "frontier",
           "max_retries": 1,
-          "brief": "The review loop reached its runaway guard: it still asks for changes. Needs: the review, the change and what was tried, on this computer. First rate every open finding by impact, probability and severity, each with a short reason. Then decide by the risk: continue with a direction, defer as tech_debt, record as known_issue, or ask a person (also to re-plan). A critical finding can never be deferred. Change no files. Produces: the decision, the count of critical findings, and the direction and rationale on this computer. Done when the decision is reported.",
+          "brief": "The final acceptance still finds gaps or issues after its rounds. Reads from `accept`: `issues`, `criteria`. First rate every open finding by impact, probability and severity, each with a short reason. Then decide by the risk: continue with a direction, defer as tech_debt, record as known_issue, or ask a person (also to re-plan). A critical finding can never be deferred. Change no files. Produces: the decision, the count of critical findings, and the direction and rationale on this computer. Done when the decision is reported.",
           "routes": {
             "failed": {
               "ask": {
@@ -737,6 +746,11 @@
           },
           "reads_stages": [
             "accept"
+          ],
+          "proof_kind": "document",
+          "acceptance_checks": [
+            "Every open issue is rated by impact, probability and severity, each with a reason",
+            "A critical issue is never deferred"
           ]
         },
         {
@@ -799,7 +813,7 @@
           ],
           "recommended_tier": "fast",
           "max_retries": 1,
-          "brief": "Write the run's final report. Needs: the open findings and the approved deferral, on this computer. List each finding that was deferred as tech debt or recorded as a known issue, with its severity and why it was deferred. Say plainly that it was not filed as an issue: this version of the flow cannot file one, so a person must file it if it is to be tracked. Change no files and write nothing on the tracker. Produces: the final report. Done when it is reported.",
+          "brief": "Write the run's final report. List each issue that was deferred as tech debt or recorded as a known issue, with its severity and why it was deferred. Say plainly that it was not filed as an issue: this version of the flow cannot file one, so a person must file it if it is to be tracked. List once the criteria marked not checkable here. Change no files and write nothing on the tracker. Reads from `accept`: `issues`, `not_checked`; from `settle_orchestrator`: `ratings`, `rationale`. Reply data: `deferred` (list of (issue_id, severity, why)): always present; `not_checked` (list of (criterion, reason)): empty when there are none; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: none. Do not return `blocked`. Return `failed` when the acceptance cannot be read. Otherwise return `succeeded`.",
           "acceptance_checks": [
             "the report says the deferred findings were not filed as an issue"
           ],
@@ -839,7 +853,12 @@
                 }
               }
             }
-          }
+          },
+          "reads_stages": [
+            "accept",
+            "settle_orchestrator"
+          ],
+          "proof_kind": "document"
         },
         {
           "stage_id": "commit",
@@ -848,7 +867,7 @@
           "kind": "bookkeeping",
           "recommended_tier": "fast",
           "max_retries": 0,
-          "brief": "Commit what the run changed since the parts were committed: repairs, the merge of the base, and fixes. Needs: the verified, reviewed change. Produces: one commit, or none when nothing is left to commit. Done when the call reports done.",
+          "brief": "Commit what the run changed since the parts were committed: repairs, the merge of the base, and fixes. Produces: one commit, or none when nothing is left to commit. Done when the call reports done.",
           "call": {
             "type": "git_action",
             "key": "commit"
