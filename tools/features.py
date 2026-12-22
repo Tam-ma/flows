@@ -5,6 +5,7 @@ Two kinds of need:
   uses a feature Desktop has not released yet must declare it, and stays inactive until the pinned Desktop
   release has it. engine-features.json `features` is the registry: each feature id, the Desktop version
   that brings it (null: none yet), and `detect`, the shapes in a definition that mean it is used.
+  A field set to null or false is not used; a shape of `stages.` paths is looked for on catalog spec stages only.
   A version declares its features:
   - brain: customProperties["tamma:needsEngine"], a list of feature ids. tamma's schema allows other keys there.
   - shared and local: engine-needs.json, keyed "<folder>/<id>@<version>". Desktop's schema refuses unknown
@@ -26,6 +27,7 @@ import json
 import re
 
 from layout import ID, VERSION, meets, minimum, requires, semver
+import routes
 
 REGISTRY = "engine-features.json"
 NEEDS = "engine-needs.json"
@@ -147,11 +149,24 @@ def objects(doc: dict):
 
 
 def has(obj: dict, path: str) -> bool:
+    """`obj` sets the field at `path` to a value: a field left null or false is not used, as tamma reads it."""
     for part in path.split("."):
         if not isinstance(obj, dict) or part not in obj:
             return False
         obj = obj[part]
-    return True
+    return obj is not None and obj is not False
+
+
+STAGES = "stages."
+
+
+def seen(shape: list[str], doc: dict) -> bool:
+    """One object in `doc` has every path of `shape`. A shape of `stages.` paths is looked for only on the
+    stages of the catalog specs."""
+    if all(p.startswith(STAGES) for p in shape):
+        stages = (s for spec in catalog_specs(doc) if isinstance(spec.get("stages"), list) for s in spec["stages"])
+        return any(all(has(s, p[len(STAGES):]) for p in shape) for s in stages)
+    return any(all(has(o, p) for p in shape) for o in objects(doc))
 
 
 def used(tier: str, doc: dict, reg: dict, shared_ids=frozenset()) -> dict[str, str]:
@@ -162,7 +177,7 @@ def used(tier: str, doc: dict, reg: dict, shared_ids=frozenset()) -> dict[str, s
     out = {}
     for f, e in reg["features"].items():
         for shape in e["detect"][group]:
-            if any(all(has(o, p) for p in shape) for o in objects(doc)):
+            if seen(shape, doc):
                 out[f] = " and ".join(shape)
                 break
     if tier == "brain" and "subflow-call" in reg["features"]:
@@ -219,7 +234,10 @@ def can_run_before(spec: dict, stages: list[dict], start: int, to: int) -> bool:
 
 
 def reads_stages_problems(spec: dict) -> list[str]:
-    """Stages are named by their place (1 = first): a message never holds a value from the file."""
+    """Stages are named by their place (1 = first): a message never holds a value from the file. A version that uses
+    routes (engine 5) follows tools/routes.py instead: its graph decides which stage can run before which."""
+    if routes.uses_routes(spec):
+        return []
     stages = [s if isinstance(s, dict) else {} for s in (spec.get("stages") if isinstance(spec.get("stages"), list) else [])]
     ids = [s.get("stage_id") for s in stages]
     out = []
@@ -290,8 +308,8 @@ def problems(base, head, parts) -> list[str]:
     def ids_problem(got) -> str | None:
         if not isinstance(got, list) or not got or not all(isinstance(f, str) for f in got) or len(set(got)) != len(got):
             return "a non-empty list of feature ids, each once"
-        unknown = sorted(f for f in got if f not in known)
-        return f"unknown feature ids {unknown}; {REGISTRY} lists them" if unknown else None
+        unknown = [str(n) for n, f in enumerate(got, 1) if f not in known]  # by place: its own text is the definition's
+        return f"item {', '.join(unknown)} is not a feature id {REGISTRY} lists" if unknown else None
 
     def read_needs(tree) -> dict | None:
         try:
@@ -312,7 +330,7 @@ def problems(base, head, parts) -> list[str]:
                 out.append(f"{NEEDS}: {key} was published with these needs; they never change")
             continue
         if not m:
-            out.append(f"{NEEDS}: {key}: a key is <shared|local>/<id>@<major.minor.patch>")
+            out.append(f"{NEEDS}: a key is not <shared|local>/<id>@<major.minor.patch>")
             continue
         if path not in head:
             out.append(f"{NEEDS}: {key}: no such flow version")
@@ -361,10 +379,11 @@ def brain_spec_fields(catalog: dict) -> dict[str, int]:
 
 
 def spec_uses(node, path: list[str]) -> bool:
+    """As tamma's RequiredEngine counts a field: there and not null; a flag only when true. An empty list counts."""
+    if not path:
+        return node is not None and node is not False
     if isinstance(node, list):
         return any(spec_uses(v, path) for v in node)
-    if not path:
-        return True
     return isinstance(node, dict) and path[0] in node and spec_uses(node[path[0]], path[1:])
 
 

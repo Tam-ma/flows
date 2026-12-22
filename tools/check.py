@@ -27,6 +27,9 @@ whose runs could differ (brain_versions). Once a week CI runs everything with --
    with no reading in review/step-reads.json; the newest published versions are counted. Brain's
    dry runs note the same for the order their steps really ran in. Notes fail nothing until Desktop
    forwards reads_stages: then step_outputs.READS_STAGES is set, and a new version's findings fail.
+6. Routes (tools/routes.py): a new Brain version that uses Full's routing fields (engine 5) has to pass
+   tamma's routing rules, and declare the engine they need. At the product check, tamma's catalog has
+   to put those fields at the engine routes.py expects.
 
 --record rewrites the expected results of the Brain flows (expected/brain/) from
 runs at tamma's main. Review that difference like code.
@@ -57,6 +60,7 @@ import brain_scenarios  # noqa: E402
 import deploy  # noqa: E402
 import features  # noqa: E402
 import enabled  # noqa: E402
+import routes  # noqa: E402
 from layout import (  # noqa: E402
     FLOW_PATH, ID, ROOT, SOURCES, VERSION, Tree, commit_tree, git, check_layout, identity, load_layout, meets, minimum, requires, semver, sha256, work_tree,
 )
@@ -190,14 +194,27 @@ def step_output_problems(base: Tree, head: Tree, readings: dict) -> tuple[list[s
     return failed, notes
 
 
+def route_problems(base: Tree, head: Tree) -> list[str]:
+    """What tamma's routing checker refuses in each new Brain version that uses routes."""
+    out = []
+    for path in sorted(p for p in head if p not in base and parts(p) and parts(p)[0] == "brain"):
+        try:
+            doc = json.loads(head[path])
+        except ValueError:
+            continue  # problems() says so
+        if isinstance(doc, dict):
+            out += [f"{path}: {f}" for f in routes.findings(doc)]
+    return out
+
+
 def beyond_a_publish(branch: str, base: Tree, head: Tree, modes: dict[str, str]) -> list[str]:
     """What a flow/* branch changes besides flow versions and their expected results. The flow editor merges
     those on its own, so everything else has to go through another branch and its review."""
     if not branch.startswith("flow/"):
         return []
-    results = re.compile(rf"expected/brain/(pools|{ID}/{VERSION})\.json")
+    results = re.compile(rf"expected/brain/(pools|{ID}/(cases/)?{VERSION})\.json")
     changed = {p for p in base.keys() | head.keys() if base.get(p) != head.get(p)} | modes.keys()
-    return [f"{p}: a flow/* branch changes only flow versions, their expected results and {features.NEEDS}, as plain files"
+    return [f"{p}: a flow/* branch changes only flow versions, their expected results and own cases, and {features.NEEDS}, as plain files"
             for p in sorted(changed)
             if not (FLOW_PATH.fullmatch(p) or results.fullmatch(p) or p == features.NEEDS) or modes.get(p, "100644") not in ("100644", "000000")]
 
@@ -215,7 +232,7 @@ DESKTOP = ("shared", "local")
 # What the product checks are made of: the pins, the flags, and the code that runs them. A change to one runs them
 # all. Other tooling, the tests, docs and review pages run no product check. tests/test_check.py keeps this list whole.
 CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tools/check.py", "tools/brain_scenarios.py",
-           "tools/step_outputs.py", "tools/features.py", "tools/enabled.py", enabled.FILE, "tools/layout.py",
+           "tools/step_outputs.py", "tools/features.py", "tools/routes.py", "tools/enabled.py", enabled.FILE, "tools/layout.py",
            "tools/approvals.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json", "review/step-reads.json")
 
 
@@ -238,8 +255,8 @@ def changed_tiers(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
 
 def brain_versions(base: Tree, head: Tree) -> set[str] | None:
     """The Brain versions a change can make run differently, as id@version, or None for every one: the versions that
-    changed, those whose expected results changed (all of a flow's for its cases.json), and every version that starts
-    one of their flows, and so on up."""
+    changed, those whose expected results changed (all of a flow's for its cases.json, one for its own
+    cases/<version>.json), and every version that starts one of their flows, and so on up."""
     paths = changed(base, head)
     if runs_everything(paths):
         return None
@@ -252,8 +269,13 @@ def brain_versions(base: Tree, head: Tree) -> set[str] | None:
     for path in paths:
         m = FLOW_PATH.fullmatch(path)
         e = re.fullmatch(r"expected/brain/([^/]+)/([^/]+)\.json", path)
+        own = re.fullmatch(r"expected/brain/([^/]+)/cases/([^/]+)\.json", path)
         if m and m[1] == "brain" and path in head:
             chosen.add((m[2], m[3]))
+        elif own and own[2] in versions.get(own[1], ()):  # a version's own cases
+            chosen.add((own[1], own[2]))
+        elif own:  # of no version: the flow's run, so that the check says so
+            chosen |= {(own[1], v) for v in versions.get(own[1], ())}
         elif e and e[2] == "cases":
             chosen |= {(e[1], v) for v in versions.get(e[1], ())}
         elif e and e[2] in versions.get(e[1], ()):
@@ -320,6 +342,12 @@ def build_runner(clone: Path) -> None:
 def check_brain(clone: Path, base: Tree, head: Tree, released: bool, record: bool = False,
                 versions: set[str] | None = None) -> None:
     """`versions` are the ones to dry run and run the scenarios of (brain_versions()); None is all."""
+    catalog = clone / "apps/tamma-elsa/flows/brain/catalog/activity-catalog.json"
+    wrong = routes.catalog_problems(json.loads(catalog.read_text("utf-8"))) if catalog.exists() else []
+    for w in wrong:
+        print(f"brain: {w}", file=sys.stderr)
+    if wrong:
+        raise subprocess.CalledProcessError(1, "routes")
     definitions = clone / "apps/tamma-elsa/flows/brain/definitions"
     shutil.rmtree(definitions, ignore_errors=True)
     place(head, "brain", definitions)
@@ -416,6 +444,19 @@ def started(events: bytes) -> set[str]:
     return {e["run_flow_id"] for e in lines if e.get("type") == "bridge.directive" and e.get("run_flow_id")}
 
 
+def flow_list_problems(doc: dict, ran: set[str]) -> tuple[set[str], set[str]]:
+    """(flows the dry runs started that requires.flows does not list, listed flows they never started). A flow an end
+    only offers (next_flow) is listed and never started; it is excused unless a stage also starts it as a child. Every
+    catalog spec counts: tamma:catalogSpec as an object or a JSON string, and one on an InitCatalogFlow activity."""
+    listed = set((doc.get("requires") or {}).get("flows") or {})
+    specs = features.catalog_specs(doc)
+    offered = set().union(*(routes.offered_flows(s) for s in specs))
+    children = {st["sub_flow"].get("workflow_id") for s in specs for st in s.get("stages") or []
+                if isinstance(st, dict) and isinstance(st.get("sub_flow"), dict)}
+    excused = offered - children
+    return ran - listed, listed - excused - ran
+
+
 def dry_run(clone: Path, definitions: Path, old: str | None, new: str) -> None:
     def runner(what: str, *args: str) -> subprocess.CompletedProcess:
         cmd = ["dotnet", str(clone / "runner/Tamma.FlowRunner.dll"), *args]
@@ -447,11 +488,11 @@ def dry_run(clone: Path, definitions: Path, old: str | None, new: str) -> None:
         if dry_run_end(f.returncode, f.stdout) != "finished":
             failed(fanned, f)
         print(f"{fanned}: finished", file=sys.stderr)
-        listed = set((json.loads(Path(file(new)).read_bytes()).get("requires") or {}).get("flows") or {})
-        ran = (started(r.stdout) | started(f.stdout)) - {new.split("/")[1]}
-        if ran != listed:  # a cell refuses the first kind; the second is untested, or should not be listed
-            print(f"{what}: started but not in requires.flows: {sorted(ran - listed)}; listed but never started: "
-                  f"{sorted(listed - ran)}", file=sys.stderr)
+        doc = json.loads(Path(file(new)).read_bytes())
+        unlisted, unstarted = flow_list_problems(doc, (started(r.stdout) | started(f.stdout)) - {new.split("/")[1]})
+        if unlisted or unstarted:  # a cell refuses the first kind; the second is untested, or should not be listed
+            print(f"{what}: started but not in requires.flows: {sorted(unlisted)}; listed but never started: "
+                  f"{sorted(unstarted)}", file=sys.stderr)
             raise subprocess.CalledProcessError(1, "dry-run")
     if not old or end == "not_a_root":
         return
@@ -733,6 +774,7 @@ def main(argv: list[str] | None = None) -> int:
         found += failed
         for n in notes:
             print(f"note  {n}", file=sys.stderr)
+    found += route_problems(base, head)
     failed, step_notes = step_output_problems(base, head, step_outputs.load_readings())
     found += failed
     for n in step_notes:
