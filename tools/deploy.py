@@ -5,8 +5,8 @@
   deploy.py --report FILE --folder D  the same into local folders D/<bucket>, with no Cloudflare access
 
 Each target goes to its staging channel, is read back and checked, then to
-production. Definitions are written first and never overwritten; the signed
-index goes last. Each index entry says whether a person may start the flow (enabled.json, tools/enabled.py).
+production. Definitions and prompts (tools/prompts.py) are written first and never overwritten or deleted; the
+signed index goes last. Each index entry says whether a person may start the flow (enabled.json, tools/enabled.py).
 docs/STORE.md is the contract. Output never holds a flow's content, only ids, versions and hashes.
 """
 from __future__ import annotations
@@ -28,7 +28,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import features  # noqa: E402
 import enabled  # noqa: E402
-from layout import FLOW_PATH, ROOT, Tree, commit_tree, git, load_layout, meets, requires, semver, sha256  # noqa: E402
+import prompts  # noqa: E402
+from layout import FLOW_PATH, ROOT, Tree, clean_env, commit_tree, git, load_layout, meets, requires, semver, sha256  # noqa: E402
 
 CHANNELS = ("staging", "production")
 MAX_INDEX, MAX_VERSION = 1 << 20, 4 << 20  # docs/STORE.md; readers cap what they read
@@ -126,10 +127,11 @@ class R2Store:
         return got["Body"].read(), got["ETag"]
 
     def _put(self, key: str, data: bytes, **condition: str) -> bool:
-        _, code = self._call(f"cannot write {key}", "put_object", Key=key, Body=data, ContentType="application/json",
-                             # Only a flow version's file never changes; the index is re-read.
-                             CacheControl="public, max-age=31536000, immutable" if "/flows/" in key else "no-cache",
-                             **condition)
+        _, code = self._call(f"cannot write {key}", "put_object", Key=key, Body=data,
+                             ContentType="text/markdown; charset=utf-8" if key.endswith(".md") else "application/json",
+                             # Only a flow version's or a prompt's file never changes; the index is re-read.
+                             CacheControl="public, max-age=31536000, immutable" if "/flows/" in key or "/prompts/" in key
+                             else "no-cache", **condition)
         if code in ("PreconditionFailed", "412"):
             return False
         if code:
@@ -213,8 +215,16 @@ def build_flows(tree: Tree, sources, target: str | None = None) -> tuple[dict, d
     return flows, objects, held
 
 
+def build_prompts(tree: Tree) -> tuple[dict, dict[str, bytes]]:
+    """The index's `prompts` and their objects: every prompt goes to every store (docs/STORE.md, "Prompts")."""
+    try:
+        return prompts.build(tree)
+    except prompts.Invalid as e:
+        raise Failed(str(e)) from None
+
+
 def node(*args: str, data: bytes) -> bytes:
-    r = subprocess.run(["node", SIGN, *args], input=data, capture_output=True)
+    r = subprocess.run(["node", SIGN, *args], input=data, env=clean_env(), capture_output=True)
     if r.returncode:
         raise Failed(r.stderr.decode(errors="replace").strip())
     return r.stdout
@@ -255,6 +265,9 @@ def choose(flow: dict, product: dict[str, str], refused=frozenset(), has=frozens
 # --- deploying ------------------------------------------------------------------
 
 def label(path: str) -> str:
+    if path.startswith("prompts/"):
+        _, role, action, name = path.split("/")
+        return f"prompt {role}/{action}@{name.removesuffix('.md')[:12]}"
     _, flow, name = path.split("/")
     return f"{flow}@{name.removesuffix('.json')}"
 
@@ -282,10 +295,14 @@ def each(call, items: list, done=None) -> list:
 
 
 def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, bytes], store, seq: int, commit: str,
-                   keys: Path, result: dict) -> None:
+                   keys: Path, result: dict, prompt_index: dict | None = None) -> None:
+    """`objects` holds the flow versions' and the prompts' files by path; `prompt_index` is the index's `prompts`."""
+    prompt_index = prompt_index or {}
     index_key = f"{channel}/index.json"
     before = store.get(index_key)
-    new = {"schema": "tamma.flow-index.v1", "target": target, "channel": channel, "seq": seq, "commit": commit, "flows": flows}
+    # One schema for flows and prompts: a reader that knows no `prompts` ignores it (docs/STORE.md, "Prompts").
+    new = {"schema": "tamma.flow-index.v1", "target": target, "channel": channel, "seq": seq, "commit": commit, "flows": flows,
+           "prompts": prompt_index}
     sealed = seal(new)
     if open_index(sealed, keys) != new:  # before any write: an index no reader trusts must never get out
         raise Failed("the signed index does not read back")
@@ -301,7 +318,8 @@ def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, by
                 now = flows.get(flow, {}).get("versions", {}).get(version)
                 if not now or now["sha256"] != was["sha256"]:
                     raise Failed(f"{flow}@{version} is in the store and changed or missing in {commit[:12]}")
-        unchanged = old["flows"] == flows and key_ids(before[0]) == key_ids(sealed)
+        # An earlier prompt text may go from the index, never from the store: a run that recorded it reads it there.
+        unchanged = old["flows"] == flows and old.get("prompts", {}) == prompt_index and key_ids(before[0]) == key_ids(sealed)
         if not unchanged and old["seq"] >= seq:
             raise Failed(f"the store is at number {old['seq']}, this commit is {seq}: an index only moves forward")
 
@@ -324,7 +342,7 @@ def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, by
     if not after or after[0] != (before[0] if unchanged else sealed):
         raise Failed("the index read back is not the one deployed")
     live = open_index(after[0], keys)
-    listed = [v for entry in live["flows"].values() for v in entry["versions"].values()]
+    listed = [v for entry in live["flows"].values() for v in entry["versions"].values()] + list(live.get("prompts", {}).values())
     # Each object once, whether the index names it or it is held back.
     names = list(dict.fromkeys([f"{channel}/{v['path']}" for v in listed] + [f"{channel}/{path}" for path in objects]))
     read = dict(zip(names, each(store.get, names)))
@@ -363,7 +381,11 @@ def deploy_target(target: str, sources, tree: Tree, store, seq: int, commit: str
                     raise Failed("this target has published flows, but none are in this commit")
                 stop = r["reason"] = "no flows for this target yet"
                 continue
-            deploy_channel(target, channel, flows, objects, store, seq, commit, keys, r)
+            prompt_index, prompt_objects = build_prompts(tree)
+            lacking = prompts.missing(tree, flows, prompt_index)
+            if lacking:
+                raise Failed("an active flow names a prompt the index lacks: " + "; ".join(lacking))
+            deploy_channel(target, channel, flows, {**objects, **prompt_objects}, store, seq, commit, keys, r, prompt_index)
         except Failed as e:
             r.update(status="failed", reason=str(e))
             stop = f"{channel} failed"

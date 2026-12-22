@@ -22,12 +22,12 @@ standalone, through brain.run.start (ipc/brain.rs:129-171), and there no step ge
 Nothing else. A step that runs as `architect`, `developer`, `devops`, `sre`, `pentester` or any other role gets no
 earlier output; nor does a step that is an action, not an AI turn. The summary a Lite gateway puts in
 `{{prior.summary}}` is Desktop's `<role> turn output`, not the output. `passed` is that rule, the one place to
-change when Desktop does. Desktop has been asked to also forward the stages a step names in an explicit
-`reads_stages` field.
+change when Desktop does. Desktop also forwards the stages a step names in an explicit `reads_stages` field.
 
-When Desktop releases that forwarding, set READS_STAGES = True in the pull request that moves `released` for
-tamma-desktop in flows.json to that release. It does two things: Desktop's forwarding of declared stages is
-assumed, and (`fails_new_versions`) check.py fails a new flow version with a finding instead of noting it.
+Desktop 0.1.69 (tamma-desktop#1056) released that forwarding, and the pull request that moved `released` for
+tamma-desktop in flows.json to it set READS_STAGES = True. It does two things: Desktop's forwarding of declared
+stages is assumed, and (`fails_new_versions`) check.py fails a new flow version with a finding instead of noting
+it. A published version's findings stay notes.
 
 What a step reads is two things kept apart:
 - declared: the stages its own `reads_stages` names. Only these are ever forwarded;
@@ -48,8 +48,8 @@ import re
 from pathlib import Path
 from typing import Iterable, NamedTuple
 
-# Desktop forwards a step's declared `reads_stages` (asked for in tamma-desktop; not shipped yet).
-READS_STAGES = False
+# Desktop forwards a step's declared `reads_stages`: since 0.1.69 (tamma-desktop#1056).
+READS_STAGES = True
 # The Lite playbooks released Desktop starts as a workflow of its own; the others run standalone and get nothing.
 WORKFLOW_PLAYBOOKS = frozenset({"issue-to-pr", "bugfix-fast", "parallel-feature"})
 KEPT = 32  # cloud_inputs.rs MAX_STEPS: the newest outputs Desktop keeps per run
