@@ -20,7 +20,8 @@ whose runs could differ (brain_versions). Once a week CI runs everything with --
    each flow that breaks the rules is listed, and fails nothing.
 4. enabled.json (tools/enabled.py): each flag is true or false, under brain,
    lite or desktop, for an id a person starts there (a Lite workflow id of the
-   newest or the active pack). A flow/* branch can't change it. A change to it
+   newest or the active pack). A flow/* branch can't change it, but for a
+   false line for the new id it publishes. A change to it
    runs every product check.
 5. Step outputs (tools/step_outputs.py): each step of a new Brain or Lite version that reads an
    earlier step's output a real Desktop would not pass it is a note, and so is a new Brain version
@@ -198,9 +199,12 @@ def beyond_a_publish(branch: str, base: Tree, head: Tree, modes: dict[str, str])
         return []
     results = re.compile(rf"expected/brain/(pools|{ID}/{VERSION})\.json")
     changed = {p for p in base.keys() | head.keys() if base.get(p) != head.get(p)} | modes.keys()
+    # The one other file: enabled.json, to add its own new flow ids as false (tools/review_status.py, rule 2).
+    own_off = enabled.FILE in changed and review_status.adds_own_flag_off(branch, base, head)
     return [f"{p}: a flow/* branch changes only flow versions, their expected results and {features.NEEDS}, as plain files"
             for p in sorted(changed)
-            if not (FLOW_PATH.fullmatch(p) or results.fullmatch(p) or p == features.NEEDS) or modes.get(p, "100644") not in ("100644", "000000")]
+            if not (FLOW_PATH.fullmatch(p) or results.fullmatch(p) or p == features.NEEDS or (p == enabled.FILE and own_off))
+            or modes.get(p, "100644") not in ("100644", "000000")]
 
 
 def changed_modes(root: Path, base: str) -> dict[str, str]:

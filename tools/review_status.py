@@ -35,7 +35,7 @@ import re
 
 import enabled
 import features
-from layout import FLOW_PATH, VERSION, Tree, semver
+from layout import FLOW_PATH, ID, VERSION, Tree, semver
 
 FILE = "review/status.yaml"
 SCHEMA = "tamma.flow-reviews.v1"
@@ -186,6 +186,32 @@ def is_legacy(data: bytes) -> bool:
 
 def flag(doc: dict, target: str, fid: str) -> bool:
     return doc.get(target, {}).get(fid, True)
+
+
+BRANCH = re.compile(rf"flow/(brain|lite)-({ID})-({VERSION})")
+
+
+def adds_own_flag_off(branch: str, base: Tree, head: Tree) -> bool:
+    """Whether enabled.json changes only by lines `false` for the new ids a flow/* branch publishes: the Brain flow
+    it is named for, or the workflows of the Lite pack it is named for that no pack had before. Rule 2 needs a new
+    flow off or reviewed, and a flow/* branch can change neither file otherwise."""
+    m = BRANCH.fullmatch(branch)
+    if not m:
+        return False
+    target, fid, version = m.groups()
+    path = f"{target}/{fid}/{version}.json"
+    if path not in head:
+        return False
+    own = {fid} if target == "brain" else {w.get("workflow_id") for w in playbooks(head[path])}
+    own -= ids(base, target)
+    try:
+        before, now = enabled.read(base), enabled.read(head)
+    except enabled.Invalid:
+        return False
+    added = {i: v for i, v in now.get(target, {}).items() if i not in before.get(target, {})}
+    rest = {**now, target: {i: v for i, v in now.get(target, {}).items() if i not in added}}
+    return bool(added) and all(i in own and v is False for i, v in added.items()) and \
+        {t: d for t, d in rest.items() if d} == {t: d for t, d in before.items() if d}
 
 
 def review(base: Tree, head: Tree) -> tuple[list[str], list[str]]:

@@ -227,6 +227,38 @@ class InTheCheck(unittest.TestCase):
                          [f"{FILE}: a flow/* branch changes only flow versions, their expected results and engine-needs.json, "
                           "as plain files"])
 
+    RULE = "enabled.json: a flow/* branch changes only flow versions, their expected results and engine-needs.json, as plain files"
+
+    def test_a_flow_branch_may_add_its_own_new_id_as_false(self):
+        base = {**TREE, "enabled.json": flags(research=True), FILE: status()}
+        new = {**base, "brain/triage/1.0.0.json": brain(id="triage", v="1.0.0")}
+        on = lambda **f: {**new, "enabled.json": flags(research=True, **f)}
+        branch = "flow/brain-triage-1.0.0"
+        self.assertEqual(cr.beyond_a_publish(branch, base, on(triage=False), {}), [])
+        self.assertEqual(rs.problems(base, on(triage=False)), [])
+        self.assertEqual(cr.beyond_a_publish(branch, base, on(triage=True), {}), [self.RULE])
+        self.assertEqual(cr.beyond_a_publish("flow/brain-other-1.0.0", base,
+                                             {**on(triage=False), "brain/other/1.0.0.json": brain(id="other", v="1.0.0")}, {}), [self.RULE])
+        self.assertEqual(cr.beyond_a_publish(branch, base, {**on(triage=False), "enabled.json": flags(research=False, triage=False)}, {}),
+                         [self.RULE])
+        self.assertEqual(cr.beyond_a_publish(branch, base, {**new, "enabled.json": flags(triage=False)}, {}), [self.RULE])
+        # Not a new id: a published flow's line is not the branch's to add.
+        self.assertEqual(cr.beyond_a_publish("flow/brain-research-1.2.0", base,
+                                             {**base, "brain/research/1.2.0.json": brain(v="1.2.0"),
+                                              "enabled.json": flags(research=True, other=False)}, {}), [self.RULE])
+        self.assertEqual(cr.beyond_a_publish(branch, base, on(triage=False), {"enabled.json": "120000"}), [self.RULE])
+
+    def test_a_lite_branch_may_add_its_packs_new_workflows_as_false(self):
+        base = {**TREE, FILE: status()}
+        head = {**base, "lite/reference/1.1.0.json": pack("1.1.0", (("lite-coding", "1.2.0"), ("lite-fix", "1.0.0")))}
+        lite = lambda **f: {**head, "enabled.json": json.dumps({"lite": f}).encode()}
+        branch = "flow/lite-reference-1.1.0"
+        self.assertEqual(cr.beyond_a_publish(branch, base, lite(**{"lite-fix": False}), {}), [])
+        self.assertEqual(cr.beyond_a_publish(branch, base, lite(**{"lite-fix": True}), {}), [self.RULE])
+        self.assertEqual(cr.beyond_a_publish(branch, base, lite(**{"lite-coding": False}), {}), [self.RULE])
+        self.assertEqual(cr.beyond_a_publish("flow/lite-other-1.0.0", base,
+                                             {**lite(**{"lite-fix": False}), "lite/other/1.0.0.json": pack()}, {}), [self.RULE])
+
     def run_check(self, base, head, *args):
         err = io.StringIO()
         with unittest.mock.patch.object(cr, "commit_tree", return_value=base), \

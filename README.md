@@ -207,7 +207,8 @@ index target, and each maps the id a person starts to `true` or `false`:
   flags, and nothing lifts one by itself.
 - **The check** fails a flag that isn't `true` or `false`, a section that isn't a target, and an id no flow has.
   For Lite that is a workflow in neither the newest pack version nor the one deploy makes active (a newer one can
-  be held back), so typos are caught. A `flow/*` branch can't change the file.
+  be held back), so typos are caught. A `flow/*` branch can't change the file, except to add a `false` line for
+  the new id it publishes: the Brain flow it is named for, or a new workflow in the Lite pack it is named for.
 - **A flag that moves** is listed by the check (`opens` or `closes`). Any change to `enabled.json` runs every
   product check, so a Full flow that opens goes through the Brain checks.
 - **A Brain or Lite flag that opens** (set `true`, or its line removed), and a new flow id that isn't `false`, need
