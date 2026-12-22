@@ -240,7 +240,7 @@ written in that shape: `dba/dry-run-database-change`, `devops/implement-hosting`
 `developer`, `senior_developer` and `dba` since. The other actions, copied from
 tamma, still carry their inputs and replies in the method part; splitting them comes next.
 
-A Full cell (tamma engine 14) leaves out every flow version that names a prompt it cannot use, and every version
+A Full cell (tamma engine 15) leaves out every flow version that names a prompt it cannot use, and every version
 that calls one of those through a sub-flow. A cell also sets aside the versions that are not for its pool before
 it checks sub-flow calls, so a caller whose pinned child is not for one of its pools is left out in that pool. The structure check and the deploy refuse the same first, naming the
 prompt or stage and each version a cell would leave out. For every prompt in the index: its object's path is exactly
