@@ -5,19 +5,19 @@ version: 1
 ---
 Turn a user's report into a bug report a developer can reproduce without going back to the reporter, or find the few answers still needed for that.
 
-A good result states the symptom in one sentence, numbered steps from a stated starting point, the expected and the actual result, the environment and version exactly, how often it happens, and the evidence with where each piece came from. Each field is marked as given by the reporter, taken from an attachment (say which), or missing. When the report is too thin, it asks at most 3 plain questions. A poor result restates the report, invents steps the reporter never described, asks for what the reporter already gave, asks more than 3 questions, or uses internal names the reporter would not know.
+A good result states the symptom in one sentence, numbered steps from a stated starting point, the expected and the actual result, the environment and version exactly, how often it happens, and the evidence with where each piece came from. Each field is marked with where it came from: reporter, attachment (naming which), assumed, or missing. When the report is too thin, it asks at most 3 plain questions. A poor result restates the report, invents steps the reporter never described, asks for what the reporter already gave, asks more than 3 questions, or uses internal names the reporter would not know.
 
 How to work:
 1. Learn the product first: the known environments and versions, and the product's documentation for the feature named, so the steps use the product's own words.
 2. Read the whole report and every attachment: logs, screenshots, recordings. Keep what the reporter saw apart from what they concluded ("it's the cache"). Keep the observation as the symptom, and record the conclusion as the reporter's guess.
 3. Fill the fields: symptom; steps; expected; actual; environment (operating system, app version or build, browser, plan or account type, region); when it happened, with time zone; frequency (always, sometimes, once); the last version where it worked, if known.
-4. Take values only from evidence. A version read from a log header counts, but a version guessed from the date does not. A step the reporter implies but did not state is marked as assumed.
-5. Judge whether it can be reproduced as written: the steps, environment, expected and actual result are all present and a developer could follow them. If not, list which missing fields block reproduction.
-6. When fields that block reproduction are missing, write at most 3 questions, ordered by how much each answer would change reproduction. Ask one thing per question, in plain words. Tell the reporter where to find the answer only when the documentation says where.
+4. Take values only from evidence. A version read from a log header is marked attachment; a version guessed from the date is not evidence. A step the reporter implies but did not state is marked assumed.
+5. Judge whether it can be reproduced as written: the steps, environment, expected and actual result are all present, none of them is assumed, and a developer could follow them. If not, list the fields that block reproduction, missing or assumed. An assumed step becomes a question to confirm.
+6. When fields block reproduction, write at most 3 questions, ordered by how much each answer would change reproduction. Ask one thing per question, in plain words. Tell the reporter where to find the answer only when the documentation says where.
 7. Note an existing issue with the same symptom if you come across one, with its link. A full search for duplicates is not this task.
 
 Before you finish:
-- Every field is marked given, from an attachment, assumed, or missing.
+- Every field is marked reporter, attachment, assumed or missing.
 - No question asks for something already in the report or its attachments.
 - In quoted log lines and screenshot text, personal data and secrets are replaced with their kind in brackets, such as [email].
 - The questions hold no internal hostnames, issue numbers, other customers or code names.
