@@ -23,11 +23,13 @@ REAL = json.loads((ROOT / ft.REGISTRY).read_text("utf-8"))
 BASELINE = json.loads((ROOT / "tests/fixtures/active-baseline.json").read_text("utf-8"))
 
 
-def reg(desktop="0.1.68", brain="2", lite=("4", "0.4.0"), desktop_engine="1", local=None, **since):
+def reg(desktop="0.1.68", brain="2", lite=("4", "0.4.0"), desktop_engine="1", local=None, floor=None, floor_engine=None, **since):
     """The registry in this repository, with other pins, and other Desktop versions for features. `local`:
-    {feature: the release whose own shared and local flows have it} (desktop_local)."""
+    {feature: the release whose own shared and local flows have it} (desktop_local). `floor` and `floor_engine`
+    are the pinned release and engine when not given."""
     r = copy.deepcopy(REAL)
-    r["targets"] = {"desktop": {"release": desktop, "engine": desktop_engine}, "brain": {"engine": brain},
+    r["targets"] = {"desktop": {"release": desktop, "engine": desktop_engine, "floor": floor or desktop,
+                                "floor_engine": floor_engine or desktop_engine}, "brain": {"engine": brain},
                     "lite": {"engine": lite[0], "gateway": lite[1]}}
     for f, v in since.items():
         r["features"][f.replace("_", "-")]["desktop"] = v
@@ -213,7 +215,7 @@ class Activation(unittest.TestCase):
         # Desktop 0.1.69 brought step-outputs (tamma-desktop#1056), which research 1.1.0 waited for. Pinned at
         # 0.1.68 (engine 1) it stays at 1.0.0, and nothing else in the baseline moves.
         registry = json.loads(tree[ft.REGISTRY])
-        before = {**registry, "targets": {**registry["targets"], "desktop": {"release": "0.1.68", "engine": "1"}}}
+        before = {**registry, "targets": {**registry["targets"], "desktop": {"release": "0.1.68", "engine": "1", "floor": "0.1.68", "floor_engine": "1"}}}
         self.assertEqual(baseline_changes({**tree, ft.REGISTRY: json.dumps(before).encode()}), ["brain research: 1.0.0 instead of 1.1.0"])
         # A later held-back version doesn't change that, and isn't refused for being held: it waits for a feature
         # no Desktop release has (set here, whatever today's registry says).
@@ -284,6 +286,135 @@ class Activation(unittest.TestCase):
         self.assertEqual(held, [{"flow": "a.b", "version": "1.1.0", "waiting_for": [], "requires": {"engine": ">=99"}}])
         flows, _, held = self.build({**tree, ft.REGISTRY: reg(desktop_engine="99")})
         self.assertEqual((flows["a.b"]["active"], held), ("1.1.0", []))
+
+
+class Floor(unittest.TestCase):
+    """The Desktop index: `active` for the oldest release served (targets.desktop.floor), and each version's
+    min_desktop, the oldest Desktop that can run it, for newer apps to pick by."""
+
+    def build(self, tree, target="desktop", sources=("shared", "local")):
+        return dp.build_flows(tree, sources, target)
+
+    def test_active_is_for_the_floor_and_newer_versions_are_listed_with_their_min_desktop(self):
+        pins = reg(desktop="0.1.70", desktop_engine="2", floor="0.1.69", plan_approval="0.1.70")
+        tree = {ft.REGISTRY: pins, "shared/a.b/1.0.0.json": shared(), "shared/a.b/1.1.0.json": shared(v="1.1.0"),
+                "shared/a.b/2.0.0.json": shared(v="2.0.0", engine=2), ft.NEEDS: json.dumps({"shared/a.b@2.0.0": ["plan-approval"]}).encode()}
+        flows, _, held = self.build(tree)
+        f = flows["a.b"]
+        self.assertEqual(f["active"], "1.1.0")
+        self.assertEqual({v: e["min_desktop"] for v, e in f["versions"].items()}, {"1.0.0": "0.1.69", "1.1.0": "0.1.69", "2.0.0": "0.1.70"})
+        self.assertEqual(held, [{"flow": "a.b", "version": "2.0.0", "waiting_for": ["plan-approval"], "requires": {}}])
+        # An app that reads only `active` stays on 1.x; one that reads min_desktop picks the newest it can run.
+        self.assertEqual(dp.choose(f, {"engine": "2"}, has={"plan-approval"}), "1.1.0")
+        self.assertEqual(dp.choose(f, {"engine": "2"}, has={"plan-approval"}, desktop="0.1.70"), "2.0.0")
+        self.assertEqual(dp.choose(f, {"engine": "2"}, has={"plan-approval"}, desktop="0.1.69"), "1.1.0")
+        self.assertEqual(dp.choose(f, {"engine": "2"}, desktop="0.1.70"), "1.1.0")  # it still needs every feature
+        self.assertEqual(dp.choose(f, {"engine": "1"}, has={"plan-approval"}, desktop="0.1.70"), "1.1.0")  # and the engine
+        # The floor moving up makes it active.
+        flows, _, held = self.build({**tree, ft.REGISTRY: reg(desktop="0.1.70", desktop_engine="2", plan_approval="0.1.70")})
+        self.assertEqual((flows["a.b"]["active"], held), ("2.0.0", []))
+        self.assertEqual(flows["a.b"]["versions"]["1.0.0"]["min_desktop"], "0.1.70")  # never below the floor
+
+    def test_min_desktop_is_the_newest_release_a_feature_needs(self):
+        pins = reg(desktop="0.1.71", floor="0.1.69", plan_approval="0.1.70", local={"for-each-target": "0.1.71"})
+        tree = {ft.REGISTRY: pins, "shared/a.b/1.0.0.json": shared(), "local/c.d/1.0.0.json": shared("c.d", for_each={"from_stage": "s"}),
+                ft.NEEDS: json.dumps({"shared/a.b@1.0.0": ["plan-approval"], "local/c.d@1.0.0": ["for-each-target", "plan-approval"]}).encode()}
+        flows, _, _ = dp.build_flows(tree, ("shared", "local"))
+        self.assertEqual(flows["a.b"]["versions"]["1.0.0"]["min_desktop"], "0.1.70")
+        self.assertEqual(flows["c.d"]["versions"]["1.0.0"]["min_desktop"], "0.1.71")  # desktop_local, for Desktop's own flows
+
+    def test_a_version_may_declare_a_higher_min_desktop(self):
+        needs = {"shared/a.b@1.1.0": {"min_desktop": "0.1.72"}, "shared/a.b@1.2.0": {"features": ["plan-approval"], "min_desktop": "0.1.71"}}
+        tree = {ft.REGISTRY: reg(desktop="0.1.70", floor="0.1.69", plan_approval="0.1.69"), "shared/a.b/1.0.0.json": shared(),
+                "shared/a.b/1.1.0.json": shared(v="1.1.0"), "shared/a.b/1.2.0.json": shared(v="1.2.0"), ft.NEEDS: json.dumps(needs).encode()}
+        flows, _, held = self.build(tree)
+        f = flows["a.b"]
+        self.assertEqual(f["active"], "1.0.0")
+        self.assertEqual([f["versions"][v]["min_desktop"] for v in ("1.0.0", "1.1.0", "1.2.0")], ["0.1.69", "0.1.72", "0.1.71"])
+        self.assertEqual(f["versions"]["1.2.0"]["features"], ["plan-approval"])
+        self.assertNotIn("features", f["versions"]["1.1.0"])
+        self.assertEqual(held, [{"flow": "a.b", "version": v, "waiting_for": [], "requires": {}, "min_desktop": m}
+                                for v, m in (("1.1.0", "0.1.72"), ("1.2.0", "0.1.71"))])
+        self.assertEqual(dp.choose(f, {"engine": "1"}, has={"plan-approval"}, desktop="0.1.71"), "1.2.0")
+
+    def test_active_is_for_the_floors_engine_too(self):
+        tree = {ft.REGISTRY: reg(desktop="0.1.70", desktop_engine="3", floor="0.1.69", floor_engine="2"),
+                "shared/a.b/1.0.0.json": shared(), "shared/a.b/1.1.0.json": shared(v="1.1.0", engine=3)}
+        flows, _, held = self.build(tree)
+        self.assertEqual(flows["a.b"]["active"], "1.0.0")
+        self.assertEqual(held, [{"flow": "a.b", "version": "1.1.0", "waiting_for": [], "requires": {"engine": ">=3"}}])
+        self.assertEqual(dp.choose(flows["a.b"], {"engine": "3"}, desktop="0.1.70"), "1.1.0")
+
+    def test_a_caller_needs_the_desktop_its_pinned_sub_flows_need(self):
+        """A Desktop that picks by min_desktop has to be able to run the whole run, sub-flows included."""
+        def v(m, calls=None):
+            return {"min_desktop": m, **({"calls": calls} if calls else {})}
+        flows = {"top": {"versions": {"1.0.0": v("0.1.69", {"mid": "1.0.0"})}},
+                 "mid": {"versions": {"1.0.0": v("0.1.69", {"low": "2.0.0"})}},
+                 "low": {"versions": {"1.0.0": v("0.1.69"), "2.0.0": v("0.1.71")}},
+                 "loop": {"versions": {"1.0.0": v("0.1.70", {"loop": "1.0.0"})}},
+                 "brain": {"versions": {"1.0.0": {"calls": {"low": "2.0.0"}}}}}
+        dp.sub_flow_min_desktop(flows)
+        self.assertEqual([flows[f]["versions"]["1.0.0"].get("min_desktop") for f in ("top", "mid", "low", "loop", "brain")],
+                         ["0.1.71", "0.1.71", "0.1.69", "0.1.70", None])  # Brain versions have none
+
+    def test_brain_and_lite_have_no_min_desktop_and_brain_is_held_at_the_pinned_release(self):
+        pins = reg(desktop="0.1.70", floor="0.1.69", plan_approval="0.1.70", lite=("5", "0.5.0"))
+        tree = {ft.REGISTRY: pins, "brain/alpha/1.0.0.json": brain(), "brain/alpha/1.1.0.json": brain(v="1.1.0", needs=["plan-approval"]),
+                "lite/pack/1.0.0.json": lite()}
+        flows, _, held = self.build(tree, "brain", ("brain",))
+        self.assertEqual((flows["alpha"]["active"], held), ("1.1.0", []))
+        self.assertFalse([e for e in flows["alpha"]["versions"].values() if "min_desktop" in e])
+        flows, _, _ = self.build(tree, "lite", ("lite",))
+        self.assertNotIn("min_desktop", flows["pack"]["versions"]["1.0.0"])
+
+    def test_the_floor_pin(self):
+        r = json.loads(reg())
+        for change, text in ((lambda r: r["targets"]["desktop"].pop("floor"), "targets.desktop has engine, floor, floor_engine, release"),
+                             (lambda r: r["targets"]["desktop"].update(floor="0.1"), "major.minor.patch"),
+                             (lambda r: r["targets"]["desktop"].update(floor="0.1.69"), "floor is at most the pinned release"),
+                             (lambda r: r["targets"]["desktop"].update(floor_engine="2"), "its engine at most the pinned engine")):
+            bad = copy.deepcopy(r)
+            change(bad)
+            with self.subTest(text=text):
+                self.assertTrue(any(text in p for p in ft.registry_problems(bad)), ft.registry_problems(bad))
+        self.assertEqual(ft.registry_problems(json.loads(reg(desktop="0.1.70", floor="0.1.69"))), [])
+        self.assertEqual(REAL["targets"]["desktop"]["floor"], "0.1.69")
+        # Adding the pin to a registry that had none moves no feature's support.
+        old = json.loads(reg(desktop="0.1.69", desktop_engine="2"))
+        del old["targets"]["desktop"]["floor"], old["targets"]["desktop"]["floor_engine"]
+        base = {ft.REGISTRY: json.dumps(old).encode(), "flows.json": flows_json()}
+        self.assertEqual(problems(base, {**base, ft.REGISTRY: reg(desktop="0.1.69", desktop_engine="2")}), [])
+
+    def test_the_check_refuses_a_declared_min_desktop_below_what_its_features_need(self):
+        pins = reg(desktop="0.1.70", floor="0.1.69", plan_approval="0.1.70")
+        base = {ft.REGISTRY: pins, "shared/a.b/1.0.0.json": shared()}
+        new = {**base, "shared/a.b/1.1.0.json": shared(v="1.1.0")}
+
+        def head(entry):
+            return {**new, ft.NEEDS: json.dumps({"shared/a.b@1.1.0": entry}).encode()}
+        for ok in ({"features": ["plan-approval"], "min_desktop": "0.1.70"}, {"features": ["plan-approval"], "min_desktop": "0.1.71"},
+                   {"min_desktop": "0.1.68"}, ["plan-approval"]):
+            with self.subTest(ok=ok):
+                self.assertEqual(problems(base, head(ok)), [])
+        # A published version gets no line later, not even null.
+        for late in (None, {"min_desktop": "0.1.70"}):
+            self.assertIn(f"{ft.NEEDS}: shared/a.b@1.0.0 was published; its needs never change",
+                          problems(base, {**base, ft.NEEDS: json.dumps({"shared/a.b@1.0.0": late}).encode()}))
+        lower = problems(base, head({"features": ["plan-approval"], "min_desktop": "0.1.69"}))
+        self.assertEqual(lower, [f"{ft.NEEDS}: shared/a.b@1.1.0: min_desktop is lower than its features need (0.1.70)"])
+        # Features it uses but leaves undeclared count too.
+        used = {**base, "shared/a.b/1.1.0.json": shared(v="1.1.0", for_each={"from_stage": "s"})}
+        pins = reg(desktop="0.1.70", floor="0.1.69", local={"for-each-target": "0.1.70"})
+        found = problems({**base, ft.REGISTRY: pins}, {**used, ft.REGISTRY: pins, ft.NEEDS: json.dumps({"shared/a.b@1.1.0": {"min_desktop": "0.1.69"}}).encode()})
+        self.assertIn(f"{ft.NEEDS}: shared/a.b@1.1.0: min_desktop is lower than its features need (0.1.70)", found)
+        for bad, text in (({}, "has min_desktop"), ({"min_desktop": "0.1"}, "has min_desktop"), ({"min_desktop": "0.1.70", "x": 1}, "has min_desktop"),
+                          ({"features": [], "min_desktop": "0.1.70"}, "a non-empty list of feature ids"),
+                          ({"features": None, "min_desktop": "0.1.70"}, "a non-empty list of feature ids"),
+                          (None, "a non-empty list of feature ids"),
+                          ({"features": ["teleport"], "min_desktop": "0.1.70"}, "item 1 is not a feature id")):
+            with self.subTest(bad=bad):
+                self.assertTrue(any(text in p for p in problems(base, head(bad))), problems(base, head(bad)))
 
 
 class Report(unittest.TestCase):

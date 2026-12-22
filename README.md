@@ -211,6 +211,18 @@ values that prose names on a line about a reply field (`` `labels` holds one of 
 recorded path is gone, a path's allowed values change, or such a prose value is dropped or a new one added. A value
 named only in prose is checked for the prompt as a whole, not per field.
 
+Tamma publishes the replies it parses, per role and action, in its reply-field list. A copy sits at
+[contracts/tamma/reply-fields.v1.json](contracts/tamma/reply-fields.v1.json); `reply-fields.pin.json` beside it records
+the tamma commit it came from and its sha256, and the check refuses a copy that does not match. For each role/action
+the list covers, [tools/reply_fields.py](tools/reply_fields.py) compares the prompt's largest JSON sample with each of
+the cell's shapes: required fields missing, field types, values the prompt allows that tamma does not, values tamma
+refuses, and what the cell's `askFor` names among the matched shape's fields. A field required only `when` another
+has some value counts where the prompt allows that value, item by item through a list; one with `orElse` is met by
+the other field. Tamma's readers ignore fields a shape lacks, so a prompt may state more. A cell with no shapes reads
+no fields; one with shapes needs a JSON reply even when its text is also used. Any difference fails the check. Both checks
+apply to every prompt: the baseline above keeps each copied prompt's reply, including those the list covers. To move the pin, copy the file from the new
+tamma commit and update the commit and sha256 in the pin.
+
 A file may hold the line `## Standalone input and reply` once. Above it is the method part, which is all the engines
 send to a step; from it on are the input blocks and the reply format, for callers that are not flows. A file
 without that line is all method. A method part may use only `{{role}}` and `{{conventions}}`, and has no
@@ -222,7 +234,8 @@ then the action, so a stage may name only an action that exists and whose method
 `_system` passes too. A prompt that any published flow version names cannot be removed or renamed, active or not:
 a product may fall back to an older listed version. Today every `_system` text passes, and so do the actions
 written in that shape: `dba/dry-run-database-change`, `orchestrator/settle-review`, `researcher/investigate-code`,
-`reviewer/review-tests`, `sre/verify-service-health` and `support/intake-report`. The other actions, copied from
+`reviewer/review-tests`, `sre/verify-service-health` and `support/intake-report`, and every action written new for
+`developer`, `senior_developer` and `dba` since. The other actions, copied from
 tamma, still carry their inputs and replies in the method part; splitting them comes next.
 
 A Full cell (tamma engine 14) leaves out every flow version that names a prompt it cannot use, and every version
@@ -284,7 +297,9 @@ A version declares the ones it uses:
   there.
 - **shared and Local**: [`engine-needs.json`](engine-needs.json), `{"shared/<id>@<version>": ["step-outputs"]}`.
   Desktop's schema refuses unknown fields, so the file itself can't say it. A version's line is added with
-  the version and never changes afterwards.
+  the version and never changes afterwards. A version that needs a newer Desktop than its features say
+  declares it there: `{"shared/<id>@<version>": {"features": ["step-outputs"], "min_desktop": "0.1.70"}}`
+  (`features` may be left out). The check fails on a `min_desktop` lower than its features need.
 - **Lite** needs none: its steps don't run on Desktop.
 
 The check fails on an unknown feature id, and on a new version that uses a feature (by the fields in the
@@ -328,6 +343,14 @@ Desktop's version and engine API version, tamma's engine, and tamma-brain's engi
 it reads these; the product checks make sure they match the `released` commits, and fail if the catalog, engine
 table or Desktop file they read is gone. When a product releases, move `released` and its pin in the same pull
 request. That is what makes a held-back version active.
+
+**The Desktop floor.** `targets.desktop.floor` is the oldest Desktop the `desktop` store serves, at most the pinned
+release, and `floor_engine` its engine API version; no product commit is checked for them. That store's `active` is
+for the floor (its features and its engine), so an app that reads only `active` stays on what it can run. Each of its versions has `min_desktop`, the oldest Desktop that runs it: the
+newest `desktop_local` among the features it uses or declares, at least the floor, or a higher one it declares.
+Desktop 0.1.70 and later pick the newest version whose `min_desktop` they meet (docs/STORE.md, "Choosing a
+version"). Moving the floor up is what makes such a version active for every app. Brain and Lite have no floor:
+Brain runs are held for the pinned release.
 
 A Desktop feature can become supported only in a change that also moves Desktop's `released` in `flows.json`,
 whether its Desktop version is lowered, a feature is added, or the release pin moves. The check of that commit
@@ -396,6 +419,61 @@ versions are published.
 
 The Brain dry runs refuse every call type that the released gateway's or Desktop's protocol file doesn't list
 (`known_calls` in `tools/brain_scenarios.py`). A flow that sends one fails the check unless it is off.
+
+### Switching on: the keys a flow makes Desktop run
+
+A Brain cell or Lite's gateway sends each step's exact calls to Desktop, which runs them. When a flow is switched on
+(its flag goes from `false` to `true`, or a new flow id isn't `false`), or a flow that is on gets a new version, the
+check ([`tools/action_keys.py`](tools/action_keys.py)) refuses a key the pinned Desktop release can't run. Desktop
+keeps its own refusal too. Switching a flow off is never refused, and flows already on are not checked again.
+
+**A version's keys**, as `<type>:<key>`:
+- **Brain:**
+  - a bookkeeping stage's `action_key`, which tamma sends as a `tracker_action`;
+  - a stage's `call`, and each of a work stage's `after` (engine 14);
+  - a `verify_gate`, as one `verify_gate:<check>` per check;
+  - the keys of each Brain sub-flow version it pins.
+- **Lite:** each workflow's `exact_calls`:
+  - a `git_action`'s `action_key`;
+  - a `verify_gate`'s `required_checks`;
+  - an `mcp_tool` as `mcp_tool:<server>.<tool>`.
+- **Not counted:** a shared or Local flow's actions. Desktop's own check refuses an action the app lacks.
+
+**What Desktop can run** comes from [`action-keys.json`](action-keys.json):
+
+```json
+{"schema": "flows.action-keys.v1",
+ "desktop": {"repository": "Tam-ma/tamma-desktop", "path": "<the file in Desktop's repo>",
+             "commit": "<Desktop's released commit, as flows.json pins it>", "sha256": "<of that file>"},
+ "coded_flows": {"from": "<tamma commit and file>", "flows": ["git-commit-push", "..."]}}
+```
+
+- **The Desktop key file.** When Desktop exports it, `desktop` pins it, and its copy goes at
+  `action-keys.desktop.json`. The file is read as `{"keys": {"<type>": ["<key>", ...]}, "flows": {"<coded flow>":
+  {"<type>": [...]}}}`; a coded flow's entry names at least one key. `path` is relative to Desktop's repository,
+  with no `.` or `..` part.
+  - The structure check compares the copy with the pin's sha256. The pin's commit has to be the Desktop commit that
+    `flows.json` releases against, so the keys move with the release.
+  - The product check, at that commit, compares the copy with Desktop's own file.
+- **Until then** (`desktop` is `null`): a key is runnable only if a flow that is on already uses it, as the base of
+  the change has it. Two flows switched on together cannot vouch for each other.
+- **The versions that count**, for both the flow being switched on and the flows already on: a Brain or Desktop
+  flow's newest version and the one deploy makes active (a newer one can be held back), and a Lite workflow in its
+  newest and active packs. A change that moves the pin is judged by the Desktop file it pins.
+
+**Coded flows.** Some Brain flows run tamma code that sends keys their flow file doesn't show; for example,
+RepoGitPolicy does this for `git-commit-push` and `repo-hygiene`. `coded_flows` lists them: tamma's
+`RootWorkflows` and `ChildWorkflows` in `BrainCellBridgeService.cs`. The Brain product check, at tamma's released
+commit, fails if the list leaves one out.
+- A coded flow, or a flow that pins one as a sub-flow, cannot be switched on and gets no new version while on. This
+  holds until Desktop's key file names that coded flow's keys under `flows`; those keys are then checked like any
+  others.
+- Coded flows that are on today stay on.
+
+We chose this over a key list per coded flow kept here from tamma's code. Such a list would be a second copy of the
+code, and no check could compare it with what the code sends. It would also drift as tamma's main moves ahead of
+the pin. Desktop is the one that has to run the keys, so its file is the right place to name them, and refusing
+until then is the safe default.
 
 ## Calling other flows
 
