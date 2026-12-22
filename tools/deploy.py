@@ -127,7 +127,7 @@ class R2Store:
 
     def _put(self, key: str, data: bytes, **condition: str) -> bool:
         _, code = self._call(f"cannot write {key}", "put_object", Key=key, Body=data, ContentType="application/json",
-                             # Only a flow version's file never changes; the index and the holds are re-read.
+                             # Only a flow version's file never changes; the index is re-read.
                              CacheControl="public, max-age=31536000, immutable" if "/flows/" in key else "no-cache",
                              **condition)
         if code in ("PreconditionFailed", "412"):
@@ -220,11 +220,11 @@ def node(*args: str, data: bytes) -> bytes:
     return r.stdout
 
 
-SIGNED = {"index": "tamma.signed-flow-index.v1", "holds": "tamma.signed-flow-holds.v1"}
+SIGNED = {"index": "tamma.signed-flow-index.v1"}
 
 
 def seal(doc: dict, kind: str = "index") -> bytes:
-    """`kind` is index or holds: each is signed under its own domain (tools/sign.mjs)."""
+    """`kind` is the signed document's kind, signed under its own domain (tools/sign.mjs); today only index."""
     payload = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode()
     signed = {"schema": SIGNED[kind],
               "payload": base64.urlsafe_b64encode(payload).rstrip(b"=").decode(),
@@ -374,65 +374,6 @@ def deploy_target(target: str, sources, tree: Tree, store, seq: int, commit: str
     return results
 
 
-# --- holds.json: goes once tamma-brain's reader is removed ---------------------------------
-# tamma-brain's gateway still reads <channel>/holds.json in the Lite store, and only logs it. Until it confirms that
-# reader is gone, each deploy writes it: the disabled ids of each tier, with a seq that only goes up. Nothing reads
-# it to refuse a start; enabled in the index does that.
-
-HOLDS_KEY, HOLDS_SCHEMA = "{channel}/holds.json", "tamma.flow-holds.v1"
-
-
-def write_holds(channel: str, tree: Tree, store, seq: int, commit: str, keys: Path) -> dict:
-    """Signed with keys that `keys` trusts, checked before it is written, and read back after: an index or holds
-    document no reader trusts never replaces the last good one."""
-    r = {"channel": channel, "status": "failed", "at": now(), "reason": None, "seq": None}
-    try:
-        flags = enabled.read(tree)
-        new = {"schema": HOLDS_SCHEMA, "channel": channel, "seq": seq, "commit": commit, "reason": "being rewritten",
-               "held": {t: {i: {} for i, on in sorted(flags.get(t, {}).items()) if not on} for t in ("brain", "lite")}}
-        sealed = seal(new, "holds")
-        if open_index(sealed, keys, "holds") != new:  # before any write
-            raise Failed("the signed holds document does not read back")
-        key = HOLDS_KEY.format(channel=channel)
-        before = store.get(key)
-        old = open_index(before[0], keys, "holds") if before else None
-        if old and (old.get("schema"), old.get("channel")) != (HOLDS_SCHEMA, channel):
-            raise Failed(f"the holds document in the store is not one for {channel}")
-        if old and old["seq"] > seq:
-            raise Failed(f"the holds in the store are from number {old['seq']}, this commit is {seq}: holds only move forward")
-        if old and old["seq"] == seq and old != new:
-            raise Failed(f"the holds in the store are from this commit ({seq}) and say something else; they stay")
-        unchanged = bool(old) and old == new
-        if not unchanged:
-            done = store.replace(key, sealed, before[1]) if before else store.create(key, sealed)
-            if not done and (store.get(key) or (None,))[0] != sealed:  # a retried write that had gone through is done
-                raise Failed("the holds document changed in the store while deploying")
-        after = store.get(key)
-        if not after or after[0] != (before[0] if unchanged else sealed) or open_index(after[0], keys, "holds") != new:
-            raise Failed("the holds document read back is not the one deployed")
-        r.update(status="unchanged" if unchanged else "deployed", seq=seq)
-    except (Failed, enabled.Invalid) as e:
-        r["reason"] = str(e)
-    except Exception as e:  # its text could hold content
-        r["reason"] = f"unexpected {type(e).__name__}"
-    return r
-
-
-def deploy_holds(tree: Tree, stores: dict, seq: int, commit: str, keys: Path, production_stop: str | None = None) -> list[dict]:
-    """Staging, then production only if staging worked and no target's staging failed (`production_stop`)."""
-    out = []
-    for c in CHANNELS:
-        if "lite" not in stores:
-            out.append({"channel": c, "status": "failed", "at": now(), "reason": "the Lite store is not reachable", "seq": None})
-        elif out and out[-1]["status"] == "failed":
-            out.append({"channel": c, "status": "skipped", "at": now(), "reason": f"{out[-1]['channel']} failed", "seq": None})
-        elif c != CHANNELS[0] and production_stop:
-            out.append({"channel": c, "status": "skipped", "at": now(), "reason": production_stop, "seq": None})
-        else:
-            out.append(write_holds(c, tree, stores["lite"], seq, commit, keys))
-    return out
-
-
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--report", type=Path, required=True)
@@ -485,12 +426,10 @@ def main(argv: list[str] | None = None) -> int:
                             "seq": None, "commit": None, "active": None, "held": [], "written": []})
     order = list(layout["targets"])
     results.sort(key=lambda r: (order.index(r["target"]), CHANNELS.index(r["channel"])))
-    holds = deploy_holds(tree, stores, seq, commit, a.keys,
-                         production_stop=f"staging failed for {', '.join(failed)}" if failed else None)
     run = os.environ.get("GITHUB_RUN_ID")
     report = {"schema": "tamma.flow-deploy-report.v1", "commit": commit, "seq": seq,
               "run_id": int(run) if run else None, "run_attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", 1)),
-              "ok": all(r["status"] != "failed" for r in results + holds), "targets": results, "holds": holds}
+              "ok": all(r["status"] != "failed" for r in results), "targets": results}
     a.report.write_text(json.dumps(report, indent=2) + "\n", "utf-8")
     for r in results:
         print(f"{r['status']:9} {r['target']}/{r['channel']}" + (f": {r['reason']}" if r["reason"] else "")
@@ -500,9 +439,6 @@ def main(argv: list[str] | None = None) -> int:
         for h in r["held"] if r["channel"] == CHANNELS[-1] else []:
             print(f"held back {r['target']} {h['flow']}@{h['version']}: waiting for "
                   + ", ".join(h["waiting_for"] + [f"{k} {v}" for k, v in h["requires"].items()]))
-    for r in holds:
-        print(f"{r['status']:9} holds/{r['channel']}" + (f": {r['reason']}" if r["reason"] else "")
-              + (f" seq {r['seq']}" if r["seq"] else ""))
     return 0 if report["ok"] else 1
 
 
