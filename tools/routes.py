@@ -189,6 +189,28 @@ def later_fields(spec) -> list[str]:
     return sorted(found)
 
 
+def offered_flows(spec: dict) -> set[str]:
+    """The flows an end only offers (`next_flow`, engine 10): requires.flows lists them, but no run starts them."""
+    found: set[str] = set()
+
+    def walk(route) -> None:
+        if not isinstance(route, dict):
+            return
+        if isinstance(route.get("next_flow"), str):
+            found.add(route["next_flow"])
+        walk(route.get("else"))
+        ask = route.get("ask")
+        if isinstance(ask, dict) and isinstance(ask.get("choices"), dict):
+            for r in ask["choices"].values():
+                walk(r)
+
+    for st in spec.get("stages") or []:
+        if isinstance(st, dict) and isinstance(st.get("routes"), dict):
+            for r in st["routes"].values():
+                walk(r)
+    return found
+
+
 def uses_routes(spec: dict) -> bool:
     """CatalogFlowSpec.UsesRoutes: a version that follows the routing rules."""
     return (spec.get("loops") is not None or spec.get("outcomes") is not None
