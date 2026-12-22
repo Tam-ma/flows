@@ -475,7 +475,8 @@ def problems(base, head, parts) -> list[str]:
 
 
 def required_problems(head, reg: dict, ids_problem, shared_ids) -> list[str]:
-    """Each version review/required-features.json lists, when it is here, uses each feature listed for it."""
+    """Each version review/required-features.json lists, when it is here, uses each feature listed for it. A listed
+    version not here yet is checked once its file is; one whose flow has no version here at all fails."""
     if REQUIRED not in head:
         return []
     try:
@@ -492,6 +493,10 @@ def required_problems(head, reg: dict, ids_problem, shared_ids) -> list[str]:
             out.append(f"{REQUIRED}: entry {n} is not brain|shared|local/<id>/<major.minor.patch>.json")
             continue
         if path not in head:
+            # A version not written yet waits for its file; a flow with no version here is a wrong path.
+            folder = f"{m[1]}/{m[2]}/"
+            if not any(isinstance(p, str) and p.startswith(folder) for p in head):
+                out.append(f"{REQUIRED}: {path}: no version of {m[1]}/{m[2]} is here; is the path right?")
             continue
         why = ids_problem(want)
         if why:

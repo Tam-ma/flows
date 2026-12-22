@@ -813,8 +813,21 @@ class RequiredFeatures(unittest.TestCase):
 
     def test_a_version_not_here_yet_is_not_checked(self):
         head = self.tree(uses=False)
-        del head[self.PATH]
-        self.assertEqual(problems({}, head), [])
+        head["brain/alpha/0.9.0.json"] = head.pop(self.PATH)  # the flow is here, the listed version not yet
+        self.assertEqual([p for p in problems({}, head) if ft.REQUIRED in p], [])
+
+    def test_a_listed_flow_that_is_not_here_fails(self):
+        """A version not written yet waits for its file; a flow with no version here at all is a wrong path."""
+        head = self.tree(uses=True)
+        head[ft.REQUIRED] = json.dumps({"versions": {self.PATH: ["on-fail-route"],
+                                                     "brain/alpah/2.0.0.json": ["on-fail-route"]}}).encode()
+        self.assertIn(f"{ft.REQUIRED}: brain/alpah/2.0.0.json: no version of brain/alpah is here; is the path right?",
+                      problems({}, head))
+        later = {**head, ft.REQUIRED: json.dumps({"versions": {"brain/alpha/2.0.0.json": ["on-fail-route"]}}).encode()}
+        self.assertEqual([p for p in problems({}, later) if ft.REQUIRED in p], [], "the flow is here; its version may come")
+        other_tier = {**head, ft.REQUIRED: json.dumps({"versions": {"local/alpha/1.0.0.json": ["on-fail-route"]}}).encode()}
+        self.assertIn(f"{ft.REQUIRED}: local/alpha/1.0.0.json: no version of local/alpha is here; is the path right?",
+                      problems({}, other_tier))
 
     def test_a_feature_the_registry_lacks_fails(self):
         self.assertIn(f"{ft.REQUIRED}: {self.PATH}: item 1 is not a feature id {ft.REGISTRY} lists",
