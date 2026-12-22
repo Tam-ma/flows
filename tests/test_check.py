@@ -395,10 +395,33 @@ class CheckRepo(unittest.TestCase):
         self.assertEqual(v(base, {**base, "expected/brain/beta/1.0.0.json": b"{}"}), {"beta@1.0.0"})
         two = {**base, "brain/beta/1.1.0.json": brain("beta", "1.1.0")}
         self.assertEqual(v(two, {**two, "expected/brain/beta/cases.json": b"{}"}), {"beta@1.0.0", "beta@1.1.0"})
+        # A version's own cases select that version, and every version that starts its flow, even when they are not JSON.
+        self.assertEqual(v(two, {**two, "expected/brain/beta/cases/1.1.0.json": b"{not json"}), {"beta@1.1.0"})
+        alpha2 = {**base, "brain/alpha/1.1.0.json": brain(v="1.1.0")}
+        self.assertEqual(v(alpha2, {**alpha2, "expected/brain/alpha/cases/1.1.0.json": b"{}"}),
+                         {"alpha@1.1.0", "cycle@1.0.0", "top@1.0.0"})
+        # Cases of a version that does not exist select the flow's versions, so the check says they belong to none.
+        self.assertEqual(v(two, {**two, "expected/brain/beta/cases/0.9.0.json": b"{}"}), {"beta@1.0.0", "beta@1.1.0"})
         self.assertEqual(v(base, {**base, "expected/brain/pools.json": b"{}"}), set())  # checked on every run
         self.assertEqual(v(base, {**base, "docs/x.md": b"", "tools/flow_review.py": b""}), set())
         self.assertIsNone(v(base, {**base, "tools/brain_scenarios.py": b""}))  # every one
         self.assertIsNone(v(base, {**base, "flows.json": b"{}"}))
+
+    def test_a_dry_run_excuses_only_a_flow_that_is_offered_and_never_a_child(self):
+        spec = {"stages": [{"stage_id": "a", "routes": {"pass": {"end": "done", "next_flow": "later"}}}]}
+        doc = {"requires": {"flows": {"later": "1.0.0"}}, "customProperties": {"tamma:catalogSpec": spec}}
+        self.assertEqual(cr.flow_list_problems(doc, set()), (set(), set()))
+        # The spec as a JSON string, and one written on an InitCatalogFlow activity, are read too.
+        self.assertEqual(cr.flow_list_problems({**doc, "customProperties": {"tamma:catalogSpec": json.dumps(spec)}}, set()), (set(), set()))
+        literal = {"requires": doc["requires"], "root": {"type": "Tamma.BrainCell.InitCatalogFlow",
+                                                         "specJson": {"expression": {"type": "Literal", "value": json.dumps(spec)}}}}
+        self.assertEqual(cr.flow_list_problems(literal, set()), (set(), set()))
+        # A child a stage starts is no offer, even when an end also names it: a dry run has to start it.
+        both = {"stages": [{"stage_id": "a", "sub_flow": {"workflow_id": "later", "version": "1.0.0"},
+                            "routes": {"pass": {"end": "done", "next_flow": "later"}}}]}
+        self.assertEqual(cr.flow_list_problems({**doc, "customProperties": {"tamma:catalogSpec": both}}, set()), (set(), {"later"}))
+        self.assertEqual(cr.flow_list_problems({**doc, "customProperties": {"tamma:catalogSpec": both}}, {"later"}), (set(), set()))
+        self.assertEqual(cr.flow_list_problems({"requires": {}}, {"other"}), ({"other"}, set()))
 
     def test_one_desktop_check_covers_shared_and_local(self):
         desktop = ("shared", "local", "brain")

@@ -304,8 +304,8 @@ def step_findings(events: list[dict], flow: str, version: str, readings: dict) -
 
 def run_code() -> str:
     """The code that decides which runs a version gets and how they are started; not what is made of their events."""
-    code = [inspect.getsource(f) for f in (scenarios, one_bad_step, questions, follow_ups, with_answer, with_deadlines, runs_of)]
-    return json.dumps([code, TROUBLE, PROFILES, PROTOCOLS, SUB_FLOWS, REFUSED], sort_keys=True)
+    code = [inspect.getsource(f) for f in (scenarios, one_bad_step, questions, follow_ups, with_answer, with_deadlines, runs_of, started)]
+    return json.dumps([code, TROUBLE, PROFILES, PROTOCOLS, SUB_FLOWS, REFUSED, INPUTS], sort_keys=True)
 
 
 def engine_id(runner: Path) -> str:
@@ -545,7 +545,10 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
             flow, version = job
             own = expected / flow / "cases" / f"{version}.json"  # a version's own cases replace the flow's
             extra = own if own.exists() else expected / flow / "cases.json"
-            cases = json.loads(extra.read_bytes()) if extra.exists() else {}
+            try:
+                cases = json.loads(extra.read_bytes()) if extra.exists() else {}
+            except ValueError:  # never its text: the logs are public
+                return f"{flow}@{version}: its cases are not JSON"
             try:
                 return run_version(runner, definitions, flow, version, cases, pool, readings=readings, memo=memo,
                                    known=calls)
@@ -578,11 +581,12 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
         if record:
             continue
         if want is None:
-            different.append(f"{f} does not exist; record it")
+            different.append(f"{name} does not exist; record it")  # from expected/, never an absolute path
         else:
-            lines = difflib.unified_diff(want.splitlines(), got.splitlines(), f"{f} (expected)", "this run", lineterm="", n=2)
+            lines = difflib.unified_diff(want.splitlines(), got.splitlines(), f"{name} (expected)", "this run", lineterm="", n=2)
             different.append("\n".join(list(lines)[:80]))
     kept = ({expected / name for name in known} | {expected / Path(name).parent / "cases" / Path(name).name for name in known}
             | set(expected.glob("*/cases.json")))
-    wrong += [f"{f} belongs to no flow version" for f in sorted(set(expected.rglob("*.json")) - kept)]
+    # Named from expected/ with forward slashes: the logs are public, so never an absolute or temporary path.
+    wrong += [f"{f.relative_to(expected).as_posix()} belongs to no flow version" for f in sorted(set(expected.rglob("*.json")) - kept)]
     return wrong, different, notes
