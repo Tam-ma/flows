@@ -9,10 +9,10 @@ explanations that is a stage id of some flow (so another flow's stage named by m
 import json, re, sys, os, glob
 repo = sys.argv[1] if len(sys.argv) > 1 else '.'
 here = f'{repo}/review/standard'
-rows = json.load(open(f'{here}/grades.json'))
-lite = {w['workflow_id']: {s['stage_id'] for s in w['stages']} for w in json.load(open(f'{repo}/lite/reference/1.4.0.json'))['workflows']}
+rows = json.load(open(f'{here}/grades.json', encoding="utf-8"))
+lite = {w['workflow_id']: {s['stage_id'] for s in w['stages']} for w in json.load(open(f'{repo}/lite/reference/1.4.0.json', encoding="utf-8"))['workflows']}
 def spec(p):
-    cp = json.load(open(p))['customProperties']
+    cp = json.load(open(p, encoding="utf-8"))['customProperties']
     return {s['stage_id'] for s in cp['tamma:catalogSpec']['stages']} if 'tamma:catalogSpec' in cp else None
 brain_all = {p: spec(p) for p in glob.glob(f'{repo}/brain/*/*.json')}
 CODE = {p.split('/')[-2] for p, ids in brain_all.items() if ids is None}
@@ -36,7 +36,7 @@ for r in rows:
         checked += 1
         if n not in ids: bad.append((key, n))
 gchecked = 0
-for g in json.load(open(f'{here}/subflows.json'))['repeated']:
+for g in json.load(open(f'{here}/subflows.json', encoding="utf-8"))['repeated']:
     for c in g['observed']['copies']:
         if c['source'] != 'definition': continue
         tier, f = c['flow'].split(':')

@@ -47,16 +47,16 @@ class TheSnapshot(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             plain_git(repo, "init", "-q")
-            (repo / "kept.txt").write_text("kept\n")
+            (repo / "kept.txt").write_text("kept\n", encoding="utf-8")
             plain_git(repo, "add", "-A")
             plain_git(repo, "commit", "-q", "-m", "decoy")
             before = state(repo)
-            (repo / "stray.txt").write_text("stray\n")
+            (repo / "stray.txt").write_text("stray\n", encoding="utf-8")
             plain_git(repo, "hash-object", "-w", "stray.txt")  # what `git add` leaves: reachable from nothing
             (repo / "stray.txt").unlink()
             self.assertNotEqual(state(repo), before)
             self.assertEqual(state(repo)["files"], before["files"])
-            (repo / "kept.txt").write_text("changed\n")
+            (repo / "kept.txt").write_text("changed\n", encoding="utf-8")
             self.assertNotEqual(state(repo)["files"], before["files"])
 
 
@@ -113,12 +113,12 @@ class ChildProcesses(unittest.TestCase):
         stand_in.write_text('import { readFileSync, writeFileSync } from "node:fs";\n'
                             'readFileSync(0);\n'
                             'const git = Object.keys(process.env).filter((k) => k.startsWith("GIT_")).sort();\n'
-                            'writeFileSync(process.env.SEEN, JSON.stringify({ args: process.argv.slice(2), git }));\n')
+                            'writeFileSync(process.env.SEEN, JSON.stringify({ args: process.argv.slice(2), git }));\n', encoding="utf-8")
         full = {**NO_GIT, "PATH": str(empty), "SEEN": str(seen), "GIT_DIR": "/nowhere", "GIT_WORK_TREE": "/nowhere",
                 "GIT_TERMINAL_PROMPT": "0", **{k: v.replace("STAND_IN", str(stand_in)) for k, v in env.items()}}
         args = [a.replace("STAND_IN", str(stand_in)) for a in args]
         r = subprocess.run([node, *args], env=full, cwd=empty, capture_output=True, text=True, timeout=60)
-        return r, (json.loads(seen.read_text()) if seen.is_file() else None)
+        return r, (json.loads(seen.read_text(encoding="utf-8")) if seen.is_file() else None)
 
     def test_new_key_starts_gh_without_git_variables(self):
         # The test calls setSecret through a driver with the stand-in as gh; the CLI always runs "gh".
@@ -126,7 +126,7 @@ class ChildProcesses(unittest.TestCase):
             driver = Path(tmp) / "driver.mjs"
             driver.write_text(f'import {{ setSecret }} from {(TOOLS / "new-key.mjs").as_uri()!r};\n'
                               'const r = setSecret({ gh: [process.execPath, process.argv[2]], keyId: "test-only", secret: "TEST_ONLY" });\n'
-                              'process.exit(r.status === 0 && r.publicKey ? 0 : 1);\n')
+                              'process.exit(r.status === 0 && r.publicKey ? 0 : 1);\n', encoding="utf-8")
             r, got = self.new_key(Path(tmp), str(driver), "STAND_IN")
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIsNotNone(got, "the stand-in did not run")
@@ -149,7 +149,7 @@ class Decoy(unittest.TestCase):
         self.decoy = Path(tmp.name) / "decoy"
         self.decoy.mkdir()
         plain_git(self.decoy, "init", "-q")
-        (self.decoy / "kept.txt").write_text("kept\n")
+        (self.decoy / "kept.txt").write_text("kept\n", encoding="utf-8")
         plain_git(self.decoy, "add", "-A")
         plain_git(self.decoy, "commit", "-q", "-m", "decoy")
         self.before = self.state()
@@ -183,7 +183,7 @@ class Decoy(unittest.TestCase):
             plain_git(clone, "init", "-q")
             real = cr.run
             # run() sends output to stderr, which has to be a real file: the test runner buffers it.
-            with open(os.devnull, "w") as null, unittest.mock.patch.object(sys, "stderr", null), \
+            with open(os.devnull, "w", encoding="utf-8") as null, unittest.mock.patch.object(sys, "stderr", null), \
                     unittest.mock.patch.object(cr, "run", lambda cmd, cwd, **env: real(cmd, cwd, **env) if cmd[0] == "git" else None), \
                     unittest.mock.patch.object(cr, "check_lite_store"):
                 cr.check_lite(clone, {"lite/p/1.0.0.json": json.dumps({"pack_id": "p"}).encode()}, {}, False)
@@ -195,7 +195,7 @@ class Decoy(unittest.TestCase):
             other = Path(tmp)
             plain_git(other, "init", "-q")
             (other / "brain").mkdir()
-            (other / "brain/x.txt").write_text("x")
+            (other / "brain/x.txt").write_text("x", encoding="utf-8")
             plain_git(other, "add", "-A")
             plain_git(other, "commit", "-q", "-m", "other")
             self.assertEqual(layout.git(other, "rev-parse", "HEAD"), plain_git(other, "rev-parse", "HEAD"))

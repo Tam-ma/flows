@@ -2,7 +2,7 @@
 variables: workItemJson, planJson, conventions
 enableTools: true
 maxTokens: 16384
-version: 4
+version: 5
 ---
 Audit the repository's dependencies: find what can be updated and what is vulnerable. A later step applies the updates you approve, so change no file in the repository other than the report.
 
@@ -17,6 +17,13 @@ Audit the repository's dependencies: find what can be updated and what is vulner
 [conventions]
 {{conventions}}
 [/conventions]
+
+`[plan]` may set the scope and list alerts:
+- `scope` is `every dependency of the repository`, or `only the packages in alerts`. With the second, audit only the alerted packages: it is a run for known advisories.
+- `alerts` lists the advisories already known, each with its package, current version, fix version, CVE and severity. Each one appears as a candidate, with its CVE and severity, when your tools find a version that fixes it. When none does, do not invent one: leave it out and say so in your reply.
+- When `.tamma/config.json` has `deps.ignore`, honour it: leave out the packages it names. When what it covers is unclear, say so in your reply instead of guessing.
+
+When `[plan]` gives no scope, audit every dependency.
 
 Use the package tooling the project already uses: its package manager's commands for outdated packages and for security audits, its lock files and its advisories. For each available update, record the package, its ecosystem, the current and the newest version, and whether the change is a patch, minor or major version. When the update fixes a security advisory, record the advisory id and its severity.
 
@@ -47,6 +54,6 @@ Write the result to `.tamma/report.json` as JSON and nothing else:
   ]
 }
 ```
-An empty `candidates` list means every dependency is current.
+An empty `candidates` list means you found no update to report within the scope `[plan]` gives, after leaving out what the project's ignore list names. Every candidate needs `package`, `to` and a `kind`: a report with one that lacks them is thrown away whole.
 
-You are done when `.tamma/report.json` lists every update your tools reported, and every major version in it has a `verdict` and a `reason`.
+You are done when `.tamma/report.json` lists every update your tools reported within that scope, and every major version in it has a `verdict` and a `reason`.

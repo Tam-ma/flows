@@ -1,8 +1,8 @@
 ---
-variables: errorContext, stackTrace, relevantCode, recentChanges, conventions
+variables: errorContext, stackTrace, relevantCode, recentChanges, previousAttempts, conventions
 enableTools: true
 maxTokens: 8192
-version: 4
+version: 5
 ---
 Find the root cause of the failure below and report ranked hypotheses.
 
@@ -22,9 +22,15 @@ Find the root cause of the failure below and report ranked hypotheses.
 {{recentChanges}}
 [/recent_changes]
 
+[previous_attempts]
+{{previousAttempts}}
+[/previous_attempts]
+
 [conventions]
 {{conventions}}
 [/conventions]
+
+When `[previous_attempts]` is empty, this is the first attempt. Otherwise it lists the hypotheses and fixes already tried and what happened after each. Do not suggest again a fix that already failed: give new or refined hypotheses built on what each attempt showed, and treat an error that changed after a fix as evidence. Say in `analysisSummary` what the earlier attempts ruled out.
 
 Separate the underlying defect from the secondary failures it triggers, and check the recent changes before you look further. Read the code with your tools when the inputs do not show enough; this is an analysis, so change no files. Rank the hypotheses with the most likely first. Each one names the smallest fix that would remove the cause and the files that fix touches. When the inputs support no hypothesis, return an empty `hypotheses` list and say in `analysisSummary` what you would need to see.
 

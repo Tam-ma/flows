@@ -28,7 +28,7 @@ def uses_action(text):
 
 def jobs(workflow):
     """Each job's active text in a workflow file, by job name (top-level keys under jobs:, two-space indent)."""
-    text = active((ROOT / ".github/workflows" / workflow).read_text())
+    text = active((ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8"))
     body = text.split("\njobs:\n", 1)[1]
     parts = re.split(r"^  ([A-Za-z0-9_-]+):\n", body, flags=re.M)
     return dict(zip(parts[1::2], parts[2::2]))
@@ -36,7 +36,7 @@ def jobs(workflow):
 
 class SharedTestSetup(unittest.TestCase):
     def test_the_action_checks_out_desktop_and_runs_the_tests_with_it(self):
-        action = active((ROOT / ACTION / "action.yml").read_text())
+        action = active((ROOT / ACTION / "action.yml").read_text(encoding="utf-8"))
         self.assertIn("repository: Tam-ma/tamma-desktop", action)
         self.assertIn("path: review/out/desktop", action)
         self.assertIn("TAMMA_DESKTOP_DIR: ${{ github.workspace }}/review/out/desktop", action)
@@ -51,7 +51,7 @@ class SharedTestSetup(unittest.TestCase):
         self.assertLess(deploy.index(f"uses: ./{ACTION}"), deploy.index("tools/deploy.py"))
 
     def test_a_commented_out_step_does_not_count(self):
-        deploy = (ROOT / ".github/workflows/deploy.yml").read_text()
+        deploy = (ROOT / ".github/workflows/deploy.yml").read_text(encoding="utf-8")
         off = deploy.replace(f"- uses: ./{ACTION}", f"# - uses: ./{ACTION}")
         self.assertNotEqual(off, deploy)
         self.assertFalse(uses_action(active(off)))
@@ -76,7 +76,7 @@ class DeployRunsForWhatItSends(unittest.TestCase):
         import enabled
         import subflows
         from layout import SOURCES
-        deploy = (ROOT / ".github/workflows/deploy.yml").read_text()
+        deploy = (ROOT / ".github/workflows/deploy.yml").read_text(encoding="utf-8")
         paths = set(re.findall(r'^\s+- "([^"]+)"$', deploy.split("paths:", 1)[1].split("workflow_dispatch", 1)[0], re.M))
         want = {f"{s}/**" for s in SOURCES} | {"prompts/**", "flows.json", "keys.json", features.REGISTRY, features.NEEDS, enabled.FILE, subflows.LOCK}
         self.assertLessEqual(want, paths)

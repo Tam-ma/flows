@@ -22,7 +22,7 @@ from test_ci_setup import active, jobs  # noqa: E402
 import ci_report  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-TEXT = (ROOT / ".github/workflows/check.yml").read_text()
+TEXT = (ROOT / ".github/workflows/check.yml").read_text(encoding="utf-8")
 JOBS = jobs("check.yml")
 BRAIN_PARTS = [{"n": 0, "tier": "brain", "main": "m" * 40, "part": "tests"},
                *({"n": 1 + k, "tier": "brain", "main": "m" * 40, "part": f"{k}/6", "shard": k} for k in range(6))]
@@ -301,7 +301,7 @@ class OkFails(unittest.TestCase):
             for n, passed in reports.items():
                 part = Path(tmp) / f"parts/check-part-{n}"
                 part.mkdir(parents=True)
-                (part / "report.json").write_text(json.dumps({"ok": passed, "only_results_differ": False}))
+                (part / "report.json").write_text(json.dumps({"ok": passed, "only_results_differ": False}), encoding="utf-8")
             report = next(s for s in ok_steps if "tools/ci_report.py" in s)
             if step_runs("ok", report, context):
                 env = env_of("ok", context, report)
