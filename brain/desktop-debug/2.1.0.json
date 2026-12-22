@@ -725,7 +725,9 @@
           },
           "reads_stages": [
             "root_cause",
-            "reproduce"
+            "reproduce",
+            "fix_review",
+            "settle_orchestrator"
           ]
         },
         {
@@ -801,10 +803,11 @@
           "recommended_tier": "frontier",
           "max_retries": 2,
           "reads_stages": [
+            "root_cause",
             "fix",
             "reproduce"
           ],
-          "brief": "Review the fix (git diff base...HEAD) against the root-cause document. Report every problem in this one pass: do not stop at the first, and hold nothing back for a later round. For each problem, look for the same mistake in every similar place, and list every place in its `where`, each as the file and the exact line range in the code under review (for example src/orders/move.ts:40-52), so that one fix round can fix them all. Check that the fix removes the documented cause and does not hide the symptom (a catch-all, a retry, a disabled path, a weakened test), and that the regression test reproduces the bug and now passes: Tamma's checks ran it. Give each issue a short stable id and a severity (blocking, major, minor or nit), and set cause_wrong only when the fix shows that the root cause is wrong. Only a security problem, or a blocking or major issue, stops approval. Approve only with evidence; missing evidence is an issue. On a later round, look only at what changed since your last review: check each earlier issue is fixed in every place it listed, and review the changed lines; do not review unchanged code again. In the same pass, check the logging: state changes and failures are logged with the ids needed to trace them, in the project's own way; nothing secret or personal is logged; no logging was added where the project has none and the change does not need it. A gap is an issue. Change no files. Reads from `fix`: `fixed`, `changed_files`, `commands` and its files; from `reproduce`: the reproduction. Reply data: `approved` (true, false or null): true when nothing stops approval; false when something does or evidence is missing, each with an issue; null only when you cannot decide, with the reason in open_questions; always present; `issues` (list of (id, severity, cause_wrong: bool, problem, where: list of (file, lines), change)): every problem; empty when there are none; `earlier` (list of (issue_id, fixed: bool)): one per issue of the last round; empty on the first round; `masking` (list of string): each way the fix hides the symptom; empty when there is none; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: a document titled 'Review' with the sections 'Issues', 'Earlier issues'. Report review_approved true when approved is true, and false otherwise: every requested change goes back to the fix with the issues. Return `blocked` when the root-cause document cannot be read, with each thing the person must answer in open_questions. Return `failed` when the change cannot be read. Otherwise return `succeeded`.",
+          "brief": "Review the fix (the working tree against the base, uncommitted and new files included: git diff base and git status) against the root-cause document. Report every problem in this one pass: do not stop at the first, and hold nothing back for a later round. For each problem, look for the same mistake in every similar place, and list every place in its `where`, each as the file and the exact line range in the code under review (for example src/orders/move.ts:40-52), so that one fix round can fix them all. Check that the fix removes the documented cause and does not hide the symptom (a catch-all, a retry, a disabled path, a weakened test), and that the regression test reproduces the bug and now passes: Tamma's checks ran it. Give each issue a short stable id and a severity (blocking, major, minor or nit), and set cause_wrong only when the fix shows that the root cause is wrong. Only a security problem, or a blocking or major issue, stops approval. Approve only with evidence; missing evidence is an issue. On a later round, look only at what changed since your last review: check each earlier issue is fixed in every place it listed, and review the changed lines; do not review unchanged code again. In the same pass, check the logging: state changes and failures are logged with the ids needed to trace them, in the project's own way; nothing secret or personal is logged; no logging was added where the project has none and the change does not need it. A gap is an issue. Change no files. Reads from `root_cause`: the root-cause document; from `fix`: `fixed`, `changed_files`, `commands` and its files; from `reproduce`: the reproduction. Nothing is committed yet: the commit stage runs after the review. Reply data: `approved` (true, false or null): true when nothing stops approval; false when something does or evidence is missing, each with an issue; null only when you cannot decide, with the reason in open_questions; always present; `issues` (list of (id, severity, cause_wrong: bool, problem, where: list of (file, lines), change)): every problem; empty when there are none; `earlier` (list of (issue_id, fixed: bool)): one per issue of the last round; empty on the first round; `masking` (list of string): each way the fix hides the symptom; empty when there is none; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: a document titled 'Review' with the sections 'Issues', 'Earlier issues'. Report review_approved true when approved is true, and false otherwise: every requested change goes back to the fix with the issues. Return `blocked` when the root-cause document cannot be read, with each thing the person must answer in open_questions. Return `failed` when the change cannot be read. Otherwise return `succeeded`.",
           "acceptance_checks": [
             "the fix removes the documented cause",
             "Every issue names each place as a file and its exact line range",
@@ -854,7 +857,7 @@
           ],
           "recommended_tier": "frontier",
           "max_retries": 2,
-          "brief": "The fix review still asks for changes after its rounds. Reads from `fix_review`: `issues`, `earlier`. First rate every open finding by impact, probability and severity. Then decide by the risk: continue with a direction, replan the root cause, defer as tech_debt, record as known_issue, or ask a person. A critical finding can never be deferred. Change no files. Produces: the decision, the count of critical findings, and the direction and rationale on this computer. Done when the decision is reported. Also rate the priority of the open findings, p0 (most urgent) to p3, from the most urgent finding. Whatever you decide, write on this computer the issue that would file them if they are deferred: issue_title, one line naming the findings' ids; issue_body, each finding with its id, severity, category and risk, what was tried, your decision and reason, and the suggested fix.",
+          "brief": "The fix review still asks for changes after its rounds. Reads from `fix_review`: `issues`, `earlier`. First rate every open finding by impact, probability and severity. Then decide by the risk: continue with a direction, replan the root cause, defer as tech_debt, record as known_issue, or ask a person. A critical finding can never be deferred: with one, the person is asked to retry, replan or stop, and deferring is not offered. Change no files. Reply data: `ratings` (list of (issue_id, impact, probability, severity, reason)): one per open finding; always present; `direction` (string): what to do differently; empty unless the decision is continue or replan; `rationale` (string): always present; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: none. Report values: `decision` continue, replan, tech_debt, known_issue or person; the count `critical`. Also rate the priority of the open findings, p0 (most urgent) to p3, reported as `priority`, from the most urgent finding. Whatever you decide, write on this computer the issue that would file them if they are deferred: issue_title, one line naming the findings' ids; issue_body, each finding with its id, severity, category and risk, what was tried, your decision and reason, and the suggested fix. Return `blocked` when the findings cannot be rated without the person, with each thing the person must answer in open_questions. Return `failed` when the review cannot be read. Otherwise return `succeeded`.",
           "routes": {
             "failed": {
               "ask": {
@@ -934,6 +937,23 @@
                 },
                 "reason": "stuck"
               }
+            },
+            "critical": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "fix",
+                    "loop": "person"
+                  },
+                  "replan": {
+                    "goto": "hypothesize",
+                    "loop": "person"
+                  },
+                  "abort": "halt"
+                },
+                "reason": "stuck"
+              }
             }
           },
           "result": [
@@ -941,7 +961,8 @@
             "replan",
             "tech_debt",
             "known_issue",
-            "person"
+            "person",
+            "critical"
           ],
           "output": {
             "report": {
@@ -975,7 +996,7 @@
                     0
                   ]
                 },
-                "result": "person"
+                "result": "critical"
               }
             ],
             "local": {
