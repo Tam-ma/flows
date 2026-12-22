@@ -85,6 +85,8 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
       FLOWS_BRAIN_CACHE: ${{ github.workspace }}/brain-cache
       SCHEDULED: ${{ github.event_name == 'schedule' }}
+      # The weekly run and one started by hand: both check main, all of it, and save what PRs start from.
+      ON_MAIN: ${{ github.event_name != 'pull_request' }}
     steps:
       # Until this job says otherwise it failed. That also replaces what an earlier attempt of it said.
       - env:
@@ -183,22 +185,22 @@ jobs:
           path: parts
           overwrite: true
           retention-days: 3
-      # Only the weekly check, on main, saves: what every PR then starts from.
-      - if: matrix.tier == 'brain' && env.SCHEDULED == 'true' && steps.scheduled.outputs.cache-hit != 'true' && !cancelled()
+      # Only a run of main (weekly, or by hand) saves: what every PR then starts from.
+      - if: matrix.tier == 'brain' && env.ON_MAIN == 'true' && steps.scheduled.outputs.cache-hit != 'true' && !cancelled()
         env:
           MAIN: ${{ matrix.main }}
         run: |
           echo "$MAIN" > brain-cache/main
           find brain-cache/runs -type f -mtime +7 -delete 2>/dev/null || true
           find brain-cache/runners -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} + 2>/dev/null || true
-      - if: matrix.tier == 'brain' && env.SCHEDULED == 'true' && steps.scheduled.outputs.cache-hit != 'true' && !cancelled()
+      - if: matrix.tier == 'brain' && env.ON_MAIN == 'true' && steps.scheduled.outputs.cache-hit != 'true' && !cancelled()
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: brain-cache
           key: flows-brain-${{ github.run_id }}-${{ github.run_attempt }}
-      - if: env.SCHEDULED == 'true' && steps.scheduled.outputs.cache-hit != 'true' && success()
+      - if: env.ON_MAIN == 'true' && steps.scheduled.outputs.cache-hit != 'true' && success()
         run: mkdir -p "weekly-${{ matrix.tier }}" && echo done > "weekly-${{ matrix.tier }}/done"
-      - if: env.SCHEDULED == 'true' && steps.scheduled.outputs.cache-hit != 'true' && success()
+      - if: env.ON_MAIN == 'true' && steps.scheduled.outputs.cache-hit != 'true' && success()
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: weekly-${{ matrix.tier }}
