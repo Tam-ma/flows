@@ -36,6 +36,19 @@ class Report(unittest.TestCase):
                                 ((GOOD, GOOD), ["cancelled"])):
             self.assertEqual(self.combine(*reports, others=others)[:2], (False, False))
 
+    def test_a_job_reports_the_main_it_really_checked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            part = Path(tmp) / "check-part-0"
+            part.mkdir()
+            checks = [{"product": "released", "commit": "r"}, {"product": "main", "commit": "kept"}]
+            (part / "report.json").write_text(json.dumps({**GOOD, "product_checks": checks}))
+            got = ci_report.combine([{"n": 0, "tier": "brain", "main": "live"}], Path(tmp), ["success"], Path(tmp) / "out")
+            self.assertEqual(got["jobs"][0]["main"], "kept")
+            # Without a report, it says the main it was given.
+            (part / "report.json").unlink()
+            got = ci_report.combine([{"n": 0, "tier": "brain", "main": "live"}], Path(tmp), ["success"], Path(tmp) / "out")
+            self.assertEqual(got["jobs"][0]["main"], "live")
+
 
 if __name__ == "__main__":
     unittest.main()

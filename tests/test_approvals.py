@@ -284,7 +284,8 @@ class InTheCheck(unittest.TestCase):
     def test_ci_runs_the_approval_check(self):
         root = Path(__file__).resolve().parent.parent
         ci = (root / ".github/workflows/check.yml").read_text()
-        self.assertIn("tools/check.py --structure-only --base HEAD^1 --branch \"$BRANCH\" --desktop review/out/desktop", ci)
+        self.assertIn("tools/check.py --structure-only --base \"$BASE\" --branch \"$BRANCH\" --desktop review/out/desktop", ci)
+        self.assertIn("BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'HEAD' }}", ci)
         # The shared test setup checks the matrix out for the check step that follows it.
         self.assertIn("/" + a.MATRIX.as_posix(), (root / ".github/actions/tests/action.yml").read_text())
 
