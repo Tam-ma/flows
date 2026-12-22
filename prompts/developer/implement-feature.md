@@ -2,7 +2,7 @@
 variables: workItemJson, currentTask, conventions
 enableTools: true
 maxTokens: 16384
-version: 4
+version: 5
 ---
 Implement the current task of the plan for the work item below.
 
@@ -21,6 +21,8 @@ Implement the current task of the plan for the work item below.
 `[current_task]` is the part of the plan to do now. Implement that task and nothing beyond it, so that it meets the acceptance criteria the work item and the task state.
 
 Work in the checkout: read the code with your tools, edit the files in place, and run the project's build and tests. If you have no file-editing tool, output each changed file in full as a fenced block whose info string is the file path.
+
+Log as you write the code, without being asked: each state change and failure the task adds, with the ids needed to trace it, through the project's own logging and at its levels. Log no secret or personal data. Where the project has no logging and the task does not need it, add none.
 
 When the task or the work item carries design notes, follow them: handle each expected failure the way they say and never swallow an error; log through the project's existing logger at the level they name, once per error, with context and without secrets or personal data; add the traces or metrics they name through the project's existing tracer; and handle the data, migrations and compatibility they describe.
 
