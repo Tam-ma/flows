@@ -51,7 +51,7 @@ from __future__ import annotations
 
 import re
 
-from approvals import DIAL, Matrix, does, name, said
+from approvals import DIAL, Matrix, called, does, name, said
 from features import catalog_specs
 
 OUTSIDE_GROUPS = {"deploy-control", "secrets"}
@@ -159,24 +159,6 @@ def reads(stage: dict, m: Matrix) -> set[str]:
 # tracker_action key is the action itself. A verify_gate changes nothing. A call keeps the flow's promise of its action;
 # Desktop runs it itself, and it counts only when its receipt says done (tamma's "only done is done"), so it needs no
 # later step to verify it as an action a model says it did does.
-GIT_ACTIONS = {"commit": "git.commit", "push": "git.push", "open_pull_request": "forge.pr.create",
-               "merge": "forge.pr.merge.default"}
-
-
-def call_action(call) -> str | None:
-    if not isinstance(call, dict) or not isinstance(call.get("key"), str):
-        return None
-    if call.get("type") == "git_action":
-        return GIT_ACTIONS.get(call["key"])
-    return call["key"] if call.get("type") == "tracker_action" else None
-
-
-def called(stage: dict, m: Matrix) -> set[str]:
-    """The action a bookkeeping stage's call does, for the flow's promises."""
-    key = call_action(stage.get("call")) if stage.get("kind") == "bookkeeping" else None
-    return {m.canon(key)} if key else set()
-
-
 def all_actions(stage: dict, m: Matrix) -> set[str]:
     """Every action a Brain stage can do, acting on the world or not."""
     if stage.get("kind") == "bookkeeping":

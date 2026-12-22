@@ -2,7 +2,8 @@
 
 A Brain catalog flow runs its stages in order, and a declined approval ends the run as not_delivered: it does not
 branch. A stage does an action when it is a bookkeeping stage with that `action_key`, or an AI stage given the
-tool for it (tool `deploy_dev` is the action `deploy.dev`, as in tools/flow_review.py). An action acts on the
+tool for it (tool `deploy_dev` is the action `deploy.dev`, as in tools/flow_review.py), or a bookkeeping stage
+whose `call` does it (a git_action key in GIT_ACTIONS, or a tracker_action key). An action acts on the
 world when it is not a read and Desktop's matrix puts it in deploy control, external communication, secrets or
 platform automation, or above the default dial of 75. So:
 
@@ -118,6 +119,28 @@ def does(stage: dict, matrix: Matrix) -> set[str]:
     return set()
 
 
+# The git_action keys of Tamma's catalog that act, and the action each one is. stage, apply, propose and
+# hygiene-check change nothing outside the run's own branch.
+GIT_ACTIONS = {"commit": "git.commit", "git-commit-push.commit": "git.commit", "push": "git.push",
+               "git-commit-push.push": "git.push", "open_pull_request": "forge.pr.create",
+               "merge": "forge.pr.merge.default"}
+
+
+def call_action(call) -> str | None:
+    """The action a bookkeeping call does: a git_action key's action, or a tracker_action key."""
+    if not isinstance(call, dict) or not isinstance(call.get("key"), str):
+        return None
+    if call.get("type") == "git_action":
+        return GIT_ACTIONS.get(call["key"])
+    return call["key"] if call.get("type") == "tracker_action" else None
+
+
+def called(stage: dict, matrix: Matrix) -> set[str]:
+    """The action a bookkeeping stage's call does."""
+    key = call_action(stage.get("call")) if stage.get("kind") == "bookkeeping" else None
+    return {matrix.canon(key)} if key else set()
+
+
 def can_do(stage: dict, key: str, matrix: Matrix) -> bool:
     """Whether an AI stage's tools can do an action: its own tool, or a file-editing tool for a code-write action."""
     tools = stage.get("allowed_tools") or []
@@ -149,7 +172,7 @@ def brain_findings(doc: dict, matrix: Matrix) -> tuple[list[str], list[str]]:
     for i, st in enumerate(stages):
         sid, kind, later = name(st.get("stage_id")), st.get("kind"), stages[i + 1:]
         asks = matrix.canon(st.get("human_approval_action"))
-        done = does(st, matrix)
+        done = does(st, matrix) | called(st, matrix)
         for key in dict.fromkeys(filter(None, (st.get("human_approval_action"), st.get("action_key")))):
             if key not in matrix:
                 out.append(f"{sid}: {name(key)} is not an action in Desktop's action matrix")
@@ -157,7 +180,7 @@ def brain_findings(doc: dict, matrix: Matrix) -> tuple[list[str], list[str]]:
                 and not can_do(st, asks, matrix)):
             out.append(f"{sid}: asks to approve {name(asks)}, but none of its tools does it")
         if kind == "gate" and asks and not matrix.decision(asks):
-            if asks in matrix and not any(asks in does(s, matrix) for s in later):
+            if asks in matrix and not any(asks in does(s, matrix) | called(s, matrix) for s in later):
                 out.append(f"{sid}: approves {name(asks)}, and no later step does it")
         mine = approved | ({asks} if asks else set())
         for key in sorted(k for k in done - mine if not (kind in ("work", "review_vote") and matrix.covers(asks, k))):
