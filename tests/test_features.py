@@ -162,17 +162,26 @@ class Activation(unittest.TestCase):
         self.assertEqual([ft.supported(r, t) for t in ("desktop", "brain", "lite")], [set(), set(), set()])
         r = json.loads(reg(desktop="0.1.69"))
         self.assertEqual(sorted(r["features"]), ["calls-and-fill", "file-issue", "for-each-flows", "for-each-target", "hash-lock", "on-fail-route", "open-wait", "plan-approval",
-                                                 "routes", "seats", "step-outputs", "step-report", "subflow-call"])
+                                                 "routes", "seats", "stage-prompts", "step-outputs", "step-report", "subflow-call"])
         # Desktop 0.1.69 starts a sub-flow but passes it no inputs and gives the caller none of its output.
         self.assertIsNone(r["features"]["subflow-call"]["desktop"])
         released = set(r["features"]) - {"routes", "step-report", "hash-lock", "open-wait", "calls-and-fill", "seats", "for-each-flows", "file-issue",
-                                         "subflow-call"}  # no Desktop release has these yet
+                                         "stage-prompts", "subflow-call"}  # no Desktop release has these yet
         self.assertEqual(ft.supported(r, "brain"), released)  # Brain's steps run on Desktop
         # 0.1.69 handles reads_stages, for_each and on_fail in the Brain runs it drives, not in shared and local flows.
         self.assertEqual(ft.supported(r, "desktop"), released - {"step-outputs", "for-each-target", "on-fail-route"})
         self.assertNotIn("subflow-call", ft.supported(json.loads(reg(desktop="9.9.9")), "desktop"))  # null: no release yet
         self.assertEqual(ft.supported(r, "lite"), set())
         self.assertEqual(ft.supported(ft.EMPTY, "desktop"), set())
+
+    def test_a_stage_prompt_version_waits_for_a_desktop_that_has_it(self):
+        """Engine 13 is pinned, but no Desktop release has stage_prompts: a version that names a prompt stays held."""
+        tree = layout.work_tree(ROOT)
+        r = json.loads(tree[ft.REGISTRY])
+        self.assertIsNone(r["features"]["stage-prompts"]["desktop"])
+        self.assertEqual(r["features"]["stage-prompts"]["detect"], {"brain": [["stages.prompt"]], "desktop": []})
+        doc = json.loads(brain(stages=[{**stage("a"), "prompt": {"role": "r", "action": "a"}}], needs=["stage-prompts"], engine=13))
+        self.assertEqual(ft.held("brain", "brain", "alpha", "1.0.0", doc, r, {}), {"waiting_for": ["stage-prompts"], "requires": {}})
 
     def test_nothing_active_today_changes(self):
         """Against tests/fixtures/active-baseline.json, the versions and what was active when this rule came in."""
@@ -194,6 +203,13 @@ class Activation(unittest.TestCase):
         self.assertEqual([h["version"] for h in dp.build_flows(later, ("shared", "local"), "desktop")[2]], ["9.0.0"])
         # Pinning a lower release would.
         self.assertTrue(baseline_changes({**tree, ft.REGISTRY: reg(brain="1")}))
+        # Engine 13 (stage-prompts, tamma 84addf9) moved nothing: no version here needs it, so engine 12 activates
+        # the same versions, and none is held at either.
+        self.assertEqual(registry["targets"]["brain"], {"engine": "13"})
+        at_12 = {**registry, "targets": {**registry["targets"], "brain": {"engine": "12"}}}
+        self.assertEqual(baseline_changes({**tree, ft.REGISTRY: json.dumps(at_12).encode()}), [])
+        self.assertEqual(dp.build_flows({**tree, ft.REGISTRY: json.dumps(at_12).encode()}, ("brain",), "brain")[2],
+                         dp.build_flows(tree, ("brain",), "brain")[2])
 
     def test_brain_run_features_hold_shared_and_local_flows_at_0_1_69(self):
         """desktop is the release that brings a feature to the Brain runs Desktop drives; desktop_local, to its own
@@ -364,6 +380,7 @@ class Check(unittest.TestCase):
             ("brain/alpha/1.0.0.json", brain(stages=[{**stage("a"), "on_fail": {"goto": "a"}}]), "on-fail-route"),
             ("brain/alpha/1.0.0.json", brain(stages=[{**stage("a"), "for_each": {}}]), "for-each-target"),
             ("brain/alpha/1.0.0.json", brain(stages=[{**stage("a"), "sub_flow": {}}]), "subflow-call"),
+            ("brain/alpha/1.0.0.json", brain(stages=[{**stage("a"), "prompt": {"role": "r", "action": "a"}}]), "stage-prompts"),
         ]
         for path, doc, feature in cases:
             with self.subTest(path=path, feature=feature):
