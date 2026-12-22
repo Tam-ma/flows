@@ -571,12 +571,27 @@ class Assembly(unittest.TestCase):
         self.assertTrue(any("Lite calls a sub-flow through spawn" in p for p in fails({}, head)))
 
     def test_the_released_engine_is_the_one_in_flows_json(self):
-        catalog = {"engine": {"current": 4}, "features": {"field:SpawnDef.workflow_id": 1, "field:SpawnDef.role": 1,
-                                                         "field:SpawnDef.label": 1, "field:SpawnDef.version": 2}}
-        self.assertEqual(sf.lite_catalog_problems(catalog), [])
-        self.assertEqual(sf.lite_catalog_problems({**catalog, "engine": {"current": 6}}), [])  # the pin's check, not this one
-        moved = {**catalog, "features": {**catalog["features"], "field:SpawnDef.inputs": 4}}
+        for catalog in (LITE_CATALOG_14ABE3B, LITE_CATALOG_0B1E191):
+            self.assertEqual(sf.lite_catalog_problems(catalog), [])
+        moved = lite_catalog(5, **{"field:SpawnDef.inputs": 4})
         self.assertTrue(any("SpawnDef.inputs" in p for p in sf.lite_catalog_problems(moved)))
+
+    def test_the_lite_catalog_check_reads_engine_features(self):
+        # the old reading looked for a top-level features map, found none, and called every field removed
+        flat = {"engine": {"current": 5}, "features": LITE_CATALOG_14ABE3B["engine"]["features"]}
+        self.assertEqual(sf.lite_catalog_problems(flat),
+                         ["Lite's catalog has no engine.features, where tools/subflows.py reads the SpawnDef fields"])
+
+def lite_catalog(current: int, **extra) -> dict:
+    """tamma-brain's schemas/flows/v1/lite-catalog.json, cut to its engine block: the SpawnDef fields sit in
+    engine.features next to the stage and step fields, as at the released commits below."""
+    features = {"field:SpawnDef.label": 1, "field:SpawnDef.role": 1, "field:SpawnDef.version": 2,
+                "field:SpawnDef.workflow_id": 1, "field:StageDef.reads_stages": 5, **extra}
+    return {"format": 1, "engine": {"baseline": 1, "current": current, "features": features}, "stage_kinds": []}
+
+
+LITE_CATALOG_14ABE3B = lite_catalog(5)  # tamma-brain 14abe3b, Lite engine 5 / gateway 0.5.1
+LITE_CATALOG_0B1E191 = lite_catalog(6)  # tamma-brain 0b1e191, Lite engine 6 / gateway 0.6.0
 
 
 def semver_le(a, b):
@@ -1119,9 +1134,9 @@ class ReviewOf37(unittest.TestCase):
         self.assertEqual(sf.offer_only("lite", doc, set()), set())
 
     def test_the_lite_catalog_check_sees_a_removed_spawn_field(self):
-        catalog = {"engine": {"current": 4}, "features": {"field:SpawnDef.workflow_id": 1, "field:SpawnDef.role": 1,
-                                                         "field:SpawnDef.label": 1, "field:SpawnDef.version": 2}}
-        gone = {**catalog, "features": {k: v for k, v in catalog["features"].items() if k != "field:SpawnDef.label"}}
-        self.assertTrue(any("no longer lists SpawnDef.label" in p for p in sf.lite_catalog_problems(gone)))
-        # reads_stages and inputs are agreed for later engines and not in the catalog yet, so their absence is no problem
-        self.assertFalse(any("reads_stages" in p or "inputs" in p for p in sf.lite_catalog_problems(catalog)))
+        for catalog in (LITE_CATALOG_14ABE3B, LITE_CATALOG_0B1E191):
+            features = {k: v for k, v in catalog["engine"]["features"].items() if k != "field:SpawnDef.label"}
+            gone = {**catalog, "engine": {**catalog["engine"], "features": features}}
+            self.assertTrue(any("no longer lists SpawnDef.label" in p for p in sf.lite_catalog_problems(gone)))
+            # reads_stages and inputs are agreed for later engines and not in the catalog yet, so their absence is no problem
+            self.assertFalse(any("reads_stages" in p or "inputs" in p for p in sf.lite_catalog_problems(catalog)))

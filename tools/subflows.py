@@ -696,11 +696,14 @@ def assemble_paths(paths, base: Tree, head: Tree) -> dict[str, bytes]:
 
 
 def lite_catalog_problems(catalog: dict) -> list[str]:
-    """What tamma-brain's lite-catalog.json, at the released commit, says that LITE_SPAWN_FIELDS doesn't. The engine
-    itself is the pin in engine-features.json, which features.pin_problems checks against the same catalog."""
+    """What tamma-brain's lite-catalog.json, at the released commit, says that LITE_SPAWN_FIELDS doesn't. The catalog
+    lists each field under engine.features, as features.py reads it. The engine itself is the pin in engine-features.json, which features.pin_problems checks against the same catalog."""
+    features = catalog.get("engine", {}).get("features") if isinstance(catalog.get("engine"), dict) else None
+    if not isinstance(features, dict) or not features:
+        return ["Lite's catalog has no engine.features, where tools/subflows.py reads the SpawnDef fields"]
     out = []
     listed = {}
-    for feature, engine in sorted((catalog.get("features") or {}).items()):
+    for feature, engine in sorted(features.items()):
         if feature.startswith("field:SpawnDef."):
             listed[key := feature.split(".", 1)[1]] = engine
             if LITE_SPAWN_FIELDS.get(key) != engine:
