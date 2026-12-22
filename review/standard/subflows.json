@@ -1,0 +1,641 @@
+{
+ "repeated": [
+  {
+   "name": "review-and-fix",
+   "flows": 43,
+   "used_by": [
+    "full:add-logging",
+    "full:api-migration",
+    "full:backlog-prioritization",
+    "full:backlog-refinement",
+    "full:concurrency",
+    "full:coverage-audit",
+    "full:data-model-design",
+    "full:db",
+    "full:desktop-coding",
+    "full:desktop-debug",
+    "full:desktop-issue-cycle",
+    "full:diagram-update",
+    "full:docs-task",
+    "full:feature-flag",
+    "full:flake-hunt",
+    "full:golden-update",
+    "full:mentorship",
+    "full:perf-investigation",
+    "full:project-charter",
+    "full:refactor",
+    "full:risk-review",
+    "full:roadmap-planning",
+    "full:status-report",
+    "full:test-authoring",
+    "full:test-plan",
+    "lite:issue-to-pr",
+    "lite:lite-api-migration",
+    "lite:lite-coding",
+    "lite:lite-concurrency",
+    "lite:lite-coverage-audit",
+    "lite:lite-data-model-design",
+    "lite:lite-diagram-update",
+    "lite:lite-docs-task",
+    "lite:lite-feature-flag",
+    "lite:lite-flake-hunt",
+    "lite:lite-golden-update",
+    "lite:lite-perf-investigation",
+    "lite:lite-refactor",
+    "lite:lite-test-authoring",
+    "lite:lite-test-plan",
+    "lite:lite-ui-test",
+    "local:adl.debug",
+    "local:adl.issue-to-pr"
+   ],
+   "does": "Independent reviewer reads the diff and proof, sets review_approved, and on revise sends the work back to a named stage.",
+   "needs": "Diff (git diff base...HEAD), the plan/design, the verification proof, job-specific checklist.",
+   "produces": "review document with review_approved and findings; on revise, notes for the target stage.",
+   "how_copies_differ": [
+    "Lite: frontier reviewer, read-only, explicit review_approved, often cross-provider; no severity scheme. Full catalog: review_vote with on_revise_stage and max_revise_rounds, one-line criteria. desktop-coding has the most complete rules (finding ids, severity, blocking categories, sibling-pattern sweep); adl.issue-to-pr requires severity per issue and team settle. Checklists differ per job and should be a parameter.",
+    "Debug has fix-review rules, recheck-only on later rounds, a settle stage and filing an issue when the loop stalls. Full catalog stages use review_vote with on_revise_stage and max_revise_rounds = 2. Lite stages must report review_approved explicitly, and two of them (lite-data-model-design, lite-meeting-actions) use 'omit review_approved' as the human-approval trigger. Review criteria are one line in Full."
+   ]
+  },
+  {
+   "name": "open-pr-and-wait-for-checks",
+   "flows": 28,
+   "used_by": [
+    "full:add-logging",
+    "full:backport",
+    "full:ci-maintenance",
+    "full:container-image",
+    "full:dependency-updates",
+    "full:desktop-debug",
+    "full:desktop-issue-cycle",
+    "full:diagram-update",
+    "full:docs-task",
+    "full:hotfix",
+    "full:perf-regression-gate",
+    "full:pipeline-setup",
+    "full:regression-management",
+    "full:revert",
+    "full:spec",
+    "full:toolchain-upgrade",
+    "lite:bugfix-fast",
+    "lite:issue-to-pr",
+    "lite:lite-backport",
+    "lite:lite-branch-sync",
+    "lite:lite-diagram-update",
+    "lite:lite-docs-task",
+    "lite:lite-git-commit-push",
+    "lite:lite-pr-review-feedback",
+    "lite:lite-revert",
+    "lite:lite-spec",
+    "local:adl.issue-to-pr",
+    "local:adl.spec"
+   ],
+   "does": "Push the branch, open a pull request, and (where the job merges) merge it after approval. None of the copies waits for checks.",
+   "needs": "a verified branch with commits; the target branch; PR title and body",
+   "produces": "the PR link, check results, and a merge outcome or a not-delivered end",
+   "how_copies_differ": [
+    "The six Lite copies use the same template; only the noun in the push sentence changes. Every Lite copy falls back to a local merge into the target when push or PR is denied, even when that is wrong for the job (git-commit-push, branch-sync, pr-review-feedback, backport). Local adl.spec merges with no wait for checks. Full copies open the PR with forge.pr.create and never push first (spec), or merge with forge.pr.merge.default/non_default after a fixed approval question (revert, backport). No copy waits for CI or reports the PR link.",
+    "Only pipeline-setup reads the PR's CI run (track_pipeline_run); every other copy opens or merges without waiting for checks. Desktop and Lite push then PR then merge with denial fallbacks (Lite: local merge). The Full catalog flows use forge.pr.create and a fixed merge question; toolchain-upgrade and container-image stop at the PR. Several flows that need delivery have none (ci-health, coverage-policy, slo-setup, toil-automation).",
+    "bugfix-fast has the full merge → push → PR chain with denied fallbacks. The two Full PR flows open a PR with no wait for checks. Docs and diagram flows only commit locally. Flake-hunt, perf-investigation (all tiers) and db-profile have no delivery at all."
+   ]
+  },
+  {
+   "name": "plan-and-approve",
+   "flows": 24,
+   "used_by": [
+    "full:backlog-prioritization",
+    "full:coverage-policy",
+    "full:daily-scrum",
+    "full:data-model-design",
+    "full:db",
+    "full:host-maintenance",
+    "full:iac-state",
+    "full:load-test",
+    "full:meeting-actions",
+    "full:oncall-setup",
+    "full:prod-logging-setup",
+    "full:project-charter",
+    "full:release-train",
+    "full:resilience-test",
+    "full:roadmap-planning",
+    "full:scope-change",
+    "full:server-access",
+    "full:slo-setup",
+    "full:sprint-change",
+    "full:sprint-planning",
+    "full:test-plan",
+    "full:user-data-access",
+    "lite:lite-data-model-design",
+    "lite:lite-meeting-actions"
+   ],
+   "does": "Write the plan for this case, then ask a person to approve it.",
+   "needs": "A plan document for this case.",
+   "produces": "Approval decision that points at the plan.",
+   "how_copies_differ": [
+    "Every copy asks a fixed human_approval_question that does not cite the plan or its key values (threshold, commands, waves, records). Some are separate gate stages, some ride on the work stage. dns-change asks before any plan exists. Most prod flows (deployment-pipeline, hosting, decommission, access-change) have approvals with no plan document at all.",
+    "Every Full gate uses a fixed question that names no document. Only release-train's questions reflect run state ('All repos prepared cleanly (0 deploys)'). Some gates are a separate gate stage; others ride on the effect stage's human_approval_action. Lite has no gate kind and relies on the model omitting review_approved."
+   ]
+  },
+  {
+   "name": "test-and-fix",
+   "flows": 23,
+   "used_by": [
+    "full:backport",
+    "full:branch-sync",
+    "full:dependency-updates",
+    "full:desktop-coding",
+    "full:desktop-debug",
+    "full:desktop-issue-cycle",
+    "full:flake-hunt",
+    "full:hotfix",
+    "full:perf-investigation",
+    "full:pr-review-feedback",
+    "full:regression-management",
+    "full:revert",
+    "lite:bugfix-fast",
+    "lite:issue-to-pr",
+    "lite:lite-backport",
+    "lite:lite-branch-sync",
+    "lite:lite-flake-hunt",
+    "lite:lite-perf-investigation",
+    "lite:lite-pr-review-feedback",
+    "lite:lite-revert",
+    "local:adl.debug",
+    "local:adl.flake-hunt",
+    "local:adl.issue-to-pr"
+   ],
+   "does": "Run the test suite and linters on a changed branch without editing code; on failure go back to the fixing stage, up to a cap.",
+   "needs": "a branch with changes; the project's test and lint commands; the stage to loop back to",
+   "produces": "a test report (pass/fail per suite, failing tests) and a pass or loop-back",
+   "how_copies_differ": [
+    "The Lite copies share one template (\"Run the full test suite and linters ... Do not modify code\") and loop back with on_fail goto. The Full copies are one-line briefs with test_run and no loop back on failure. hotfix adds \"reproduction\" tests. regression-management repeats N times with N never defined. No copy finds the test command first (Local asks for it on a card).",
+    "Lite has an explicit repair stage (repairer role, attempt n of m). desktop-issue-cycle shares a retry budget between verify and repair. desktop-coding routes back to green and after max green attempts hands off to debug. Local hides the loop inside the Implement stage. Most other code flows (ci-health, toolchain-upgrade, ui-test, backend-test) have no repair loop at all and would gain from this sub-flow.",
+    "Debug checks for masking (named codes), runtime repro, logs/data/traces, and that the change matches the root cause. bugfix-fast checks the full suite only. Flake and perf Lite fail back to the fix step; Full flake/perf only loop through review. Full flake-hunt's fix step has no test_run."
+   ]
+  },
+  {
+   "name": "draft-review-accept",
+   "flows": 19,
+   "used_by": [
+    "full:adr",
+    "full:cloud-architecture",
+    "full:design-principles",
+    "full:domain-model",
+    "full:enterprise-architecture",
+    "full:network-design",
+    "full:solution-design",
+    "full:tech-selection",
+    "full:threat-model",
+    "full:ux-design",
+    "lite:lite-adr",
+    "lite:lite-design-principles",
+    "lite:lite-plan",
+    "lite:lite-requirements",
+    "lite:lite-tech-selection",
+    "lite:lite-ux-design",
+    "local:adl.plan",
+    "local:adl.spec",
+    "local:adl.ux-design"
+   ],
+   "does": "Draft a document, have independent roles review it and send it back on revise, then have the person accept it and store it.",
+   "needs": "the request and research; reviewer roles; the acceptance action and where to store the result",
+   "produces": "the accepted document, its stored link, and the review notes",
+   "how_copies_differ": [
+    "Only Full adr has a store step after acceptance. tech-selection, solution-design and domain-model ask a question that promises to record or publish, but nothing does. Full gates are fixed questions. In Lite the reviewing model may set review_approved=true itself, and the person is asked only when it leaves the field out. Local uses team settlement and never asks the person (except via governed effects)."
+   ]
+  },
+  {
+   "name": "run-code-checks",
+   "flows": 17,
+   "used_by": [
+    "full:desktop-coding",
+    "full:desktop-issue-cycle",
+    "full:golden-update",
+    "full:refactor",
+    "full:toolchain-upgrade",
+    "lite:issue-to-pr",
+    "lite:lite-api-migration",
+    "lite:lite-backend-test",
+    "lite:lite-coding",
+    "lite:lite-concurrency",
+    "lite:lite-coverage-audit",
+    "lite:lite-feature-flag",
+    "lite:lite-golden-update",
+    "lite:lite-refactor",
+    "lite:lite-test-authoring",
+    "local:adl.coding",
+    "local:adl.new-project"
+   ],
+   "does": "Run the project's build, full test suite and linter without editing code, and gate on the results (tests_pass/lint_pass or tests_passed proof).",
+   "needs": "The change on the branch; the project's discovered build/test/lint commands.",
+   "produces": "test_report with pass/fail per check and failing test names; gate result.",
+   "how_copies_differ": [
+    "Lite uses a verify_gate with tests+lint (lite-ui-test e2e: tests only); desktop cells add build, and desktop-coding also runs the change and reads logs/data; Full catalog flows use a bare test_run with proof_kind tests_passed and no lint; adl.coding adds format, typecheck and coverage threshold. Each flow appends a job-specific extra check (zero old refs, locked hashes, race detector, coverage delta) to the same core."
+   ]
+  },
+  {
+   "name": "understand-codebase",
+   "flows": 14,
+   "used_by": [
+    "full:desktop-coding",
+    "full:desktop-triage",
+    "full:new-project",
+    "full:plan",
+    "full:research",
+    "full:spec",
+    "lite:lite-new-project",
+    "lite:lite-plan",
+    "lite:lite-research",
+    "lite:lite-spec",
+    "local:adl.coding",
+    "local:adl.new-project",
+    "local:adl.plan",
+    "local:adl.research"
+   ],
+   "does": "Read the code, history, owners and conventions the work touches and write cited findings.",
+   "needs": "the issue; the repository",
+   "produces": "a findings document with file:line citations",
+   "how_copies_differ": [
+    "Local adl.plan and adl.spec already share one research stage, capped at 3-5 bullets. The others are separate copies with different depth: research cites owners and history; plan reads tests and boundaries; triage writes Findings. None finds the build and test commands, CI or the project notes file, which the proposed understand-codebase sub-flow would add.",
+    "Lite runs the commands to verify them; Full only discovers them; Local probes inside scaffold after architecture is already decided. The coding flows read conventions inside design but do not record commands. All other code flows skip this entirely, which is the most common gap in both areas."
+   ]
+  },
+  {
+   "name": "file-tracker-issues",
+   "flows": 12,
+   "used_by": [
+    "full:access-review",
+    "full:capacity-review",
+    "full:cert-watch",
+    "full:compliance-evidence",
+    "full:desktop-triage",
+    "full:iac-drift",
+    "full:postmortem",
+    "full:reliability-review",
+    "full:security-audit",
+    "full:split-work",
+    "full:tech-debt-triage",
+    "lite:lite-split-work"
+   ],
+   "does": "Turn approved findings into tracker issues, after checking for duplicates.",
+   "needs": "approved findings; labels; parent links",
+   "produces": "created issue links",
+   "how_copies_differ": [
+    "Only security-audit dedupes. tech-debt-triage uses tracker.issue.label, which cannot create issues. security-audit has no redaction rule for secret findings. No copy reads back the issues it created.",
+    "Only cert-watch dedupes against existing issues; the others file blindly. resilience-test promises debrief issues but has no filing stage."
+   ]
+  },
+  {
+   "name": "deploy-and-watch",
+   "flows": 11,
+   "used_by": [
+    "full:cert-watch",
+    "full:deployment-pipeline",
+    "full:dns-change",
+    "full:emergency-rollback",
+    "full:flag-rollout",
+    "full:host-maintenance",
+    "full:hosting",
+    "full:hotfix",
+    "full:incident-response",
+    "full:preview-env",
+    "full:release"
+   ],
+   "does": "Make one production change after approval, then check health against thresholds, and undo if it fails.",
+   "needs": "the target service and environment; the artifact or flag; health thresholds; the undo action",
+   "produces": "deploy outcome, health evidence, and an undo or stop on failure",
+   "how_copies_differ": [
+    "Only emergency-rollback and flag-rollout check health after the change. hotfix, release and incident-response check nothing after. No copy has thresholds or an undo on failure. hotfix and release share the publish-then-deploy pair with two fixed approval questions.",
+    "None of the copies records the prior state or has a revert stage; deployment-pipeline only mentions revert in briefs. Non-prod-first waves appear in deployment-pipeline and host-maintenance only. Health checks vary: smoke tests (test_run), telemetry reads, resolvers, served cert."
+   ]
+  },
+  {
+   "name": "tracker-apply",
+   "flows": 11,
+   "used_by": [
+    "full:backlog-prioritization",
+    "full:backlog-refinement",
+    "full:db-health",
+    "full:docs-drift-scan",
+    "full:meeting-actions",
+    "full:project-plan",
+    "full:retrospective",
+    "full:sprint-change",
+    "full:sprint-close",
+    "full:sprint-planning",
+    "full:sprint-review"
+   ],
+   "does": "Snapshot the tracker items about to change, apply the accepted change (create, label, order, scope), read it back, and report links; dedupe before creating.",
+   "needs": "accepted change set, tracker project, action key",
+   "produces": "before snapshot, applied item links, read-back match",
+   "how_copies_differ": [
+    "None snapshot before or read back after. Only meeting-actions dedupes. Some run after a human gate (backlog, sprint-planning, sprint-change, meeting-actions); the rest rely only on the action dial. project-plan and sprint-close promise more than their single action does."
+   ]
+  },
+  {
+   "name": "coverage-baseline-and-delta",
+   "flows": 8,
+   "used_by": [
+    "full:coverage-audit",
+    "full:coverage-policy",
+    "full:test-authoring",
+    "lite:lite-coding",
+    "lite:lite-coverage-audit",
+    "lite:lite-test-authoring",
+    "local:adl.coding",
+    "local:adl.test-authoring"
+   ],
+   "does": "Measure line/branch coverage before work, then re-measure after and report the delta per module.",
+   "needs": "Coverage tool and scope (modules); test command.",
+   "produces": "Baseline and final coverage numbers; uncovered list; delta.",
+   "how_copies_differ": [
+    "Only the coverage-audit flows measure a baseline first; the test-authoring flows (all tiers) report a 'rise' or 'delta' without ever measuring the before; coverage-audit Full never re-measures at the end. Tool and scope are never inputs."
+   ]
+  },
+  {
+   "name": "clarify-with-questions",
+   "flows": 6,
+   "used_by": [
+    "full:desktop-requirements",
+    "full:desktop-triage",
+    "lite:lite-requirements",
+    "lite:lite-triage",
+    "local:adl.plan",
+    "local:adl.requirements"
+   ],
+   "does": "Score how unclear the request is; if unclear, ask the person 1-5 questions, wait, and fold the answers into one clarified requirement.",
+   "needs": "the issue and any context findings",
+   "produces": "clarity verdict, questions and answers, a clarified requirement document",
+   "how_copies_differ": [
+    "The Full cells really wait for the person (WaitForHumanResponse) and offer suggested answers (requirements). Lite triage \"shows\" questions; Lite requirements has a work stage named wait that only collates {{user.decisions}}. Local adl.requirements frames questions with defaults and never asks; adl.plan only scores against an internal 0.5 threshold."
+   ]
+  },
+  {
+   "name": "secret-path-check",
+   "flows": 6,
+   "used_by": [
+    "full:git-commit-push",
+    "full:repo-hygiene",
+    "lite:lite-git-commit-push",
+    "lite:lite-repo-hygiene",
+    "local:git-commit-push",
+    "local:repo-hygiene"
+   ],
+   "does": "Check, by path name only, that no secret, generated or local file is staged, tracked or about to be pushed.",
+   "needs": "the repository; the staged set or push range",
+   "produces": "counts by category and a block on secrets",
+   "how_copies_differ": [
+    "Full and Local use the same tamma_git::hygiene check. Lite copies describe it in prose: lite-repo-hygiene's scan_repo uses git status only, which cannot see tracked secrets."
+   ]
+  },
+  {
+   "name": "draft-and-send-message",
+   "flows": 6,
+   "used_by": [
+    "full:artifact-publish",
+    "full:compliance-evidence",
+    "full:incident-response",
+    "full:preview-env",
+    "full:release",
+    "full:support-triage"
+   ],
+   "does": "Draft a message from verified facts, then send it after approval.",
+   "needs": "facts and audience",
+   "produces": "sent message",
+   "how_copies_differ": [
+    "release and incident-response send to the team (message.send.team). support-triage sends outside (message.send.outside). incident-response sends once; its description promises a cadence.",
+    "Targets differ (tracker.doc.publish vs forge.pr.comment). None reviews the record before publishing; compliance-evidence most needs a review. This could merge into the report sub-flow with a 'where to post' parameter."
+   ]
+  },
+  {
+   "name": "final-report",
+   "flows": 6,
+   "used_by": [
+    "full:git-commit-push",
+    "full:new-project",
+    "full:repo-hygiene",
+    "lite:lite-new-project",
+    "local:git-commit-push",
+    "local:repo-hygiene"
+   ],
+   "does": "End with a closed outcome and counts.",
+   "needs": "run state",
+   "produces": "an outcome event",
+   "how_copies_differ": [
+    "Present only in these two code-defined pairs. Most other flows have no report, which is the main gap the shared report sub-flow should fill.",
+    "Both copies are onboarding-specific. Almost every other flow in both areas lacks a report step: this is the most widespread missing sub-flow."
+   ]
+  },
+  {
+   "name": "lock-and-prove-tests",
+   "flows": 6,
+   "used_by": [
+    "full:desktop-coding",
+    "full:refactor",
+    "lite:lite-coding",
+    "lite:lite-refactor",
+    "local:adl.coding",
+    "local:adl.refactor"
+   ],
+   "does": "Before changing production code, lock the tests that define behaviour (hash over sorted files), then prove after the change that the hashes are unchanged and the suite is green; any test change needs a stated reason and reviewer decision.",
+   "needs": "Test files that define behaviour; the project's test command.",
+   "produces": "Locked file list with sha256; proof of unchanged hash and green suite; reason + review for any change.",
+   "how_copies_differ": [
+    "desktop-coding and Local compute and check a sha256; refactor Full records hashes; lite-refactor and lite-coding check 'unchanged' by reading, with no hash. Only desktop-coding has a red_review path for a justified test change."
+   ]
+  },
+  {
+   "name": "reproduce-problem",
+   "flows": 6,
+   "used_by": [
+    "full:bisect",
+    "full:desktop-debug",
+    "lite:bugfix-fast",
+    "lite:lite-bisect",
+    "local:adl.bisect",
+    "local:adl.debug"
+   ],
+   "does": "Turn a reported failure into a deterministic command or test that fails for the reported reason, in the runtime where it shows, and record the command and failing output.",
+   "needs": "bug report or issue, environment, (bisect) good and bad refs",
+   "produces": "repro command or failing test, test_report with failing output, reproduced true/false",
+   "how_copies_differ": [
+    "Debug runs in the named target runtime, retries twice and then asks the person (more_info, no_repro, escalate). bugfix-fast writes a failing test from the title alone, one retry. Bisect variants check the repro on two commits and reject non-flipping bounds, but none of them writes the repro when it is missing."
+   ]
+  },
+  {
+   "name": "baseline-and-prove",
+   "flows": 6,
+   "used_by": [
+    "full:db-profile",
+    "full:flake-hunt",
+    "full:perf-investigation",
+    "lite:lite-flake-hunt",
+    "lite:lite-perf-investigation",
+    "local:adl.flake-hunt"
+   ],
+   "does": "Run the same measurement N times before a change (mean, spread, failure count), then re-run the identical measurement after it and pass only when the change beats the noise (perf) or reaches 0/N (flakes).",
+   "needs": "the measurement command, N, the varied matrix (order, seed, parallelism) or workload, the pass rule",
+   "produces": "before and after numbers, pass/fail against the rule, the raw runs",
+   "how_copies_differ": [
+    "Only lite-flake-hunt sets N (>= 10); the Full and Local flake flows leave N undefined, so 0/N can pass with N=1. Perf uses mean ± stdev and beyond-noise; flakes use failures_after == 0; db-profile compares EXPLAIN cost and query count with no N. Lite steps add a verify gate (tests, lint); Full steps do not."
+   ]
+  },
+  {
+   "name": "read-docs",
+   "flows": 5,
+   "used_by": [
+    "full:research",
+    "full:tech-selection",
+    "lite:lite-research",
+    "lite:lite-tech-selection",
+    "local:adl.research"
+   ],
+   "does": "Find dependency versions pinned in lockfiles and read the docs for those versions, keeping links.",
+   "needs": "lockfiles and manifests; the libraries in question",
+   "produces": "pinned versions and doc links",
+   "how_copies_differ": [
+    "The Full and Local copies may use the web. Lite has read_file and search only, so it records versions but cannot fetch docs, and it does not say so. No flow reads project notes first."
+   ]
+  },
+  {
+   "name": "fingerprinted-approve",
+   "flows": 4,
+   "used_by": [
+    "full:git-commit-push",
+    "full:repo-hygiene",
+    "local:git-commit-push",
+    "local:repo-hygiene"
+   ],
+   "does": "Ask approval for an exact change set keyed by a fingerprint; any change voids the answer and asks again.",
+   "needs": "the proposed change set",
+   "produces": "an approval tied to that exact set",
+   "how_copies_differ": [
+    "Local shows the person the paths, destination and hooks. The Brain question shows counts only. This is the model for plan-and-approve elsewhere."
+   ]
+  },
+  {
+   "name": "mutation-proof",
+   "flows": 4,
+   "used_by": [
+    "full:coverage-audit",
+    "full:test-authoring",
+    "lite:lite-coverage-audit",
+    "lite:lite-test-authoring"
+   ],
+   "does": "Seed a realistic fault in the code under test, show the new tests fail, restore the code and prove the tree is clean.",
+   "needs": "New tests; code under test; write access; git status.",
+   "produces": "List of seeded mutations, the tests that killed them, and proof production code is restored.",
+   "how_copies_differ": [
+    "Only lite-test-authoring checks the restore (git status). test-authoring Full has no write tool, so it cannot mutate; coverage-audit flows mutate without a restore check. adl.test-authoring has no mutation stage although the job title promises one."
+   ]
+  },
+  {
+   "name": "security-review-of-change",
+   "flows": 3,
+   "used_by": [
+    "full:hotfix",
+    "full:pr-review",
+    "full:pr-review-feedback"
+   ],
+   "does": "A pentester reviews a diff for security regressions (injection, authz, secrets, dependencies).",
+   "needs": "the diff",
+   "produces": "a vote with findings",
+   "how_copies_differ": [
+    "All are one-line read-only review_vote briefs. pr-review lists the categories; the others only say \"no security regressions\"."
+   ]
+  },
+  {
+   "name": "check-latest-backup",
+   "flows": 3,
+   "used_by": [
+    "full:db",
+    "full:db-health",
+    "full:restore-drill"
+   ],
+   "does": "Find the latest backup of a named database, its age and its verification status, against a freshness threshold.",
+   "needs": "database identity (engine, provider, environment), threshold",
+   "produces": "snapshot id, age, verified yes/no, pass/fail",
+   "how_copies_differ": [
+    "db uses a fixed 24h rule; db-health compares to unnamed SLO thresholds and adds replica lag; restore-drill picks the snapshot for a restore. None of them identifies the database first or proves the backup restorable."
+   ]
+  },
+  {
+   "name": "live-status-gather-and-reconcile",
+   "flows": 3,
+   "used_by": [
+    "full:status-answer",
+    "lite:lite-status-answer",
+    "local:status-answer"
+   ],
+   "does": "Read live sources read-only, reconcile with live-over-docs and newest-wins precedence, and answer with every claim cited to a source read in this run.",
+   "needs": "question, project",
+   "produces": "cited answer (done, waiting, next), stale items, sources unread",
+   "how_copies_differ": [
+    "Local is deterministic code with a computed claim-source check. Full is model-run with forge and tracker read, and its fix-stale has a label-only action. Lite can read only repo files and git status. daily-scrum, sprint-review and status-report gather sprint data the same way but should call this rather than repeat it."
+   ]
+  },
+  {
+   "name": "rotate-secret",
+   "flows": 2,
+   "used_by": [
+    "full:secret-leak-response",
+    "full:secret-rotation"
+   ],
+   "does": "Find consumers by secret name, rotate after approval, check every consumer is healthy, then retire or revoke the old value.",
+   "needs": "secret name and store; consumers",
+   "produces": "new version in use, health evidence, old version retired",
+   "how_copies_differ": [
+    "secret-rotation finds consumers first and retires on a second approval. secret-leak-response rotates first and never finds consumers. Neither rolls back if consumers fail."
+   ]
+  },
+  {
+   "name": "assess-change-impact",
+   "flows": 2,
+   "used_by": [
+    "full:scope-change",
+    "full:sprint-change"
+   ],
+   "does": "For a requested change to an accepted plan, assess engineering, design and schedule impact, write one proposal (add, swap, drop or cancel), get the decision, and apply it.",
+   "needs": "the change request, the current plan (sprint or project)",
+   "produces": "impact document, proposal, decision, applied change or recorded rejection",
+   "how_copies_differ": [
+    "sprint-change writes a proposal and applies it to the iteration; scope-change has no proposal stage and only comments, not re-planning. Neither captures the request text or snapshots the current scope."
+   ]
+  },
+  {
+   "name": "compute-velocity",
+   "flows": 2,
+   "used_by": [
+    "full:sprint-close",
+    "full:sprint-planning"
+   ],
+   "does": "Compute completed points and carry-over for closed iterations from the tracker.",
+   "needs": "tracker project, iteration ids",
+   "produces": "velocity per sprint, carry-over counts",
+   "how_copies_differ": [
+    "Planning averages history; close computes the current sprint and checks carry-over equals unfinished items. Neither defines the averaging window or the points field."
+   ]
+  }
+ ],
+ "missing_everywhere": [
+  {
+   "name": "understand-target",
+   "why": "No flow identifies the outside system it acts on (provider, type, version, test or production), tests access read-only, or chooses a method of control."
+  },
+  {
+   "name": "read-docs",
+   "why": "Almost no flow reads the project notes then official docs for the exact versions found, keeping links as evidence (3 of 177 met)."
+  },
+  {
+   "name": "choose-method",
+   "why": "Folded into understand-target for outside systems; a job-specific choice elsewhere."
+  },
+  {
+   "name": "preflight",
+   "why": "Current state snapshot, risks, and a backup or undo prepared before acting; only the backup check repeats today (check-latest-backup)."
+  },
+  {
+   "name": "undo-on-failure",
+   "why": "Only one flow undoes on failure. Needs engine on_fail and only_on_fail (not released in any tier)."
+  }
+ ]
+}
