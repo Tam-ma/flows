@@ -387,7 +387,7 @@ def deploy_target(target: str, sources, tree: Tree, store, seq: int, commit: str
                 raise Failed("an active flow names a prompt the index lacks: " + "; ".join(lacking))
             refused = prompts.cell_problems(tree, prompt_index, prompt_objects)
             if refused:
-                raise Failed("a Brain cell would refuse: " + "; ".join(refused))
+                raise Failed("a Full cell or the Lite gateway would refuse: " + "; ".join(refused))
             deploy_channel(target, channel, flows, {**objects, **prompt_objects}, store, seq, commit, keys, r, prompt_index)
         except Failed as e:
             r.update(status="failed", reason=str(e))

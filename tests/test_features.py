@@ -179,9 +179,32 @@ class Activation(unittest.TestCase):
         tree = layout.work_tree(ROOT)
         r = json.loads(tree[ft.REGISTRY])
         self.assertIsNone(r["features"]["stage-prompts"]["desktop"])
-        self.assertEqual(r["features"]["stage-prompts"]["detect"], {"brain": [["stages.prompt"]], "desktop": []})
+        self.assertEqual(r["features"]["stage-prompts"]["detect"], {"brain": [["stages.prompt"]], "desktop": [["prompt"]]})
         doc = json.loads(brain(stages=[{**stage("a"), "prompt": {"role": "r", "action": "a"}}], needs=["stage-prompts"], engine=13))
         self.assertEqual(ft.held("brain", "brain", "alpha", "1.0.0", doc, r, {}), {"waiting_for": ["stage-prompts"], "requires": {}})
+        # So does a shared or Local one, until a Desktop release (0.1.70) declares stage_prompts.
+        side = {"shared/a.b@1.0.0": ["stage-prompts"]}
+        self.assertEqual(ft.held("desktop", "shared", "a.b", "1.0.0", json.loads(shared(prompt={"role": "r", "action": "a"})), r, side),
+                         {"waiting_for": ["stage-prompts"], "requires": {}})
+
+    def test_lite_engine_6(self):
+        """tamma-brain 0b1e191 is Lite engine 6 (stage prompts), gateway 0.6.0. Its catalog says a stage's prompt needs
+        engine 6; a Lite pack holds no Desktop feature, so it waits on nothing else."""
+        tree = layout.work_tree(ROOT)
+        r = json.loads(tree[ft.REGISTRY])
+        self.assertEqual(r["targets"]["lite"], {"engine": "6", "gateway": "0.6.0"})
+        self.assertEqual(layout.load_layout()["sources"]["lite"]["tooling"]["released"], "0b1e1916cea9566529ce0ca0fa33043e47b19541")
+        catalog = {"engine": {"current": 6, "features": {"field:StageDef.prompt": 6, "field:StageDef.reads_stages": 5}}}
+        named = lite(engine="5", prompt={"role": "r", "action": "a"})
+        self.assertEqual([p.split(": ", 1)[1] for p in ft.catalog_problems("lite", catalog, {"lite/pack/1.0.0.json": named})],
+                         ["playbook 1 uses field:StageDef.prompt, from engine 6; its requires.engine is lower"])
+        self.assertEqual(ft.catalog_problems("lite", catalog, {"lite/pack/1.0.0.json": lite(engine="6", prompt={"role": "r", "action": "a"})}), [])
+        # Nothing activates differently than at engine 5 and gateway 0.5.1: no Lite version needs more.
+        at_5 = {**r, "targets": {**r["targets"], "lite": {"engine": "5", "gateway": "0.5.1"}}}
+        before = dp.build_flows({**tree, ft.REGISTRY: json.dumps(at_5).encode()}, ("lite",), "lite")
+        now = dp.build_flows(tree, ("lite",), "lite")
+        self.assertEqual(({f: e["active"] for f, e in before[0].items()}, before[2]), ({f: e["active"] for f, e in now[0].items()}, now[2]))
+        self.assertEqual(now[2], [])
 
     def test_nothing_active_today_changes(self):
         """Against tests/fixtures/active-baseline.json, the versions and what was active when this rule came in."""
@@ -381,6 +404,8 @@ class Check(unittest.TestCase):
             ("brain/alpha/1.0.0.json", brain(stages=[{**stage("a"), "for_each": {}}]), "for-each-target"),
             ("brain/alpha/1.0.0.json", brain(stages=[{**stage("a"), "sub_flow": {}}]), "subflow-call"),
             ("brain/alpha/1.0.0.json", brain(stages=[{**stage("a"), "prompt": {"role": "r", "action": "a"}}]), "stage-prompts"),
+            ("shared/a.b/1.0.0.json", shared(prompt={"role": "r", "action": "a"}), "stage-prompts"),
+            ("local/a.b/1.0.0.json", shared(prompt={"role": "r", "action": "a"}), "stage-prompts"),
         ]
         for path, doc, feature in cases:
             with self.subTest(path=path, feature=feature):

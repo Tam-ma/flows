@@ -463,6 +463,120 @@ class CellRefuses(unittest.TestCase):
         self.assertTrue(any("alpha@1.0.0 stage 1" in p and "over" in p for p in got), got)
 
 
+def lite_stage(id="s", prompt_ref=REF, **more):
+    st = {"stage_id": id, "kind": "work", "role": "developer", "title": "Build", "template": "Fix {{issue.title}}.",
+          "acceptance_checks": ["Tests pass"], **more}
+    if prompt_ref is not None:
+        st["prompt"] = prompt_ref
+    return st
+
+
+def lite_flow(workflows=None, v="1.0.0"):
+    workflows = workflows if workflows is not None else [{"workflow_id": "w", "stages": [lite_stage()]}]
+    return json.dumps({"pack_id": "pack", "version": v, "workflows": workflows}).encode()
+
+
+class LiteRefuses(unittest.TestCase):
+    """What tamma-brain's Lite gateway (0b1e191, engine 6) would refuse, refused here first."""
+
+    def tree(self, **more):
+        return {**GOOD, "lite/pack/1.0.0.json": lite_flow(), **more}
+
+    def found(self, tree, index=None, objects=None):
+        built = pr.build(tree)
+        return pr.cell_problems(tree, built[0] if index is None else index, built[1] if objects is None else objects)
+
+    def test_the_built_index_passes(self):
+        self.assertEqual(self.found(self.tree()), [])
+
+    def test_what_lite_sends_of_a_file(self):
+        # Front matter is optional; leading space and line ends are the author's; a byte order mark goes.
+        self.assertEqual(pr.lite_text(b"Plain.\n\n  \n"), "Plain.")
+        self.assertEqual(pr.lite_text(prompt("\n  Indented\n")), "\n  Indented")
+        self.assertEqual(pr.lite_text(prompt("A\nB\n").replace(b"\n", b"\r\n")), "A\r\nB")
+        self.assertEqual(pr.lite_text("\ufeff---\nversion: 1\n---\nBody".encode()), "Body")
+        self.assertEqual(pr.lite_text(prompt(f"A\n{pr.STANDALONE}\nB\n")), "A")
+        self.assertEqual(pr.lite_text(b"A\n---\nB\n---\n"), "A\n---\nB\n---")
+        for none in (b"", b"  \n\t\n", prompt(""), prompt("\n  \n"), b"---\nversion: 1\nYou are x.\n", b"\xff\xfex",
+                     prompt(f"{pr.STANDALONE}\nx\n")):
+            self.assertIsNone(pr.lite_text(none), none)
+
+    def test_the_least_step_text(self):
+        # tamma-brain watermark.rs shortest_block_len, for the LINES and HEADING at 0b1e191.
+        self.assertEqual(pr.LITE_SHORTEST_BLOCK, 461)
+        brief = ("# Work order: Build\n\nRole: Developer · Attempt 1\nIssue: x\n\nFix x.\n"
+                 "\n## Acceptance checks\n\n- Tests pass\n")
+        self.assertEqual(pr.lite_least_step(lite_stage()), len(brief.encode()) + 1 + 461)
+        # Each variable as it renders for the shortest issue, on a first attempt with no prior step.
+        every = ("{{issue.title}}|{{ issue.summary }}|{{issue.labels}}|{{issue.language}}|{{prior.status}}|"
+                 "{{prior.summary}}|{{attempt}}|{{max_attempts}}|{{user.decisions}}")
+        rendered = ("x|(no description provided)|none|unspecified|none (first step)|No prior step output.|1|unlimited|"
+                    "(none)\n")
+        self.assertEqual(pr.lite_least_step(lite_stage(template=every, acceptance_checks=[], role="ux_designer", title="T")),
+                         len(f"# Work order: T\n\nRole: UX Designer · Attempt 1\nIssue: x\n\n{rendered}".encode()) + 1 + 461)
+        self.assertEqual(pr.lite_least_step({"stage_id": "s", "kind": "work", "role": "developer", "title": "T"}), 1)
+
+    def sized(self, system, action, **stage):
+        return {**GOOD, "prompts/product_owner/_system.md": body_bytes(system),
+                "prompts/product_owner/write-story.md": body_bytes(action),
+                "lite/pack/1.0.0.json": lite_flow([{"workflow_id": "w", "stages": [lite_stage(**stage)]},
+                                                   {"workflow_id": "lead", "stages": [lite_stage("l", None, spawn={"workflow_id": "w"})]},
+                                                   {"workflow_id": "other", "stages": [lite_stage("o", None)]}])}
+
+    def test_a_step_is_at_most_128_kib(self):
+        half = pr.MAX_PROMPT - 300
+        step = pr.lite_least_step(lite_stage())
+        # The step text is the least one, so pad the action to the exact limit.
+        action = pr.MAX_STEP - half - step
+        self.assertEqual(self.found(self.sized(half, action)), [])
+        got = self.found(self.sized(half, action + 1))
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("pack@1.0.0 workflow w stage 1", got[0])
+        self.assertIn(f"{pr.MAX_STEP + 1} bytes", got[0])
+        self.assertIn("unavailable: pack@1.0.0 workflow w, and through sub-flow calls pack@1.0.0 workflow lead", got[0])
+        self.assertNotIn("other", got[0])
+
+    def test_a_step_text_over_64_kib(self):
+        big = "y" * pr.MAX_PROMPT
+        got = self.found(self.sized(10, 10, template=big))
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("least step text", got[0])
+        self.assertNotIn("yyyy", got[0])
+
+    def test_a_named_prompt_lite_cannot_read(self):
+        tree = self.tree()
+        index, objects = pr.build(tree)
+        index["product_owner/write-story"]["size"] += 1
+        got = pr.cell_problems(tree, index, objects)
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("prompt product_owner/write-story", got[0])
+        self.assertIn("pack@1.0.0 workflow w", got[0])
+        self.assertNotIn("whole index", got[0], "a wrong size leaves out only the flows that name it")
+
+    def test_an_entry_lite_may_not_list_refuses_its_whole_index(self):
+        tree = self.tree()
+        index, objects = pr.build(tree)
+        sha = index["security/threat-model"]["sha256"]
+        index["security/threat-model"]["path"] = f"prompts/security/other/{sha}.md"
+        got = pr.cell_problems(tree, index, objects)
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("prompt security/threat-model", got[0])
+        self.assertIn("a Lite gateway would refuse the whole index", got[0])
+
+    def test_front_matter_is_the_cells_rule_only(self):
+        data = b"Write it.\n"
+        sha = pr.sha256(data)
+        path = f"prompts/product_owner/write-story/{sha}.md"
+        tree = {**self.tree(), "brain/alpha/1.0.0.json": cell_flow()}
+        index, objects = pr.build(tree)
+        index["product_owner/write-story"] = {**index["product_owner/write-story"], "path": path, "sha256": sha, "size": len(data)}
+        got = pr.cell_problems(tree, index, {**objects, path: data})
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("first line is ---", got[0])
+        self.assertIn("alpha@1.0.0", got[0])
+        self.assertNotIn("pack@1.0.0", got[0], "Lite reads a file without front matter")
+
+
 class Index(unittest.TestCase):
     def test_entries_and_objects(self):
         index, objects = pr.build({**GOOD, "README.md": b"x"})
