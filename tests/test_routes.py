@@ -616,5 +616,63 @@ class TheRoutesFeatureIsSeenOnlyOnStages(Base):
                 self.assertTrue(found[0].startswith("brain/sample/1.0.0.json: uses routes (stages."), found)
 
 
+class FieldsFromLaterEnginesAreLeftToTamma(Base):
+    """This port covers engine 5. A spec that also uses a field of engine 6, 7 or 8 is checked by tamma's own
+    checker in the product check, so check.py neither refuses nor passes it here."""
+
+    LATER = (' "loops": {"edits": {}} ', ' "inputs": {"size": {"values": ["s", "l"], "from_labels": {"*": "s"}}} ',
+             ' "hashes": ["draft"] ')
+    STAGE = (' "timeout": "none" ', ' "when": [{"input": "size", "in": ["l"]}] ', ' "output": {"report": {"n": {"count": true}}} ',
+             ' "hash": {"lock": "draft"} ', ' "binds": "draft" ', ' "sub_flow": {"workflow_id": "x", "version": "1.0.0"} ',
+             ' "for_each": {"from_stage": "a"} ', ' "routes": {"failed": {"ask": {"timeout": "none"}}} ',
+             ' "routes": {"failed": {"goto": "a", "loop": "l", "else": {"ask": {"timeout": "none"}}}} ')
+
+    def test_each_later_field(self):
+        for top in self.LATER:
+            with self.subTest(top=top):
+                self.assertEqual(through_check(string_spec(Flow(top, R("a", ' "pass": "next" ')))), [])
+                self.assertTrue(routes.later_fields(Flow(top, S("a"))), top)
+        for stage in self.STAGE:
+            with self.subTest(stage=stage):
+                spec = Flow(' "loops": {"l": {"max": 1}} ', S("a", stage), S("b", ' "routes": {"pass": "nope"} '))
+                self.assertEqual(through_check(string_spec(spec)), [])
+                self.assertTrue(routes.later_fields(spec), stage)
+
+    def test_a_field_left_null_is_not_used(self):
+        spec = Flow(' "inputs": null, "hashes": null ', R("a", ' "pass": "nope" ', '"timeout": null, "when": null'))
+        self.assertEqual(routes.later_fields(spec), [])
+        self.assertEqual(len(through_check(string_spec(spec))), 1)
+
+    def test_what_tamma_cannot_read(self):
+        self.assertEqual(len(through_check(string_spec('{"loops": {"edits": {}}, "stages": ['))), 1, "text that is not JSON")
+        spec = '{"loops": {"edits": {}}, "stages": [{' + STAGE_A + ', "max_retries": 1.5}]}'
+        self.assertEqual(through_check(string_spec(spec)), [], "a wrong type next to a later field: tamma's checker says so")
+
+
+class EngineEightNeedsDesktopFeatures(TheRoutesFeatureIsSeenOnlyOnStages):
+    """A Brain version whose steps report values, lock a hash or wait without a deadline needs a Desktop that
+    sends `report` and `hashes` and shows an open wait. No Desktop release has them yet."""
+
+    def test(self):
+        reg = json.loads(self.reg)["features"]
+        for feature, stage, kind in (("step-report", '"result": ["x"], "routes": {"x": "next"}, "output": {"report": {"v": {"enum": ["x"]}}, "result_from": "v"}', "work"),
+                                     ("hash-lock", '"routes": {"pass": "next"}, "hash": {"lock": "h"}', "work"),
+                                     ("hash-lock", '"choices": {"x": "X"}, "routes": {"x": "complete"}, "binds": "h"', "gate"),
+                                     ("open-wait", '"choices": {"x": "X"}, "routes": {"x": "complete"}, "timeout": "none"', "gate")):
+            with self.subTest(feature=feature, kind=kind):
+                self.assertIsNone(reg[feature]["desktop"])
+                self.assertEqual(reg[feature]["detect"]["desktop"], [])
+                doc = string_spec(Flow("", S("a", stage, kind)), ">=8")
+                doc["customProperties"]["tamma:needsEngine"] = ["routes"]
+                found = self.found(doc)
+                self.assertEqual(len(found), 1, found)
+                self.assertTrue(found[0].startswith("brain/sample/1.0.0.json: uses %s (stages." % feature), found)
+                doc["customProperties"]["tamma:needsEngine"] = ["routes", feature]
+                self.assertEqual(self.found(doc), [])
+        doc = string_spec(Flow("", S("a", '"routes": {"pass": "next"}, "timeout": null, "output": null')), ">=5")
+        doc["customProperties"]["tamma:needsEngine"] = ["routes"]
+        self.assertEqual(self.found(doc), [])
+
+
 if __name__ == "__main__":
     unittest.main()
