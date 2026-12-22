@@ -18,6 +18,7 @@ import layout  # noqa: E402
 TEST_KEY = "example-only:" + "A" * 42 + "E"
 KEYS = ROOT / "examples/keys.json"
 REAL = json.loads((ROOT / ft.REGISTRY).read_text("utf-8"))
+REAL_BYTES = (ROOT / ft.REGISTRY).read_bytes()
 
 
 BASELINE = json.loads((ROOT / "tests/fixtures/active-baseline.json").read_text("utf-8"))
@@ -225,16 +226,19 @@ class Activation(unittest.TestCase):
                  ft.REGISTRY: json.dumps(unreleased).encode(),
                  ft.NEEDS: json.dumps({"shared/project.repos.discover@9.0.0": ["test-unreleased"]}).encode()}
         self.assertEqual(baseline_changes(later), [])
-        self.assertEqual([h["version"] for h in dp.build_flows(later, ("shared", "local"), "desktop")[2]], ["9.0.0"])
+        held = dp.build_flows(later, ("shared", "local"), "desktop")[2]
+        self.assertEqual([h["version"] for h in held if h["flow"] == "project.repos.discover"], ["9.0.0"])
         # Pinning a lower release would.
         self.assertTrue(baseline_changes({**tree, ft.REGISTRY: reg(brain="1")}))
-        # Engines 13 (stage-prompts, tamma 84addf9) and 14 (tamma 69db5bf) moved nothing: no version here needs
-        # them, so engine 12 activates the same versions, and none is held at any of them.
+        # Engines 13 (stage-prompts, tamma 84addf9) and 14 (tamma 69db5bf) moved nothing: engine 12 activates the
+        # same versions and holds the same ones. A version that names stored prompts is held at both, since it
+        # also waits for the Desktop release that sends them (review/required-features.json).
         self.assertEqual(registry["targets"]["brain"], {"engine": "14"})
         at_12 = {**registry, "targets": {**registry["targets"], "brain": {"engine": "12"}}}
         self.assertEqual(baseline_changes({**tree, ft.REGISTRY: json.dumps(at_12).encode()}), [])
-        self.assertEqual(dp.build_flows({**tree, ft.REGISTRY: json.dumps(at_12).encode()}, ("brain",), "brain")[2],
-                         dp.build_flows(tree, ("brain",), "brain")[2])
+        def held(t):
+            return [(h["flow"], h["version"]) for h in dp.build_flows(t, ("brain",), "brain")[2]]
+        self.assertEqual(held({**tree, ft.REGISTRY: json.dumps(at_12).encode()}), held(tree))
 
     def test_brain_run_features_hold_shared_and_local_flows_at_0_1_69(self):
         """desktop is the release that brings a feature to the Brain runs Desktop drives; desktop_local, to its own
@@ -784,6 +788,87 @@ class MissingCatalogs(unittest.TestCase):
             cr.engine_checks("shared", Path(tmp), released, {}, {ft.REGISTRY: reg()})
         with tempfile.TemporaryDirectory() as tmp:
             cr.engine_checks("shared", Path(tmp), "main-commit", {}, {ft.REGISTRY: reg()})  # Desktop has no engine table to read at main
+
+
+class RequiredFeatures(unittest.TestCase):
+    """review/required-features.json: versions that must use a feature, so an app without it refuses them at the start."""
+
+    PATH = "brain/alpha/1.0.0.json"
+
+    def tree(self, uses: bool, listed=("on-fail-route",)):
+        doc = json.loads(brain(stages=[{**stage("a"), **({"on_fail": {"goto": "a"}} if uses else {})}]))
+        if uses:
+            doc["customProperties"][ft.BRAIN_KEY] = ["on-fail-route"]
+        return {ft.REGISTRY: reg(), self.PATH: json.dumps(doc).encode(),
+                ft.REQUIRED: json.dumps({"versions": {self.PATH: list(listed)}}).encode()}
+
+    def test_a_listed_version_uses_each_listed_feature(self):
+        self.assertEqual(problems({}, self.tree(uses=True)), [])
+        self.assertIn(f"{self.PATH}: {ft.REQUIRED} says it must use on-fail-route, and it does not",
+                      problems({}, self.tree(uses=False)))
+
+    def test_it_applies_to_a_published_version_too(self):
+        head = self.tree(uses=False)
+        self.assertIn(f"{self.PATH}: {ft.REQUIRED} says it must use on-fail-route, and it does not", problems(head, head))
+
+    def test_a_version_not_here_yet_is_not_checked(self):
+        head = self.tree(uses=False)
+        head["brain/alpha/0.9.0.json"] = head.pop(self.PATH)  # the flow is here, the listed version not yet
+        self.assertEqual([p for p in problems({}, head) if ft.REQUIRED in p], [])
+
+    def test_a_listed_flow_that_is_not_here_fails(self):
+        """A version not written yet waits for its file; a flow with no version here at all is a wrong path."""
+        head = self.tree(uses=True)
+        head[ft.REQUIRED] = json.dumps({"versions": {self.PATH: ["on-fail-route"],
+                                                     "brain/alpah/2.0.0.json": ["on-fail-route"]}}).encode()
+        self.assertIn(f"{ft.REQUIRED}: brain/alpah/2.0.0.json: no version of brain/alpah is here; is the path right?",
+                      problems({}, head))
+        later = {**head, ft.REQUIRED: json.dumps({"versions": {"brain/alpha/2.0.0.json": ["on-fail-route"]}}).encode()}
+        self.assertEqual([p for p in problems({}, later) if ft.REQUIRED in p], [], "the flow is here; its version may come")
+        other_tier = {**head, ft.REQUIRED: json.dumps({"versions": {"local/alpha/1.0.0.json": ["on-fail-route"]}}).encode()}
+        self.assertIn(f"{ft.REQUIRED}: local/alpha/1.0.0.json: no version of local/alpha is here; is the path right?",
+                      problems({}, other_tier))
+
+    def test_a_feature_the_registry_lacks_fails(self):
+        self.assertIn(f"{ft.REQUIRED}: {self.PATH}: item 1 is not a feature id {ft.REGISTRY} lists",
+                      problems({}, self.tree(uses=True, listed=("no-such-feature",))))
+
+    def test_a_malformed_file_fails(self):
+        for bad in (b"[", b"[]", json.dumps({"versions": {"brain/alpha/1.0.0.json": "on-fail-route"}}).encode(),
+                    json.dumps({"versions": {"not a path": ["on-fail-route"]}}).encode()):
+            with self.subTest(bad=bad):
+                head = {**self.tree(uses=True), ft.REQUIRED: bad}
+                self.assertTrue(any(p.startswith(ft.REQUIRED) for p in problems({}, head)), problems({}, head))
+
+    def test_only_the_spec_tamma_runs_counts(self):
+        """tamma runs the spec on the InitCatalogFlow activity when there is one, else tamma:catalogSpec: a prompt only in
+        the other spec makes no step carry a prompt, so the app is never asked for stage_prompts."""
+        def doc(prop_prompt: bool, init_prompt: bool | None):
+            d = json.loads(brain(stages=[{**stage("a"), **({"prompt": {"role": "r", "action": "a"}} if prop_prompt else {})}],
+                                 needs=["stage-prompts"], engine=13))
+            if init_prompt is not None:
+                spec = {"workflow_id": "alpha", "max_steps": 10, "max_revise_rounds": 2,
+                        "stages": [{**stage("a"), **({"prompt": {"role": "r", "action": "a"}} if init_prompt else {})}]}
+                d["root"] = {"type": "Elsa.Flowchart", "activities": [{"type": ft.INIT_CATALOG_FLOW, "specJson": {
+                    "expression": {"type": "Literal", "value": json.dumps(spec)}}}]}
+            return json.dumps(d).encode()
+
+        def found(d):
+            return [p for p in problems({}, {ft.REGISTRY: REAL_BYTES, self.PATH: d,
+                                             ft.REQUIRED: json.dumps({"versions": {self.PATH: ["stage-prompts"]}}).encode()})
+                    if ft.REQUIRED in p]
+        must = [f"{self.PATH}: {ft.REQUIRED} says it must use stage-prompts, and it does not"]
+        self.assertEqual(found(doc(True, None)), [])
+        self.assertEqual(found(doc(False, True)), [])
+        self.assertEqual(found(doc(True, False)), must)  # the property's prompt is not the spec tamma runs
+        self.assertEqual(found(doc(False, None)), must)
+
+    def test_the_desktop_coding_flows_2_1_0_need_stored_prompts(self):
+        """The 2.1.0 coding flows change the steps Desktop's coding driver runs. Each names stored prompts, so it needs
+        stage_prompts, which an app before 0.1.70 does not declare: such an app is refused at the start."""
+        listed = json.loads((ROOT / ft.REQUIRED).read_text("utf-8"))["versions"]
+        for flow in ("desktop-coding", "desktop-debug", "desktop-issue-cycle"):
+            self.assertEqual(listed.get(f"brain/{flow}/2.1.0.json"), ["stage-prompts"], flow)
 
 
 if __name__ == "__main__":
