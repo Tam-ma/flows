@@ -234,6 +234,7 @@ def build_flows(tree: Tree, sources, target: str | None = None) -> tuple[dict, d
             entry["versions"][version]["min_desktop"] = oldest
         own[flow, version] = (target and features.held(target, source, flow, version, doc, reg, needs)) or None
         objects[path] = data
+    sub_flow_min_desktop(flows)
     blocked = held_sub_flows(flows, own)
     for flow, entry in flows.items():
         for version in sorted(entry["versions"], key=semver):  # the newest it can be: a rollback is a new version
@@ -260,6 +261,21 @@ def build_flows(tree: Tree, sources, target: str | None = None) -> tuple[dict, d
     if wrong:
         raise Failed("; ".join(wrong))
     return flows, objects, held
+
+
+def sub_flow_min_desktop(flows: dict) -> None:
+    """A caller's min_desktop is at least that of every version it pins, and theirs: a Desktop that picks by
+    min_desktop must be able to run the whole run. Raised until nothing changes, so a cycle settles too."""
+    grew = True
+    while grew:
+        grew = False
+        for entry in flows.values():
+            for v in entry["versions"].values():
+                for child, pin in v.get("calls", {}).items():
+                    need = flows.get(child, {}).get("versions", {}).get(pin, {}).get("min_desktop")
+                    if need and "min_desktop" in v and semver(need) > semver(v["min_desktop"]):
+                        v["min_desktop"] = need
+                        grew = True
 
 
 def held_sub_flows(flows: dict, own: dict) -> dict[tuple[str, str], list[str]]:

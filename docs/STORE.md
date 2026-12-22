@@ -88,7 +88,8 @@ In the `lite` index a flow is a pack, so the flag is one level down, per workflo
 - `features` lists the Desktop engine features a Brain, shared or Local version needs (left out when none).
 - `min_desktop`, in the `desktop` store only, on every version: the oldest Desktop release that can run it, as
   `major.minor.patch`. It is the newest release that brings a feature the version uses to Desktop's own flows,
-  at least the floor, or the higher one the version declares (README, "Engine features"). Not in `requires`:
+  at least the floor, or the higher one the version declares (README, "Engine features"), and at least that
+  of every sub-flow version it pins (`calls`), so the whole run fits. Not in `requires`:
   Desktop 0.1.69 counts a `requires` key it doesn't know as not met.
   Desktop 0.1.69 reads neither `min_desktop` nor `features`: it checks `requires` only. When it cannot load
   `active` and falls back, it can reach a held-back version below `active`; keep that in mind before listing one.

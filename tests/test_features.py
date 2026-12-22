@@ -345,6 +345,19 @@ class Floor(unittest.TestCase):
         self.assertEqual(held, [{"flow": "a.b", "version": "1.1.0", "waiting_for": [], "requires": {"engine": ">=3"}}])
         self.assertEqual(dp.choose(flows["a.b"], {"engine": "3"}, desktop="0.1.70"), "1.1.0")
 
+    def test_a_caller_needs_the_desktop_its_pinned_sub_flows_need(self):
+        """A Desktop that picks by min_desktop has to be able to run the whole run, sub-flows included."""
+        def v(m, calls=None):
+            return {"min_desktop": m, **({"calls": calls} if calls else {})}
+        flows = {"top": {"versions": {"1.0.0": v("0.1.69", {"mid": "1.0.0"})}},
+                 "mid": {"versions": {"1.0.0": v("0.1.69", {"low": "2.0.0"})}},
+                 "low": {"versions": {"1.0.0": v("0.1.69"), "2.0.0": v("0.1.71")}},
+                 "loop": {"versions": {"1.0.0": v("0.1.70", {"loop": "1.0.0"})}},
+                 "brain": {"versions": {"1.0.0": {"calls": {"low": "2.0.0"}}}}}
+        dp.sub_flow_min_desktop(flows)
+        self.assertEqual([flows[f]["versions"]["1.0.0"].get("min_desktop") for f in ("top", "mid", "low", "loop", "brain")],
+                         ["0.1.71", "0.1.71", "0.1.69", "0.1.70", None])  # Brain versions have none
+
     def test_brain_and_lite_have_no_min_desktop_and_brain_is_held_at_the_pinned_release(self):
         pins = reg(desktop="0.1.70", floor="0.1.69", plan_approval="0.1.70", lite=("5", "0.5.0"))
         tree = {ft.REGISTRY: pins, "brain/alpha/1.0.0.json": brain(), "brain/alpha/1.1.0.json": brain(v="1.1.0", needs=["plan-approval"]),
