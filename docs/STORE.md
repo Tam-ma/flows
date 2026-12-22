@@ -56,8 +56,12 @@ The signature covers the bytes `tamma-flow-index.v1\n` followed by the decoded p
 - `seq` only goes up (it counts the commits on `main`, first parents only, so it can skip; the history of
   `main` is never rewritten). It changes only when the
   flows or the signing keys do.
-- `active` is the newest version. Going back to an older flow is a new version with the old content.
+- `active` is the newest version the target's supported release can run: one that needs no Desktop feature
+  or engine that release lacks (see "Engine features" in the README). A newer one is listed but held back.
+  A flow none of whose versions can be active yet is not in the index; its versions are stored all the same.
+  Going back to an older flow is a new version with the old content.
 - Every version ever published stays listed. There is no draining or retired state.
+- `features` lists the Desktop engine features a Brain, shared or Local version needs (left out when none).
 - `requires` is copied from the file: `engine`, and for Lite also `gateway`. `{}` means the file
   declares none. `requires.flows`, the flows a Desktop or Brain flow starts, is not copied: read it
   from the file. A Lite pack has none; the check refuses it.
@@ -127,7 +131,8 @@ value is always `>=` and dot-separated numbers; they compare one by one, and a m
 so `3` meets `>=3.0`.
 
 **Choosing a version** for a new run: the newest version that is not newer than `active`, whose every
-`requires` the product meets, and that it can load. A `requires` key it doesn't know counts as not met.
+`requires` the product meets, whose every `features` entry it has, and that it can load. A held-back version
+can be older than `active`, so a product that falls back below `active` has to check `features` too. A `requires` key it doesn't know counts as not met.
 A version it cannot load (its bytes match the index but, say, fail the schema) is skipped and logged; it
 never makes the whole index unusable. Bytes that don't match the index are a bad download, not a version
 to skip: retry, and don't start that run meanwhile. If none is left,
@@ -157,11 +162,16 @@ Every run leaves the artifact `flow-deploy-report` with `flow-deploy-report.json
 ```json
 {"schema": "tamma.flow-deploy-report.v1", "commit": "…", "seq": 12, "run_id": 1, "run_attempt": 1, "ok": false,
  "targets": [{"target": "lite", "channel": "production", "status": "deployed", "at": "2026-12-20T16:00:00Z",
-              "reason": null, "seq": 12, "commit": "…", "active": {"<id>": "1.1.0"}, "written": ["<id>@1.1.0"]}]}
+              "reason": null, "seq": 12, "commit": "…", "active": {"<id>": "1.1.0"},
+              "held": [{"flow": "<id>", "version": "1.2.0", "waiting_for": ["step-outputs"], "requires": {}}],
+              "written": ["<id>@1.1.0"]}]}
 ```
 
 - `status` is `deployed`, `unchanged`, `failed` or `skipped` (no flows yet, or the channel before it
   failed); `reason` says why for the last two. `deployed` means it is in the store, which is not always live (above).
+- `held` lists the versions stored but not active: `waiting_for` the Desktop features the pinned Desktop
+  lacks, `requires` what the pinned Desktop, tamma or tamma-brain engine does not meet. Every object written,
+  held ones included, is read back.
 - `holds` has one entry per channel: `{"channel", "status", "at", "reason", "seq", "held": {"brain": [ids], "lite": [ids]}}`,
   with `seq` and `held` read back from the store. A failed holds channel makes `ok` false.
 - `active`, `seq` and `commit` are read back from the store. They are `null` when that was not reached.
