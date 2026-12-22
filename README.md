@@ -191,6 +191,21 @@ every text it ever published, so a run that recorded an earlier one still finds 
 64 KiB at most, no secret, credential or machine path (documentation placeholders such as `/home/user/` or
 `example.com` are allowed), and a `_system.md` for every role.
 
+The rules every role shares are written once, in `prompts/_shared/system-rules.md`, and copied after the role's
+identity line into each `_system.md`. That file has no front matter and is never published. The check fails a
+`_system.md` whose method part does not hold the method part of the rules byte for byte, and any other file in
+`prompts/_shared/`. To change a rule, edit the rules file, copy it into every `_system.md`, and raise each one's
+`version`.
+
+Tamma's server parses the replies of many of the copied prompts, so a copied prompt keeps its reply. A rewrite may
+reword its method, move its inputs and reply below the standalone line, or add a field beside the old ones with its own
+values. [tests/fixtures/prompt-replies.json](tests/fixtures/prompt-replies.json), taken from the 128 copied actions,
+records for each: every field path in its JSON samples, fenced or inline and outside input blocks
+(`issues[].severity`); each path's allowed values where a sample lists them (`"major|minor"`); and the backticked
+values that prose names on a line about a reply field (`` `labels` holds one of `flaky`, … ``). The tests fail when a
+recorded path is gone, a path's allowed values change, or such a prose value is dropped or a new one added. A value
+named only in prose is checked for the prompt as a whole, not per field.
+
 A file may hold the line `## Standalone input and reply` once. Above it is the method part, which is all the engines
 send to a step; from it on are the input blocks and the reply format, for callers that are not flows. A file
 without that line is all method. A method part may use only `{{role}}` and `{{conventions}}`, and has no
@@ -200,9 +215,10 @@ A system text may say "Reply with exactly the output the task specifies.", which
 names a prompt as `"prompt": {"role": …, "action": …}` (from engine 13). The engines send the role's `_system` and
 then the action, so a stage may name only an action that exists and whose method part passes, and whose role's
 `_system` passes too. A prompt that any published flow version names cannot be removed or renamed, active or not:
-a product may fall back to an older listed version. Today the 11 `_system` texts pass and no action does: the copied
-actions still carry their inputs and replies, and `developer/implement-tdd` sets the format of its final summary.
-Splitting them comes next.
+a product may fall back to an older listed version. Today every `_system` text passes, and so do the actions
+written in that shape: `dba/dry-run-database-change`, `orchestrator/settle-review`, `researcher/investigate-code`,
+`reviewer/review-tests`, `sre/verify-service-health` and `support/intake-report`. The other actions, copied from
+tamma, still carry their inputs and replies in the method part; splitting them comes next.
 
 A Full cell (tamma engine 13) leaves out every flow version that names a prompt it cannot use, and every version
 that calls one of those through a sub-flow. The structure check and the deploy refuse the same first, naming the
