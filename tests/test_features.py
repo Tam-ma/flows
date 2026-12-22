@@ -18,6 +18,7 @@ import layout  # noqa: E402
 TEST_KEY = "example-only:" + "A" * 42 + "E"
 KEYS = ROOT / "examples/keys.json"
 REAL = json.loads((ROOT / ft.REGISTRY).read_text("utf-8"))
+REAL_BYTES = (ROOT / ft.REGISTRY).read_bytes()
 
 
 BASELINE = json.loads((ROOT / "tests/fixtures/active-baseline.json").read_text("utf-8"))
@@ -655,10 +656,6 @@ class MissingCatalogs(unittest.TestCase):
             cr.engine_checks("shared", Path(tmp), "main-commit", {}, {ft.REGISTRY: reg()})  # Desktop has no engine table to read at main
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class RequiredFeatures(unittest.TestCase):
     """review/required-features.json: versions that must use a feature, so an app without it refuses them at the start."""
 
@@ -696,9 +693,36 @@ class RequiredFeatures(unittest.TestCase):
                 head = {**self.tree(uses=True), ft.REQUIRED: bad}
                 self.assertTrue(any(p.startswith(ft.REQUIRED) for p in problems({}, head)), problems({}, head))
 
+    def test_only_the_spec_tamma_runs_counts(self):
+        """tamma runs the spec on the InitCatalogFlow activity when there is one, else tamma:catalogSpec: a prompt only in
+        the other spec makes no step carry a prompt, so the app is never asked for stage_prompts."""
+        def doc(prop_prompt: bool, init_prompt: bool | None):
+            d = json.loads(brain(stages=[{**stage("a"), **({"prompt": {"role": "r", "action": "a"}} if prop_prompt else {})}],
+                                 needs=["stage-prompts"], engine=13))
+            if init_prompt is not None:
+                spec = {"workflow_id": "alpha", "max_steps": 10, "max_revise_rounds": 2,
+                        "stages": [{**stage("a"), **({"prompt": {"role": "r", "action": "a"}} if init_prompt else {})}]}
+                d["root"] = {"type": "Elsa.Flowchart", "activities": [{"type": ft.INIT_CATALOG_FLOW, "specJson": {
+                    "expression": {"type": "Literal", "value": json.dumps(spec)}}}]}
+            return json.dumps(d).encode()
+
+        def found(d):
+            return [p for p in problems({}, {ft.REGISTRY: REAL_BYTES, self.PATH: d,
+                                             ft.REQUIRED: json.dumps({"versions": {self.PATH: ["stage-prompts"]}}).encode()})
+                    if ft.REQUIRED in p]
+        must = [f"{self.PATH}: {ft.REQUIRED} says it must use stage-prompts, and it does not"]
+        self.assertEqual(found(doc(True, None)), [])
+        self.assertEqual(found(doc(False, True)), [])
+        self.assertEqual(found(doc(True, False)), must)  # the property's prompt is not the spec tamma runs
+        self.assertEqual(found(doc(False, None)), must)
+
     def test_the_desktop_coding_flows_2_0_0_need_stored_prompts(self):
         """The 2.0.0 coding flows change the steps Desktop's coding driver runs. Each names stored prompts, so it needs
         stage_prompts, which an app before 0.1.70 does not declare: such an app is refused at the start."""
         listed = json.loads((ROOT / ft.REQUIRED).read_text("utf-8"))["versions"]
         for flow in ("desktop-coding", "desktop-debug", "desktop-issue-cycle"):
             self.assertEqual(listed.get(f"brain/{flow}/2.0.0.json"), ["stage-prompts"], flow)
+
+
+if __name__ == "__main__":
+    unittest.main()

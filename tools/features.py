@@ -155,6 +155,26 @@ def catalog_specs(doc: dict) -> list[dict]:
     return out
 
 
+def effective_spec(doc: dict) -> dict | None:
+    """The spec a run uses, as tamma's CatalogFlowPolicy.EffectiveSpecOf picks it: the first non-blank literal on an
+    InitCatalogFlow activity, else customProperties["tamma:catalogSpec"]. None when it is not a JSON object."""
+    spec = None
+    for o in _walk(doc.get("root")):
+        expression = o.get("specJson", {}).get("expression") if o.get("type") == INIT_CATALOG_FLOW and isinstance(o.get("specJson"), dict) else None
+        if (isinstance(expression, dict) and expression.get("type") == "Literal" and isinstance(expression.get("value"), str)
+                and expression["value"].strip()):
+            spec = expression["value"]
+            break
+    if spec is None:
+        spec = (doc.get("customProperties") or {}).get("tamma:catalogSpec")
+    if isinstance(spec, str):
+        try:
+            spec = json.loads(spec)
+        except ValueError:
+            return None
+    return spec if isinstance(spec, dict) else None
+
+
 def objects(doc: dict):
     """Every object in a definition, its catalog specs written as strings included."""
     yield from _walk(doc)
@@ -413,6 +433,14 @@ def required_problems(head, reg: dict, ids_problem, shared_ids) -> list[str]:
         try:
             doc = json.loads(head[path])
             have = used(m[1], doc, reg, shared_ids) if isinstance(doc, dict) else {}
+            if m[1] == "brain" and isinstance(doc, dict):
+                # A feature seen on stages counts only on the spec tamma runs: that is the one its start check reads.
+                spec = effective_spec(doc)
+                ran = {"customProperties": {"tamma:catalogSpec": spec}} if spec else {}
+                for f in [f for f in have if f in reg["features"] and not have[f].startswith("requires.flows")]:
+                    shapes = reg["features"][f]["detect"]["brain"]
+                    if not any(seen(sh, ran) if all(p.startswith(STAGES) for p in sh) else seen(sh, doc) for sh in shapes):
+                        del have[f]
         except (ValueError, AttributeError, TypeError):
             continue  # problems() says what is wrong with the file
         out += [f"{path}: {REQUIRED} says it must use {f}, and it does not" for f in want if f not in have]
