@@ -5,7 +5,7 @@ definitions: set TAMMA_DESKTOP_DIR to it. Without it they skip, except in CI (CI
 clone fails them; a CI job that does not check Desktop out sets SKIP_DESKTOP_TESTS to the reason instead.
 The trace bundle is built from the catalog and this repository's HEAD, never read from a committed file.
 
-The flows are private: a failing assertion names ids, never prints a definition or a page.
+A failing assertion names ids, never prints a definition or a page: CI logs are public.
 
 Verifies:
   1. Zero synthetic receipts/traces: every tier entry carries a real run (none exist yet), a dry run labelled as
