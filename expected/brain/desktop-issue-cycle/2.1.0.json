@@ -528,7 +528,7 @@
     "stage_id": "open_pull_request",
     "role": "orchestrator",
     "recommended_tier": "fast",
-    "brief": "Open a pull request according to the user's automation level. Needs: the pushed branch. Produces: the outcome opened, merged-locally or local-branch-ready. Without a remote the call merges locally instead: report merged-locally when its result is git_action.merged_locally_no_pr, and local-branch-ready when it is git_action.local_branch_ready; then no pull request was opened, and with local-branch-ready nothing was merged. If the pull request is refused, open nothing and merge nothing locally. Done when the call reports the outcome.",
+    "brief": "Open a pull request according to the user's automation level. Needs: the pushed branch. Produces: the outcome opened, merged-locally or local-branch-ready. Without a remote the call merges locally instead: report merged-locally when its result is git_action.merged_locally_no_pr, and local-branch-ready when it is git_action.local_branch_ready; then no pull request was opened. With local-branch-ready nothing was pushed, opened or merged: the work is committed on the run's branch, on this computer only; say so and name the branch. If the pull request is refused, open nothing and merge nothing locally. Done when the call reports the outcome.",
     "acceptance_checks": [],
     "exact_calls": [
      {
@@ -601,7 +601,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -630,7 +631,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -641,11 +643,25 @@
    }
   },
   "plan #5": {
-   "kind": "escalate",
+   "kind": "await_human",
    "body": {
+    "wait_id": "ask-plan-1",
     "stage_id": "plan",
-    "reason_code": "blocked",
-    "message": "The action of stage 'plan' was refused."
+    "kind": "escalation",
+    "reason_code": "action_denied",
+    "question": "'Write the plan' needs a decision (action_denied). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
    }
   },
   "build #2": {
@@ -734,7 +750,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -763,7 +780,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -853,7 +871,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -1211,7 +1230,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -1240,7 +1260,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -1511,7 +1532,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -1656,7 +1678,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -1720,19 +1743,23 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "replan",
-      "label": "Replan"
+      "label": "Replan",
+      "orchestrator": true
      },
      {
       "id": "tech_debt",
-      "label": "Tech debt"
+      "label": "Tech debt",
+      "orchestrator": true
      },
      {
       "id": "known_issue",
-      "label": "Known issue"
+      "label": "Known issue",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -1815,8 +1842,107 @@
     "message": "The run ended as 'local-branch-ready'."
    }
   },
+  "not_delivered_push #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "not_delivered_push",
+    "role": "orchestrator",
+    "recommended_tier": "fast",
+    "brief": "Write the final result of a run whose delivery was refused: the run ends not delivered. The work itself is done and committed; only the push did not go through. Say plainly in the summary: that the work is done and committed; where it is, which is the branch's name, the folder (the worktree) it is checked out in, and whether the branch was pushed; and why it was not delivered: the push was refused, with the refusal's reason code when the result you read gives one. Take the branch's name from the results you read; when they do not give it, read it from `.git/HEAD`, or in a worktree from the HEAD of the git folder that the `.git` file names. The folder is the one you work in. Change no files. Reply data: `branch` (string): the branch's name; `folder` (string): the worktree's full path; `pushed` (true or false): whether the branch is on the remote; `refused` (string): `push`; `reason_code` (string): the refusal's reason code; empty when the result gives none; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: none. Do not return `blocked`. Return `failed` only when the branch or the folder cannot be found. Otherwise return `succeeded`. Reads from `push`: its result, with the refusal. The branch was not pushed.",
+    "acceptance_checks": [
+     "The result says plainly that the work is done and committed",
+     "It names the branch and the folder it is in, and says whether the branch was pushed",
+     "It says which delivery step was refused, with the reason code when there is one",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "orchestrator",
+      "tier": "fast",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob"
+      ]
+     }
+    ],
+    "max_retries": 1,
+    "reads_stages": [
+     "push"
+    ]
+   }
+  },
   "not_delivered #1": {
    "kind": "not_delivered"
+  },
+  "not_delivered_pull_request #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "not_delivered_pull_request",
+    "role": "orchestrator",
+    "recommended_tier": "fast",
+    "brief": "Write the final result of a run whose delivery was refused: the run ends not delivered. The work itself is done and committed; only the pull request did not go through. Say plainly in the summary: that the work is done and committed; where it is, which is the branch's name, the folder (the worktree) it is checked out in, and whether the branch was pushed; and why it was not delivered: the pull request was refused, with the refusal's reason code when the result you read gives one. Take the branch's name from the results you read; when they do not give it, read it from `.git/HEAD`, or in a worktree from the HEAD of the git folder that the `.git` file names. The folder is the one you work in. Change no files. Reply data: `branch` (string): the branch's name; `folder` (string): the worktree's full path; `pushed` (true or false): whether the branch is on the remote; `refused` (string): `open_pull_request`; `reason_code` (string): the refusal's reason code; empty when the result gives none; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: none. Do not return `blocked`. Return `failed` only when the branch or the folder cannot be found. Otherwise return `succeeded`. Reads from `push`: its result, which says whether the branch was pushed or the repository has no remote; from `open_pull_request`: its result, with the refusal.",
+    "acceptance_checks": [
+     "The result says plainly that the work is done and committed",
+     "It names the branch and the folder it is in, and says whether the branch was pushed",
+     "It says which delivery step was refused, with the reason code when there is one",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "orchestrator",
+      "tier": "fast",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob"
+      ]
+     }
+    ],
+    "max_retries": 1,
+    "reads_stages": [
+     "push",
+     "open_pull_request"
+    ]
+   }
+  },
+  "not_delivered_merge #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "not_delivered_merge",
+    "role": "orchestrator",
+    "recommended_tier": "fast",
+    "brief": "Write the final result of a run whose delivery was refused: the run ends not delivered. The work itself is done and committed; only the merge did not go through. Say plainly in the summary: that the work is done and committed; where it is, which is the branch's name, the folder (the worktree) it is checked out in, and whether the branch was pushed; and why it was not delivered: the merge was refused, with the refusal's reason code when the result you read gives one. Take the branch's name from the results you read; when they do not give it, read it from `.git/HEAD`, or in a worktree from the HEAD of the git folder that the `.git` file names. The folder is the one you work in. Change no files. Reply data: `branch` (string): the branch's name; `folder` (string): the worktree's full path; `pushed` (true or false): whether the branch is on the remote; `refused` (string): `merge`; `reason_code` (string): the refusal's reason code; empty when the result gives none; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: none. Do not return `blocked`. Return `failed` only when the branch or the folder cannot be found. Otherwise return `succeeded`. Reads from `push`: its result; from `open_pull_request`: its result, with the pull request; from `merge`: its result, with the refusal; absent when a person said no to the merge, which is then the reason.",
+    "acceptance_checks": [
+     "The result says plainly that the work is done and committed",
+     "It names the branch and the folder it is in, and says whether the branch was pushed",
+     "It says which delivery step was refused, with the reason code when there is one",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "orchestrator",
+      "tier": "fast",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob"
+      ]
+     }
+    ],
+    "max_retries": 1,
+    "reads_stages": [
+     "push",
+     "open_pull_request",
+     "merge"
+    ]
+   }
   },
   "build #3": {
    "kind": "execute",
@@ -2189,6 +2315,48 @@
     "expires": "after 3600 s"
    }
   },
+  "settle_orchestrator #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-settle_orchestrator-1",
+    "stage_id": "settle_orchestrator",
+    "kind": "escalation",
+    "reason_code": "stuck",
+    "question": "'Settle the review' needs a decision (stuck). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "tech_debt",
+      "label": "Tech debt"
+     },
+     {
+      "id": "known_issue",
+      "label": "Known issue"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #2": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the flow of stage 'implement'."
+   }
+  },
+  "not_delivered #2": {
+   "kind": "not_delivered",
+   "body": {
+    "reason_code": "undo_failed"
+   }
+  },
   "build #4": {
    "kind": "await_human",
    "body": {
@@ -2200,7 +2368,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -2229,7 +2398,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -2258,7 +2428,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -2287,7 +2458,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -2316,7 +2488,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -2345,7 +2518,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -2374,7 +2548,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -2403,7 +2578,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -2432,11 +2608,13 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "redesign",
-      "label": "Redesign"
+      "label": "Redesign",
+      "orchestrator": true
      },
      {
       "id": "escalate",
@@ -2454,7 +2632,40 @@
     "message": "The run ended as 'needs_debug'."
    }
   },
-  "halt #2": {
+  "not_delivered_merge #2": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "not_delivered_merge",
+    "role": "orchestrator",
+    "recommended_tier": "fast",
+    "brief": "Write the final result of a run whose delivery was refused: the run ends not delivered. The work itself is done and committed; only the merge did not go through. Say plainly in the summary: that the work is done and committed; where it is, which is the branch's name, the folder (the worktree) it is checked out in, and whether the branch was pushed; and why it was not delivered: the merge was refused, with the refusal's reason code when the result you read gives one. Take the branch's name from the results you read; when they do not give it, read it from `.git/HEAD`, or in a worktree from the HEAD of the git folder that the `.git` file names. The folder is the one you work in. Change no files. Reply data: `branch` (string): the branch's name; `folder` (string): the worktree's full path; `pushed` (true or false): whether the branch is on the remote; `refused` (string): `merge`; `reason_code` (string): the refusal's reason code; empty when the result gives none; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: none. Do not return `blocked`. Return `failed` only when the branch or the folder cannot be found. Otherwise return `succeeded`. Reads from `push`: its result; from `open_pull_request`: its result, with the pull request; from `merge`: its result, with the refusal; absent when a person said no to the merge, which is then the reason.",
+    "acceptance_checks": [
+     "The result says plainly that the work is done and committed",
+     "It names the branch and the folder it is in, and says whether the branch was pushed",
+     "It says which delivery step was refused, with the reason code when there is one",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "orchestrator",
+      "tier": "fast",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob"
+      ]
+     }
+    ],
+    "max_retries": 1,
+    "reads_stages": [
+     "push",
+     "open_pull_request"
+    ]
+   }
+  },
+  "halt #3": {
    "kind": "halt",
    "body": {
     "code": "wait_expired",
@@ -2472,7 +2683,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -2493,7 +2705,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -2503,7 +2716,7 @@
     "expires": "after 3600 s"
    }
   },
-  "halt #3": {
+  "halt #4": {
    "kind": "halt",
    "body": {
     "code": "wait_expired",
@@ -2521,7 +2734,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -2542,7 +2756,52 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "after 3600 s"
+   }
+  },
+  "plan #10": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-plan-2",
+    "stage_id": "plan",
+    "kind": "escalation",
+    "reason_code": "action_denied",
+    "question": "'Write the plan' needs a decision (action_denied). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "plan #11": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-plan-1",
+    "stage_id": "plan",
+    "kind": "escalation",
+    "reason_code": "action_denied",
+    "question": "'Write the plan' needs a decision (action_denied). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -2563,7 +2822,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -2584,7 +2844,30 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "after 3600 s"
+   }
+  },
+  "implement #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-implement-1",
+    "stage_id": "implement",
+    "kind": "escalation",
+    "reason_code": "child_not_completed",
+    "question": "'Build the parts' needs a decision (child_not_completed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -2605,28 +2888,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
-     },
-     {
-      "id": "abort",
-      "label": "Stop the run"
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "implement #5": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-implement-2",
-    "stage_id": "implement",
-    "kind": "escalation",
-    "reason_code": "child_not_completed",
-    "question": "'Build the parts' needs a decision (child_not_completed). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -2639,7 +2902,7 @@
   "implement #6": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-implement-1",
+    "wait_id": "ask-implement-2",
     "stage_id": "implement",
     "kind": "escalation",
     "reason_code": "child_not_completed",
@@ -2647,17 +2910,18 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
       "label": "Stop the run"
      }
     ],
-    "expires": "after 3600 s"
+    "expires": "never"
    }
   },
-  "halt #4": {
+  "halt #5": {
    "kind": "halt",
    "body": {
     "code": "wait_expired",
@@ -2675,7 +2939,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -2696,7 +2961,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -2706,7 +2972,7 @@
     "expires": "after 3600 s"
    }
   },
-  "halt #5": {
+  "halt #6": {
    "kind": "halt",
    "body": {
     "code": "wait_expired",
@@ -2792,7 +3058,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -2813,7 +3080,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -2823,7 +3091,7 @@
     "expires": "after 3600 s"
    }
   },
-  "halt #6": {
+  "halt #7": {
    "kind": "halt",
    "body": {
     "code": "wait_expired",
@@ -2841,7 +3109,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -2862,7 +3131,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -2872,7 +3142,7 @@
     "expires": "after 3600 s"
    }
   },
-  "halt #7": {
+  "halt #8": {
    "kind": "halt",
    "body": {
     "code": "wait_expired",
@@ -2916,7 +3186,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -2926,7 +3197,7 @@
     "expires": "never"
    }
   },
-  "halt #8": {
+  "halt #9": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
@@ -3108,7 +3379,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -3129,7 +3401,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -3139,7 +3412,7 @@
     "expires": "after 3600 s"
    }
   },
-  "halt #9": {
+  "halt #10": {
    "kind": "halt",
    "body": {
     "code": "wait_expired",
@@ -3183,7 +3456,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -3193,7 +3467,7 @@
     "expires": "never"
    }
   },
-  "halt #10": {
+  "halt #11": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
@@ -3375,7 +3649,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -3396,80 +3671,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
-     },
-     {
-      "id": "abort",
-      "label": "Stop the run"
-     }
-    ],
-    "expires": "after 3600 s"
-   }
-  },
-  "halt #11": {
-   "kind": "halt",
-   "body": {
-    "code": "wait_expired",
-    "message": "The wait at stage 'deferred_known_issue' was not answered in time."
-   }
-  },
-  "settle_orchestrator #5": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-settle_orchestrator-2",
-    "stage_id": "settle_orchestrator",
-    "kind": "escalation",
-    "reason_code": "stuck",
-    "question": "'Settle the acceptance' needs a decision (stuck). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again"
-     },
-     {
-      "id": "replan",
-      "label": "Replan"
-     },
-     {
-      "id": "tech_debt",
-      "label": "Tech debt"
-     },
-     {
-      "id": "known_issue",
-      "label": "Known issue"
-     },
-     {
-      "id": "abort",
-      "label": "Stop the run"
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "settle_orchestrator #6": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-settle_orchestrator-1",
-    "stage_id": "settle_orchestrator",
-    "kind": "escalation",
-    "reason_code": "stuck",
-    "question": "'Settle the acceptance' needs a decision (stuck). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again"
-     },
-     {
-      "id": "replan",
-      "label": "Replan"
-     },
-     {
-      "id": "tech_debt",
-      "label": "Tech debt"
-     },
-     {
-      "id": "known_issue",
-      "label": "Known issue"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -3483,10 +3686,91 @@
    "kind": "halt",
    "body": {
     "code": "wait_expired",
-    "message": "The wait at stage 'settle_orchestrator' was not answered in time."
+    "message": "The wait at stage 'deferred_known_issue' was not answered in time."
+   }
+  },
+  "settle_orchestrator #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-settle_orchestrator-2",
+    "stage_id": "settle_orchestrator",
+    "kind": "escalation",
+    "reason_code": "stuck",
+    "question": "'Settle the acceptance' needs a decision (stuck). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "replan",
+      "label": "Replan",
+      "orchestrator": true
+     },
+     {
+      "id": "tech_debt",
+      "label": "Tech debt",
+      "orchestrator": true
+     },
+     {
+      "id": "known_issue",
+      "label": "Known issue",
+      "orchestrator": true
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
    }
   },
   "settle_orchestrator #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-settle_orchestrator-1",
+    "stage_id": "settle_orchestrator",
+    "kind": "escalation",
+    "reason_code": "stuck",
+    "question": "'Settle the acceptance' needs a decision (stuck). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "replan",
+      "label": "Replan",
+      "orchestrator": true
+     },
+     {
+      "id": "tech_debt",
+      "label": "Tech debt",
+      "orchestrator": true
+     },
+     {
+      "id": "known_issue",
+      "label": "Known issue",
+      "orchestrator": true
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "after 3600 s"
+   }
+  },
+  "halt #13": {
+   "kind": "halt",
+   "body": {
+    "code": "wait_expired",
+    "message": "The wait at stage 'settle_orchestrator' was not answered in time."
+   }
+  },
+  "settle_orchestrator #8": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-settle_orchestrator-2",
@@ -3511,7 +3795,7 @@
     "expires": "never"
    }
   },
-  "settle_orchestrator #8": {
+  "settle_orchestrator #9": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-settle_orchestrator-1",
@@ -3586,7 +3870,7 @@
     "expires": "after 3600 s"
    }
   },
-  "halt #13": {
+  "halt #14": {
    "kind": "halt",
    "body": {
     "code": "wait_expired",
@@ -3722,6 +4006,35 @@
     "expires": "after 3600 s"
    }
   },
+  "settle_orchestrator #10": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-settle_orchestrator-1",
+    "stage_id": "settle_orchestrator",
+    "kind": "escalation",
+    "reason_code": "stuck",
+    "question": "'Settle the review' needs a decision (stuck). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "tech_debt",
+      "label": "Tech debt"
+     },
+     {
+      "id": "known_issue",
+      "label": "Known issue"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "after 3600 s"
+   }
+  },
   "build #7": {
    "kind": "await_human",
    "body": {
@@ -3733,7 +4046,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -3754,7 +4068,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -3775,7 +4090,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -3796,7 +4112,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -3817,7 +4134,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -3838,7 +4156,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -3859,7 +4178,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -3880,7 +4200,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -3901,7 +4222,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -3922,7 +4244,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -3943,7 +4266,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -3964,7 +4288,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -3985,7 +4310,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -3995,7 +4321,7 @@
     "expires": "after 3600 s"
    }
   },
-  "halt #14": {
+  "halt #15": {
    "kind": "halt",
    "body": {
     "code": "wait_expired",
@@ -4013,7 +4339,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -4034,7 +4361,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -4044,7 +4372,7 @@
     "expires": "after 3600 s"
    }
   },
-  "halt #15": {
+  "halt #16": {
    "kind": "halt",
    "body": {
     "code": "wait_expired",
@@ -4062,7 +4390,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -4083,7 +4412,8 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "abort",
@@ -4104,11 +4434,13 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "redesign",
-      "label": "Redesign"
+      "label": "Redesign",
+      "orchestrator": true
      },
      {
       "id": "escalate",
@@ -4236,11 +4568,13 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again"
+      "label": "Try again",
+      "orchestrator": true
      },
      {
       "id": "redesign",
-      "label": "Redesign"
+      "label": "Redesign",
+      "orchestrator": true
      },
      {
       "id": "escalate",
@@ -4913,6 +5247,18 @@
     "outcome": "pushed"
    }
   },
+  "not_delivered_push succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "orchestrator"
+  },
   "open_pull_request failed #1": {
    "status": "failed",
    "documents": [],
@@ -4921,10 +5267,34 @@
     "outcome": "opened"
    }
   },
+  "not_delivered_pull_request succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "orchestrator"
+  },
   "merge failed #1": {
    "status": "failed",
    "documents": [],
    "action_outcome": "denied"
+  },
+  "not_delivered_merge succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "orchestrator"
   },
   "code_review succeeded #2": {
    "status": "succeeded",
@@ -5058,6 +5428,35 @@
     "known_issue_priority": "p2"
    },
    "executed_role": "reviewer"
+  },
+  "settle_orchestrator succeeded #8": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "report": {
+    "decision": "person",
+    "critical": 0,
+    "priority": "p2"
+   },
+   "executed_role": "orchestrator"
+  },
+  "not_delivered_push failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "orchestrator"
   },
   "code_review failed #1": {
    "status": "failed",
@@ -5970,7 +6369,9 @@
    "plan #1",
    "  -> plan failed #2",
    "plan #5",
-   "finished: escalate:blocked"
+   "  -> abort",
+   "plan #3",
+   "finished: escalate:aborted_by_person"
   ],
   "v1, recover": [
    "started as v1",
@@ -6678,7 +7079,9 @@
    "plan #1",
    "  -> plan failed #2",
    "plan #5",
-   "finished: escalate:blocked"
+   "  -> abort",
+   "plan #3",
+   "finished: escalate:aborted_by_person"
   ],
   "v2, recover": [
    "started as v2",
@@ -7386,7 +7789,9 @@
    "plan #1",
    "  -> plan failed #2",
    "plan #5",
-   "finished: escalate:blocked"
+   "  -> abort",
+   "plan #3",
+   "finished: escalate:aborted_by_person"
   ],
   "v3, recover": [
    "started as v3",
@@ -8094,7 +8499,9 @@
    "plan #1",
    "  -> plan failed #2",
    "plan #5",
-   "finished: escalate:blocked"
+   "  -> abort",
+   "plan #3",
+   "finished: escalate:aborted_by_person"
   ],
   "v3, recover, sub-flows": [
    "started as v3",
@@ -8184,7 +8591,9 @@
    "plan #1",
    "  -> plan failed #2",
    "plan #5",
-   "finished: escalate:blocked"
+   "  -> abort",
+   "plan #3",
+   "finished: escalate:aborted_by_person"
   ],
   "v3, recover, sub-flows, docs": [
    "started as v3",
@@ -9095,6 +9504,8 @@
    "  -> commit succeeded #1",
    "push #1",
    "  -> push failed #1",
+   "not_delivered_push #1",
+   "  -> not_delivered_push succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -9131,6 +9542,8 @@
    "  -> push succeeded #1",
    "open_pull_request #1",
    "  -> open_pull_request failed #1",
+   "not_delivered_pull_request #1",
+   "  -> not_delivered_pull_request succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -9171,6 +9584,8 @@
    "  -> approve",
    "merge #2",
    "  -> merge failed #1",
+   "not_delivered_merge #1",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -9863,6 +10278,82 @@
    "  -> merge succeeded #1",
    "complete #1",
    "finished: complete"
+  ],
+  "v1, a part's run is cancelled by the person": [
+   "started as v1",
+   "plan #1",
+   "  -> plan succeeded #1",
+   "implement #1",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: build #3",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: build #3",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: settle_orchestrator #4",
+   "  -> settle_orchestrator succeeded #8",
+   "desktop-coding@2.1.0: settle_orchestrator #5",
+   "  -> abort",
+   "desktop-coding@2.1.0: halt #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v1, the push is refused, its report fails": [
+   "started as v1",
+   "plan #1",
+   "  -> plan succeeded #1",
+   "implement #1",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #1",
+   "desktop-coding@2.1.0: commit #1",
+   "  -> commit succeeded #1",
+   "desktop-coding@2.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "verify #2",
+   "  -> verify succeeded #1",
+   "sync #1",
+   "  -> sync succeeded #1",
+   "accept #1",
+   "  -> accept succeeded #1",
+   "commit #2",
+   "  -> commit succeeded #1",
+   "push #1",
+   "  -> push failed #1",
+   "not_delivered_push #1",
+   "  -> not_delivered_push failed #1",
+   "not_delivered_push #1",
+   "  -> not_delivered_push failed #1",
+   "not_delivered #2",
+   "finished: not_delivered:undo_failed"
   ],
   "v3, a docs task": [
    "started as v3",
@@ -10744,6 +11235,8 @@
    "  -> commit succeeded #1",
    "push #1",
    "  -> push failed #1",
+   "not_delivered_push #1",
+   "  -> not_delivered_push succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -10780,6 +11273,8 @@
    "  -> push succeeded #1",
    "open_pull_request #1",
    "  -> open_pull_request failed #1",
+   "not_delivered_pull_request #1",
+   "  -> not_delivered_pull_request succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -10820,6 +11315,8 @@
    "  -> approve",
    "merge #2",
    "  -> merge failed #1",
+   "not_delivered_merge #1",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -11512,6 +12009,82 @@
    "  -> merge succeeded #1",
    "complete #1",
    "finished: complete"
+  ],
+  "v3, a part's run is cancelled by the person": [
+   "started as v3",
+   "plan #1",
+   "  -> plan succeeded #1",
+   "implement #1",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: build #3",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: build #3",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: settle_orchestrator #4",
+   "  -> settle_orchestrator succeeded #8",
+   "desktop-coding@2.1.0: settle_orchestrator #5",
+   "  -> abort",
+   "desktop-coding@2.1.0: halt #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, the push is refused, its report fails": [
+   "started as v3",
+   "plan #1",
+   "  -> plan succeeded #1",
+   "implement #1",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #1",
+   "desktop-coding@2.1.0: commit #1",
+   "  -> commit succeeded #1",
+   "desktop-coding@2.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "verify #2",
+   "  -> verify succeeded #1",
+   "sync #1",
+   "  -> sync succeeded #1",
+   "accept #1",
+   "  -> accept succeeded #1",
+   "commit #2",
+   "  -> commit succeeded #1",
+   "push #1",
+   "  -> push failed #1",
+   "not_delivered_push #1",
+   "  -> not_delivered_push failed #1",
+   "not_delivered_push #1",
+   "  -> not_delivered_push failed #1",
+   "not_delivered #2",
+   "finished: not_delivered:undo_failed"
   ],
   "v1, a docs task, sub-flows": [
    "started as v1",
@@ -12393,6 +12966,8 @@
    "  -> commit succeeded #1",
    "push #1",
    "  -> push failed #1",
+   "not_delivered_push #1",
+   "  -> not_delivered_push succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -12429,6 +13004,8 @@
    "  -> push succeeded #1",
    "open_pull_request #1",
    "  -> open_pull_request failed #1",
+   "not_delivered_pull_request #1",
+   "  -> not_delivered_pull_request succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -12469,6 +13046,8 @@
    "  -> approve",
    "merge #2",
    "  -> merge failed #1",
+   "not_delivered_merge #1",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -13162,6 +13741,82 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, a part's run is cancelled by the person, sub-flows": [
+   "started as v1",
+   "plan #1",
+   "  -> plan succeeded #1",
+   "implement #1",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: build #3",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: build #3",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: settle_orchestrator #4",
+   "  -> settle_orchestrator succeeded #8",
+   "desktop-coding@2.1.0: settle_orchestrator #5",
+   "  -> abort",
+   "desktop-coding@2.1.0: halt #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v1, the push is refused, its report fails, sub-flows": [
+   "started as v1",
+   "plan #1",
+   "  -> plan succeeded #1",
+   "implement #1",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #1",
+   "desktop-coding@2.1.0: commit #1",
+   "  -> commit succeeded #1",
+   "desktop-coding@2.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "verify #2",
+   "  -> verify succeeded #1",
+   "sync #1",
+   "  -> sync succeeded #1",
+   "accept #1",
+   "  -> accept succeeded #1",
+   "commit #2",
+   "  -> commit succeeded #1",
+   "push #1",
+   "  -> push failed #1",
+   "not_delivered_push #1",
+   "  -> not_delivered_push failed #1",
+   "not_delivered_push #1",
+   "  -> not_delivered_push failed #1",
+   "not_delivered #2",
+   "finished: not_delivered:undo_failed"
+  ],
   "v1, a docs task, sub-flows, docs": [
    "started as v1",
    "plan #1",
@@ -13762,6 +14417,8 @@
    "  -> commit succeeded #1",
    "push #1",
    "  -> push failed #1",
+   "not_delivered_push #1",
+   "  -> not_delivered_push succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -13783,6 +14440,8 @@
    "  -> push succeeded #1",
    "open_pull_request #1",
    "  -> open_pull_request failed #1",
+   "not_delivered_pull_request #1",
+   "  -> not_delivered_pull_request succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -13808,6 +14467,8 @@
    "  -> approve",
    "merge #2",
    "  -> merge failed #1",
+   "not_delivered_merge #1",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -14332,6 +14993,54 @@
    "  -> merge succeeded #1",
    "complete #1",
    "finished: complete"
+  ],
+  "v1, a part's run is cancelled by the person, sub-flows, docs": [
+   "started as v1",
+   "plan #1",
+   "  -> plan succeeded #1",
+   "implement_here #1",
+   "  -> implement_here succeeded #1",
+   "verify #2",
+   "  -> verify succeeded #1",
+   "sync #1",
+   "  -> sync succeeded #1",
+   "accept #1",
+   "  -> accept succeeded #1",
+   "commit #2",
+   "  -> commit succeeded #1",
+   "push #1",
+   "  -> push succeeded #1",
+   "open_pull_request #1",
+   "  -> open_pull_request succeeded #1",
+   "merge #1",
+   "  -> approve",
+   "merge #2",
+   "  -> merge succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, the push is refused, its report fails, sub-flows, docs": [
+   "started as v1",
+   "plan #1",
+   "  -> plan succeeded #1",
+   "implement_here #1",
+   "  -> implement_here succeeded #1",
+   "verify #2",
+   "  -> verify succeeded #1",
+   "sync #1",
+   "  -> sync succeeded #1",
+   "accept #1",
+   "  -> accept succeeded #1",
+   "commit #2",
+   "  -> commit succeeded #1",
+   "push #1",
+   "  -> push failed #1",
+   "not_delivered_push #1",
+   "  -> not_delivered_push failed #1",
+   "not_delivered_push #1",
+   "  -> not_delivered_push failed #1",
+   "not_delivered #2",
+   "finished: not_delivered:undo_failed"
   ],
   "v3, a docs task, sub-flows": [
    "started as v3",
@@ -15213,6 +15922,8 @@
    "  -> commit succeeded #1",
    "push #1",
    "  -> push failed #1",
+   "not_delivered_push #1",
+   "  -> not_delivered_push succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -15249,6 +15960,8 @@
    "  -> push succeeded #1",
    "open_pull_request #1",
    "  -> open_pull_request failed #1",
+   "not_delivered_pull_request #1",
+   "  -> not_delivered_pull_request succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -15289,6 +16002,8 @@
    "  -> approve",
    "merge #2",
    "  -> merge failed #1",
+   "not_delivered_merge #1",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -15982,6 +16697,82 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, a part's run is cancelled by the person, sub-flows": [
+   "started as v3",
+   "plan #1",
+   "  -> plan succeeded #1",
+   "implement #1",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: build #3",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: build #3",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: settle_orchestrator #4",
+   "  -> settle_orchestrator succeeded #8",
+   "desktop-coding@2.1.0: settle_orchestrator #5",
+   "  -> abort",
+   "desktop-coding@2.1.0: halt #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, the push is refused, its report fails, sub-flows": [
+   "started as v3",
+   "plan #1",
+   "  -> plan succeeded #1",
+   "implement #1",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #1",
+   "desktop-coding@2.1.0: commit #1",
+   "  -> commit succeeded #1",
+   "desktop-coding@2.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "verify #2",
+   "  -> verify succeeded #1",
+   "sync #1",
+   "  -> sync succeeded #1",
+   "accept #1",
+   "  -> accept succeeded #1",
+   "commit #2",
+   "  -> commit succeeded #1",
+   "push #1",
+   "  -> push failed #1",
+   "not_delivered_push #1",
+   "  -> not_delivered_push failed #1",
+   "not_delivered_push #1",
+   "  -> not_delivered_push failed #1",
+   "not_delivered #2",
+   "finished: not_delivered:undo_failed"
+  ],
   "v3, a docs task, sub-flows, docs": [
    "started as v3",
    "plan #1",
@@ -16582,6 +17373,8 @@
    "  -> commit succeeded #1",
    "push #1",
    "  -> push failed #1",
+   "not_delivered_push #1",
+   "  -> not_delivered_push succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -16603,6 +17396,8 @@
    "  -> push succeeded #1",
    "open_pull_request #1",
    "  -> open_pull_request failed #1",
+   "not_delivered_pull_request #1",
+   "  -> not_delivered_pull_request succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -16628,6 +17423,8 @@
    "  -> approve",
    "merge #2",
    "  -> merge failed #1",
+   "not_delivered_merge #1",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -17153,6 +17950,54 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, a part's run is cancelled by the person, sub-flows, docs": [
+   "started as v3",
+   "plan #1",
+   "  -> plan succeeded #1",
+   "implement_here #1",
+   "  -> implement_here succeeded #1",
+   "verify #2",
+   "  -> verify succeeded #1",
+   "sync #1",
+   "  -> sync succeeded #1",
+   "accept #1",
+   "  -> accept succeeded #1",
+   "commit #2",
+   "  -> commit succeeded #1",
+   "push #1",
+   "  -> push succeeded #1",
+   "open_pull_request #1",
+   "  -> open_pull_request succeeded #1",
+   "merge #1",
+   "  -> approve",
+   "merge #2",
+   "  -> merge succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the push is refused, its report fails, sub-flows, docs": [
+   "started as v3",
+   "plan #1",
+   "  -> plan succeeded #1",
+   "implement_here #1",
+   "  -> implement_here succeeded #1",
+   "verify #2",
+   "  -> verify succeeded #1",
+   "sync #1",
+   "  -> sync succeeded #1",
+   "accept #1",
+   "  -> accept succeeded #1",
+   "commit #2",
+   "  -> commit succeeded #1",
+   "push #1",
+   "  -> push failed #1",
+   "not_delivered_push #1",
+   "  -> not_delivered_push failed #1",
+   "not_delivered_push #1",
+   "  -> not_delivered_push failed #1",
+   "not_delivered #2",
+   "finished: not_delivered:undo_failed"
+  ],
   "v3, plan fails": [
    "started as v3",
    "plan #1",
@@ -17591,6 +18436,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -17629,7 +18476,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, fail, plan answered retry": [
@@ -17663,7 +18510,7 @@
    "  -> plan failed #1",
    "plan #7",
    "  -> expired",
-   "halt #3",
+   "halt #4",
    "finished: halt:wait_expired"
   ],
   "v3, blocked, plan answered retry": [
@@ -17685,7 +18532,29 @@
    "  -> plan blocked #1",
    "plan #9",
    "  -> expired",
-   "halt #3",
+   "halt #4",
+   "finished: halt:wait_expired"
+  ],
+  "v3, denied, plan answered retry": [
+   "started as v3",
+   "plan #1",
+   "  -> plan failed #2",
+   "plan #5",
+   "  -> retry",
+   "plan #1",
+   "  -> plan failed #2",
+   "plan #10",
+   "  -> abort",
+   "plan #3",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, denied, plan expired": [
+   "started as v3",
+   "plan #1",
+   "  -> plan failed #2",
+   "plan #11",
+   "  -> expired",
+   "halt #4",
    "finished: halt:wait_expired"
   ],
   "v3, recover, verify answered retry": [
@@ -17770,6 +18639,8 @@
      }
     ]
    },
+   "implement #5",
+   "  -> abort",
    "implement #3",
    "finished: escalate:child_not_completed"
   ],
@@ -17833,7 +18704,7 @@
      }
     ]
    },
-   "implement #5",
+   "implement #6",
    "  -> abort",
    "implement #3",
    "finished: escalate:child_not_completed"
@@ -17869,9 +18740,9 @@
      }
     ]
    },
-   "implement #6",
+   "implement #5",
    "  -> expired",
-   "halt #4",
+   "halt #5",
    "finished: halt:wait_expired"
   ],
   "v3, pass, sub-flows, merge answered decline": [
@@ -17909,6 +18780,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -17947,7 +18820,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, fail, sub-flows, plan answered retry": [
@@ -17981,7 +18854,7 @@
    "  -> plan failed #1",
    "plan #7",
    "  -> expired",
-   "halt #3",
+   "halt #4",
    "finished: halt:wait_expired"
   ],
   "v3, blocked, sub-flows, plan answered retry": [
@@ -18003,7 +18876,29 @@
    "  -> plan blocked #1",
    "plan #9",
    "  -> expired",
-   "halt #3",
+   "halt #4",
+   "finished: halt:wait_expired"
+  ],
+  "v3, denied, sub-flows, plan answered retry": [
+   "started as v3",
+   "plan #1",
+   "  -> plan failed #2",
+   "plan #5",
+   "  -> retry",
+   "plan #1",
+   "  -> plan failed #2",
+   "plan #10",
+   "  -> abort",
+   "plan #3",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, denied, sub-flows, plan expired": [
+   "started as v3",
+   "plan #1",
+   "  -> plan failed #2",
+   "plan #11",
+   "  -> expired",
+   "halt #4",
    "finished: halt:wait_expired"
   ],
   "v3, recover, sub-flows, verify answered retry": [
@@ -18088,6 +18983,8 @@
      }
     ]
    },
+   "implement #5",
+   "  -> abort",
    "implement #3",
    "finished: escalate:child_not_completed"
   ],
@@ -18151,7 +19048,7 @@
      }
     ]
    },
-   "implement #5",
+   "implement #6",
    "  -> abort",
    "implement #3",
    "finished: escalate:child_not_completed"
@@ -18187,9 +19084,9 @@
      }
     ]
    },
-   "implement #6",
+   "implement #5",
    "  -> expired",
-   "halt #4",
+   "halt #5",
    "finished: halt:wait_expired"
   ],
   "v3, pass, sub-flows, docs, merge answered decline": [
@@ -18212,6 +19109,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -18235,7 +19134,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, fail, sub-flows, docs, plan answered retry": [
@@ -18269,7 +19168,7 @@
    "  -> plan failed #1",
    "plan #7",
    "  -> expired",
-   "halt #3",
+   "halt #4",
    "finished: halt:wait_expired"
   ],
   "v3, blocked, sub-flows, docs, plan answered retry": [
@@ -18291,7 +19190,29 @@
    "  -> plan blocked #1",
    "plan #9",
    "  -> expired",
-   "halt #3",
+   "halt #4",
+   "finished: halt:wait_expired"
+  ],
+  "v3, denied, sub-flows, docs, plan answered retry": [
+   "started as v3",
+   "plan #1",
+   "  -> plan failed #2",
+   "plan #5",
+   "  -> retry",
+   "plan #1",
+   "  -> plan failed #2",
+   "plan #10",
+   "  -> abort",
+   "plan #3",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, denied, sub-flows, docs, plan expired": [
+   "started as v3",
+   "plan #1",
+   "  -> plan failed #2",
+   "plan #11",
+   "  -> expired",
+   "halt #4",
    "finished: halt:wait_expired"
   ],
   "v3, recover, sub-flows, docs, verify answered retry": [
@@ -18367,7 +19288,7 @@
    "  -> verify failed #1",
    "verify #9",
    "  -> expired",
-   "halt #5",
+   "halt #6",
    "finished: halt:wait_expired"
   ],
   "v3, a docs task, merge answered decline": [
@@ -18390,6 +19311,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -18413,7 +19336,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, the plan needs approval, plan_decision answered change": [
@@ -18517,6 +19440,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -18557,7 +19482,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, three parts, merge answered decline": [
@@ -18619,6 +19544,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -18681,7 +19608,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, a part is refused its commit, implement answered retry": [
@@ -18724,7 +19651,7 @@
      }
     ]
    },
-   "implement #5",
+   "implement #6",
    "  -> abort",
    "implement #3",
    "finished: escalate:child_not_completed"
@@ -18750,9 +19677,9 @@
      }
     ]
    },
-   "implement #6",
+   "implement #5",
    "  -> expired",
-   "halt #4",
+   "halt #5",
    "finished: halt:wait_expired"
   ],
   "v3, verification fails once, merge answered decline": [
@@ -18794,6 +19721,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -18836,7 +19765,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, verification keeps failing, repair answered retry": [
@@ -18938,7 +19867,7 @@
    "  -> repair succeeded #1",
    "repair #5",
    "  -> expired",
-   "halt #6",
+   "halt #7",
    "finished: halt:wait_expired"
   ],
   "v3, the base moved, merge answered decline": [
@@ -18980,6 +19909,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -19022,7 +19953,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, the base keeps moving, sync answered retry": [
@@ -19124,7 +20055,7 @@
    "  -> sync succeeded #2",
    "sync #7",
    "  -> expired",
-   "halt #7",
+   "halt #8",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance finds a code issue once, merge answered decline": [
@@ -19170,6 +20101,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -19216,7 +20149,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance keeps finding a code issue, deferred as tech debt, defer_tech_debt answered direction": [
@@ -19348,7 +20281,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #1",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance keeps finding a code issue, deferred as tech debt, defer_tech_debt expired": [
@@ -19538,7 +20471,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #2",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance keeps finding a code issue, deferred as tech debt, defer_tech_debt (time 2) expired": [
@@ -19744,7 +20677,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #3",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance keeps finding a code issue, deferred as tech debt, defer_tech_debt (time 3) expired": [
@@ -19996,7 +20929,7 @@
    "  -> deferred_tech_debt succeeded #1",
    "deferred_tech_debt #6",
    "  -> expired",
-   "halt #9",
+   "halt #10",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance keeps finding a code issue, recorded as a known issue, defer_known_issue answered direction": [
@@ -20128,7 +21061,7 @@
    "  -> settle_orchestrator succeeded #2",
    "defer_known_issue #1",
    "  -> abort",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, acceptance keeps finding a code issue, recorded as a known issue, defer_known_issue expired": [
@@ -20318,7 +21251,7 @@
    "  -> settle_orchestrator succeeded #2",
    "defer_known_issue #2",
    "  -> abort",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, acceptance keeps finding a code issue, recorded as a known issue, defer_known_issue (time 2) expired": [
@@ -20524,7 +21457,7 @@
    "  -> settle_orchestrator succeeded #2",
    "defer_known_issue #3",
    "  -> abort",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, acceptance keeps finding a code issue, recorded as a known issue, defer_known_issue (time 3) expired": [
@@ -20776,7 +21709,7 @@
    "  -> deferred_known_issue succeeded #1",
    "deferred_known_issue #6",
    "  -> expired",
-   "halt #11",
+   "halt #12",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance keeps finding a code issue, the Orchestrator continues, settle_orchestrator answered retry": [
@@ -20846,7 +21779,7 @@
    "  -> accept succeeded #2",
    "settle_orchestrator #1",
    "  -> settle_orchestrator succeeded #3",
-   "settle_orchestrator #5",
+   "settle_orchestrator #6",
    "  -> abort",
    "halt #1",
    "finished: halt:cancelled"
@@ -20961,7 +21894,7 @@
    "  -> accept succeeded #2",
    "settle_orchestrator #1",
    "  -> settle_orchestrator succeeded #3",
-   "settle_orchestrator #5",
+   "settle_orchestrator #6",
    "  -> abort",
    "halt #1",
    "finished: halt:cancelled"
@@ -21029,7 +21962,7 @@
    "  -> accept succeeded #2",
    "settle_orchestrator #1",
    "  -> settle_orchestrator succeeded #3",
-   "settle_orchestrator #5",
+   "settle_orchestrator #6",
    "  -> abort",
    "halt #1",
    "finished: halt:cancelled"
@@ -21097,7 +22030,7 @@
    "  -> accept succeeded #2",
    "settle_orchestrator #1",
    "  -> settle_orchestrator succeeded #3",
-   "settle_orchestrator #5",
+   "settle_orchestrator #6",
    "  -> abort",
    "halt #1",
    "finished: halt:cancelled"
@@ -21157,9 +22090,9 @@
    "  -> accept succeeded #2",
    "settle_orchestrator #1",
    "  -> settle_orchestrator succeeded #3",
-   "settle_orchestrator #6",
+   "settle_orchestrator #7",
    "  -> expired",
-   "halt #12",
+   "halt #13",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance keeps finding a code issue, a critical finding, settle_orchestrator answered retry": [
@@ -21219,7 +22152,7 @@
    "  -> accept succeeded #2",
    "settle_orchestrator #1",
    "  -> settle_orchestrator succeeded #4",
-   "settle_orchestrator #7",
+   "settle_orchestrator #8",
    "  -> abort",
    "halt #1",
    "finished: halt:cancelled"
@@ -21314,7 +22247,7 @@
    "  -> accept succeeded #2",
    "settle_orchestrator #1",
    "  -> settle_orchestrator succeeded #4",
-   "settle_orchestrator #7",
+   "settle_orchestrator #8",
    "  -> abort",
    "halt #1",
    "finished: halt:cancelled"
@@ -21364,9 +22297,9 @@
    "  -> accept succeeded #2",
    "settle_orchestrator #1",
    "  -> settle_orchestrator succeeded #4",
-   "settle_orchestrator #8",
+   "settle_orchestrator #9",
    "  -> expired",
-   "halt #12",
+   "halt #13",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance finds gaps once, merge answered decline": [
@@ -21412,6 +22345,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -21458,7 +22393,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance keeps finding gaps, defer_tech_debt answered direction": [
@@ -21590,7 +22525,7 @@
    "  -> settle_orchestrator succeeded #5",
    "defer_tech_debt #1",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance keeps finding gaps, defer_tech_debt expired": [
@@ -21780,7 +22715,7 @@
    "  -> settle_orchestrator succeeded #5",
    "defer_tech_debt #2",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance keeps finding gaps, defer_tech_debt (time 2) expired": [
@@ -21986,7 +22921,7 @@
    "  -> settle_orchestrator succeeded #5",
    "defer_tech_debt #3",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance keeps finding gaps, defer_tech_debt (time 3) expired": [
@@ -22238,7 +23173,7 @@
    "  -> deferred_tech_debt succeeded #1",
    "deferred_tech_debt #6",
    "  -> expired",
-   "halt #9",
+   "halt #10",
    "finished: halt:wait_expired"
   ],
   "v3, no acceptance criteria, accept answered accept": [
@@ -22356,7 +23291,7 @@
    "  -> accept succeeded #4",
    "accept #7",
    "  -> expired",
-   "halt #13",
+   "halt #14",
    "finished: halt:wait_expired"
   ],
   "v3, the merge is refused, merge answered decline": [
@@ -22394,6 +23329,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -22432,7 +23369,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, a part defers its findings as tech debt and files them, defer_tech_debt answered direction": [
@@ -22529,7 +23466,7 @@
    "  -> settle_orchestrator succeeded #6",
    "desktop-coding@2.1.0: defer_tech_debt #4",
    "  -> abort",
-   "desktop-coding@2.1.0: halt #8",
+   "desktop-coding@2.1.0: halt #9",
    {
     "sub-flows ended": [
      {
@@ -22538,8 +23475,8 @@
      }
     ]
    },
-   "implement #3",
-   "finished: escalate:child_not_completed"
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v3, a part defers its findings as tech debt and files them, defer_tech_debt expired": [
    "started as v3",
@@ -22575,7 +23512,7 @@
      }
     ]
    },
-   "implement #6",
+   "implement #5",
    "  -> abort",
    "implement #3",
    "finished: escalate:child_not_completed"
@@ -22633,6 +23570,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -22689,7 +23628,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance passes after a deferral, the issue is filed, defer_tech_debt answered direction": [
@@ -22809,7 +23748,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #1",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance passes after a deferral, the issue is filed, defer_tech_debt expired": [
@@ -22925,6 +23864,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -22991,7 +23932,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, recorded as a known issue, the filing fails, defer_known_issue answered direction": [
@@ -23111,7 +24052,7 @@
    "  -> settle_orchestrator succeeded #7",
    "defer_known_issue #1",
    "  -> abort",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, recorded as a known issue, the filing fails, defer_known_issue expired": [
@@ -23227,6 +24168,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -23293,7 +24236,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance passes after a deferral, filed into a document instead of the tracker, defer_tech_debt answered direction": [
@@ -23413,7 +24356,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #1",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance passes after a deferral, filed into a document instead of the tracker, defer_tech_debt expired": [
@@ -23529,6 +24472,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -23595,7 +24540,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance passes after a deferral, the app refuses the filing, defer_tech_debt answered direction": [
@@ -23715,7 +24660,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #1",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance passes after a deferral, the app refuses the filing, defer_tech_debt expired": [
@@ -23831,6 +24776,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -23897,7 +24844,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance passes after a deferral, a person declines the filing, defer_tech_debt answered direction": [
@@ -24017,7 +24964,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #1",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance passes after a deferral, a person declines the filing, defer_tech_debt expired": [
@@ -24133,6 +25080,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -24199,7 +25148,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance passes after a deferral, the filing fails, defer_tech_debt answered direction": [
@@ -24319,7 +25268,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #1",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance passes after a deferral, the filing fails, defer_tech_debt expired": [
@@ -24435,6 +25384,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -24501,7 +25452,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, recorded as a known issue, the issue is filed, defer_known_issue answered direction": [
@@ -24621,7 +25572,7 @@
    "  -> settle_orchestrator succeeded #7",
    "defer_known_issue #1",
    "  -> abort",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, recorded as a known issue, the issue is filed, defer_known_issue expired": [
@@ -24737,6 +25688,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -24803,7 +25756,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, both kinds deferred, both filed, defer_tech_debt answered direction": [
@@ -24933,7 +25886,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #1",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, both kinds deferred, both filed, defer_tech_debt expired": [
@@ -25121,7 +26074,7 @@
    "  -> settle_orchestrator succeeded #7",
    "defer_known_issue #2",
    "  -> abort",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, both kinds deferred, both filed, defer_known_issue expired": [
@@ -25255,6 +26208,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #4",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -25331,7 +26286,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #4",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, both kinds deferred, the known issue's filing fails, defer_tech_debt answered direction": [
@@ -25461,7 +26416,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #1",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, both kinds deferred, the known issue's filing fails, defer_tech_debt expired": [
@@ -25649,7 +26604,7 @@
    "  -> settle_orchestrator succeeded #7",
    "defer_known_issue #2",
    "  -> abort",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, both kinds deferred, the known issue's filing fails, defer_known_issue expired": [
@@ -25783,6 +26738,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #4",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -25859,8 +26816,160 @@
    "  -> open_pull_request succeeded #1",
    "merge #4",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
+  ],
+  "v3, a part's run is cancelled by the person, settle_orchestrator answered retry": [
+   "started as v3",
+   "plan #1",
+   "  -> plan succeeded #1",
+   "implement #1",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: build #3",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: build #3",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: settle_orchestrator #4",
+   "  -> settle_orchestrator succeeded #8",
+   "desktop-coding@2.1.0: settle_orchestrator #5",
+   "  -> abort",
+   "desktop-coding@2.1.0: halt #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, a part's run is cancelled by the person, settle_orchestrator answered tech_debt": [
+   "started as v3",
+   "plan #1",
+   "  -> plan succeeded #1",
+   "implement #1",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: build #3",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: build #3",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: settle_orchestrator #4",
+   "  -> settle_orchestrator succeeded #8",
+   "desktop-coding@2.1.0: settle_orchestrator #5",
+   "  -> abort",
+   "desktop-coding@2.1.0: halt #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, a part's run is cancelled by the person, settle_orchestrator answered known_issue": [
+   "started as v3",
+   "plan #1",
+   "  -> plan succeeded #1",
+   "implement #1",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: build #3",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: build #3",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: settle_orchestrator #4",
+   "  -> settle_orchestrator succeeded #8",
+   "desktop-coding@2.1.0: settle_orchestrator #5",
+   "  -> abort",
+   "desktop-coding@2.1.0: halt #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, a part's run is cancelled by the person, settle_orchestrator expired": [
+   "started as v3",
+   "plan #1",
+   "  -> plan succeeded #1",
+   "implement #1",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: build #3",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: build #3",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: settle_orchestrator #4",
+   "  -> settle_orchestrator succeeded #8",
+   "desktop-coding@2.1.0: settle_orchestrator #10",
+   "  -> abort",
+   "desktop-coding@2.1.0: halt #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v3, a docs task, sub-flows, merge answered decline": [
    "started as v3",
@@ -25882,6 +26991,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -25905,7 +27016,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, the plan needs approval, sub-flows, plan_decision answered change": [
@@ -26009,6 +27120,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -26049,7 +27162,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, three parts, sub-flows, merge answered decline": [
@@ -26111,6 +27224,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -26173,7 +27288,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, a part is refused its commit, sub-flows, implement answered retry": [
@@ -26216,7 +27331,7 @@
      }
     ]
    },
-   "implement #5",
+   "implement #6",
    "  -> abort",
    "implement #3",
    "finished: escalate:child_not_completed"
@@ -26242,9 +27357,9 @@
      }
     ]
    },
-   "implement #6",
+   "implement #5",
    "  -> expired",
-   "halt #4",
+   "halt #5",
    "finished: halt:wait_expired"
   ],
   "v3, verification fails once, sub-flows, merge answered decline": [
@@ -26286,6 +27401,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -26328,7 +27445,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, verification keeps failing, sub-flows, repair answered retry": [
@@ -26430,7 +27547,7 @@
    "  -> repair succeeded #1",
    "repair #5",
    "  -> expired",
-   "halt #6",
+   "halt #7",
    "finished: halt:wait_expired"
   ],
   "v3, the base moved, sub-flows, merge answered decline": [
@@ -26472,6 +27589,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -26514,7 +27633,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, the base keeps moving, sub-flows, sync answered retry": [
@@ -26616,7 +27735,7 @@
    "  -> sync succeeded #2",
    "sync #7",
    "  -> expired",
-   "halt #7",
+   "halt #8",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance finds a code issue once, sub-flows, merge answered decline": [
@@ -26662,6 +27781,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -26708,7 +27829,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance keeps finding a code issue, deferred as tech debt, sub-flows, defer_tech_debt answered direction": [
@@ -26840,7 +27961,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #1",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance keeps finding a code issue, deferred as tech debt, sub-flows, defer_tech_debt expired": [
@@ -27030,7 +28151,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #2",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance keeps finding a code issue, deferred as tech debt, sub-flows, defer_tech_debt (time 2) expired": [
@@ -27236,7 +28357,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #3",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance keeps finding a code issue, deferred as tech debt, sub-flows, defer_tech_debt (time 3) expired": [
@@ -27488,7 +28609,7 @@
    "  -> deferred_tech_debt succeeded #1",
    "deferred_tech_debt #6",
    "  -> expired",
-   "halt #9",
+   "halt #10",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance keeps finding a code issue, recorded as a known issue, sub-flows, defer_known_issue answered direction": [
@@ -27620,7 +28741,7 @@
    "  -> settle_orchestrator succeeded #2",
    "defer_known_issue #1",
    "  -> abort",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, acceptance keeps finding a code issue, recorded as a known issue, sub-flows, defer_known_issue expired": [
@@ -27810,7 +28931,7 @@
    "  -> settle_orchestrator succeeded #2",
    "defer_known_issue #2",
    "  -> abort",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, acceptance keeps finding a code issue, recorded as a known issue, sub-flows, defer_known_issue (time 2) expired": [
@@ -28016,7 +29137,7 @@
    "  -> settle_orchestrator succeeded #2",
    "defer_known_issue #3",
    "  -> abort",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, acceptance keeps finding a code issue, recorded as a known issue, sub-flows, defer_known_issue (time 3) expired": [
@@ -28268,7 +29389,7 @@
    "  -> deferred_known_issue succeeded #1",
    "deferred_known_issue #6",
    "  -> expired",
-   "halt #11",
+   "halt #12",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance keeps finding a code issue, the Orchestrator continues, sub-flows, settle_orchestrator answered retry": [
@@ -28338,7 +29459,7 @@
    "  -> accept succeeded #2",
    "settle_orchestrator #1",
    "  -> settle_orchestrator succeeded #3",
-   "settle_orchestrator #5",
+   "settle_orchestrator #6",
    "  -> abort",
    "halt #1",
    "finished: halt:cancelled"
@@ -28453,7 +29574,7 @@
    "  -> accept succeeded #2",
    "settle_orchestrator #1",
    "  -> settle_orchestrator succeeded #3",
-   "settle_orchestrator #5",
+   "settle_orchestrator #6",
    "  -> abort",
    "halt #1",
    "finished: halt:cancelled"
@@ -28521,7 +29642,7 @@
    "  -> accept succeeded #2",
    "settle_orchestrator #1",
    "  -> settle_orchestrator succeeded #3",
-   "settle_orchestrator #5",
+   "settle_orchestrator #6",
    "  -> abort",
    "halt #1",
    "finished: halt:cancelled"
@@ -28589,7 +29710,7 @@
    "  -> accept succeeded #2",
    "settle_orchestrator #1",
    "  -> settle_orchestrator succeeded #3",
-   "settle_orchestrator #5",
+   "settle_orchestrator #6",
    "  -> abort",
    "halt #1",
    "finished: halt:cancelled"
@@ -28649,9 +29770,9 @@
    "  -> accept succeeded #2",
    "settle_orchestrator #1",
    "  -> settle_orchestrator succeeded #3",
-   "settle_orchestrator #6",
+   "settle_orchestrator #7",
    "  -> expired",
-   "halt #12",
+   "halt #13",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance keeps finding a code issue, a critical finding, sub-flows, settle_orchestrator answered retry": [
@@ -28711,7 +29832,7 @@
    "  -> accept succeeded #2",
    "settle_orchestrator #1",
    "  -> settle_orchestrator succeeded #4",
-   "settle_orchestrator #7",
+   "settle_orchestrator #8",
    "  -> abort",
    "halt #1",
    "finished: halt:cancelled"
@@ -28806,7 +29927,7 @@
    "  -> accept succeeded #2",
    "settle_orchestrator #1",
    "  -> settle_orchestrator succeeded #4",
-   "settle_orchestrator #7",
+   "settle_orchestrator #8",
    "  -> abort",
    "halt #1",
    "finished: halt:cancelled"
@@ -28856,9 +29977,9 @@
    "  -> accept succeeded #2",
    "settle_orchestrator #1",
    "  -> settle_orchestrator succeeded #4",
-   "settle_orchestrator #8",
+   "settle_orchestrator #9",
    "  -> expired",
-   "halt #12",
+   "halt #13",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance finds gaps once, sub-flows, merge answered decline": [
@@ -28904,6 +30025,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -28950,7 +30073,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance keeps finding gaps, sub-flows, defer_tech_debt answered direction": [
@@ -29082,7 +30205,7 @@
    "  -> settle_orchestrator succeeded #5",
    "defer_tech_debt #1",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance keeps finding gaps, sub-flows, defer_tech_debt expired": [
@@ -29272,7 +30395,7 @@
    "  -> settle_orchestrator succeeded #5",
    "defer_tech_debt #2",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance keeps finding gaps, sub-flows, defer_tech_debt (time 2) expired": [
@@ -29478,7 +30601,7 @@
    "  -> settle_orchestrator succeeded #5",
    "defer_tech_debt #3",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance keeps finding gaps, sub-flows, defer_tech_debt (time 3) expired": [
@@ -29730,7 +30853,7 @@
    "  -> deferred_tech_debt succeeded #1",
    "deferred_tech_debt #6",
    "  -> expired",
-   "halt #9",
+   "halt #10",
    "finished: halt:wait_expired"
   ],
   "v3, no acceptance criteria, sub-flows, accept answered accept": [
@@ -29848,7 +30971,7 @@
    "  -> accept succeeded #4",
    "accept #7",
    "  -> expired",
-   "halt #13",
+   "halt #14",
    "finished: halt:wait_expired"
   ],
   "v3, the merge is refused, sub-flows, merge answered decline": [
@@ -29886,6 +31009,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -29924,7 +31049,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, a part defers its findings as tech debt and files them, sub-flows, defer_tech_debt answered direction": [
@@ -30021,7 +31146,7 @@
    "  -> settle_orchestrator succeeded #6",
    "desktop-coding@2.1.0: defer_tech_debt #4",
    "  -> abort",
-   "desktop-coding@2.1.0: halt #8",
+   "desktop-coding@2.1.0: halt #9",
    {
     "sub-flows ended": [
      {
@@ -30030,8 +31155,8 @@
      }
     ]
    },
-   "implement #3",
-   "finished: escalate:child_not_completed"
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v3, a part defers its findings as tech debt and files them, sub-flows, defer_tech_debt expired": [
    "started as v3",
@@ -30067,7 +31192,7 @@
      }
     ]
    },
-   "implement #6",
+   "implement #5",
    "  -> abort",
    "implement #3",
    "finished: escalate:child_not_completed"
@@ -30125,6 +31250,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -30181,7 +31308,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance passes after a deferral, the issue is filed, sub-flows, defer_tech_debt answered direction": [
@@ -30301,7 +31428,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #1",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance passes after a deferral, the issue is filed, sub-flows, defer_tech_debt expired": [
@@ -30417,6 +31544,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -30483,7 +31612,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, recorded as a known issue, the filing fails, sub-flows, defer_known_issue answered direction": [
@@ -30603,7 +31732,7 @@
    "  -> settle_orchestrator succeeded #7",
    "defer_known_issue #1",
    "  -> abort",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, recorded as a known issue, the filing fails, sub-flows, defer_known_issue expired": [
@@ -30719,6 +31848,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -30785,7 +31916,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance passes after a deferral, filed into a document instead of the tracker, sub-flows, defer_tech_debt answered direction": [
@@ -30905,7 +32036,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #1",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance passes after a deferral, filed into a document instead of the tracker, sub-flows, defer_tech_debt expired": [
@@ -31021,6 +32152,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -31087,7 +32220,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance passes after a deferral, the app refuses the filing, sub-flows, defer_tech_debt answered direction": [
@@ -31207,7 +32340,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #1",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance passes after a deferral, the app refuses the filing, sub-flows, defer_tech_debt expired": [
@@ -31323,6 +32456,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -31389,7 +32524,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance passes after a deferral, a person declines the filing, sub-flows, defer_tech_debt answered direction": [
@@ -31509,7 +32644,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #1",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance passes after a deferral, a person declines the filing, sub-flows, defer_tech_debt expired": [
@@ -31625,6 +32760,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -31691,7 +32828,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance passes after a deferral, the filing fails, sub-flows, defer_tech_debt answered direction": [
@@ -31811,7 +32948,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #1",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance passes after a deferral, the filing fails, sub-flows, defer_tech_debt expired": [
@@ -31927,6 +33064,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -31993,7 +33132,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, recorded as a known issue, the issue is filed, sub-flows, defer_known_issue answered direction": [
@@ -32113,7 +33252,7 @@
    "  -> settle_orchestrator succeeded #7",
    "defer_known_issue #1",
    "  -> abort",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, recorded as a known issue, the issue is filed, sub-flows, defer_known_issue expired": [
@@ -32229,6 +33368,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -32295,7 +33436,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, both kinds deferred, both filed, sub-flows, defer_tech_debt answered direction": [
@@ -32425,7 +33566,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #1",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, both kinds deferred, both filed, sub-flows, defer_tech_debt expired": [
@@ -32613,7 +33754,7 @@
    "  -> settle_orchestrator succeeded #7",
    "defer_known_issue #2",
    "  -> abort",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, both kinds deferred, both filed, sub-flows, defer_known_issue expired": [
@@ -32747,6 +33888,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #4",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -32823,7 +33966,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #4",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, both kinds deferred, the known issue's filing fails, sub-flows, defer_tech_debt answered direction": [
@@ -32953,7 +34096,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #1",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, both kinds deferred, the known issue's filing fails, sub-flows, defer_tech_debt expired": [
@@ -33141,7 +34284,7 @@
    "  -> settle_orchestrator succeeded #7",
    "defer_known_issue #2",
    "  -> abort",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, both kinds deferred, the known issue's filing fails, sub-flows, defer_known_issue expired": [
@@ -33275,6 +34418,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #4",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -33351,8 +34496,160 @@
    "  -> open_pull_request succeeded #1",
    "merge #4",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
+  ],
+  "v3, a part's run is cancelled by the person, sub-flows, settle_orchestrator answered retry": [
+   "started as v3",
+   "plan #1",
+   "  -> plan succeeded #1",
+   "implement #1",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: build #3",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: build #3",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: settle_orchestrator #4",
+   "  -> settle_orchestrator succeeded #8",
+   "desktop-coding@2.1.0: settle_orchestrator #5",
+   "  -> abort",
+   "desktop-coding@2.1.0: halt #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, a part's run is cancelled by the person, sub-flows, settle_orchestrator answered tech_debt": [
+   "started as v3",
+   "plan #1",
+   "  -> plan succeeded #1",
+   "implement #1",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: build #3",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: build #3",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: settle_orchestrator #4",
+   "  -> settle_orchestrator succeeded #8",
+   "desktop-coding@2.1.0: settle_orchestrator #5",
+   "  -> abort",
+   "desktop-coding@2.1.0: halt #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, a part's run is cancelled by the person, sub-flows, settle_orchestrator answered known_issue": [
+   "started as v3",
+   "plan #1",
+   "  -> plan succeeded #1",
+   "implement #1",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: build #3",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: build #3",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: settle_orchestrator #4",
+   "  -> settle_orchestrator succeeded #8",
+   "desktop-coding@2.1.0: settle_orchestrator #5",
+   "  -> abort",
+   "desktop-coding@2.1.0: halt #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, a part's run is cancelled by the person, sub-flows, settle_orchestrator expired": [
+   "started as v3",
+   "plan #1",
+   "  -> plan succeeded #1",
+   "implement #1",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: build #3",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: build #3",
+   "  -> build succeeded #1",
+   "desktop-coding@2.1.0: verify #1",
+   "  -> verify succeeded #1",
+   "desktop-coding@2.1.0: code_review #1",
+   "  -> code_review succeeded #2",
+   "desktop-coding@2.1.0: settle_orchestrator #4",
+   "  -> settle_orchestrator succeeded #8",
+   "desktop-coding@2.1.0: settle_orchestrator #10",
+   "  -> abort",
+   "desktop-coding@2.1.0: halt #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v3, a docs task, sub-flows, docs, merge answered decline": [
    "started as v3",
@@ -33374,6 +34671,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -33397,7 +34696,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, the plan needs approval, sub-flows, docs, plan_decision answered change": [
@@ -33471,6 +34770,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -33496,7 +34797,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, three parts, sub-flows, docs, merge answered decline": [
@@ -33519,6 +34820,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -33542,7 +34845,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, a part is refused its commit, sub-flows, docs, merge answered decline": [
@@ -33565,6 +34868,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -33588,7 +34893,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, verification fails once, sub-flows, docs, merge answered decline": [
@@ -33615,6 +34920,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -33642,7 +34949,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, verification keeps failing, sub-flows, docs, repair answered retry": [
@@ -33714,7 +35021,7 @@
    "  -> repair succeeded #1",
    "repair #5",
    "  -> expired",
-   "halt #6",
+   "halt #7",
    "finished: halt:wait_expired"
   ],
   "v3, the base moved, sub-flows, docs, merge answered decline": [
@@ -33741,6 +35048,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -33768,7 +35077,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, the base keeps moving, sub-flows, docs, sync answered retry": [
@@ -33840,7 +35149,7 @@
    "  -> sync succeeded #2",
    "sync #7",
    "  -> expired",
-   "halt #7",
+   "halt #8",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance finds a code issue once, sub-flows, docs, merge answered decline": [
@@ -33871,6 +35180,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -33902,7 +35213,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance keeps finding a code issue, deferred as tech debt, sub-flows, docs, defer_tech_debt answered direction": [
@@ -34004,7 +35315,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #1",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance keeps finding a code issue, deferred as tech debt, sub-flows, docs, defer_tech_debt expired": [
@@ -34149,7 +35460,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #2",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance keeps finding a code issue, deferred as tech debt, sub-flows, docs, defer_tech_debt (time 2) expired": [
@@ -34310,7 +35621,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #3",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance keeps finding a code issue, deferred as tech debt, sub-flows, docs, defer_tech_debt (time 3) expired": [
@@ -34517,7 +35828,7 @@
    "  -> deferred_tech_debt succeeded #1",
    "deferred_tech_debt #6",
    "  -> expired",
-   "halt #9",
+   "halt #10",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance keeps finding a code issue, recorded as a known issue, sub-flows, docs, defer_known_issue answered direction": [
@@ -34619,7 +35930,7 @@
    "  -> settle_orchestrator succeeded #2",
    "defer_known_issue #1",
    "  -> abort",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, acceptance keeps finding a code issue, recorded as a known issue, sub-flows, docs, defer_known_issue expired": [
@@ -34764,7 +36075,7 @@
    "  -> settle_orchestrator succeeded #2",
    "defer_known_issue #2",
    "  -> abort",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, acceptance keeps finding a code issue, recorded as a known issue, sub-flows, docs, defer_known_issue (time 2) expired": [
@@ -34925,7 +36236,7 @@
    "  -> settle_orchestrator succeeded #2",
    "defer_known_issue #3",
    "  -> abort",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, acceptance keeps finding a code issue, recorded as a known issue, sub-flows, docs, defer_known_issue (time 3) expired": [
@@ -35132,7 +36443,7 @@
    "  -> deferred_known_issue succeeded #1",
    "deferred_known_issue #6",
    "  -> expired",
-   "halt #11",
+   "halt #12",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance keeps finding a code issue, the Orchestrator continues, sub-flows, docs, settle_orchestrator answered retry": [
@@ -35187,7 +36498,7 @@
    "  -> accept succeeded #2",
    "settle_orchestrator #1",
    "  -> settle_orchestrator succeeded #3",
-   "settle_orchestrator #5",
+   "settle_orchestrator #6",
    "  -> abort",
    "halt #1",
    "finished: halt:cancelled"
@@ -35272,7 +36583,7 @@
    "  -> accept succeeded #2",
    "settle_orchestrator #1",
    "  -> settle_orchestrator succeeded #3",
-   "settle_orchestrator #5",
+   "settle_orchestrator #6",
    "  -> abort",
    "halt #1",
    "finished: halt:cancelled"
@@ -35325,7 +36636,7 @@
    "  -> accept succeeded #2",
    "settle_orchestrator #1",
    "  -> settle_orchestrator succeeded #3",
-   "settle_orchestrator #5",
+   "settle_orchestrator #6",
    "  -> abort",
    "halt #1",
    "finished: halt:cancelled"
@@ -35378,7 +36689,7 @@
    "  -> accept succeeded #2",
    "settle_orchestrator #1",
    "  -> settle_orchestrator succeeded #3",
-   "settle_orchestrator #5",
+   "settle_orchestrator #6",
    "  -> abort",
    "halt #1",
    "finished: halt:cancelled"
@@ -35423,9 +36734,9 @@
    "  -> accept succeeded #2",
    "settle_orchestrator #1",
    "  -> settle_orchestrator succeeded #3",
-   "settle_orchestrator #6",
+   "settle_orchestrator #7",
    "  -> expired",
-   "halt #12",
+   "halt #13",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance keeps finding a code issue, a critical finding, sub-flows, docs, settle_orchestrator answered retry": [
@@ -35470,7 +36781,7 @@
    "  -> accept succeeded #2",
    "settle_orchestrator #1",
    "  -> settle_orchestrator succeeded #4",
-   "settle_orchestrator #7",
+   "settle_orchestrator #8",
    "  -> abort",
    "halt #1",
    "finished: halt:cancelled"
@@ -35535,7 +36846,7 @@
    "  -> accept succeeded #2",
    "settle_orchestrator #1",
    "  -> settle_orchestrator succeeded #4",
-   "settle_orchestrator #7",
+   "settle_orchestrator #8",
    "  -> abort",
    "halt #1",
    "finished: halt:cancelled"
@@ -35570,9 +36881,9 @@
    "  -> accept succeeded #2",
    "settle_orchestrator #1",
    "  -> settle_orchestrator succeeded #4",
-   "settle_orchestrator #8",
+   "settle_orchestrator #9",
    "  -> expired",
-   "halt #12",
+   "halt #13",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance finds gaps once, sub-flows, docs, merge answered decline": [
@@ -35603,6 +36914,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -35634,7 +36947,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance keeps finding gaps, sub-flows, docs, defer_tech_debt answered direction": [
@@ -35736,7 +37049,7 @@
    "  -> settle_orchestrator succeeded #5",
    "defer_tech_debt #1",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance keeps finding gaps, sub-flows, docs, defer_tech_debt expired": [
@@ -35881,7 +37194,7 @@
    "  -> settle_orchestrator succeeded #5",
    "defer_tech_debt #2",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance keeps finding gaps, sub-flows, docs, defer_tech_debt (time 2) expired": [
@@ -36042,7 +37355,7 @@
    "  -> settle_orchestrator succeeded #5",
    "defer_tech_debt #3",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance keeps finding gaps, sub-flows, docs, defer_tech_debt (time 3) expired": [
@@ -36249,7 +37562,7 @@
    "  -> deferred_tech_debt succeeded #1",
    "deferred_tech_debt #6",
    "  -> expired",
-   "halt #9",
+   "halt #10",
    "finished: halt:wait_expired"
   ],
   "v3, no acceptance criteria, sub-flows, docs, accept answered accept": [
@@ -36322,7 +37635,7 @@
    "  -> accept succeeded #4",
    "accept #7",
    "  -> expired",
-   "halt #13",
+   "halt #14",
    "finished: halt:wait_expired"
   ],
   "v3, the merge is refused, sub-flows, docs, merge answered decline": [
@@ -36345,6 +37658,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -36368,7 +37683,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, a part defers its findings as tech debt and files them, sub-flows, docs, merge answered decline": [
@@ -36391,6 +37706,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -36414,7 +37731,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance passes after a deferral, the issue is filed, sub-flows, docs, defer_tech_debt answered direction": [
@@ -36504,7 +37821,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #1",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance passes after a deferral, the issue is filed, sub-flows, docs, defer_tech_debt expired": [
@@ -36590,6 +37907,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -36641,7 +37960,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, recorded as a known issue, the filing fails, sub-flows, docs, defer_known_issue answered direction": [
@@ -36731,7 +38050,7 @@
    "  -> settle_orchestrator succeeded #7",
    "defer_known_issue #1",
    "  -> abort",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, recorded as a known issue, the filing fails, sub-flows, docs, defer_known_issue expired": [
@@ -36817,6 +38136,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -36868,7 +38189,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance passes after a deferral, filed into a document instead of the tracker, sub-flows, docs, defer_tech_debt answered direction": [
@@ -36958,7 +38279,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #1",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance passes after a deferral, filed into a document instead of the tracker, sub-flows, docs, defer_tech_debt expired": [
@@ -37044,6 +38365,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -37095,7 +38418,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance passes after a deferral, the app refuses the filing, sub-flows, docs, defer_tech_debt answered direction": [
@@ -37185,7 +38508,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #1",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance passes after a deferral, the app refuses the filing, sub-flows, docs, defer_tech_debt expired": [
@@ -37271,6 +38594,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -37322,7 +38647,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance passes after a deferral, a person declines the filing, sub-flows, docs, defer_tech_debt answered direction": [
@@ -37412,7 +38737,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #1",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance passes after a deferral, a person declines the filing, sub-flows, docs, defer_tech_debt expired": [
@@ -37498,6 +38823,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -37549,7 +38876,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, acceptance passes after a deferral, the filing fails, sub-flows, docs, defer_tech_debt answered direction": [
@@ -37639,7 +38966,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #1",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, acceptance passes after a deferral, the filing fails, sub-flows, docs, defer_tech_debt expired": [
@@ -37725,6 +39052,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -37776,7 +39105,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, recorded as a known issue, the issue is filed, sub-flows, docs, defer_known_issue answered direction": [
@@ -37866,7 +39195,7 @@
    "  -> settle_orchestrator succeeded #7",
    "defer_known_issue #1",
    "  -> abort",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, recorded as a known issue, the issue is filed, sub-flows, docs, defer_known_issue expired": [
@@ -37952,6 +39281,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -38003,7 +39334,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #3",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, both kinds deferred, both filed, sub-flows, docs, defer_tech_debt answered direction": [
@@ -38103,7 +39434,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #1",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, both kinds deferred, both filed, sub-flows, docs, defer_tech_debt expired": [
@@ -38246,7 +39577,7 @@
    "  -> settle_orchestrator succeeded #7",
    "defer_known_issue #2",
    "  -> abort",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, both kinds deferred, both filed, sub-flows, docs, defer_known_issue expired": [
@@ -38350,6 +39681,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #4",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -38411,7 +39744,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #4",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, both kinds deferred, the known issue's filing fails, sub-flows, docs, defer_tech_debt answered direction": [
@@ -38511,7 +39844,7 @@
    "  -> settle_orchestrator succeeded #1",
    "defer_tech_debt #1",
    "  -> abort",
-   "halt #8",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, both kinds deferred, the known issue's filing fails, sub-flows, docs, defer_tech_debt expired": [
@@ -38654,7 +39987,7 @@
    "  -> settle_orchestrator succeeded #7",
    "defer_known_issue #2",
    "  -> abort",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, both kinds deferred, the known issue's filing fails, sub-flows, docs, defer_known_issue expired": [
@@ -38758,6 +40091,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #4",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -38819,7 +40154,55 @@
    "  -> open_pull_request succeeded #1",
    "merge #4",
    "  -> expired",
-   "halt #2",
+   "halt #3",
+   "finished: halt:wait_expired"
+  ],
+  "v3, a part's run is cancelled by the person, sub-flows, docs, merge answered decline": [
+   "started as v3",
+   "plan #1",
+   "  -> plan succeeded #1",
+   "implement_here #1",
+   "  -> implement_here succeeded #1",
+   "verify #2",
+   "  -> verify succeeded #1",
+   "sync #1",
+   "  -> sync succeeded #1",
+   "accept #1",
+   "  -> accept succeeded #1",
+   "commit #2",
+   "  -> commit succeeded #1",
+   "push #1",
+   "  -> push succeeded #1",
+   "open_pull_request #1",
+   "  -> open_pull_request succeeded #1",
+   "merge #1",
+   "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, a part's run is cancelled by the person, sub-flows, docs, merge expired": [
+   "started as v3",
+   "plan #1",
+   "  -> plan succeeded #1",
+   "implement_here #1",
+   "  -> implement_here succeeded #1",
+   "verify #2",
+   "  -> verify succeeded #1",
+   "sync #1",
+   "  -> sync succeeded #1",
+   "accept #1",
+   "  -> accept succeeded #1",
+   "commit #2",
+   "  -> commit succeeded #1",
+   "push #1",
+   "  -> push succeeded #1",
+   "open_pull_request #1",
+   "  -> open_pull_request succeeded #1",
+   "merge #1",
+   "  -> expired",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, plan fails, plan answered retry": [
@@ -38853,7 +40236,7 @@
    "  -> plan failed #1",
    "plan #7",
    "  -> expired",
-   "halt #3",
+   "halt #4",
    "finished: halt:wait_expired"
   ],
   "v3, build fails, build answered retry": [
@@ -38910,6 +40293,8 @@
      }
     ]
    },
+   "implement #5",
+   "  -> abort",
    "implement #3",
    "finished: escalate:child_not_completed"
   ],
@@ -38953,7 +40338,7 @@
      }
     ]
    },
-   "implement #5",
+   "implement #6",
    "  -> abort",
    "implement #3",
    "finished: escalate:child_not_completed"
@@ -38979,9 +40364,9 @@
      }
     ]
    },
-   "implement #6",
+   "implement #5",
    "  -> expired",
-   "halt #4",
+   "halt #5",
    "finished: halt:wait_expired"
   ],
   "v3, verify fails, verify answered retry": [
@@ -39030,6 +40415,8 @@
      }
     ]
    },
+   "implement #5",
+   "  -> abort",
    "implement #3",
    "finished: escalate:child_not_completed"
   ],
@@ -39069,7 +40456,7 @@
      }
     ]
    },
-   "implement #5",
+   "implement #6",
    "  -> abort",
    "implement #3",
    "finished: escalate:child_not_completed"
@@ -39093,9 +40480,9 @@
      }
     ]
    },
-   "implement #6",
+   "implement #5",
    "  -> expired",
-   "halt #4",
+   "halt #5",
    "finished: halt:wait_expired"
   ],
   "v3, code_review fails, code_review answered retry": [
@@ -39160,6 +40547,8 @@
      }
     ]
    },
+   "implement #5",
+   "  -> abort",
    "implement #3",
    "finished: escalate:child_not_completed"
   ],
@@ -39211,7 +40600,7 @@
      }
     ]
    },
-   "implement #5",
+   "implement #6",
    "  -> abort",
    "implement #3",
    "finished: escalate:child_not_completed"
@@ -39241,9 +40630,9 @@
      }
     ]
    },
-   "implement #6",
+   "implement #5",
    "  -> expired",
-   "halt #4",
+   "halt #5",
    "finished: halt:wait_expired"
   ],
   "v3, commit fails, commit answered retry": [
@@ -39300,6 +40689,8 @@
      }
     ]
    },
+   "implement #5",
+   "  -> abort",
    "implement #3",
    "finished: escalate:child_not_completed"
   ],
@@ -39347,7 +40738,7 @@
      }
     ]
    },
-   "implement #5",
+   "implement #6",
    "  -> abort",
    "implement #3",
    "finished: escalate:child_not_completed"
@@ -39375,9 +40766,9 @@
      }
     ]
    },
-   "implement #6",
+   "implement #5",
    "  -> expired",
-   "halt #4",
+   "halt #5",
    "finished: halt:wait_expired"
   ],
   "v3, sync fails, sync answered retry": [
@@ -39459,7 +40850,7 @@
    "  -> sync failed #1",
    "sync #9",
    "  -> expired",
-   "halt #7",
+   "halt #8",
    "finished: halt:wait_expired"
   ],
   "v3, accept fails, accept answered retry": [
@@ -39539,7 +40930,7 @@
    "  -> accept failed #1",
    "accept #9",
    "  -> expired",
-   "halt #13",
+   "halt #14",
    "finished: halt:wait_expired"
   ],
   "v3, push fails, push answered retry": [
@@ -39615,7 +41006,7 @@
    "  -> push failed #2",
    "push #5",
    "  -> expired",
-   "halt #14",
+   "halt #15",
    "finished: halt:wait_expired"
   ],
   "v3, open_pull_request fails, open_pull_request answered retry": [
@@ -39695,7 +41086,7 @@
    "  -> open_pull_request failed #2",
    "open_pull_request #6",
    "  -> expired",
-   "halt #15",
+   "halt #16",
    "finished: halt:wait_expired"
   ],
   "v3, merge fails, merge answered decline": [
@@ -39733,6 +41124,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -39771,7 +41164,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, merge fails, merge (time 2) answered retry": [
@@ -39859,7 +41252,7 @@
    "  -> merge failed #2",
    "merge #8",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, code_review rejects, defer_tech_debt answered direction": [
@@ -39956,7 +41349,7 @@
    "  -> settle_orchestrator succeeded #5",
    "desktop-coding@2.1.0: defer_tech_debt #4",
    "  -> abort",
-   "desktop-coding@2.1.0: halt #8",
+   "desktop-coding@2.1.0: halt #9",
    {
     "sub-flows ended": [
      {
@@ -39965,8 +41358,8 @@
      }
     ]
    },
-   "implement #3",
-   "finished: escalate:child_not_completed"
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v3, code_review rejects, defer_tech_debt expired": [
    "started as v3",
@@ -40002,7 +41395,7 @@
      }
     ]
    },
-   "implement #6",
+   "implement #5",
    "  -> abort",
    "implement #3",
    "finished: escalate:child_not_completed"
@@ -40060,6 +41453,8 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> decline",
+   "not_delivered_merge #2",
+   "  -> not_delivered_merge succeeded #1",
    "not_delivered #1",
    "finished: not_delivered"
   ],
@@ -40116,7 +41511,7 @@
    "  -> open_pull_request succeeded #1",
    "merge #1",
    "  -> expired",
-   "halt #2",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, verify finds failing tests, verify answered retry": [
@@ -40259,6 +41654,8 @@
      }
     ]
    },
+   "implement #5",
+   "  -> abort",
    "implement #3",
    "finished: escalate:child_not_completed"
   ],
@@ -40322,7 +41719,7 @@
      }
     ]
    },
-   "implement #5",
+   "implement #6",
    "  -> abort",
    "implement #3",
    "finished: escalate:child_not_completed"
@@ -40358,9 +41755,9 @@
      }
     ]
    },
-   "implement #6",
+   "implement #5",
    "  -> expired",
-   "halt #4",
+   "halt #5",
    "finished: halt:wait_expired"
   ]
  }
