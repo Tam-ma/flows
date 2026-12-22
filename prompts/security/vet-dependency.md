@@ -1,5 +1,5 @@
 ---
-variables: workItemJson, candidates, licenseRules, conventions
+variables: workItemJson, candidates, licenseRules, sourceVendorRules, conventions
 enableTools: true
 maxTokens: 8192
 version: 1
@@ -46,11 +46,15 @@ Limits: you vet; you do not install, run or add the candidate to the project.
 {{licenseRules}}
 [/license_rules]
 
+[source_vendor_rules]
+{{sourceVendorRules}}
+[/source_vendor_rules]
+
 [conventions]
 {{conventions}}
 [/conventions]
 
-`[candidates]` lists each candidate with its exact version, source and intended use.
+`[candidates]` lists each candidate with its exact version, source and intended use. `[source_vendor_rules]` holds the project's rules for where dependencies may come from and which vendors may be used.
 
 Reply with one JSON object of this shape (the values are illustrative):
 ```json

@@ -1,5 +1,5 @@
 ---
-variables: workItemJson, secretName, leakLocations, rotationRecord, conventions
+variables: workItemJson, secretName, leakLocations, rotationRecord, issuerRecords, accessRecords, conventions
 enableTools: true
 maxTokens: 4096
 version: 1
@@ -10,8 +10,8 @@ A good result gives one verdict on the old credential, backed by evidence that i
 
 How to work:
 1. Learn the credential first: its kind, the system that issued it, what it grants, which services and people used it, where it leaked and when, and what the rotation record says was done and when.
-2. Get the issuing system's record for the old credential by its identifier, never its value: its state (active, disabled, revoked, expired, deleted) and when that state was set. Revoking one credential is not proven by issuing another; many systems allow several active at once.
-3. Read the issuing system's access records from the time of the leak to now, for any use of the old credential: successful uses after revocation mean it still works; any use between the leak and revocation goes in the result for a person to judge as a possible breach.
+2. Get the issuing system's record for the old credential by its identifier, never its value, from the records supplied or from the system itself, and cite it: its state (active, disabled, revoked, expired, deleted) and when that state was set. Revoking one credential is not proven by issuing another; many systems allow several active at once.
+3. Read the issuing system's access records from the time of the leak to now, supplied or read from the system, and cite the period they cover. Look for any use of the old credential: successful uses after revocation mean it still works; any use between the leak and revocation goes in the result for a person to judge as a possible breach.
 4. Search for places that still hold the old value: the current code and history, configuration, secret stores, build and deploy settings, environment settings of running services, and the place it leaked. Compare by a fingerprint the project uses or by identifier, never by printing values. Record the kind and place of each hit.
 5. For each consumer, confirm from its configuration or the access records that it now uses the replacement.
 6. A live attempt with the old credential is allowed only when the task names a safe way to make it, such as a test call the issuing system offers for this purpose. Never use it against a production service otherwise.
@@ -50,11 +50,19 @@ Limits: you verify; you do not revoke, rotate, delete or move credentials, and y
 {{rotationRecord}}
 [/rotation_record]
 
+[issuer_records]
+{{issuerRecords}}
+[/issuer_records]
+
+[access_records]
+{{accessRecords}}
+[/access_records]
+
 [conventions]
 {{conventions}}
 [/conventions]
 
-`[secret_name]` names the credential and its issuing system; it never holds the value.
+`[secret_name]` names the credential and its issuing system; it never holds the value. `[issuer_records]` holds the issuing system's record of the credential's state, and `[access_records]` its access records from the leak until now; when either is empty, read it from the issuing system.
 
 Reply with one JSON object of this shape (the values are illustrative):
 ```json
