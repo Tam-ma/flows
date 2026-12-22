@@ -107,9 +107,60 @@ class SharedSteps(unittest.TestCase):
                 self.assertTrue(found and all(p.startswith(SOURCE) for p in found), found)
                 self.assertNotIn("Build", json.dumps(found))
 
-    def test_only_steps_sources_are_read(self):
+    def test_every_file_under_steps_is_read(self):
         self.assertEqual(st.sources({"steps/a-1.0.0.json": b"{}", "steps/sub/b.json": b"{}", "brain/x/1.0.0.json": b"{}"}),
-                         ["steps/a-1.0.0.json"])
+                         ["steps/a-1.0.0.json", "steps/sub/b.json"])
+
+
+class Review1(unittest.TestCase):
+    """What the first review of the check found: ways a source or a target could share nothing and still pass."""
+
+    def test_a_target_whose_stages_cannot_be_read_fails(self):
+        for doc in (json.dumps({"customProperties": {}}).encode(), json.dumps({"id": "x"}).encode(),
+                    json.dumps({"customProperties": {"tamma:catalogSpec": {}}}).encode()):
+            with self.subTest(doc=doc):
+                tree = {**good(), BRAIN: doc}
+                self.assertIn(f"{BRAIN}: has no stages {SOURCE} can be checked against", st.problems(tree))
+        # A second Brain spec with no stages fails too: each spec tamma may run has the steps.
+        spec = json.dumps({"stages": json.loads(good()[BRAIN])["customProperties"]["tamma:catalogSpec"]["stages"]})
+        two = {"customProperties": {"tamma:catalogSpec": spec}, "root": {"type": "Tamma.BrainCell.InitCatalogFlow",
+                                                                          "specJson": {"expression": {"type": "Literal", "value": "{}"}}}}
+        self.assertIn(f"{BRAIN}: has no stages {SOURCE} can be checked against", st.problems({**good(), BRAIN: json.dumps(two).encode()}))
+
+    def test_a_string_spec_is_read_and_checked(self):
+        spec = {"stages": [stage("build", "tester", "Build it."), stage("code_review", "reviewer", "Review it.", REVIEW)]}
+        tree = {**good(), BRAIN: json.dumps({"customProperties": {"tamma:catalogSpec": json.dumps(spec)}}).encode()}
+        self.assertEqual(st.problems(tree), [f"{BRAIN}: stage build: its role is not the one {SOURCE} gives"])
+
+    def test_every_step_names_a_prompt_that_can_exist(self):
+        for step in ({"role": "developer", "brief": "Build it."},
+                     {"role": "developer", "prompt": None, "brief": "Build it."},
+                     {"role": "developer", "prompt": {"role": "reviewer", "action": "review_code"}, "brief": "Build it."},
+                     {"role": "developer", "prompt": {"role": "Reviewer", "action": "review-code"}, "brief": "Build it."}):
+            with self.subTest(step=step):
+                self.assertEqual(st.problems({**good(), SOURCE: source(build=step)}),
+                                 [f"{SOURCE}: step build: prompt is (role, action), named as prompts/ names them"])
+
+    def test_a_step_id_is_a_stage_id(self):
+        found = st.problems({**good(), SOURCE: source(**{"secret\nbrief": {"role": "developer", "prompt": TDD, "brief": "B."}})})
+        self.assertEqual(found, [f"{SOURCE}: step 1: its id is not a stage id"])
+
+    def test_every_file_in_steps_is_a_source(self):
+        found = st.problems({**good(), "steps/shared_steps.json": b"{", "steps/notes.md": b"x"})
+        self.assertIn("steps/shared_steps.json: not valid JSON", found)
+        self.assertIn("steps/notes.md: only steps/<name>.json belongs in steps/ (a name of a-z, 0-9, ., _ and -)", found)
+
+    def test_a_malformed_or_repeated_stage_id_in_a_target(self):
+        tree = {**good(), LOCAL: local({"stage_id": []}, stage("build", "developer", "Build it."),
+                                       stage("build", "tester", "Build it."), stage("code_review", "reviewer", "Review it.", REVIEW))}
+        self.assertEqual(st.problems(tree), [f"{LOCAL}: stage build comes more than once"])
+
+    def test_a_source_shares_steps_between_two_or_more_targets(self):
+        for doc in (source(targets=(BRAIN, BRAIN)), source(targets=(BRAIN,)), source(targets=()),
+                    json.dumps({"targets": [BRAIN, LOCAL], "steps": {}}).encode()):
+            with self.subTest(doc=doc):
+                found = st.problems({**good(), SOURCE: doc})
+                self.assertTrue(found and all(p.startswith(SOURCE) for p in found), found)
 
 
 class TheRepository(unittest.TestCase):
