@@ -186,12 +186,18 @@ def all_actions(stage: dict, m: Matrix) -> set[str]:
 # --- reach and read_tools ---------------------------------------------------------------------------------------
 
 # A Lite template that says it gets an earlier step's document of one of these kinds (tamma-brain's DocumentKind).
+# A word after the kind that makes it part of another noun: "the review comments", "the plan template".
+_COMPOUND = (r"(?!\s+(?:comments?|threads?|templates?|format|formats|sections?|outlines?|checklists?|items?|steps?|stages?"
+             r"|process|mode|rubric|criteria|guide|guidelines|tools?|requests?)\b)")
 _DOC = (r"(?:the|this run's|its)\s+(?:(?:newest|latest|approved|current|earlier|prior|existing|stated|reproduction)\s+)?"
-        r"(?:plan|test report|review|patch)\b")
+        r"(?:plan|test report|review|patch)\b" + _COMPOUND)
+# A later document in a list may share the first one's "the": "the plan and patch". Bare, it is a noun only when no
+# object follows it ("and plan the fix" is a verb), and "review" bare is too often the verb to count.
+_BARE_DOC = r"(?:plan|test report|patch)\b" + _COMPOUND + r"(?!\s+(?:the|a|an|this|that|it|its|your|each|every|all)\b)"
 # The verb, then one document or several joined by commas, "and" or "or": each is checked on its own.
 READS_DOCUMENT = re.compile(
     r"\b(?:you get|you are given|given|read|reads|using|use|follow|follows|from|against|answer|answers|per)\s+"
-    + _DOC + r"(?:\s*(?:,\s*(?:and\s+|or\s+)?|\s+and\s+|\s+or\s+)" + _DOC + r")*", re.I)
+    + _DOC + r"(?:\s*(?:,\s*(?:and\s+|or\s+)?|\s+and\s+|\s+or\s+)(?:" + _DOC + "|" + _BARE_DOC + r"))*", re.I)
 DOCUMENT_NAME = re.compile(r"\b(plan|test report|review|patch)\b", re.I)
 DOCUMENT_KIND = {"plan": "plan", "test report": "test_report", "review": "review", "patch": "patch"}
 # What a step's text asks it to read, the tool that reads it, and the words for it. A verb has to come first.
@@ -200,23 +206,44 @@ DOCUMENT_KIND = {"plan": "plan", "test report": "test_report", "review": "review
 # for nothing.
 # "Pull" is a verb only when no "request" follows it: "pull request review comments" asks for nothing. Opening or
 # visiting a link is reading it. A literal http(s) URL is read as the word URL, before sentences are split.
-READ_VERB = (r"\b(?:read|reads|fetch|fetches|inspect|inspects|look at|looks at|go through|goes through|collect|collects"
-             r"|gather|gathers|pull(?!\s+requests?\b)"
-             r"|pulls(?!\s+requests?\b))\s+")
-WEB_VERB = r"\b(?:read|reads|fetch|fetches|inspect|inspects|look at|looks at|go through|goes through|open|opens|visit|visits)\s+"
-FILLER = r"((?:[\w'#-]+(?:,?\s+|/)){0,4}?)"
+_READ_VERBS = (r"read|reads|fetch|fetches|inspect|inspects|look at|looks at|go through|goes through|collect|collects"
+               r"|gather|gathers|pull(?!\s+requests?\b)|pulls(?!\s+requests?\b)")
+READ_VERB = r"\b(?:" + _READ_VERBS + r")\s+"
+WEB_VERB = r"\b(?:" + _READ_VERBS + r"|open|opens|visit|visits)\s+"
+# Words between the verb and what it reads. "And", "or", "then" or a comma before one of these starts another action,
+# so the object after it is that action's: "read files and open a PR" reads no pull request. Objects joined by "and" or
+# "or" still share the verb, and a word of the list used another way still passes: "the open pull requests".
+_ACTION = (r"open|opens|create|creates|write|writes|make|makes|post|posts|update|updates|edit|edits|add|adds|run|runs"
+           r"|merge|merges|push|pushes|commit|commits|file|files|submit|submits|send|sends|close|closes|comment|draft"
+           r"|drafts|fix|fixes|plan|plans|review|reviews|list|lists|link|links|label|labels")
+FILLER = (r"((?:(?!(?:and|or|then)\s+(?:" + _ACTION + r")\b)(?!(?<=,\s)(?:" + _ACTION + r")\b)"
+          r"[\w'#-]+(?:,?\s+|/)){0,4}?)")
 NOT = re.compile(r"\b(?:never|not|cannot|can't|don't|do not|no)\b", re.I)
-URL = re.compile(r"https?://[^\s)>\]\"']+", re.I)
+# Ends before punctuation that closes a sentence, so the sentence split still sees it.
+URL = re.compile(r"https?://[^\s)>\]\"']*[^\s)>\]\"'.,;:!?]", re.I)
+
+
+def negated(clause: str, start: int) -> bool:
+    """Whether the three words before an ask say not to do it: "never read", "do not fetch", "don't use". A "no"
+    later in the sentence ("read PRs with no approvals") does not take the ask back."""
+    return bool(NOT.search(" ".join(re.findall(r"[\w']+", clause[:start])[-3:])))
+
+
+def ask_clauses(text: str) -> list[str]:
+    return re.split(r"[.;:!?\n]+", URL.sub(" URL ", text.replace("\u2019", "'").replace("\u2018", "'")))
+
+
 # Words in front of the object that say the step already has it: an earlier step collected it, or it is given.
 GIVEN = re.compile(r"\b(?:collected|gathered|given|provided|supplied|forwarded|attached|above|below)\b", re.I)
 # (what, the tool that reads it, the pattern, whether it is feedback an earlier step can hand the step)
 READ_ASKS: list[tuple[str, str, re.Pattern, bool]] = [
     ("pull requests", "forge_read", re.compile(READ_VERB + FILLER + r"(?:pull requests?|PRs?|merge requests?)\b"
                                                r"(?!\s+(?:review\s+)?(?:comments|threads))", re.I), False),
-    ("pull requests", "forge_read", re.compile(READ_VERB + FILLER + r"(?:PR (?:review )?comments|review comments|review threads)\b",
+    ("pull requests", "forge_read", re.compile(READ_VERB + FILLER + r"(?:(?:PR|pull requests?|merge requests?) (?:review )?"
+                                               r"(?:comments|threads)|review comments|review threads)\b",
                                                re.I), True),
     ("issues", "tracker_read", re.compile(READ_VERB + FILLER + r"(?:issues|issue\s+#?\d+|tickets?|backlog|issue tracker|linked issues?"
-                                          r"|related issues?|bug reports)\b", re.I), False),
+                                          r"|related issues?|bug reports|(?:the |issue )?tracker)\b", re.I), False),
     ("web links", "web_fetch", re.compile(WEB_VERB + FILLER + r"(?:urls?|links?|web ?pages?|websites?|documentation pages?|docs pages?"
                                           r"|remote docs|online docs|online documentation)\b", re.I), False),
 ]
@@ -235,12 +262,13 @@ def read_asks(text, given: bool = False) -> list[tuple[str, str]]:
     output (Brain `reads_stages`, a Lite `{{prior.…}}`), so the review feedback it reads is that, not the forge."""
     if not isinstance(text, str):
         return []
-    said = [c for c in re.split(r"[.;:!?\n]+", URL.sub(" URL ", text)) if not NOT.search(c)]
+    said = ask_clauses(text)
     out = []
     for what, tool, pat, feedback in READ_ASKS:
         if (what, tool) in out or feedback and given:
             continue
-        if any(not GIVEN.search(m.group(1)) for c in said for m in pat.finditer(c)):
+        # Only feedback can be handed over: a URL or an issue number someone provides still has to be read.
+        if any(not negated(c, m.start()) and not (feedback and GIVEN.search(m.group(1))) for c in said for m in pat.finditer(c)):
             out.append((what, tool))
     return out
 
@@ -316,8 +344,8 @@ def lite_reach_findings(workflow: dict, k: int) -> list[str]:
             if names_stage(text, stages[j].get("stage_id")) and not produces(stages[j]):
                 out.append(f"reach: {where}: its template names {at(j)}, whose requires.documents is empty")
         made = set().union(set(), *(produces(stages[j]) for j in before[i]))
-        said = [c for c in re.split(r"[.;:!?\n]+", text or "") if not NOT.search(c)]
-        kinds = (DOCUMENT_KIND[d.lower()] for c in said for m in READS_DOCUMENT.finditer(c) for d in DOCUMENT_NAME.findall(m.group(0)))
+        kinds = (DOCUMENT_KIND[d.lower()] for c in ask_clauses(text or "") for m in READS_DOCUMENT.finditer(c)
+                 if not negated(c, m.start()) for d in DOCUMENT_NAME.findall(m.group(0)))
         for kind in dict.fromkeys(kinds):
             if kind not in made:
                 out.append(f"reach: {where}: its template reads the {kind}, and no stage that can run before it "

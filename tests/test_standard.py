@@ -470,6 +470,21 @@ class Reach(unittest.TestCase):
                 "(requires.documents)"], template)
         self.assertEqual(rule(s.findings("lite", wf("Use the plan and the issue."), MATRIX)[0], "reach"), [])
 
+    def test_codex_64_a_compound_noun_is_no_document_and_a_list_shares_its_the(self):
+        plan = lstage("plan", docs=("plan",), on_pass={"goto": "code"})
+        wf = lambda template: {"workflows": [{"workflow_id": "w", "title": "Code", "entry": "plan", "stages": [
+            plan, lstage("code", docs=("patch",), template=template)]}]}
+        patch = ["reach: playbook 1, stage 2: its template reads the patch, and no stage that can run before it produces one "
+                 "(requires.documents)"]
+        self.assertEqual(rule(s.findings("lite", wf("Use the plan and patch."), MATRIX)[0], "reach"), patch)
+        self.assertEqual(rule(s.findings("lite", wf("Use the plan and patch the fix."), MATRIX)[0], "reach"), [])
+        alone = lambda template: rule(s.findings("lite", {"workflows": [{"workflow_id": "w", "title": "Code", "entry": "code",
+                                                  "stages": [lstage("code", docs=("patch",), template=template)]}]}, MATRIX)[0], "reach")
+        for template in ("Read the review comments.", "Use the plan template."):
+            self.assertEqual(alone(template), [], template)
+        # A "no" later in the sentence does not take the read back.
+        self.assertEqual(len(alone("Use the plan to ensure no errors.")), 1)
+
     def test_a_lite_step_naming_an_earlier_stage_needs_its_document(self):
         wf = {"workflows": [{"workflow_id": "w", "title": "Docs", "entry": "draft_diagram", "stages": [
             lstage("draft_diagram", docs=(), on_pass={"goto": "check"}),
@@ -523,6 +538,28 @@ class ReadTools(unittest.TestCase):
             self.assertTrue(fail[0].endswith(f"no {tool}"), (brief, fail))
             self.assertNotIn("example.org", fail[0])
         self.assertEqual(rule(brain(ai("look", ["read", "web_fetch"], brief="Fetch https://example.org/docs"))[0], "read_tools"), [])
+
+    def test_codex_64_negation_is_scoped_to_its_ask(self):
+        ask = lambda brief, tools=("read",): rule(brain(ai("x", list(tools), brief=brief))[0], "read_tools")
+        self.assertEqual(len(ask("Read PRs with no approvals")), 1)
+        for brief in ("Don\u2019t read the PR", "Don't read the PR", "Never read or fetch the URL"):
+            self.assertEqual(ask(brief), [], brief)
+        self.assertEqual(len(ask("Do not edit files and read the open PRs")), 1)
+
+    def test_codex_64_another_action_ends_the_ask(self):
+        ask = lambda brief: rule(brain(ai("x", ["read"], brief=brief))[0], "read_tools")
+        self.assertEqual(ask("Read files and open a PR"), [])
+        self.assertEqual(len(ask("Read issues and PRs")), 2)
+
+    def test_codex_64_a_provided_link_is_still_read_and_a_url_keeps_its_full_stop(self):
+        for brief, tool in (("Open the provided URL", "web_fetch"),
+                            ("Fetch https://example.org. Do not edit files.", "web_fetch"),
+                            ("Read the pull request comments", "forge_read"),
+                            ("Read the tracker", "tracker_read"),
+                            ("Gather remote docs", "web_fetch")):
+            fail = rule(brain(ai("x", ["read"], brief=brief))[0], "read_tools")
+            self.assertEqual(len(fail), 1, (brief, fail))
+            self.assertTrue(fail[0].endswith(f"no {tool}"), (brief, fail))
 
     def test_a_lite_template_and_its_provider_turn_tools(self):
         st = lstage("look", template="Read the open pull requests.",
