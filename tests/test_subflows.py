@@ -621,6 +621,20 @@ class Copies(unittest.TestCase):
             head = {**CHILD, "brain/docs-task/1.0.0.json": flow_with("docs-task", [st])}
             self.assertEqual(sf.copies(head), [], st)
 
+    def test_a_brief_written_as_a_fill_is_compared_by_its_text(self):
+        st = stage("review", brief=self.BRIEF)
+        st["brief"] = {"fill": "An independent reviewer reads the diff and proof and sets review_approved"}
+        head = {**CHILD, "brain/docs-task/1.0.0.json": flow_with("docs-task", [st])}
+        warn = sf.copies(head)
+        self.assertEqual(len(warn), 1, warn)
+        st["brief"] = {"fill": 3}
+        self.assertEqual(sf.copies({**CHILD, "brain/docs-task/1.0.0.json": flow_with("docs-task", [st])}), [])
+
+    def test_a_local_model_stage_is_compared_by_its_role_tools_and_brief(self):
+        self.assertEqual(sf.step_of("local", {"kind": "model", "role": "reviewer", "tools": "read_only", "brief": "Review it."}),
+                         (("model", "reviewer", "read_only"), "Review it.", None))
+        self.assertEqual(sf.step_of("local", {"kind": "model", "role": "reviewer", "brief": {"x": 1}})[1], "")
+
     def test_a_call_is_not_a_copy(self):
         head = {**CHILD, "brain/add-logging/1.0.0.json": caller(), "brain/x/1.0.0.json": flow_with("x", [
             call_stage("review", call(checklist="x"))])}
