@@ -2,10 +2,10 @@
   "$schema": "../../schema/brain-flow.schema.json",
   "definitionId": "desktop-coding",
   "name": "Desktop Coding",
-  "description": "Test-first coding: design notes, failing tests, the change that makes them pass, a refactor, a verification and a self-review, then one commit; deferred findings are filed as an issue. A stuck self-review is settled by the Orchestrator or a person. Runs alone or as one part of desktop-issue-cycle.",
+  "description": "Test-first coding with one review. A small change is planned, tested and coded in one step; a change that needs a design gets design notes first. Tamma's own checks (build, tests, lint) then run without a model; a change to the user interface is checked once, before the review, and again only when the interface changes again. One review reports every problem at once, with the exact places. Every failed check and every requested change goes back to build with the exact findings. Then one commit; deferred findings are filed as an issue. A stuck review is settled by the Orchestrator or a person. Runs alone or as one part of desktop-issue-cycle.",
   "version": 3,
   "requires": {
-    "engine": ">=12"
+    "engine": ">=13"
   },
   "customProperties": {
     "tamma:flowVersion": "2.1.0",
@@ -19,6 +19,7 @@
       "open-wait",
       "calls-and-fill",
       "seats",
+      "stage-prompts",
       "file-issue"
     ],
     "tamma:catalogSpec": {
@@ -37,20 +38,17 @@
         }
       },
       "loops": {
-        "red_redo": {
-          "max": 2
-        },
-        "green_attempts": {
+        "build_attempts": {
           "max": 3
         },
-        "refactor_redo": {
+        "design_rounds": {
           "max": 2
         },
-        "runaway": {
-          "max": 10
+        "ui_rounds": {
+          "max": 2
         },
-        "different": {
-          "max": 1
+        "review_rounds": {
+          "max": 2
         },
         "settle_rounds": {
           "max": 1
@@ -64,50 +62,16 @@
         "needs_person": "escalate",
         "needs_debug": "escalate",
         "action_denied": "escalate",
-        "red_change_rejected": "escalate",
         "not_filed": "escalate"
       },
       "stages": [
         {
-          "stage_id": "design",
-          "title": "Write the design notes",
-          "role": "architect",
+          "stage_id": "build",
+          "title": "Plan, test and code a small change",
+          "role": "developer",
           "kind": "work",
-          "allowed_tools": [
-            "read",
-            "grep",
-            "glob"
-          ],
-          "recommended_tier": "frontier",
-          "max_retries": 3,
-          "brief": {
-            "fill": "Use the developer plan-implementation prompt. Needs: the task, the plan's part for this run when it is one part of a larger change, and on this computer what sent the last design back. This run's pass is {input.pass}. Write the design notes for this task before any code: read the surrounding code and the project's conventions, then decide the error handling, the logging, the observability and the data handling. Change no files. Produces: design.md in the run folder, a plan document. Report each checklist item with the commands you ran and a short summary of their output, or the reason it does not apply. Keep every text, log and document on this computer; report only the closed values asked for. Done when the notes are written."
-          },
-          "acceptance_checks": [
-            "conventions",
-            "error_handling",
-            "logging",
-            "observability",
-            "data"
-          ],
-          "routes": {
-            "failed": {
-              "ask": {
-                "timeout": "none"
-              }
-            },
-            "blocked": {
-              "ask": {
-                "timeout": "none"
-              }
-            }
-          }
-        },
-        {
-          "stage_id": "red",
-          "title": "Write the failing tests",
-          "role": "tester",
-          "kind": "work",
+          "recommended_tier": "balanced",
+          "max_retries": 2,
           "allowed_tools": [
             "read",
             "grep",
@@ -116,109 +80,33 @@
             "write",
             "bash"
           ],
-          "recommended_tier": "balanced",
-          "max_retries": 3,
           "brief": {
-            "fill": "Use the tester write-tests prompt. Needs: the design notes, and on this computer why the last tests were sent back. This run's pass is {input.pass}. Write the failing tests for this task from the design notes: the acceptance tests, the edge cases, invalid input, the failure paths (the error handling actually works) and the logs and traces emitted where the project tests them. Run them with the project's own test command and read the output. Every new test must fail, and fail because the behaviour is missing (an assertion, or code that does not exist yet), not because the test is broken. When the pass is revision and the findings change no behaviour (naming, comments, structure), add no tests and give the existing tests that cover the change as the acceptance evidence. Produces: the tests, the run output as a test_report document, the counts tests_written and tests_failed from the run output (never from what you wrote), the fail_reason, and the outcome failing, or no_new_tests only on a revision pass that needs none. Report each checklist item with the commands you ran and a short summary of their output, or the reason it does not apply. Keep every text, log and document on this computer; report only the closed values asked for. Done when that is reported."
+            "fill": "Choose the path by this rule before you change anything. Default: the change is small when all of these hold: it adds or changes no public interface, data schema, migration, dependency or configuration contract; it changes at most 3 files outside the tests; and there is one clear way to make it, with no choice between designs. Design notes written for this change are that clear way. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. When the change is not small and there are no design notes for it, change no files and report path design. Otherwise make the whole change in this step: plan it in a few lines; write the tests it needs (acceptance, edge cases, invalid input, failure paths) and run them with the project's own test command; write the code until every test passes; leave the new code tidy. Each new test must fail on the base code (the code before this change) because the behaviour is missing, and pass on the change: Desktop runs the new tests on both to prove it. Never change or remove an existing test to make it pass: Desktop notices it. When findings sent the change back (Tamma's checks, the UI check or the review), fix each one in every place it lists (file and line range) and in every similar place you find, and add a test where a fix changes behaviour. When an approach was sent back, do not repeat it. When a finding needs another approach or interface, not just other code, change no files and report path design. Logging: log state changes and failures with the ids needed to trace them, following the project's own logging (its logger, levels and format); log no secrets or personal data; add no logging where the project has none and the change does not need it. Set ui_changed when what changed since the last UI check (before the first one, the whole change) touches the user interface: screens, components, styles, templates or text a user sees. Leave out every requirement the requirements mark as not checkable here (in this repository or on this computer): never try to check it. Do not commit. Uses: the task and its requirements; the plan's part for this run when it is one part of a larger change; the design notes when there are any; the findings that sent the change back, and any direction from the Orchestrator or a person. Reply data: `path` (build | design): build when this step made the change; always present; `why_design` (string): which part of the rule does not hold, or which finding needs another approach; empty when path is build; `plan` (list of string): empty when path is design; `tests` (list of (name, file)): each new or changed test; empty when none was needed; `fixed` (list of (finding_id, places: list of (file, lines))): one per finding fixed; empty when none was sent; `changed_files` (list of string): empty when path is design; `ui_changed` (bool): always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: none. Return `blocked` when the task or a finding asks for a choice only the person can make, with each thing the person must answer in open_questions. Return `failed` when the project's tests cannot be run at all. Otherwise return `succeeded`. This run's pass is {input.pass}: on a revision pass, make the change the revision asks for, and add tests only where behaviour changes. Report values: `outcome` needs_design when path is design, built_ui when path is build and ui_changed is true, built otherwise; `ui_changed` (bool), as in the reply data."
           },
           "acceptance_checks": [
-            "acceptance",
-            "edge_cases",
-            "invalid_input",
-            "failure_paths",
-            "logs_traces"
+            "The path follows the stated rule, and policy_used names it",
+            "Every new test fails on the base code and passes on the change, as Desktop's run of them shows",
+            "Each finding sent back is fixed in every place it lists",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
           ],
-          "routes": {
-            "failed": {
-              "ask": {
-                "timeout": "none"
-              }
-            },
-            "blocked": {
-              "ask": {
-                "timeout": "none"
-              }
-            },
-            "failing": "next",
-            "no_new_tests": "next",
-            "already_passing": {
-              "goto": "red",
-              "loop": "red_redo",
-              "else": {
-                "ask": {
-                  "timeout": "none",
-                  "choices": {
-                    "retry": {
-                      "goto": "design",
-                      "loop": "person",
-                      "reset": [
-                        "red_redo",
-                        "refactor_redo",
-                        "green_attempts"
-                      ]
-                    },
-                    "escalate": {
-                      "end": "needs_person"
-                    }
-                  },
-                  "reason": "retries_exhausted"
-                }
-              }
-            },
-            "wrong_reason": {
-              "goto": "red",
-              "loop": "red_redo",
-              "else": {
-                "ask": {
-                  "timeout": "none",
-                  "choices": {
-                    "retry": {
-                      "goto": "design",
-                      "loop": "person",
-                      "reset": [
-                        "red_redo",
-                        "refactor_redo",
-                        "green_attempts"
-                      ]
-                    },
-                    "escalate": {
-                      "end": "needs_person"
-                    }
-                  },
-                  "reason": "retries_exhausted"
-                }
-              }
-            }
-          },
+          "proof_kind": "document",
           "result": [
-            "failing",
-            "no_new_tests",
-            "already_passing",
-            "wrong_reason"
+            "built",
+            "built_ui",
+            "needs_design"
           ],
           "output": {
             "report": {
               "outcome": {
                 "enum": [
-                  "failing",
-                  "no_new_tests",
-                  "already_passing",
-                  "wrong_reason"
+                  "built",
+                  "built_ui",
+                  "needs_design"
                 ]
               },
-              "tests_written": {
-                "count": true
-              },
-              "tests_failed": {
-                "count": true
-              },
-              "fail_reason": {
-                "enum": [
-                  "assertion",
-                  "missing_code",
-                  "test_error",
-                  "environment"
-                ]
+              "ui_changed": {
+                "bool": true
               }
             },
             "result_from": "outcome",
@@ -226,46 +114,70 @@
               {
                 "if": {
                   "in": [
-                    "fail_reason",
+                    "outcome",
                     [
-                      "test_error",
-                      "environment"
+                      "needs_design"
                     ]
                   ]
                 },
-                "result": "wrong_reason"
+                "result": "needs_design"
               },
               {
                 "if": {
-                  "gt": [
-                    "tests_written",
-                    "tests_failed"
+                  "is": [
+                    "ui_changed",
+                    true
                   ]
                 },
-                "result": "already_passing"
+                "result": "built_ui"
               }
             ]
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "built": {
+              "goto": "verify"
+            },
+            "built_ui": {
+              "goto": "verify_ui"
+            },
+            "needs_design": {
+              "goto": "design"
+            }
           }
         },
         {
-          "stage_id": "green",
-          "title": "Make the tests pass",
-          "role": "developer",
+          "stage_id": "design",
+          "title": "Write the design notes",
+          "role": "architect",
           "kind": "work",
+          "recommended_tier": "frontier",
+          "max_retries": 2,
           "allowed_tools": [
             "read",
             "grep",
-            "glob",
-            "edit",
-            "write",
-            "bash"
+            "glob"
           ],
-          "recommended_tier": "balanced",
-          "max_retries": 3,
-          "brief": "Use the developer implement-fix prompt when the task is a bug, otherwise implement-feature. Needs: the design notes, the red tests, and on this computer what sent the last attempt back (the self-review findings, a failed verification, a rejected change to the red tests, or a direction). Make the red tests pass by implementing the task against the design notes. Do not edit the red tests. If a red test is wrong and must change, change it and write down why; a reviewer decides. When told to take a different approach, do not repeat the last one. Fix each finding everywhere the same pattern occurs, and add a test for each place you fix. Produces: the change, tests_passed from the run, and the outcome green, not_green, or red_changed when you changed a red test. Report each checklist item with the commands you ran and a short summary of their output, or the reason it does not apply. Keep every text, log and document on this computer; report only the closed values asked for. Done when that is reported.",
+          "brief": "The change needs a design: the build step said why. Read the surrounding code and the project's conventions, then decide the approach, the interfaces, the error handling, the logging and observability, and the data handling, and list the cases the tests must cover. On a later pass, answer each finding that needed another approach. Leave out every requirement the requirements mark as not checkable here (in this repository or on this computer): never try to check it. Change no project files. Uses: the task and its requirements; from the build step, `why_design`; the review's findings when there are any. Reply data: `approach` (string): always present; `interfaces` (list of (name, change)): empty when none changes; `error_handling` (list of string): how each failure is handled; empty only when the change has no failure path; `observability` (list of string): the logs, metrics and traces it adds; empty when the project has none for this area; `data` (list of string): data read, written or migrated; empty when none; `test_cases` (list of (id, case, kind: acceptance | edge | invalid_input | failure_path)): what the tests must cover; always present; `changes_made` (list of (finding_id, change)): one per finding answered; empty on the first pass; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: a document titled 'Design notes' with the sections 'Approach', 'Interfaces', 'Error handling', 'Observability', 'Data', 'Test cases', 'Changes made'. Return `blocked` when the task leaves a choice only the person can make, with each thing the person must answer in open_questions. Return `failed` when what it needs to read gave nothing it can use. Otherwise return `succeeded`. Reads from `build`: `why_design`; from `code_review`: `issues` and `open_questions`, when it ran.",
           "acceptance_checks": [
-            "red_tests_pass",
-            "design_followed"
+            "The design notes state the approach, interfaces, error handling, observability, data and test cases",
+            "Each finding that needed another approach is answered",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "proof_kind": "document",
+          "reads_stages": [
+            "build",
+            "code_review"
           ],
           "routes": {
             "failed": {
@@ -278,30 +190,80 @@
                 "timeout": "none"
               }
             },
-            "green": {
-              "goto": "refactor"
-            },
-            "not_green": {
-              "goto": "green",
-              "loop": "green_attempts",
+            "pass": {
+              "goto": "build",
+              "loop": "design_rounds",
               "else": {
                 "ask": {
                   "timeout": "none",
                   "choices": {
                     "retry": {
-                      "goto": "green",
+                      "goto": "build",
                       "loop": "person",
                       "reset": [
-                        "green_attempts"
+                        "build_attempts"
                       ]
                     },
                     "redesign": {
                       "goto": "design",
                       "loop": "person",
                       "reset": [
-                        "green_attempts",
-                        "red_redo",
-                        "refactor_redo"
+                        "build_attempts",
+                        "design_rounds",
+                        "ui_rounds",
+                        "review_rounds"
+                      ]
+                    },
+                    "escalate": {
+                      "end": "needs_debug"
+                    }
+                  },
+                  "reason": "needs_debug"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "verify_ui",
+          "title": "Run the checks",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Run the project's build, tests and linter with Tamma's own checks, without a model. Produces: each check's result.",
+          "call": {
+            "type": "verify_gate",
+            "checks": [
+              "build",
+              "tests",
+              "lint"
+            ]
+          },
+          "routes": {
+            "pass": "next",
+            "revise": {
+              "goto": "build",
+              "loop": "build_attempts",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "choices": {
+                    "retry": {
+                      "goto": "build",
+                      "loop": "person",
+                      "reset": [
+                        "build_attempts"
+                      ]
+                    },
+                    "redesign": {
+                      "goto": "design",
+                      "loop": "person",
+                      "reset": [
+                        "build_attempts",
+                        "design_rounds",
+                        "ui_rounds",
+                        "review_rounds"
                       ]
                     },
                     "escalate": {
@@ -312,140 +274,6 @@
                 }
               }
             },
-            "red_changed": {
-              "goto": "red_review"
-            }
-          },
-          "result": [
-            "green",
-            "not_green",
-            "red_changed"
-          ],
-          "output": {
-            "report": {
-              "outcome": {
-                "enum": [
-                  "green",
-                  "not_green",
-                  "red_changed"
-                ]
-              },
-              "tests_passed": {
-                "bool": true
-              }
-            },
-            "result_from": "outcome",
-            "rules": [
-              {
-                "if": {
-                  "is": [
-                    "tests_passed",
-                    false
-                  ]
-                },
-                "result": "not_green"
-              }
-            ]
-          }
-        },
-        {
-          "stage_id": "red_review",
-          "title": "Review the red-test change",
-          "role": "reviewer",
-          "kind": "work",
-          "allowed_tools": [
-            "read",
-            "grep",
-            "glob"
-          ],
-          "recommended_tier": "frontier",
-          "max_retries": 3,
-          "brief": "Use the senior_developer code-review prompt. Needs: the change to the red tests and the reason written for it, on this computer. Review only that change: approve it when the test was wrong and the change keeps testing the acceptance criteria, otherwise reject it. Change no files. Produces: the verdict approved or rejected. Done when it is reported.",
-          "acceptance_checks": [
-            "the change keeps testing the acceptance criteria"
-          ],
-          "routes": {
-            "failed": {
-              "ask": {
-                "timeout": "none"
-              }
-            },
-            "blocked": {
-              "ask": {
-                "timeout": "none"
-              }
-            },
-            "approved": {
-              "goto": "refactor"
-            },
-            "rejected": {
-              "goto": "green",
-              "loop": "green_attempts",
-              "else": {
-                "goto": "settle"
-              }
-            }
-          },
-          "result": [
-            "approved",
-            "rejected"
-          ],
-          "output": {
-            "report": {
-              "verdict": {
-                "enum": [
-                  "approved",
-                  "rejected"
-                ]
-              }
-            },
-            "result_from": "verdict"
-          }
-        },
-        {
-          "stage_id": "settle",
-          "title": "Settle the red-test change",
-          "role": "orchestrator",
-          "kind": "review_vote",
-          "recommended_tier": "frontier",
-          "allowed_tools": [
-            "read",
-            "grep",
-            "glob"
-          ],
-          "max_retries": 3,
-          "seats": [
-            "orchestrator",
-            "developer",
-            "reviewer"
-          ],
-          "pass": "majority",
-          "brief": "The review of the red-test change ran out of rounds and the reviewer still rejects it. Needs: the review, the change and its reason, on this computer. Each seat votes to accept the change to the red tests, or not. An open blocking or major issue outside documentation, maintainability, performance, style and test is a red flag: vote no. Change no files. Produces: the votes. Done when every seat voted.",
-          "routes": {
-            "pass": {
-              "goto": "refactor"
-            },
-            "revise": {
-              "ask": {
-                "timeout": "none",
-                "choices": {
-                  "accept": {
-                    "goto": "refactor"
-                  },
-                  "revise": {
-                    "goto": "green",
-                    "loop": "person",
-                    "reset": [
-                      "green_attempts"
-                    ]
-                  },
-                  "escalate": {
-                    "end": "red_change_rejected"
-                  }
-                },
-                "reason": "red_change_rejected"
-              }
-            },
             "failed": {
               "ask": {
                 "timeout": "none"
@@ -459,94 +287,8 @@
           }
         },
         {
-          "stage_id": "refactor",
-          "title": "Refactor",
-          "role": "developer",
-          "kind": "work",
-          "allowed_tools": [
-            "read",
-            "grep",
-            "glob",
-            "edit",
-            "write",
-            "bash"
-          ],
-          "recommended_tier": "balanced",
-          "max_retries": 3,
-          "brief": "Use the developer refactor prompt. Needs: the new code and its tests. Refactor the new code for clarity without changing behaviour. Keep every test green and leave the red tests unchanged. Produces: the change, tests_passed from the full run, and the outcome green or not_green. Report each checklist item with the commands you ran and a short summary of their output, or the reason it does not apply. Keep every text, log and document on this computer; report only the closed values asked for. Done when that is reported.",
-          "acceptance_checks": [
-            "behaviour_kept"
-          ],
-          "routes": {
-            "failed": {
-              "ask": {
-                "timeout": "none"
-              }
-            },
-            "blocked": {
-              "ask": {
-                "timeout": "none"
-              }
-            },
-            "green": "next",
-            "not_green": {
-              "goto": "refactor",
-              "loop": "refactor_redo",
-              "else": {
-                "ask": {
-                  "timeout": "none",
-                  "choices": {
-                    "retry": {
-                      "goto": "design",
-                      "loop": "person",
-                      "reset": [
-                        "red_redo",
-                        "refactor_redo",
-                        "green_attempts"
-                      ]
-                    },
-                    "escalate": {
-                      "end": "needs_person"
-                    }
-                  },
-                  "reason": "retries_exhausted"
-                }
-              }
-            }
-          },
-          "result": [
-            "green",
-            "not_green"
-          ],
-          "output": {
-            "report": {
-              "outcome": {
-                "enum": [
-                  "green",
-                  "not_green"
-                ]
-              },
-              "tests_passed": {
-                "bool": true
-              }
-            },
-            "result_from": "outcome",
-            "rules": [
-              {
-                "if": {
-                  "is": [
-                    "tests_passed",
-                    false
-                  ]
-                },
-                "result": "not_green"
-              }
-            ]
-          }
-        },
-        {
-          "stage_id": "verify",
-          "title": "Verify the change",
+          "stage_id": "ui_check",
+          "title": "Check the user interface",
           "role": "tester",
           "kind": "work",
           "allowed_tools": [
@@ -556,26 +298,15 @@
             "bash"
           ],
           "recommended_tier": "balanced",
-          "max_retries": 3,
-          "brief": "Use the tester verify-change prompt. Needs: the change and the gate's results. Run the project's own build, full test suite and linter, then run the change itself and check the real output: read the logs it produces, confirm its traces or metrics show up, and read back the data it writes (apply and revert a migration where there is one). Change no files. Produces: tests_passed, lint_passed, and the outcome verified, or sent_back when anything failed. Report each checklist item with the commands you ran and a short summary of their output, or the reason it does not apply. Keep every text, log and document on this computer; report only the closed values asked for. Done when that is reported.",
-          "acceptance_checks": [
-            "build",
-            "tests",
-            "lint",
-            "run",
-            "logs",
-            "traces",
-            "data"
+          "max_retries": 2,
+          "reads_stages": [
+            "build"
           ],
-          "after": [
-            {
-              "type": "verify_gate",
-              "checks": [
-                "build",
-                "tests",
-                "lint"
-              ]
-            }
+          "brief": "The change touches the user interface, and Tamma's checks passed on it. Check the interface before the review, once per change to it. Use the project's own UI tests when it has them; otherwise start the app with the project's own commands, open each screen the change touches and save a screenshot of each. Default: each screen at the project's default window size and theme. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. List every problem at once, each with every place it shows. Fix nothing. When the app cannot run on this computer or a screen cannot be reached here, report unavailable and say why: that is not an issue. Reads from `build`: `changed_files`, `ui_changed`; and the whole change (git diff base...HEAD). Reply data: `screens` (list of (screen, result: ok | issue | not_reached, screenshot)): each screen the change touches; always present; `issues` (list of (id, severity, problem, where: list of string, change)): every problem; empty when there are none; `why_unavailable` (string): empty unless the outcome is unavailable; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: an image per screenshot, titled with its screen. Report values: `outcome` passed, issues or unavailable. Return `blocked` when only the person can say which screens the change touches, with each thing the person must answer in open_questions. Return `failed` when a tool error stopped the check. Otherwise return `succeeded`.",
+          "acceptance_checks": [
+            "Each screen the change touches is checked or reported as not reached",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
           ],
           "routes": {
             "failed": {
@@ -588,28 +319,79 @@
                 "timeout": "none"
               }
             },
-            "verified": "next",
-            "sent_back": {
-              "goto": "green",
-              "loop": "green_attempts",
+            "passed": {
+              "goto": "code_review"
+            },
+            "unavailable": {
+              "goto": "code_review"
+            },
+            "issues": {
+              "goto": "build",
+              "loop": "ui_rounds",
+              "else": {
+                "goto": "settle_orchestrator"
+              }
+            }
+          },
+          "result": [
+            "passed",
+            "issues",
+            "unavailable"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "passed",
+                  "issues",
+                  "unavailable"
+                ]
+              }
+            },
+            "result_from": "outcome"
+          },
+          "proof_kind": "document"
+        },
+        {
+          "stage_id": "verify",
+          "title": "Run the checks",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Run the project's build, tests and linter with Tamma's own checks, without a model. Produces: each check's result.",
+          "call": {
+            "type": "verify_gate",
+            "checks": [
+              "build",
+              "tests",
+              "lint"
+            ]
+          },
+          "routes": {
+            "pass": "next",
+            "revise": {
+              "goto": "build",
+              "loop": "build_attempts",
               "else": {
                 "ask": {
                   "timeout": "none",
                   "choices": {
                     "retry": {
-                      "goto": "green",
+                      "goto": "build",
                       "loop": "person",
                       "reset": [
-                        "green_attempts"
+                        "build_attempts"
                       ]
                     },
                     "redesign": {
                       "goto": "design",
                       "loop": "person",
                       "reset": [
-                        "green_attempts",
-                        "red_redo",
-                        "refactor_redo"
+                        "build_attempts",
+                        "design_rounds",
+                        "ui_rounds",
+                        "review_rounds"
                       ]
                     },
                     "escalate": {
@@ -619,72 +401,45 @@
                   "reason": "needs_debug"
                 }
               }
-            }
-          },
-          "result": [
-            "verified",
-            "sent_back"
-          ],
-          "output": {
-            "report": {
-              "outcome": {
-                "enum": [
-                  "verified",
-                  "sent_back"
-                ]
-              },
-              "tests_passed": {
-                "bool": true
-              },
-              "lint_passed": {
-                "bool": true
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none"
               }
             },
-            "result_from": "outcome",
-            "rules": [
-              {
-                "if": {
-                  "is": [
-                    "tests_passed",
-                    false
-                  ]
-                },
-                "result": "sent_back"
-              },
-              {
-                "if": {
-                  "is": [
-                    "lint_passed",
-                    false
-                  ]
-                },
-                "result": "sent_back"
+            "blocked": {
+              "ask": {
+                "timeout": "none"
               }
-            ]
+            }
           }
         },
         {
-          "stage_id": "self_review",
-          "title": "Review your own change",
-          "role": "developer",
-          "kind": "work",
+          "stage_id": "code_review",
+          "title": "Review the change",
+          "role": "reviewer",
+          "kind": "review_vote",
+          "recommended_tier": "frontier",
+          "max_retries": 2,
           "allowed_tools": [
             "read",
             "grep",
-            "glob",
-            "bash"
+            "glob"
           ],
-          "recommended_tier": "frontier",
-          "max_retries": 3,
-          "brief": "Use the developer self-review prompt. Needs: the whole change (git diff base...HEAD), the design notes and the checklist, and on this computer the findings of earlier rounds and any direction. Review the change as its author. Give each finding a short stable id, a severity (blocking, major, minor or nit) and a category; keep the id of an earlier finding. Only these block: a security finding, or a major or blocking finding in acceptance, plan or regression. On a re-check, re-check every earlier finding and add a new one only if it blocks. Write the diff summary and the test list to the run folder. Change no files. Produces: the count of blocking findings, and the outcome approved when nothing blocks and the tests pass, progress when the blocking findings changed since the last round, or stuck when one came back or nothing changed. Report each checklist item with the commands you ran and a short summary of their output, or the reason it does not apply. Keep every text, log and document on this computer; report only the closed values asked for. Done when that is reported.",
+          "brief": "Review the whole change (git diff base...HEAD) against the task, its requirements and the design notes when there are any. Report every problem in this one pass: do not stop at the first, and hold nothing back for a later round. For each problem, look for the same mistake in every similar place in the change and the code it touches, and list every place in its `where`, each as the file and the exact line range (for example src/orders/move.ts:40-52), so that one fix round can fix them all. Give each issue a short stable id and a severity (blocking, major, minor or nit), and say when its fix needs another approach or interface, not just other code. Only a security problem, or a blocking or major issue, stops approval. Approve only with evidence: Tamma's checks passed on this code, the UI check passed or could not run here when the change touches the user interface, and every checkable requirement is met; a requirement with no evidence is an issue. On a later round, look only at what changed since your last review: check each earlier issue is fixed in every place it listed, and review the changed lines. Do not review unchanged code again, and raise no new issue in it unless it is a security problem. In the same pass, check the logging: state changes and failures are logged with the ids needed to trace them, in the project's own way; nothing secret or personal is logged; no logging was added where the project has none and the change does not need it. A gap is an issue. List the requirements marked not checkable here once, in not_checked, for the person; never try to check them. Change no files. Uses: the task and its requirements; from the build step, `path`, `plan`, `tests`, `fixed`, `changed_files`; the design notes when there are any; the UI check's result when it ran. Reply data: `approved` (true, false or null): true when nothing stops approval; false when something does or evidence is missing, each with an issue; null only when you cannot decide, with the reason in open_questions; always present; `issues` (list of (id, severity, needs_design: bool, problem, where: list of (file, lines), change)): every problem found; empty when there are none; `earlier` (list of (issue_id, fixed: bool)): one per issue of the last round; empty on the first round; `not_checked` (list of (requirement, reason)): the requirements marked not checkable here; empty when there are none; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: a document titled 'Review' with the sections 'Issues', 'Earlier issues', 'Not checked'. Return `blocked` when the task or its requirements cannot be read, with each thing the person must answer in open_questions. Return `failed` when the change cannot be read. Otherwise return `succeeded`. Reads from `build`: `path`, `plan`, `tests`, `fixed`, `changed_files`; from `design`: `approach`, `interfaces`, `test_cases`; from `ui_check`: `outcome`, `issues`, when they ran. Report review_approved true when approved is true, and false otherwise: every requested change goes back to build with the issues.",
           "acceptance_checks": [
-            "error_handling",
-            "logging",
-            "traces",
-            "data",
-            "tests",
-            "docs",
-            "config"
+            "Every problem is reported in this pass, with every place the same mistake occurs",
+            "Every issue names each place as a file and its exact line range",
+            "A later round reviews only what changed since the last one",
+            "The logging is checked in the same pass",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "proof_kind": "review_approved",
+          "reads_stages": [
+            "build",
+            "design",
+            "ui_check"
           ],
           "routes": {
             "failed": {
@@ -697,49 +452,26 @@
                 "timeout": "none"
               }
             },
-            "approved": {
+            "pass": {
               "goto": "commit"
             },
-            "progress": {
-              "goto": "green",
-              "loop": "runaway",
-              "else": {
-                "goto": "settle_orchestrator"
-              }
-            },
-            "stuck": {
-              "goto": "green",
-              "loop": "different",
+            "revise": {
+              "goto": "build",
+              "loop": "review_rounds",
               "else": {
                 "goto": "settle_orchestrator"
               }
             }
-          },
-          "result": [
-            "approved",
-            "progress",
-            "stuck"
-          ],
-          "output": {
-            "report": {
-              "outcome": {
-                "enum": [
-                  "approved",
-                  "progress",
-                  "stuck"
-                ]
-              },
-              "blocking": {
-                "count": true
-              }
-            },
-            "result_from": "outcome"
           }
         },
         {
           "stage_id": "settle_orchestrator",
-          "title": "Settle the self-review",
+          "title": "Settle the review",
           "role": "orchestrator",
+          "prompt": {
+            "role": "orchestrator",
+            "action": "settle-review"
+          },
           "kind": "work",
           "allowed_tools": [
             "read",
@@ -748,7 +480,11 @@
           ],
           "recommended_tier": "frontier",
           "max_retries": 1,
-          "brief": "The self-review loop is stuck, or it reached its runaway guard. Needs: the review, the change and what was tried, on this computer. First rate every open finding by impact, probability and severity, each with a short reason. Then decide by the risk: continue with a direction, replan the design, defer as tech_debt, record as known_issue, or ask a person. A critical finding can never be deferred. Change no files. Produces: the decision, the count of critical findings, and the direction and rationale on this computer. Done when the decision is reported. Also rate the priority of the open findings, p0 (most urgent) to p3, from the most urgent finding. Whatever you decide, write on this computer the issue that would file them if they are deferred: issue_title, one line naming the findings' ids; issue_body, each finding with its id, severity, category and risk, what was tried, your decision and reason, and the suggested fix.",
+          "reads_stages": [
+            "code_review",
+            "ui_check"
+          ],
+          "brief": "The review still finds problems after its rounds. Rate every open issue by impact, probability and severity, each with a short reason, then decide by the risk: continue with a direction, replan the design, defer as tech_debt, record as known_issue, or ask a person. A critical issue can never be deferred. Change no files. Reads from `code_review`: `issues`, `earlier`, `not_checked`; from `ui_check`: `issues`, when it ran. Reply data: `ratings` (list of (issue_id, impact, probability, severity, reason)): one per open issue; always present; `direction` (string): what to do differently; empty unless the decision is continue or replan; `rationale` (string): always present; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: none. Report values: `decision` continue, replan, tech_debt, known_issue or person; the count `critical`. Also report `priority`, p0 (most urgent) to p3, from the most urgent open issue. Whatever you decide, write on this computer the tracker issue that would file the open issues if they are deferred: `issue_title`, one line naming their ids; `issue_body`, each open issue with its id, severity and risk, what was tried, your decision and reason, and the suggested fix, then once the requirements the review marked not checkable here. Return `blocked` when the issues cannot be rated without the person, with each thing the person must answer in open_questions. Return `failed` when the review cannot be read. Otherwise return `succeeded`.",
           "routes": {
             "failed": {
               "ask": {
@@ -761,14 +497,14 @@
               }
             },
             "continue": {
-              "goto": "green",
+              "goto": "build",
               "loop": "settle_rounds",
               "else": {
                 "ask": {
                   "timeout": "none",
                   "choices": {
                     "retry": {
-                      "goto": "green",
+                      "goto": "build",
                       "loop": "person"
                     },
                     "tech_debt": {
@@ -791,7 +527,7 @@
                   "timeout": "none",
                   "choices": {
                     "retry": {
-                      "goto": "green",
+                      "goto": "build",
                       "loop": "person"
                     },
                     "tech_debt": {
@@ -815,7 +551,7 @@
                 "timeout": "none",
                 "choices": {
                   "retry": {
-                    "goto": "green",
+                    "goto": "build",
                     "loop": "person"
                   },
                   "tech_debt": {
@@ -880,7 +616,12 @@
                 "max_chars": 3800
               }
             }
-          }
+          },
+          "proof_kind": "document",
+          "acceptance_checks": [
+            "Every open issue is rated by impact, probability and severity, each with a reason",
+            "A critical issue is never deferred"
+          ]
         },
         {
           "stage_id": "defer_tech_debt",
@@ -889,7 +630,7 @@
           "kind": "gate",
           "max_retries": 0,
           "timeout": "none",
-          "human_approval_question": "The Orchestrator chose to defer the open self-review findings as tech debt. Go with it, give a direction, or stop?",
+          "human_approval_question": "The Orchestrator chose to defer the open review findings as tech debt. Go with it, give a direction, or stop?",
           "choices": {
             "approve": "Defer as tech debt",
             "direction": "Continue with my direction",
@@ -900,7 +641,7 @@
               "goto": "commit_tech_debt"
             },
             "direction": {
-              "goto": "green",
+              "goto": "build",
               "loop": "person"
             },
             "abort": "halt"
@@ -913,7 +654,7 @@
           "kind": "gate",
           "max_retries": 0,
           "timeout": "none",
-          "human_approval_question": "The Orchestrator chose to record the open self-review findings as a known issue. Go with it, give a direction, or stop?",
+          "human_approval_question": "The Orchestrator chose to record the open review findings as a known issue. Go with it, give a direction, or stop?",
           "choices": {
             "approve": "Record as a known issue",
             "direction": "Continue with my direction",
@@ -924,7 +665,7 @@
               "goto": "commit_known_issue"
             },
             "direction": {
-              "goto": "green",
+              "goto": "build",
               "loop": "person"
             },
             "abort": "halt"
@@ -937,7 +678,7 @@
           "kind": "bookkeeping",
           "recommended_tier": "fast",
           "max_retries": 0,
-          "brief": "Commit the reviewed change. Needs: the change self-review approved. Produces: one commit. Done when the call reports done.",
+          "brief": "Commit the reviewed change. Needs: the review approved it. Produces: one commit. Done when the call reports done.",
           "call": {
             "type": "git_action",
             "key": "commit"
@@ -1129,17 +870,17 @@
       ],
       "outputs": [
         {
-          "name": "result",
-          "meaning": "How the coding run ended",
+          "name": "status",
+          "meaning": "How the coding run ended: succeeded when it committed the change (deferred findings included), approval_denied when a person refused the commit, failed when it escalated",
           "codes": [
-            "done",
-            "tech_debt",
-            "known_issue",
-            "needs_person",
-            "needs_debug",
-            "action_denied",
-            "red_change_rejected"
+            "succeeded",
+            "failed",
+            "approval_denied"
           ]
+        },
+        {
+          "name": "end",
+          "meaning": "The run's own end: done, tech_debt, known_issue, needs_person, needs_debug, action_denied or not_filed"
         }
       ]
     }
