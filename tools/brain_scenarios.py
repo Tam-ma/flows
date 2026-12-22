@@ -41,7 +41,7 @@ SUB_FLOWS = {"sub-flows": ["--label", "fanout"], "sub-flows, docs": ["--label", 
 WORKERS = (os.cpu_count() or 2) if os.environ.get("CI") else 2
 # Different in every run, or the number the engine gives a version.
 UNSTABLE = {"bookmark_token", "run_id", "workflow_version", "seq", "event_id", "at_ms", "started_at_ms", "updated_at_ms"}
-INSTANCES = {"elsa_instance_id", "child_instance_ids"}
+INSTANCES = {"elsa_instance_id", "child_instance_ids", "child_run_id"}
 REFUSED = ("bridge_error", "422 protocol_v2_required")  # how a flow that needs v2 answers a v1 client
 
 
