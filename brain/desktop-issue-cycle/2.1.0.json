@@ -2,7 +2,7 @@
   "$schema": "../../schema/brain-flow.schema.json",
   "definitionId": "desktop-issue-cycle",
   "name": "Desktop Issue Cycle",
-  "description": "Takes an issue from plan to merge: a plan, its parts built by desktop-coding (each with its own review), Tamma's own checks and repair, the base merged in, one final acceptance that also reviews any code no part's review saw, then a commit, push, pull request and merge. It ends local-branch-ready without a remote, or when a person keeps the branch after a refused push or pull request: the work is committed on its branch, nothing is merged, and without a remote it is on this computer only. A refused delivery ends not delivered.",
+  "description": "Takes an issue from plan to merge: a plan, its parts built by desktop-coding (each with its own review), Tamma's own checks and repair, the base merged in, one final acceptance that also reviews any code no part's review saw, then a commit, push, pull request and merge. Without a remote it ends local-branch-ready: the work is committed on its branch, on this computer only. A refused push, pull request or merge ends not delivered: a last step then says that the work is done, where it is (its branch and folder) and why it was not delivered.",
   "version": 2,
   "requires": {
     "engine": ">=15",
@@ -26,7 +26,8 @@
       "for-each-flows",
       "seats",
       "stage-prompts",
-      "file-issue"
+      "file-issue",
+      "on-fail-route"
     ],
     "tamma:catalogSpec": {
       "workflow_id": "desktop-issue-cycle",
@@ -1401,18 +1402,7 @@
             "pushed": "next",
             "no-remote": "next",
             "denied": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator",
-                "reason": "action_denied",
-                "choices": {
-                  "retry": "retry",
-                  "keep_local": {
-                    "end": "local-branch-ready"
-                  },
-                  "abort": "escalate"
-                }
-              }
+              "goto": "not_delivered_push"
             }
           },
           "result": [
@@ -1464,18 +1454,7 @@
               "end": "local-branch-ready"
             },
             "denied": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator",
-                "reason": "action_denied",
-                "choices": {
-                  "retry": "retry",
-                  "keep_branch": {
-                    "end": "local-branch-ready"
-                  },
-                  "abort": "escalate"
-                }
-              }
+              "goto": "not_delivered_pull_request"
             }
           },
           "result": [
@@ -1526,17 +1505,108 @@
               "end": "delivered"
             },
             "denied": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator",
-                "reason": "action_denied",
-                "choices": {
-                  "retry": "retry",
-                  "abort": "escalate"
-                }
-              }
+              "goto": "not_delivered_merge"
             }
           }
+        },
+        {
+          "stage_id": "not_delivered_push",
+          "title": "Report that the push was refused",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "bash"
+          ],
+          "recommended_tier": "fast",
+          "max_retries": 1,
+          "only_on_fail": true,
+          "brief": "Write the final result of a run whose delivery was refused: the run ends not delivered. The work itself is done and committed; only the push did not go through. Say plainly in the summary: that the work is done and committed; where it is, which is the branch's name, the folder (the worktree) it is checked out in, and whether the branch was pushed; and why it was not delivered: the push was refused, with the refusal's reason code when the result you read gives one. Find the branch with `git branch --show-current` and the folder with `git rev-parse --show-toplevel`. Run no other commands, and change no files. Reply data: `branch` (string): the branch's name; `folder` (string): the worktree's full path; `pushed` (true or false): whether the branch is on the remote; `refused` (string): `push`; `reason_code` (string): the refusal's reason code; empty when the result gives none; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: none. Do not return `blocked`. Return `failed` only when the branch or the folder cannot be found. Otherwise return `succeeded`. Reads from `push`: its result, with the refusal. The branch was not pushed.",
+          "acceptance_checks": [
+            "The result says plainly that the work is done and committed",
+            "It names the branch and the folder it is in, and says whether the branch was pushed",
+            "It says which delivery step was refused, with the reason code when there is one",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "routes": {
+            "pass": "escalate",
+            "failed": "escalate",
+            "blocked": "escalate"
+          },
+          "reads_stages": [
+            "push"
+          ],
+          "proof_kind": "document"
+        },
+        {
+          "stage_id": "not_delivered_pull_request",
+          "title": "Report that the pull request was refused",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "bash"
+          ],
+          "recommended_tier": "fast",
+          "max_retries": 1,
+          "only_on_fail": true,
+          "brief": "Write the final result of a run whose delivery was refused: the run ends not delivered. The work itself is done and committed; only the pull request did not go through. Say plainly in the summary: that the work is done and committed; where it is, which is the branch's name, the folder (the worktree) it is checked out in, and whether the branch was pushed; and why it was not delivered: the pull request was refused, with the refusal's reason code when the result you read gives one. Find the branch with `git branch --show-current` and the folder with `git rev-parse --show-toplevel`. Run no other commands, and change no files. Reply data: `branch` (string): the branch's name; `folder` (string): the worktree's full path; `pushed` (true or false): whether the branch is on the remote; `refused` (string): `open_pull_request`; `reason_code` (string): the refusal's reason code; empty when the result gives none; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: none. Do not return `blocked`. Return `failed` only when the branch or the folder cannot be found. Otherwise return `succeeded`. Reads from `push`: its result, which says whether the branch was pushed or the repository has no remote; from `open_pull_request`: its result, with the refusal.",
+          "acceptance_checks": [
+            "The result says plainly that the work is done and committed",
+            "It names the branch and the folder it is in, and says whether the branch was pushed",
+            "It says which delivery step was refused, with the reason code when there is one",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "routes": {
+            "pass": "escalate",
+            "failed": "escalate",
+            "blocked": "escalate"
+          },
+          "reads_stages": [
+            "push",
+            "open_pull_request"
+          ],
+          "proof_kind": "document"
+        },
+        {
+          "stage_id": "not_delivered_merge",
+          "title": "Report that the merge was refused",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "bash"
+          ],
+          "recommended_tier": "fast",
+          "max_retries": 1,
+          "only_on_fail": true,
+          "brief": "Write the final result of a run whose delivery was refused: the run ends not delivered. The work itself is done and committed; only the merge did not go through. Say plainly in the summary: that the work is done and committed; where it is, which is the branch's name, the folder (the worktree) it is checked out in, and whether the branch was pushed; and why it was not delivered: the merge was refused, with the refusal's reason code when the result you read gives one. Find the branch with `git branch --show-current` and the folder with `git rev-parse --show-toplevel`. Run no other commands, and change no files. Reply data: `branch` (string): the branch's name; `folder` (string): the worktree's full path; `pushed` (true or false): whether the branch is on the remote; `refused` (string): `merge`; `reason_code` (string): the refusal's reason code; empty when the result gives none; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: none. Do not return `blocked`. Return `failed` only when the branch or the folder cannot be found. Otherwise return `succeeded`. Reads from `push`: its result; from `open_pull_request`: its result, with the pull request; from `merge`: its result, with the refusal, or a person's no to the merge.",
+          "acceptance_checks": [
+            "The result says plainly that the work is done and committed",
+            "It names the branch and the folder it is in, and says whether the branch was pushed",
+            "It says which delivery step was refused, with the reason code when there is one",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "routes": {
+            "pass": "escalate",
+            "failed": "escalate",
+            "blocked": "escalate"
+          },
+          "reads_stages": [
+            "push",
+            "open_pull_request",
+            "merge"
+          ],
+          "proof_kind": "document"
         }
       ]
     }
