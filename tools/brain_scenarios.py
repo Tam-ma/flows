@@ -515,7 +515,8 @@ def sub_flow(definitions: Path, flow: str, version: str) -> bool:
 def check(runner: list[str], definitions: Path, expected: Path, actual: Path, record: bool, only=None,
           readings: dict | None = None, memo: tuple[Path, str] | None = None, calls: set[str] | None = None,
           held: set[str] = frozenset(), excused: dict[str, set[str]] | None = None,
-          waiting: dict[str, list[str]] | None = None, whole: bool = True) -> tuple[list[str], list[str], list[str]]:
+          waiting: dict[str, list[str]] | None = None, whole: bool = True,
+          coded: set[str] | frozenset = frozenset()) -> tuple[list[str], list[str], list[str]]:
     """(what is wrong, what differs from the expected results or has none yet, notes), as text to show. The new
     results go to `actual`; with `record` the expected ones are rewritten instead. `only` is the versions to run, as
     id@version; without it, every one. The list of pools and the files of expected/ are checked either way. The notes
@@ -524,7 +525,8 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
     refused: wrong, or a note for a flow in `held` (disabled), for a version `waiting` (id@version: what the pins
     lack for it) keeps inactive, or for a call type `excused` names for its flow. With `whole` false this is one part
     of a check split by version (check.SHARDS), and another part checks what belongs to no one version: the flows the
-    bridge starts, pools.json, and the files of expected/ that belong to no version."""
+    bridge starts, pools.json, and the files of expected/ that belong to no version. `coded` is tamma's coded flows
+    (RootWorkflows and ChildWorkflows, action_keys.coded_in_tamma) at the commit the runner is built from."""
     if not os.environ.get("CI") and shutil.which("nice"):
         runner = ["nice", "-n", "15", *runner]
     r = subprocess.run([*runner, "manifest", "--flows", str(definitions)], env=clean_env(), capture_output=True, timeout=300)
@@ -538,12 +540,16 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
     started_by_others = {c["flow_id"] for c in manifest["children"]}
     results = {"pools.json": pools} if whole else {}
     shutil.rmtree(actual, ignore_errors=True)  # an earlier check's
-    # tamma's runner (since #817) sorts a flow into roots or children by its newest version, but runs each version by its
-    # own file: one with tamma:subflow ends alone as not_a_root, any other runs. So each version is judged by its file,
-    # for every flow the runner lists, coded children (desktop-subtask) aside.
-    catalog_children = {f for f in started_by_others for v in pools.get(f, {}) if sub_flow(definitions, f, v)}
+    # tamma's runner (since #817) sorts a catalog flow into roots or children by its newest version, but runs each
+    # version by its own file: one with tamma:subflow ends alone as not_a_root, any other runs. A coded flow is sorted
+    # by tamma's code, never by its file (BrainCellFlowRegistry.IsOnlyForFlows): a coded root runs every version alone,
+    # even one tamma also lists as a child (desktop-coding), and a coded child that is no root (desktop-subtask) none.
+    def only_for_flows(flow: str, version: str) -> bool:
+        return flow not in roots if flow in coded else sub_flow(definitions, flow, version)
+
+    catalog_children = {f for f in started_by_others - set(coded) for v in pools.get(f, {}) if sub_flow(definitions, f, v)}
     versions = [(flow, version) for flow in sorted((set(roots) | catalog_children) & set(pools)) for version in pools[flow]
-                if not sub_flow(definitions, flow, version)]
+                if not only_for_flows(flow, version)]
     runs = set(versions)
     known = {"pools.json"} | {f"{flow}/{version}.json" for flow, version in versions}
     if only is not None:
@@ -557,7 +563,7 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
             wrong.append(f"{name}: the runner does not list it")
         elif (flow, version) in runs:
             continue
-        elif flow in started_by_others or sub_flow(definitions, flow, version):
+        elif flow in started_by_others or only_for_flows(flow, version):
             if only is not None:
                 print(f"{name}: only other flows start it, so it runs in the flows that start it", file=sys.stderr)
         else:
