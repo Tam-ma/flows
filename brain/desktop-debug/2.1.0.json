@@ -1,0 +1,1727 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "desktop-debug",
+  "name": "Desktop Debug",
+  "description": "Finds the root cause of a bug before fixing it: bug report, evidence, reproduction, hypotheses and experiments, a reviewed root cause, then a verified and reviewed fix, committed, also when its open findings are deferred, which are then filed as an issue. A stuck review is settled by the Orchestrator or a person.",
+  "version": 3,
+  "requires": {
+    "engine": ">=12"
+  },
+  "customProperties": {
+    "tamma:flowVersion": "2.1.0",
+    "tamma:pools": [
+      "desktop"
+    ],
+    "tamma:needsEngine": [
+      "routes",
+      "step-outputs",
+      "step-report",
+      "open-wait",
+      "calls-and-fill",
+      "seats",
+      "file-issue"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "desktop-debug",
+      "max_steps": 200,
+      "loops": {
+        "instrument_rounds": {
+          "max": 2
+        },
+        "repro": {
+          "max": 1
+        },
+        "rounds": {
+          "max": 4
+        },
+        "fix_rounds": {
+          "max": 3
+        },
+        "runaway": {
+          "max": 10
+        },
+        "settle_rounds": {
+          "max": 1
+        },
+        "person": {}
+      },
+      "outcomes": {
+        "fixed": "complete",
+        "tech_debt": "complete",
+        "known_issue": "complete",
+        "needs_person": "escalate",
+        "root_cause_rejected": "escalate",
+        "fix_rejected": "escalate",
+        "action_denied": "escalate",
+        "not_filed": "escalate"
+      },
+      "stages": [
+        {
+          "stage_id": "intake",
+          "title": "Write the bug report",
+          "role": "product_owner",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "balanced",
+          "max_retries": 2,
+          "brief": "Use the product_owner triage-intake prompt on the bug report this run was started for. Needs: the user's request, and their answers on this computer when the questions were asked. Write the bug report: the symptom, where it happens (local, a named target runtime, staging or prod), what changed, and the evidence the user gave. Produces: the bug report document, the environment, and the verdict ready, or clarify with 1 to 5 plain questions when the report is too thin to reproduce. Keep every text, log and document on this computer; report only the closed values asked for. Done when the verdict and the environment are reported.",
+          "acceptance_checks": [
+            "debug.verdict and debug.environment reported",
+            "bug report document written"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "ready": {
+              "goto": "gather"
+            },
+            "clarify": {
+              "goto": "clarify"
+            }
+          },
+          "result": [
+            "ready",
+            "clarify"
+          ],
+          "output": {
+            "report": {
+              "verdict": {
+                "enum": [
+                  "ready",
+                  "clarify"
+                ]
+              },
+              "environment": {
+                "enum": [
+                  "local",
+                  "target_runtime",
+                  "staging",
+                  "prod"
+                ]
+              }
+            },
+            "result_from": "verdict",
+            "local": {
+              "questions": {
+                "max_items": 5,
+                "max_chars": 500
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "clarify",
+          "title": "Answer the questions",
+          "role": "orchestrator",
+          "kind": "gate",
+          "max_retries": 0,
+          "timeout": "none",
+          "human_approval_question": "Tamma has questions about this bug. Answer them, investigate with what is there, or hand it to a person.",
+          "choices": {
+            "answer": "Answer the questions",
+            "proceed": "Skip: investigate",
+            "escalate": "Hand it to a person"
+          },
+          "routes": {
+            "answer": {
+              "goto": "intake",
+              "loop": "person"
+            },
+            "proceed": "next",
+            "escalate": {
+              "end": "needs_person"
+            }
+          },
+          "reads_stages": [
+            "intake"
+          ],
+          "questions_from": {
+            "stage": "intake",
+            "field": "questions",
+            "dedupe": true
+          }
+        },
+        {
+          "stage_id": "gather",
+          "title": "Gather the evidence",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "max_retries": 2,
+          "brief": "Use the devops collect-telemetry prompt. Needs: the bug report. Gather the evidence before any hypothesis, in the environment where the bug shows, with the project's own tools and the runtime's. Change no application code. Check the logs, the stored data, the config, the changes between where it works and where it breaks, and the traces, and write the commands and a summary of their output to one evidence document. Copy no user data or secret. Produces: the evidence document, and evidence enough, or thin when the logs and traces do not show the failing path. Done when that is reported.",
+          "acceptance_checks": [
+            "logs and changes checked with commands",
+            "evidence document written"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "enough": {
+              "goto": "reproduce"
+            },
+            "thin": {
+              "goto": "instrument"
+            }
+          },
+          "result": [
+            "enough",
+            "thin"
+          ],
+          "output": {
+            "report": {
+              "evidence": {
+                "enum": [
+                  "enough",
+                  "thin"
+                ]
+              }
+            },
+            "result_from": "evidence"
+          }
+        },
+        {
+          "stage_id": "instrument",
+          "title": "Add instrumentation",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "edit",
+            "write",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "max_retries": 2,
+          "brief": "Use the developer add-observability prompt. Needs: the thin evidence from gather. Add temporary instrumentation with the project's own logging and tracing at the suspect boundaries, with request ids to correlate them. Log no user data or secret, and mark each addition as temporary for the hunt. Produces: the instrumentation and an evidence document saying what was added and where. Done when both are in place.",
+          "acceptance_checks": [
+            "instrumentation added at the suspect boundaries",
+            "evidence document written"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "pass": {
+              "goto": "gather",
+              "loop": "instrument_rounds",
+              "else": {
+                "goto": "reproduce"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "reproduce",
+          "title": "Reproduce the bug",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "edit",
+            "write",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "max_retries": 2,
+          "brief": {
+            "fill": "Use the tester write-regression-test prompt. Needs: the bug report and the evidence, and where the bug shows: {intake.environment}. Reproduce the symptom and write a failing test or script that shows it, in the closest runtime you can run here; never run anything against prod. Do not fix the bug. Produces: the reproduction and one test report document with its command and failing output, and the outcome reproduced only when it ran and failed for the reported reason, else not_reproduced. When this is a later attempt, try a different approach. Done when the outcome is reported."
+          },
+          "acceptance_checks": [
+            "the reproduction ran in the stated runtime",
+            "the outcome reported"
+          ],
+          "reads_stages": [
+            "intake"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "reproduced": "next",
+            "not_reproduced": {
+              "goto": "reproduce",
+              "loop": "repro",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "choices": {
+                    "more_info": {
+                      "goto": "reproduce",
+                      "loop": "person",
+                      "reset": [
+                        "repro"
+                      ]
+                    },
+                    "no_repro": {
+                      "goto": "hypothesize"
+                    },
+                    "escalate": {
+                      "end": "needs_person"
+                    }
+                  },
+                  "reason": "not_reproduced"
+                }
+              }
+            }
+          },
+          "result": [
+            "reproduced",
+            "not_reproduced"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "reproduced",
+                  "not_reproduced"
+                ]
+              }
+            },
+            "result_from": "outcome"
+          }
+        },
+        {
+          "stage_id": "hypothesize",
+          "title": "Write hypotheses",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "frontier",
+          "max_retries": 2,
+          "brief": "Use the senior_developer debug-rootcause prompt. Needs: the bug report, the reproduction when there is one, and every experiment so far. Write ranked hypotheses for the root cause, most likely first, at most 5, each with the evidence for and against it and one cheap experiment that would confirm or rule it out. Do not repeat one already ruled out, and when the last root cause or fix was sent back, look for another cause. Change no file. Produces: the hypotheses, kept on this computer, their count, and the outcome ready, or none when there is no hypothesis left. Done when that is reported.",
+          "acceptance_checks": [
+            "hypotheses written with ranks",
+            "each hypothesis has a cheap experiment"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "ready": "next",
+            "none": {
+              "goto": "hypothesize",
+              "loop": "rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "choices": {
+                    "more_info": {
+                      "goto": "hypothesize",
+                      "loop": "person",
+                      "reset": [
+                        "rounds"
+                      ]
+                    },
+                    "escalate": {
+                      "end": "needs_person"
+                    }
+                  },
+                  "reason": "no_root_cause"
+                }
+              }
+            }
+          },
+          "result": [
+            "ready",
+            "none"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "ready",
+                  "none"
+                ]
+              },
+              "hypotheses": {
+                "count": true
+              }
+            },
+            "result_from": "outcome",
+            "rules": [
+              {
+                "if": {
+                  "eq": [
+                    "hypotheses",
+                    0
+                  ]
+                },
+                "result": "none"
+              }
+            ]
+          }
+        },
+        {
+          "stage_id": "experiment",
+          "title": "Run the experiments",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "edit",
+            "write",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "max_retries": 2,
+          "brief": "Use the developer debug prompt. Needs: this round's hypotheses and their results so far, on this computer. Run the experiments one hypothesis at a time in rank order, changing one variable each and writing the prediction down first. Record each as confirmed, ruled_out or inconclusive with its evidence, and stop at the first confirmed one. Do not fix the bug, and leave instrumentation in place. Produces: the experiment log document, and the outcome confirmed, untested when hypotheses of this round are left, or all_ruled_out. Done when that is reported.",
+          "acceptance_checks": [
+            "one result per tested hypothesis",
+            "each experiment changed one variable and had a prediction first"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "confirmed": "next",
+            "untested": {
+              "goto": "experiment",
+              "loop": "rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "choices": {
+                    "more_info": {
+                      "goto": "hypothesize",
+                      "loop": "person",
+                      "reset": [
+                        "rounds"
+                      ]
+                    },
+                    "escalate": {
+                      "end": "needs_person"
+                    }
+                  },
+                  "reason": "no_root_cause"
+                }
+              }
+            },
+            "all_ruled_out": {
+              "goto": "hypothesize",
+              "loop": "rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "choices": {
+                    "more_info": {
+                      "goto": "hypothesize",
+                      "loop": "person",
+                      "reset": [
+                        "rounds"
+                      ]
+                    },
+                    "escalate": {
+                      "end": "needs_person"
+                    }
+                  },
+                  "reason": "no_root_cause"
+                }
+              }
+            }
+          },
+          "result": [
+            "confirmed",
+            "untested",
+            "all_ruled_out"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "confirmed",
+                  "untested",
+                  "all_ruled_out"
+                ]
+              }
+            },
+            "result_from": "outcome"
+          }
+        },
+        {
+          "stage_id": "root_cause",
+          "title": "Write the root cause",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "frontier",
+          "max_retries": 2,
+          "brief": "Use the senior_developer summarize-technical prompt. Needs: the confirmed hypothesis and its experiment log. Write the short root-cause document with the sections cause (file and line), evidence, ruled_out, blast_radius, instrumentation and observability_followups. Produces: the root-cause document on this computer. Done when every section is written.",
+          "acceptance_checks": [
+            "root-cause document written with every section"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "root_cause_review",
+          "title": "Review the root cause",
+          "role": "reviewer",
+          "kind": "review_vote",
+          "recommended_tier": "frontier",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "max_retries": 2,
+          "brief": "Use the senior_developer plan-review prompt. Needs: the root-cause document. Review it independently: approve it only when the evidence confirms the cause and rules out the alternatives, otherwise list on this computer what is not shown. Produces: your verdict. Done when it is reported.",
+          "routes": {
+            "pass": {
+              "goto": "fix"
+            },
+            "revise": {
+              "goto": "hypothesize",
+              "loop": "rounds",
+              "else": {
+                "goto": "settle"
+              }
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "settle",
+          "title": "Settle the root-cause review",
+          "role": "orchestrator",
+          "kind": "review_vote",
+          "recommended_tier": "frontier",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "max_retries": 2,
+          "seats": [
+            "orchestrator",
+            "developer",
+            "reviewer"
+          ],
+          "pass": "majority",
+          "brief": "The root-cause review ran out of rounds and the reviewer still asks for changes. Needs: the review and the root-cause document on this computer. Each seat votes to go on with the open issues as follow-ups, or not. An open blocking or major issue outside documentation, maintainability, performance, style and test is a red flag: vote no. Change no files. Produces: the votes. Done when every seat voted.",
+          "routes": {
+            "pass": {
+              "goto": "fix"
+            },
+            "revise": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "accept": {
+                    "goto": "fix"
+                  },
+                  "revise": {
+                    "goto": "hypothesize",
+                    "loop": "person",
+                    "reset": [
+                      "rounds"
+                    ]
+                  },
+                  "escalate": {
+                    "end": "root_cause_rejected"
+                  }
+                },
+                "reason": "review_settle_person"
+              }
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "fix",
+          "title": "Fix the root cause",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "edit",
+            "write",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "max_retries": 2,
+          "brief": "Use the developer implement-fix prompt. Needs: the reviewed root-cause document, the regression test when there is one, and on this computer what sent the last fix back and any direction the person or the Orchestrator gave. Fix the root cause with the smallest change; add a regression test when there is no reproduction. Run the full test suite. Do not catch-all, disable the feature, or skip or weaken a test. Make the failure at the root cause loud and handled, add the logging that would have made this bug obvious, a trace where the path needed one, and tests for the failure path. Remove the hunt's temporary instrumentation or keep it as permanent observability. When the fix was sent back, fix each finding everywhere the same pattern occurs; when a finding came back after a fix, take a different approach, and when told to. Produces: the patch and an evidence document with the commands. Done when the regression test and the full suite pass.",
+          "acceptance_checks": [
+            "the regression test passes",
+            "the failure path has tests",
+            "the full test suite passes",
+            "no test was skipped, deleted or weakened"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "verify",
+          "title": "Verify the fix",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "max_retries": 2,
+          "brief": "Use the tester verify-acceptance prompt. Needs: the patch, the root-cause document and the reproduction. Run the reproduction in the target runtime and the full test suite. Check the logs, the data and the traces, and read the diff against the root-cause document. Produces: an evidence document, the count of ways the fix hides the symptom instead of removing the cause, whether the diff changes what the document names, and the outcome verified, or sent_back when anything failed. Done when that is reported.",
+          "acceptance_checks": [
+            "repro and logs checked with commands",
+            "evidence document written"
+          ],
+          "after": [
+            {
+              "type": "verify_gate",
+              "checks": [
+                "build",
+                "tests",
+                "lint"
+              ]
+            }
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "verified": "next",
+            "sent_back": {
+              "goto": "fix",
+              "loop": "fix_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "choices": {
+                    "retry": {
+                      "goto": "fix",
+                      "loop": "person",
+                      "reset": [
+                        "fix_rounds"
+                      ]
+                    },
+                    "replan": {
+                      "goto": "hypothesize",
+                      "loop": "person",
+                      "reset": [
+                        "fix_rounds",
+                        "rounds"
+                      ]
+                    },
+                    "abort": {
+                      "end": "fix_rejected"
+                    }
+                  },
+                  "reason": "fix_rejected"
+                }
+              }
+            }
+          },
+          "result": [
+            "verified",
+            "sent_back"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "verified",
+                  "sent_back"
+                ]
+              },
+              "masking": {
+                "count": true
+              },
+              "matches_root_cause": {
+                "bool": true
+              }
+            },
+            "result_from": "outcome",
+            "rules": [
+              {
+                "if": {
+                  "gt": [
+                    "masking",
+                    0
+                  ]
+                },
+                "result": "sent_back"
+              },
+              {
+                "if": {
+                  "is": [
+                    "matches_root_cause",
+                    false
+                  ]
+                },
+                "result": "sent_back"
+              }
+            ]
+          }
+        },
+        {
+          "stage_id": "review",
+          "title": "Review the fix",
+          "role": "reviewer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "frontier",
+          "max_retries": 2,
+          "brief": "Use the senior_developer code-review prompt. Needs: the fix, the root-cause document and the regression test, and on this computer every finding of earlier rounds. Review the fix: approve it, or list the changes it needs, each finding with a short stable id, a severity and a category, and every instance of the same pattern now. On a re-check, keep the ids of earlier findings, and say which came back after a fix. Produces: the findings on this computer, and review_approved true, or false when a change is needed. Done when that is reported.",
+          "acceptance_checks": [
+            "the fix removes the documented cause",
+            "every finding has a stable id"
+          ],
+          "proof_kind": "review_approved",
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "pass": {
+              "goto": "commit"
+            },
+            "revise": {
+              "goto": "fix",
+              "loop": "runaway",
+              "else": {
+                "goto": "settle_orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "settle_orchestrator",
+          "title": "Settle the fix review",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "frontier",
+          "max_retries": 2,
+          "brief": "The fix review reached its runaway guard: it still asks for changes. Needs: the review, the change and what was tried, on this computer. First rate every open finding by impact, probability and severity. Then decide by the risk: continue with a direction, replan the root cause, defer as tech_debt, record as known_issue, or ask a person. A critical finding can never be deferred. Change no files. Produces: the decision, the count of critical findings, and the direction and rationale on this computer. Done when the decision is reported. Also rate the priority of the open findings, p0 (most urgent) to p3, from the most urgent finding. Whatever you decide, write on this computer the issue that would file them if they are deferred: issue_title, one line naming the findings' ids; issue_body, each finding with its id, severity, category and risk, what was tried, your decision and reason, and the suggested fix.",
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "continue": {
+              "goto": "fix",
+              "loop": "settle_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "choices": {
+                    "retry": {
+                      "goto": "fix",
+                      "loop": "person"
+                    },
+                    "tech_debt": {
+                      "goto": "commit_tech_debt"
+                    },
+                    "known_issue": {
+                      "goto": "commit_known_issue"
+                    },
+                    "abort": "halt"
+                  },
+                  "reason": "stuck"
+                }
+              }
+            },
+            "replan": {
+              "goto": "hypothesize",
+              "loop": "settle_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "choices": {
+                    "retry": {
+                      "goto": "fix",
+                      "loop": "person"
+                    },
+                    "tech_debt": {
+                      "goto": "commit_tech_debt"
+                    },
+                    "known_issue": {
+                      "goto": "commit_known_issue"
+                    },
+                    "abort": "halt"
+                  },
+                  "reason": "stuck"
+                }
+              }
+            },
+            "tech_debt": "next",
+            "known_issue": {
+              "goto": "defer_known_issue"
+            },
+            "person": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "fix",
+                    "loop": "person"
+                  },
+                  "tech_debt": {
+                    "goto": "commit_tech_debt"
+                  },
+                  "known_issue": {
+                    "goto": "commit_known_issue"
+                  },
+                  "abort": "halt"
+                },
+                "reason": "stuck"
+              }
+            }
+          },
+          "result": [
+            "continue",
+            "replan",
+            "tech_debt",
+            "known_issue",
+            "person"
+          ],
+          "output": {
+            "report": {
+              "decision": {
+                "enum": [
+                  "continue",
+                  "replan",
+                  "tech_debt",
+                  "known_issue",
+                  "person"
+                ]
+              },
+              "critical": {
+                "count": true
+              },
+              "priority": {
+                "enum": [
+                  "p0",
+                  "p1",
+                  "p2",
+                  "p3"
+                ]
+              }
+            },
+            "result_from": "decision",
+            "rules": [
+              {
+                "if": {
+                  "gt": [
+                    "critical",
+                    0
+                  ]
+                },
+                "result": "person"
+              }
+            ],
+            "local": {
+              "issue_title": {
+                "max_chars": 150
+              },
+              "issue_body": {
+                "max_chars": 3800
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "defer_tech_debt",
+          "title": "Defer as tech debt",
+          "role": "orchestrator",
+          "kind": "gate",
+          "max_retries": 0,
+          "timeout": "none",
+          "human_approval_question": "The Orchestrator chose to defer the open review findings as tech debt. Go with it, give a direction, or stop?",
+          "choices": {
+            "approve": "Defer as tech debt",
+            "direction": "Continue with my direction",
+            "abort": "Cancel the run"
+          },
+          "routes": {
+            "approve": {
+              "goto": "commit_tech_debt"
+            },
+            "direction": {
+              "goto": "fix",
+              "loop": "person"
+            },
+            "abort": "halt"
+          }
+        },
+        {
+          "stage_id": "defer_known_issue",
+          "title": "Record a known issue",
+          "role": "orchestrator",
+          "kind": "gate",
+          "max_retries": 0,
+          "timeout": "none",
+          "human_approval_question": "The Orchestrator chose to record the open review findings as a known issue. Go with it, give a direction, or stop?",
+          "choices": {
+            "approve": "Record as a known issue",
+            "direction": "Continue with my direction",
+            "abort": "Cancel the run"
+          },
+          "routes": {
+            "approve": {
+              "goto": "commit_known_issue"
+            },
+            "direction": {
+              "goto": "fix",
+              "loop": "person"
+            },
+            "abort": "halt"
+          }
+        },
+        {
+          "stage_id": "commit",
+          "title": "Commit the fix",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Commit the reviewed fix. Needs: the approved patch. Produces: one commit. Done when the call reports done.",
+          "call": {
+            "type": "git_action",
+            "key": "commit"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "pass": {
+              "end": "fixed"
+            },
+            "denied": {
+              "end": "action_denied"
+            }
+          }
+        },
+        {
+          "stage_id": "commit_tech_debt",
+          "title": "Commit with tech debt",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Commit the fix; its open review findings are deferred as tech debt. Needs: the fix and the approved deferral. Produces: one commit. Done when the call reports done.",
+          "call": {
+            "type": "git_action",
+            "key": "commit"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "pass": "next",
+            "denied": {
+              "end": "action_denied"
+            }
+          }
+        },
+        {
+          "stage_id": "file_tech_debt",
+          "title": "File the tech debt",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "File the open findings, deferred as tech debt, as one tracker issue. Needs: the issue title, body and priority written for them. Produces: the filed issue, or the open one with the same title. Done when the call reports done.",
+          "call": {
+            "type": "tracker_action",
+            "key": "file_issue",
+            "params": {
+              "title": {
+                "fill": "Tech debt: {settle_orchestrator.issue_title}"
+              },
+              "body": {
+                "fill": "{settle_orchestrator.issue_body}"
+              },
+              "labels": [
+                "tech-debt",
+                {
+                  "fill": "tamma:{settle_orchestrator.priority}"
+                }
+              ]
+            }
+          },
+          "reads_stages": [
+            "settle_orchestrator"
+          ],
+          "routes": {
+            "pass": {
+              "end": "tech_debt"
+            },
+            "denied": {
+              "end": "not_filed"
+            },
+            "blocked": {
+              "end": "not_filed"
+            },
+            "failed": {
+              "end": "not_filed"
+            }
+          }
+        },
+        {
+          "stage_id": "commit_known_issue",
+          "title": "Commit with a known issue",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Commit the fix; its open review findings are recorded as a known issue. Needs: the fix and the approved record. Produces: one commit. Done when the call reports done.",
+          "call": {
+            "type": "git_action",
+            "key": "commit"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "pass": "next",
+            "denied": {
+              "end": "action_denied"
+            }
+          }
+        },
+        {
+          "stage_id": "file_known_issue",
+          "title": "File the known issue",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "File the open findings, recorded as a known issue, as one tracker issue. Needs: the issue title, body and priority written for them. Produces: the filed issue, or the open one with the same title. Done when the call reports done.",
+          "call": {
+            "type": "tracker_action",
+            "key": "file_issue",
+            "params": {
+              "title": {
+                "fill": "Known issue: {settle_orchestrator.issue_title}"
+              },
+              "body": {
+                "fill": "{settle_orchestrator.issue_body}"
+              },
+              "labels": [
+                "known-issue",
+                {
+                  "fill": "tamma:{settle_orchestrator.priority}"
+                }
+              ]
+            }
+          },
+          "reads_stages": [
+            "settle_orchestrator"
+          ],
+          "routes": {
+            "pass": {
+              "end": "known_issue"
+            },
+            "denied": {
+              "end": "not_filed"
+            },
+            "blocked": {
+              "end": "not_filed"
+            },
+            "failed": {
+              "end": "not_filed"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}
