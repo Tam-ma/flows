@@ -74,4 +74,4 @@ Reply with one JSON object of this shape:
 ```
 Field rules:
 - `status` is `succeeded` when every slow plan has a tested proposal or a stated reason for none, `blocked` when the plans or a safe copy are missing, and `failed` when a tool failed and you could not finish.
-- `indexes`, `query_changes` and `drop` (lists) may each be empty, but not all of them on success. `open_questions` (list) carries every unresolved question from the inputs, plus your own.
+- `indexes`, `query_changes` and `drop` (lists) may each be empty. A slow plan with no tested proposal gets its reason in `open_questions`. `open_questions` (list) carries every unresolved question from the inputs, plus your own.

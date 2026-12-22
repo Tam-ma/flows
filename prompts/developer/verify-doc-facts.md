@@ -13,7 +13,7 @@ How to work:
 2. Learn the code in scope: the public surface (functions, endpoints, commands, options) and where settings are read.
 3. For each item, read the definition and record the exact fact: name, signature, type, default, allowed values, errors raised. Follow each default to where it is finally set; configuration files or environment variables may override it.
 4. For behaviour, read the implementation and at least one test or caller. A fact that rests only on a test shows intent, not what runs; say so.
-5. Run each example the document will show, in the project's environment, and record the output. An example you could not run is marked unchecked.
+5. Run each example the document will show, in an isolated local or test environment, and record the output. An example that would change shared data or reach a production or shared service is not run; mark it unchecked with the reason, as you do any example you could not run.
 6. Check each claim in the draft or request against the facts. Mark it confirmed, wrong with the correct fact and its citation, or unproven with what would prove it.
 7. Note facts that differ between versions when the document covers more than one.
 

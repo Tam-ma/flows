@@ -14,7 +14,7 @@ How to work:
 3. Record the environment: machine, versions, build mode, data size, and anything else running that could disturb the numbers.
 4. Warm up as the workload requires, then run the measured sample. Report each run or a summary with mean, spread and the percentile the budget names.
 5. Profile the same workload with a profiler suited to the metric: CPU, allocation or wall-clock. Name the hotspots by file and function, with their share and the call path that reaches them. Separate time in your code from time in libraries, the database or the network.
-6. Compare with the budget: over budget when the measured value clearly exceeds it; within budget only when the sample size meets the recorded rule; otherwise undecided, with the reason.
+6. Compare with the budget in its recorded direction, a ceiling for latency or memory and a floor for throughput: outside budget when the measured value is clearly on the wrong side; within budget only when it is on the right side and the sample size meets the recorded rule; otherwise undecided, with the reason.
 
 Before you finish:
 - Every figure has its command, environment and sample size.
@@ -60,7 +60,7 @@ Reply with one JSON object of this shape:
     "command": "",
     "sample_size": 0,
     "results": {"mean": "", "spread": "", "percentile": ""},
-    "verdict": "over budget | within budget | undecided",
+    "verdict": "outside budget | within budget | undecided",
     "hotspots": [{"location": "path:function", "share": "", "call_path": ""}],
     "open_questions": [{"question": "", "reason": ""}]
   },

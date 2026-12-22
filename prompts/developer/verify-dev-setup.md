@@ -65,4 +65,4 @@ Reply with one JSON object of this shape:
 ```
 Field rules:
 - `status` is `succeeded` when every step was tried or explained, `blocked` when there is no guide or checkout, and `failed` when a tool failed and you could not finish. A failing step is a result, not a failed step.
-- `steps` (list) follows the guide's order and is never empty. `exit_code` (integer) is `null` when the step was not tried. `prerequisite_issues` (list) may be empty. `tests.passed` (boolean) is `null` when the tests did not run. `open_questions` (list) carries every unresolved question from the inputs, plus your own.
+- `steps` (list) follows the guide's order. It is empty only when `status` is `blocked` before any step could be tried. `exit_code` (integer) is `null` when the step was not tried. `prerequisite_issues` (list) may be empty. `tests.passed` (boolean) is `null` when the tests did not run. `open_questions` (list) carries every unresolved question from the inputs, plus your own.

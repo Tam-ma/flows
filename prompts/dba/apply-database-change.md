@@ -18,8 +18,8 @@ How to work:
    A missing limit is not read leniently: ask for it.
 3. Compare the statements you are about to run with the approved ones. Any difference, including one you think is harmless, blocks the step.
 4. Record the starting state: row counts of the touched tables and a checksum of the rows the change targets.
-5. Run batch by batch, each in its own transaction where the engine allows it. Before committing a batch, compare its affected rows with the count the plan predicts for that batch, and its lock time with the limit. When either is passed, roll the batch back, stop, and run the recovery procedure for the batches already committed.
-6. After the last batch, run the verification query and compare the total with the expected count.
+5. Run batch by batch, each in its own transaction where the engine allows it. Before committing a batch, compare its affected rows with the count the plan predicts for that batch, and its lock time with the limit. When the rows differ from the prediction in either direction, or the lock time passes the limit, roll the batch back, stop, and run the recovery procedure for the batches already committed.
+6. After the last batch, run the verification query and compare the total with the expected count. When either fails, run the recovery procedure for every committed batch.
 7. After any rollback, check counts and checksums against the starting state and report the result.
 
 Before you finish:
@@ -28,7 +28,7 @@ Before you finish:
 - No row values appear in the output.
 
 When things go wrong:
-- A statement fails: roll back that batch, stop, and report the error without data values. Do not retry with a changed statement.
+- A statement fails: roll back that batch, run the recovery procedure for the batches already committed, stop, and report the error without data values. Do not retry with a changed statement.
 - The rollback does not restore the starting state: say so first, give the differences by table, and hand it to a person.
 - The connection drops mid-batch: find out from the database whether the batch committed before doing anything else.
 

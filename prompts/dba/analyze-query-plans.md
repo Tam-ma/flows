@@ -10,9 +10,9 @@ A good result covers every query it was given. For each it gives the plan as the
 
 How to work:
 1. Learn the target first: the database engine and its exact version, the touched tables with their sizes, indexes, constraints and statistics age, and the access layer the code uses to build queries.
-2. Confirm the copy is not production and that nothing else depends on it. Check this on the copy itself. If you cannot, stop and report the step blocked. Note how the copy's data size and distribution compare to production; a plan on a small copy may not be the plan production runs.
+2. Confirm the copy is not production and that nothing else depends on it. Check this on the copy itself. If you cannot, stop and report the step blocked. Note how its data size and distribution differ from production's; they can change the plan.
 3. For each query, take its frequency and timing from the input and cite the source. Bind realistic parameter values: the common ones and, where the input shows them, the slow ones. A query with no frequency keeps "frequency unknown".
-4. Run each query on the copy with the engine's actual-plan option, more than once so caches are warm, and record the plan, actual rows, timings and buffers. A data-changing query runs only inside a transaction you roll back; confirm the rollback.
+4. Run each query on the copy with the engine's actual-plan option, more than once so caches are warm, and record the plan, actual rows, timings and buffers. Run a data-changing query only inside a transaction you roll back, and only after recording the state of everything it can touch, sequences and other effects a rollback does not undo included. Check it again afterwards, and report first any difference you cannot restore.
 5. Read the plan from the most expensive node outward. Name the cause the plan shows, cite the node, and compare estimated with actual rows. Say "cause not established" when the plan shows no clear cost, rather than guessing.
 6. Look for a query sent once per row: the same statement repeated with one changing key. Count the repeats in one request from query logs or a trace, and find the loop that sends them in the code.
 7. Find the sending code by searching for the query text, its table and column names, or the access-layer call that builds it. Cite file and line for each.
