@@ -391,9 +391,12 @@ def dry_run(clone: Path, definitions: Path, old: str | None, new: str) -> None:
         if dry_run_end(f.returncode, f.stdout) != "finished":
             failed(fanned, f)
         print(f"{fanned}: finished", file=sys.stderr)
-        listed = set((json.loads(Path(file(new)).read_bytes()).get("requires") or {}).get("flows") or {})
+        doc = json.loads(Path(file(new)).read_bytes())
+        listed = set((doc.get("requires") or {}).get("flows") or {})
         ran = (started(r.stdout) | started(f.stdout)) - {new.split("/")[1]}
-        if ran != listed:  # a cell refuses the first kind; the second is untested, or should not be listed
+        # A flow an end only offers is listed too, and never started.
+        offered = routes.offered_flows((doc.get("customProperties") or {}).get("tamma:catalogSpec") or {}) - ran
+        if ran != listed - offered:  # a cell refuses the first kind; the second is untested, or should not be listed
             print(f"{what}: started but not in requires.flows: {sorted(ran - listed)}; listed but never started: "
                   f"{sorted(listed - ran)}", file=sys.stderr)
             raise subprocess.CalledProcessError(1, "dry-run")
