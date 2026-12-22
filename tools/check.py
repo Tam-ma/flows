@@ -19,6 +19,11 @@ CI splits the checks into the jobs that --jobs lists, each with --only, --produc
 4. held.json (tools/held.py): every held id is in its tier, has a reason, and a
    new or changed entry's until_version is above the active version. An entry
    that no longer holds anything is listed as stale, and fails nothing.
+5. Step outputs (tools/step_outputs.py): each step of a new Brain or Lite version that reads an
+   earlier step's output a real Desktop would not pass it is a note, and so is a new Brain version
+   with no reading in review/step-reads.json; the newest published versions are counted. Brain's
+   dry runs note the same for the order their steps really ran in. Notes fail nothing until Desktop
+   forwards reads_stages: then step_outputs.READS_STAGES is set, and a new version's findings fail.
 
 --record rewrites the expected results of the Brain flows (expected/brain/) from
 runs at tamma's main. Review that difference like code.
@@ -43,6 +48,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import approvals  # noqa: E402
+import step_outputs  # noqa: E402
 import brain_scenarios  # noqa: E402
 import deploy  # noqa: E402
 import held  # noqa: E402
@@ -150,6 +156,35 @@ def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple
     return out, notes
 
 
+def step_output_problems(base: Tree, head: Tree, readings: dict) -> tuple[list[str], list[str]]:
+    """(failures, notes): each step of a new Brain or Lite version that reads an earlier output a real Desktop would
+    not pass it, and how many of the newest published versions have one. They are notes until Desktop forwards
+    `reads_stages` (step_outputs.fails_new_versions()); then a new version's are failures."""
+    failed, notes, newest, published = [], [], {}, {"brain": 0, "lite": 0}
+    for path in head:
+        p = parts(path)
+        if p and p[0] in published and ((p[0], p[1]) not in newest or p[2] > parts(newest[p[0], p[1]])[2]):
+            newest[p[0], p[1]] = path
+    for path in sorted(p for p in head if parts(p) and parts(p)[0] in published and (p not in base or p in newest.values())):
+        tier, flow, version = FLOW_PATH.fullmatch(path).groups()
+        try:
+            found = step_outputs.findings(tier, json.loads(head[path]), readings, f"{flow}/{version}")
+        except ValueError:
+            continue  # not JSON: problems() says so
+        except (AttributeError, TypeError, KeyError):
+            found = []
+        if path in base:
+            published[tier] += len({f.split(": ")[0] for f in found} if tier == "lite" else found[:1])
+            continue
+        if tier == "brain" and f"brain/{flow}/{version}" not in readings:
+            notes.append(f"{path}: no reading in review/step-reads.json; its steps are judged by their briefs' wording")
+        (failed if step_outputs.fails_new_versions() else notes).extend(f"{path}: {f}" for f in found)
+    if any(published.values()):
+        notes.append(f"{published['brain']} newest published Brain versions and {published['lite']} Lite playbooks have a step "
+                     "that reads an earlier step's output a real Desktop does not pass it")
+    return failed, notes
+
+
 def beyond_a_publish(branch: str, base: Tree, head: Tree, modes: dict[str, str]) -> list[str]:
     """What a flow/* branch changes besides flow versions and their expected results. The flow editor merges
     those on its own, so everything else has to go through another branch and its review."""
@@ -232,8 +267,11 @@ def check_brain(clone: Path, base: Tree, head: Tree, released: bool, record: boo
 
 
 def check_brain_results(clone: Path, definitions: Path, record: bool, part: str) -> None:
-    wrong, different = brain_scenarios.check(["dotnet", str(clone / "runner/Tamma.FlowRunner.dll")], definitions, ROOT / "expected/brain",
-                                             ROOT / "actual/brain", record, part)
+    wrong, different, notes = brain_scenarios.check(["dotnet", str(clone / "runner/Tamma.FlowRunner.dll")], definitions,
+                                                    ROOT / "expected/brain", ROOT / "actual/brain", record, part,
+                                                    step_outputs.load_readings())
+    for n in notes:
+        print(f"note  step outputs: {n}", file=sys.stderr)
     for w in wrong + different:
         print(w, file=sys.stderr)
     if different:
@@ -587,6 +625,10 @@ def main(argv: list[str] | None = None) -> int:
         found += failed
         for n in notes:
             print(f"note  {n}", file=sys.stderr)
+    failed, step_notes = step_output_problems(base, head, step_outputs.load_readings())
+    found += failed
+    for n in step_notes:
+        print(f"note  step outputs: {n}", file=sys.stderr)
     checks = []
     for tier in applies:
         tool = layout["sources"][tier]["tooling"]
@@ -623,7 +665,7 @@ def main(argv: list[str] | None = None) -> int:
           f"{sum(f['state'] == 'new' for f in flows)} new", file=sys.stderr)
     if a.json:
         print(json.dumps({"report_version": 1, "ok": ok, "only_results_differ": only_results, "partial": bool(a.only or a.structure_only), "base": a.base, "flows": flows,
-                          "problems": found, "product_checks": checks}, indent=2))
+                          "problems": found, "step_output_notes": step_notes, "product_checks": checks}, indent=2))
     return 0 if ok else 1
 
 
