@@ -45,6 +45,7 @@ Limits: you read and record; you do not answer the question, reconcile sources, 
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -56,11 +57,11 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when every source was tried; blocked when no subject or no sources were given; failed when no source could be read.
 - `sources`: list, one per source in the input list. `error` only when `read` is false; `facts` may be empty when the source holds nothing on the subject.
 - `claims`: list, one per claim to re-check. Empty when none were given.
 - `conflicts`: list. Empty when the sources agree.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when every source was tried; blocked when no subject or no sources were given; failed when no source could be read.
+- `files`: always `[]`; this action writes no file.

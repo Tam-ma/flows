@@ -50,24 +50,26 @@ Limits: you check form and pass content on. You do not judge, correct, summarise
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
   "data": {
     "…": "each input passed on at the start, or each declared field at the end, under its own name",
-    "input_problems": [{"input": "…", "problem": "missing|malformed", "detail": "…"}],
+    "input_problems": [{"input": "…", "problem": "missing|malformed|conflict", "detail": "…"}],
     "unchecked": ["…"],
     "undeclared": ["…"],
     "open_questions": [{"question": "…", "reason": "…"}]
   },
   "files": []
 }
-
-The fields of `data`:
-- the passed-on values: at the start every input received, under its own name; at the end every declared field, under its own name. Values are copied unchanged.
-- `input_problems`: list of {input, problem, detail} at the start, and of declared fields missing or in conflict at the end. Empty when none.
+```
+Field rules:
+- `status`: at the start, blocked when a required input is missing or malformed, or the contract does not say what is required, and succeeded otherwise; at the end, the worst of the steps' statuses and blocked for any declared field missing or in conflict, with failed over blocked over succeeded.
+- `summary`: at the end, the steps' own summaries in a few sentences, with no claim of yours.
+- the passed-on values: at the start every input received, under its own name; at the end every declared field, under its own name. Copied unchanged.
+- `input_problems`: list of {input, problem, detail}: required inputs missing or malformed at the start, declared fields missing or in conflict at the end. Empty when none.
 - `unchecked`: list of input names whose form the contract does not declare. Empty at the end, and when every form is declared.
 - `undeclared`: list of inputs received that the contract does not list. Empty when none.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs and the steps, plus your own. Empty only when there are none.
-
-`files` holds every file the steps gave, unchanged; it is empty at the start unless the caller sent files. `status` at the start is blocked when a required input is missing or malformed, or the contract does not say what is required, and succeeded otherwise; at the end it is the worst of the steps' statuses and blocked for any declared field missing or in conflict, with failed over blocked over succeeded.
+- `files`: every file the steps gave, unchanged; at the start, only the files the caller sent, else `[]`.

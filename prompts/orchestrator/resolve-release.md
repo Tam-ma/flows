@@ -44,6 +44,7 @@ Limits: you identify the release and, when asked, make its branch; you do not de
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -57,13 +58,13 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when every part is resolved and agrees, and any branch asked for exists; blocked when records disagree, a part is missing, or the rule for last known good is not recorded; failed when the records cannot be read or the branch cannot be made.
 - `release`: object. Empty strings when unresolved.
 - `evidence`: list, one per part read. Empty only when `status` is failed.
 - `skipped`: list of newer releases passed over, with why. Empty when none.
 - `disagreements`: list. Empty when the records agree.
 - `branch`: object. Empty strings when no branch was asked for or made.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when every part is resolved and agrees, and any branch asked for exists; blocked when records disagree, a part is missing, or the rule for last known good is not recorded; failed when the records cannot be read or the branch cannot be made.
+- `files`: always `[]`; this action writes no file.

@@ -39,6 +39,7 @@ Limits: you collect; you do not review the change, judge the checks, reply to th
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -54,8 +55,9 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when the pull request was read, even with gaps in `not_read`; failed when it cannot be read; blocked when no pull request is named.
 - `head_commit`: string: the commit everything was read at. Empty only when `status` is failed.
 - `description`: string: the description as written. Empty when the pull request has none.
 - `changed_files`: list; `kind` is changed, added, deleted, renamed, generated or lockfile. Empty only for a pull request with no changes.
@@ -64,5 +66,4 @@ The fields of `data`:
 - `threads`: list of unresolved threads. Empty when none.
 - `not_read`: list. Empty when everything was read.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when the pull request was read, even with gaps in `not_read`; failed when it cannot be read; blocked when no pull request is named.
+- `files`: always `[]`; this action writes no file.

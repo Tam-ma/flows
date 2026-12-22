@@ -44,6 +44,7 @@ Limits: you record the result; you do not re-run, change the prototype, or recom
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -59,8 +60,9 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when there is a verdict, inconclusive included; blocked when the question is missing; failed when the capture cannot be read.
 - `verdict`: string.
 - `evidence`: list of quoted output lines. Empty only when the capture is missing.
 - `measurements`: list. `threshold` and `threshold_source` are empty when none is set. Empty when nothing was measured.
@@ -69,5 +71,4 @@ The fields of `data`:
 - `to_decide`: string: what would decide an inconclusive verdict. Empty otherwise.
 - `next_step`: string: the next step the task offers for this verdict. Empty when it offers none.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when there is a verdict, inconclusive included; blocked when the question is missing; failed when the capture cannot be read.
+- `files`: always `[]`; this action writes no file.

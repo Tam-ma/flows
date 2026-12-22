@@ -42,6 +42,7 @@ Limits: you create or reuse one approved schedule; you never start the work now,
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -58,8 +59,9 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when the schedule exists and matches the approval; blocked when there is no approval, no time zone, or a differing schedule already exists; failed when the scheduler errors or the read-back differs.
 - `schedule_id`: string: the created or reused schedule. Empty when none was created.
 - `reused`: boolean: true when an existing schedule was reused.
 - `recurrence`: string, as read back. Empty when none was created.
@@ -69,5 +71,4 @@ The fields of `data`:
 - `how_to_stop`: string: how to pause and remove it. Empty when none was created.
 - `differences`: list of differences from the approval, read back or against an existing schedule. Empty when none.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when the schedule exists and matches the approval; blocked when there is no approval, no time zone, or a differing schedule already exists; failed when the scheduler errors or the read-back differs.
+- `files`: always `[]`; this action writes no file.

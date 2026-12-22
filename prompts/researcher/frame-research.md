@@ -47,6 +47,7 @@ Limits: you frame; you do not answer, recommend, or widen the request.
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -60,13 +61,13 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when the question and sub-questions are framed, even with open questions about ambiguity; blocked when the request is not a research question or is too unclear to frame at all; failed when the inputs cannot be read.
 - `question`: string: the main question. Never empty unless `status` is blocked.
 - `targets`: list of sub-questions. Empty only when `status` is blocked.
 - `profile`: object. Empty strings and lists when the repository cannot be read.
 - `notes_to_read`: list of paths. Empty when the project has none that bear on it.
 - `out_of_scope`: list. Empty when nothing is excluded.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when the question and sub-questions are framed, even with open questions about ambiguity; blocked when the request is not a research question or is too unclear to frame at all; failed when the inputs cannot be read.
+- `files`: always `[]`; this action writes no file.

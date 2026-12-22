@@ -46,6 +46,7 @@ Limits: you select; removal is for a later step or a person.
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -57,11 +58,11 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when every branch and worktree is sorted; blocked when a rule the selection needs is not recorded; failed when the repository cannot be read.
 - `targets`: list of candidates. Empty when nothing is safe to remove.
 - `excluded`: list. Empty when everything is a candidate.
 - `needs_approval`: boolean: true when the rules require a person's approval before removal.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when every branch and worktree is sorted; blocked when a rule the selection needs is not recorded; failed when the repository cannot be read.
+- `files`: always `[]`; this action writes no file.

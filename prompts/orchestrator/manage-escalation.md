@@ -50,6 +50,7 @@ Limits: you coordinate; you do not fix the matter, decide it, or override a pers
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -65,8 +66,9 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when the matter is resolved by a person; blocked while it is still open, waiting on an owner, a person or a missing rule; failed when the escalation cannot be read.
 - `severity`: string, as the rules name it. Empty while the rules are missing; then an open question says why.
 - `severity_rule`: string: the rule cited. Empty with `severity`.
 - `owner`: object. `accepted_at` is empty while a handoff is pending.
@@ -75,5 +77,4 @@ The fields of `data`:
 - `actions`: list of what you sent this turn and before. Empty when nothing was sent.
 - `resolution`: object. Empty strings and lists while unresolved.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when the matter is resolved by a person; blocked while it is still open, waiting on an owner, a person or a missing rule; failed when the escalation cannot be read.
+- `files`: always `[]`; this action writes no file.

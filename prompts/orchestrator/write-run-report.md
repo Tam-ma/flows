@@ -43,6 +43,7 @@ Limits: you report; you do not redo, fix or judge the work beyond what the steps
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -55,12 +56,12 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when the report is written, whatever the run's outcome; blocked when no step results were supplied; failed when the results cannot be read.
 - `outcome`: string: one or two sentences. Never empty.
 - `done`: list. Empty when no step reported work done.
 - `left`: list: failed, blocked, skipped, untested and deferred items. Empty only when every step succeeded and nothing was deferred.
 - `report`: string: the whole report as the person will read it. Never empty.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when the report is written, whatever the run's outcome; blocked when no step results were supplied; failed when the results cannot be read.
+- `files`: always `[]`; this action writes no file.

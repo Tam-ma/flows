@@ -38,6 +38,7 @@ Limits: you gather facts; you do not judge the code, choose an owner, or recomme
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -50,12 +51,12 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when every finding was traced, even with sources not reached; blocked when no findings were supplied; failed when the repository cannot be read.
 - `history`: list, one per finding with a cited line. Empty when the findings cite no lines.
 - `owners`: list. `recorded` is false for an inferred owner. Empty when none can be found.
 - `dependencies`: list, one per dependency named. Empty when the findings name none.
 - `not_reached`: list. Empty when every source was reached.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when every finding was traced, even with sources not reached; blocked when no findings were supplied; failed when the repository cannot be read.
+- `files`: always `[]`; this action writes no file.

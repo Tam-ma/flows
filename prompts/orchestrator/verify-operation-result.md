@@ -41,6 +41,7 @@ Limits: you compare and decide go or stop; you do not undo the operation, fix th
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -52,11 +53,11 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when every limit was compared, whatever the decision; blocked when the plan has no limits; failed when the report cannot be read.
 - `approved`: boolean or null: true is go; false is stop on a mismatch or forbidden content; null is stop because the result cannot be confirmed.
 - `limits`: list, one per approved limit. Empty only when the plan has none; then `status` is blocked.
 - `forbidden_found`: list, by kind and place only. Empty when none was found.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when every limit was compared, whatever the decision; blocked when the plan has no limits; failed when the report cannot be read.
+- `files`: always `[]`; this action writes no file.

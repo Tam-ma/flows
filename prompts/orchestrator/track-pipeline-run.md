@@ -41,6 +41,7 @@ Limits: you watch and report; you do not re-run, cancel or fix a job.
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -54,13 +55,13 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when the run was followed to a result, whatever it is; blocked when the time limit passed or the required set is unknown; failed when the pipeline cannot be read.
 - `commit`: string: the exact commit tracked.
 - `runs`: list of runs tracked. Empty when no run started.
 - `jobs`: list of every job seen, plus required jobs that never ran. `required` is null when the required set is unknown; `first_error` only for a failed job.
 - `result`: string, by the order in the method.
 - `reason`: string: why the result is undecided. Empty otherwise.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when the run was followed to a result, whatever it is; blocked when the time limit passed or the required set is unknown; failed when the pipeline cannot be read.
+- `files`: always `[]`; this action writes no file.

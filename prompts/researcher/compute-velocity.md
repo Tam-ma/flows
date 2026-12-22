@@ -42,6 +42,7 @@ Limits: you calculate; you do not forecast, judge the team, or change any item.
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -54,12 +55,12 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when each closed iteration has its figure; blocked when no iteration is closed or the counting rule cannot be applied; failed when the items cannot be read.
 - `iterations`: list, one per closed iteration used. Empty when none is closed.
 - `average`: object. `value` is null when no iteration count is given or recorded.
 - `carry_over`: object. Empty list and zero when nothing carried over.
 - `unit`: string: the estimate unit, as the items give it.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when each closed iteration has its figure; blocked when no iteration is closed or the counting rule cannot be applied; failed when the items cannot be read.
+- `files`: always `[]`; this action writes no file.

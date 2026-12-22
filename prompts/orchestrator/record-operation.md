@@ -50,6 +50,7 @@ Limits: you record; you do not judge the operation, approve it, or change the re
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -62,12 +63,12 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when the record was written and read back; blocked when the result, the decision or the place is missing; failed when writing or reading back fails.
 - `record_link`: string: where the record was written. Empty when it was not written.
 - `updated_existing`: boolean: true when an existing record was updated.
 - `follow_ups`: list. Empty when the operation has none.
 - `mismatches`: list of differences between approval and result. Empty when none.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when the record was written and read back; blocked when the result, the decision or the place is missing; failed when writing or reading back fails.
+- `files`: always `[]`; this action writes no file.

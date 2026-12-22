@@ -46,6 +46,7 @@ Limits: you route; you do not start the work, fix the item, close it, or change 
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -56,10 +57,10 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when every item is routed, including to a person; blocked when no destinations are given; failed when the items cannot be read.
 - `targets`: list, one per input item. `rule` is empty when no recorded rule applied. Empty only when there are no items.
 - `needs_person`: list of item ids routed to a person. Empty when none.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when every item is routed, including to a person; blocked when no destinations are given; failed when the items cannot be read.
+- `files`: always `[]`; this action writes no file.

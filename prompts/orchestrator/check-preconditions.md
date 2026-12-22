@@ -42,6 +42,7 @@ Limits: you check and decide go or stop; you never start the operation, grant an
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -53,11 +54,11 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when every condition was judged, whatever the decision; blocked when no conditions are given or recorded for an operation that changes a live system; failed when the operation itself cannot be identified.
 - `approved`: boolean or null: true is go, false is stop on a condition not met, null is stop on any condition unknown. Never true with a condition not met or unknown.
 - `conditions`: list, one per condition, `read_at` in UTC. Never empty unless `status` is blocked.
 - `to_unblock`: list: for each condition not met or unknown, what turns it to met and who can act. Empty when `approved` is true.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when every condition was judged, whatever the decision; blocked when no conditions are given or recorded for an operation that changes a live system; failed when the operation itself cannot be identified.
+- `files`: always `[]`; this action writes no file.

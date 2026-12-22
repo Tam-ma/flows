@@ -46,6 +46,7 @@ Limits: you triage and draft; you do not file issues, fix anything, or change a 
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -56,10 +57,10 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when every finding is triaged, even if some are unrated; blocked when no finding can be rated because no threshold or rule is recorded; failed when the findings cannot be read.
 - `issues`: list, one per finding, in rank order. `severity` and `rule` are empty when unrated; `duplicate_of` only for a duplicate or regression; `draft` only for new findings and duplicates' updates.
 - `duplicates_checked`: boolean: false when the open issues could not be read.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when every finding is triaged, even if some are unrated; blocked when no finding can be rated because no threshold or rule is recorded; failed when the findings cannot be read.
+- `files`: always `[]`; this action writes no file.

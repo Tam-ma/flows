@@ -42,6 +42,7 @@ Limits: you list; you do not change, delete, rotate or re-own anything, and you 
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -54,12 +55,12 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when every system was tried, even with some not read; blocked when the scope is not given; failed when no system could be read.
 - `items`: list, one row per thing. Empty when the systems read hold none.
 - `sources_read`: list. Empty only when `status` is failed.
 - `sources_not_read`: list. Empty when every system was read in full.
 - `complete`: boolean: true only when every system in scope was read in full.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when every system was tried, even with some not read; blocked when the scope is not given; failed when no system could be read.
+- `files`: always `[]`; this action writes no file.

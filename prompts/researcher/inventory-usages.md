@@ -42,6 +42,7 @@ Limits: you find and list; you do not change any use, judge which must change, o
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -56,8 +57,9 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when every repository was searched, or tried; blocked when the thing to find is not named; failed when no repository could be read.
 - `names`: list of every name searched. Never empty.
 - `usages`: list. Empty when nothing uses it.
 - `counts`: object, recomputable from `usages`.
@@ -65,5 +67,4 @@ The fields of `data`:
 - `blind_spots`: list. Empty only when no dynamic lookup, generated code or outside configuration exists.
 - `not_searched`: list. Empty when every repository was searched.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when every repository was searched, or tried; blocked when the thing to find is not named; failed when no repository could be read.
+- `files`: always `[]`; this action writes no file.

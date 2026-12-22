@@ -42,6 +42,7 @@ Limits: you sort and quote; you do not interpret the person's intent beyond thei
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -53,11 +54,11 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when every question is sorted, even when none is answered; blocked when the questions are missing; failed when the inputs cannot be read.
 - `answers`: list, one per question asked. `quote` is the person's words, empty when unanswered; `assumption` and `assumption_source` only when unanswered, empty when no source gives one.
 - `contradictions`: list of quoted pairs that cannot both hold. Empty when none.
 - `extra_notes`: list of strings: quoted text that answers no question. Empty when none.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when every question is sorted, even when none is answered; blocked when the questions are missing; failed when the inputs cannot be read.
+- `files`: always `[]`; this action writes no file.

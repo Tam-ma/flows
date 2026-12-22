@@ -46,6 +46,7 @@ Limits: you ask; you do not decide, and you do not act on a guess of the answer.
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -58,12 +59,12 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when there is a question to send; blocked when the decision is a fact a record can settle, or no decision was supplied; failed when the inputs cannot be read.
 - `question`: string: the whole message to the person, ending with the one question. Empty only when `status` is blocked.
 - `choices`: list of {choice, effect}. Empty only when the inputs give no choices; then the question is open-form.
 - `addressee`: string: who decides, as the inputs name them. Empty when the inputs do not say.
 - `if_no_answer`: string: what happens without an answer, from the records. Empty when not recorded.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when there is a question to send; blocked when the decision is a fact a record can settle, or no decision was supplied; failed when the inputs cannot be read.
+- `files`: always `[]`; this action writes no file.

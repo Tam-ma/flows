@@ -45,6 +45,7 @@ Limits: you verify; you do not add claims, fix the code, or rewrite a claim's me
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -56,11 +57,11 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when every claim is marked; blocked when no commit is given; failed when the commit cannot be read.
 - `commit`: string: the commit checked at.
 - `claims`: list, one per input claim. `new_citation` only when moved; `note` says what is there now when dropped, or why when unverified.
 - `counts`: object; the values add up to the number of claims.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when every claim is marked; blocked when no commit is given; failed when the commit cannot be read.
+- `files`: always `[]`; this action writes no file.

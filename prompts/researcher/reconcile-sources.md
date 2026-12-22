@@ -41,6 +41,7 @@ Limits: you reconcile; you do not correct the stale sources, and you do not answ
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -52,11 +53,11 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when every point is settled or left open with its reason; blocked when facts disagree and no order of trust is given or recorded; failed when the facts cannot be read.
 - `points`: list, one per point. `statement`, `source` and `rule` are empty when the point is open.
 - `stale`: list of losing sources. Empty when nothing disagreed.
 - `unusable`: list of facts with no source or time. Empty when none.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when every point is settled or left open with its reason; blocked when facts disagree and no order of trust is given or recorded; failed when the facts cannot be read.
+- `files`: always `[]`; this action writes no file.

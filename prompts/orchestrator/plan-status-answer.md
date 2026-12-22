@@ -41,6 +41,7 @@ Limits: you plan the reading; you do not read the sources or answer.
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -54,13 +55,13 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when the plan has a subject and at least one source to read; blocked when the subject is ambiguous, no source fits, or it is not a status question; failed when the inputs cannot be read.
 - `subject`: object. `id` is empty when the subject is ambiguous; then an open question lists the candidates.
 - `answer_kind`: string.
 - `time_frame`: object with UTC dates. `from` and `to` are empty when the question gives none.
 - `targets`: list of sources to read; `reason` is filled when `readable` is false. Empty only when no source fits.
 - `claims_to_verify`: list of strings. Empty when the question makes no claims.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when the plan has a subject and at least one source to read; blocked when the subject is ambiguous, no source fits, or it is not a status question; failed when the inputs cannot be read.
+- `files`: always `[]`; this action writes no file.

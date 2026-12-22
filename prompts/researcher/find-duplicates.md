@@ -42,6 +42,7 @@ Limits: you find and compare; you do not close, merge or label issues, and you d
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -54,12 +55,12 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when the searches ran, even with nothing found; failed when no source could be searched; blocked when no report was supplied.
 - `duplicates`: list, ranked. Empty when none was found.
 - `related`: list. Empty when none.
 - `fixes`: list. `release` is empty when no release contains it; `reporter_has_it` is null when a version is unknown. Empty when no fix was found.
 - `searches`: list of every search run. Empty only when `status` is failed.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when the searches ran, even with nothing found; failed when no source could be searched; blocked when no report was supplied.
+- `files`: always `[]`; this action writes no file.

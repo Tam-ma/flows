@@ -42,6 +42,7 @@ Limits: you answer; you do not change any item, chase anyone, or promise a date.
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -56,8 +57,9 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when the question is answered, even in part with `not_found` entries; blocked when no facts were supplied; failed when the inputs cannot be read.
 - `answer`: string: the direct answer, plain. Never empty; when nothing answers it, say so here.
 - `done`: list of {statement, source}. Empty when no source shows anything done.
 - `waiting`: list of {statement, on, source}: `on` is the person or thing waited on. Empty when nothing waits.
@@ -65,5 +67,4 @@ The fields of `data`:
 - `not_found`: list of {part, sources_read}. Empty when every part is answered.
 - `conflicts`: list of disagreements the facts leave unsettled. Empty when none.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when the question is answered, even in part with `not_found` entries; blocked when no facts were supplied; failed when the inputs cannot be read.
+- `files`: always `[]`; this action writes no file.

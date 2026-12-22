@@ -46,6 +46,7 @@ Limits: you collect; you do not judge progress, assign work, or change any item.
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -58,12 +59,12 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when every source was tried; blocked when the scope is ambiguous; failed when no source could be read.
 - `items`: list, one per item in scope. Empty when the scope holds none.
 - `counts`: list of the counts the task asks for. Empty when it asks for none.
 - `disagreements`: list. Empty when none.
 - `sources_not_read`: list. Empty when every source was read.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when every source was tried; blocked when the scope is ambiguous; failed when no source could be read.
+- `files`: always `[]`; this action writes no file.

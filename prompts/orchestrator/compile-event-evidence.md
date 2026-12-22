@@ -46,6 +46,7 @@ Limits: you collect and describe evidence; you do not judge compliance, assign b
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -58,12 +59,12 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when the record was queried for every need; blocked when the window or a control's requirement is unknown; failed when the record cannot be read.
 - `window`: object with UTC times. Empty strings when the scope is controls, not a window.
 - `events`: list in time order. Empty when no event was found; then `gaps` says why.
 - `gaps`: list. Empty when every need has events.
 - `queries`: list of every query run. Never empty unless `status` is failed.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when the record was queried for every need; blocked when the window or a control's requirement is unknown; failed when the record cannot be read.
+- `files`: always `[]`; this action writes no file.

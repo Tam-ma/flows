@@ -47,6 +47,7 @@ Limits: you survey; you do not choose, recommend, or try out a candidate.
 [/conventions]
 
 Reply with one JSON object of this shape:
+```json
 {
   "status": "succeeded|blocked|failed",
   "summary": "…",
@@ -59,12 +60,12 @@ Reply with one JSON object of this shape:
   },
   "files": []
 }
-
-The fields of `data`:
+```
+Field rules:
+- `status` is succeeded when the survey is done, even with no candidate meeting the constraints; blocked when a hard constraint is unclear; failed when no source could be reached.
 - `candidates`: list of candidates meeting every hard constraint. A fact not found is "unknown". Empty when none does.
 - `excluded`: list. Empty when none was excluded.
 - `in_house`: object. Never empty.
 - `searches`: list of the searches run. Empty only when `status` is failed.
 - `open_questions`: list of {question, reason}: every open question carried forward from the inputs, plus your own. Empty only when there are none.
-
-`status` is succeeded when the survey is done, even with no candidate meeting the constraints; blocked when a hard constraint is unclear; failed when no source could be reached.
+- `files`: always `[]`; this action writes no file.
