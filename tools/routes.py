@@ -14,8 +14,8 @@ The point is to catch a mistake before the product check runs, and without .NET.
 main still runs the real code; tests/test_routes.py holds the cases of tamma's BrainCellRoutesCheckerTests.
 
 Engines: a field's engine comes from tamma's activity catalog (`engines[].spec_fields_added`). check.py reads
-it from the tamma clone with `engine_fields`; R1_FIELDS is only what this module expects engine 5 to add,
-and the product check fails when the catalog says otherwise.
+it from the tamma clone with `engine_fields`; KNOWN_ENGINES is only what this module expects (R1_FIELDS at
+engine 5, `answers` at engine 15), and the product check fails when the catalog says otherwise.
 """
 from __future__ import annotations
 
@@ -55,6 +55,10 @@ INIT_CATALOG_FLOW = "Tamma.BrainCell.InitCatalogFlow"
 # What engine 5 adds to the catalog spec (activity-catalog.json at d00eed47). The catalog is the source.
 R1_ENGINE = 5
 R1_FIELDS = ("loops", "outcomes", "stages.result", "stages.routes", "stages.choices", "stages.finally")
+# BrainEngine.SpecAskAnswers (tamma#826): an ask the Orchestrator may answer.
+ANSWERS_FIELD, ANSWERS_ENGINE = "stages.routes.ask.answers", 15
+# The engines this module expects, for a check without tamma's catalog (the structure check).
+KNOWN_ENGINES = {**{f: R1_ENGINE for f in R1_FIELDS}, ANSWERS_FIELD: ANSWERS_ENGINE}
 
 
 # --- reading a spec as tamma's System.Text.Json does --------------------------------------------------------
@@ -907,7 +911,8 @@ def keeps_going(raw: dict, stages: list[Stage], index: int, route: Route | None)
 
 
 def _ask_reached(route: Route | None) -> Route | None:
-    """The ask a route leads to by itself: the route, or the else of a loop that ran out."""
+    """The ask a route leads to: the route itself, or through a goto, the ask of its else, which the run takes
+    once the loop has run out (before that it goes round the loop and asks nothing)."""
     while route is not None and route.kind == "goto":
         route = route.other
     return route if route is not None and route.kind == "ask" else None
@@ -915,7 +920,8 @@ def _ask_reached(route: Route | None) -> Route | None:
 
 def orchestrator_options(spec, stage_id: str, key: str, declined: bool = False) -> dict[str, bool]:
     """{option: the Orchestrator may pick it} of the ask that stage `stage_id`'s route `key` leads to, {} when it
-    leads to none (AskWaitOf, CatalogFlowPolicy.Routes.cs:440-456). Only an ask with `answers` and not on
+    leads to none (AskWaitOf, CatalogFlowPolicy.Routes.cs:440-456). Through a goto with a loop, that is the ask of
+    its else, once the loop has run out (_ask_reached). Only an ask with `answers` and not on
     needs_approval marks any; and none after a person declined an approval (`declined`, Routes.cs:180), which
     holds through a loop that ran out."""
     raw = loads(spec) if isinstance(spec, (str, bytes)) else spec  # also a spec with engine 6 to 11 fields
@@ -932,9 +938,10 @@ def orchestrator_options(spec, stage_id: str, key: str, declined: bool = False) 
     return {k: marks and keeps_going(raw, stages, index, r) for k, r in options.items()}
 
 
-def child_stop_cancels(stage: Stage) -> bool:
+def child_stop_may_cancel(stage: Stage) -> bool:
     """When a person stopped the child flow, an ask with `answers` that `halted` leads to is not asked: the run
-    ends as cancelled (CatalogFlowPolicy.Routes.cs:165, SubFlows.cs:133). Also through a loop that ran out."""
+    ends as cancelled (CatalogFlowPolicy.Routes.cs:165, SubFlows.cs:133). Through a goto with a loop, only once
+    the loop has run out: until then the run goes round it, so this says the run may end so, not that it will."""
     ask = _ask_reached(stage.route_for(HALTED))
     return ask is not None and ask.orchestrator
 
@@ -977,7 +984,7 @@ def _orchestrator_ask(route) -> bool:
 def fields_used(spec: dict) -> set[str]:
     """The catalog spec fields RequiredEngine counts: a top field when not null, a stage field as tamma reads it."""
     used = {f for f in ("loops", "outcomes") if spec.get(f) is not None}
-    for s in spec.get("stages") or []:
+    for s in spec.get("stages") if isinstance(spec.get("stages"), list) else []:
         if not isinstance(s, dict):
             continue
         for f in ("reads_stages", "on_fail", "result", "routes", "choices"):
@@ -988,7 +995,7 @@ def fields_used(spec: dict) -> set[str]:
                 used.add(f"stages.{f}")
         # CatalogFlowPolicy.cs:619, BrainEngine.SpecAskAnswers
         if isinstance(s.get("routes"), dict) and any(_orchestrator_ask(r) for r in s["routes"].values()):
-            used.add("stages.routes.ask.answers")
+            used.add(ANSWERS_FIELD)
     return used
 
 
@@ -1048,7 +1055,7 @@ def findings(doc: dict, table: dict[str, int] | None = None) -> list[str]:
         if not uses_routes(parsed):
             continue  # the older rules are checked elsewhere
         out += [f"routes: {e}" for e in validate(parsed)]
-        need = required_engine(parsed, table or {f: R1_ENGINE for f in R1_FIELDS})
+        need = required_engine(parsed, table or KNOWN_ENGINES)
         have = declared_engine(doc)
         if have is not None and have < need:
             out.append(f"routes: requires.engine is >={have}, but its catalog spec uses fields from engine {need}")
@@ -1056,9 +1063,10 @@ def findings(doc: dict, table: dict[str, int] | None = None) -> list[str]:
 
 
 def catalog_problems(catalog: dict) -> list[str]:
-    """What is wrong with the engine this module expects the R1 fields to have, by tamma's own catalog."""
+    """What is wrong with the engines this module expects (KNOWN_ENGINES), by tamma's own catalog. A field the
+    catalog does not name yet (a tamma before R1, or before #826) has nothing to compare."""
     table = engine_fields(catalog)
     if not any(f in table for f in R1_FIELDS):
         return []  # a tamma before R1: nothing to compare
-    return [f"tamma's catalog puts {f} at engine {table.get(f)}, not {R1_ENGINE}; update tools/routes.py"
-            for f in R1_FIELDS if table.get(f) != R1_ENGINE]
+    return [f"tamma's catalog puts {f} at engine {table.get(f)}, not {e}; update tools/routes.py"
+            for f, e in KNOWN_ENGINES.items() if (f in R1_FIELDS or f in table) and table.get(f) != e]

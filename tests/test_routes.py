@@ -320,16 +320,30 @@ class AnAskTheOrchestratorMayAnswer(Base):
         self.assertEqual(routes.orchestrator_options(spec, "a", "failed"), {"go": True})
         self.assertEqual(routes.orchestrator_options(spec, "a", "failed", declined=True), {"go": False}, "Declined stays set through it")
 
+    def test_the_catalog_decides_its_engine(self):
+        catalog = {"engines": CATALOG["engines"] + [{"engine": 15, "spec_fields_added": ["stages.routes.ask.answers"]}]}
+        self.assertEqual(routes.catalog_problems(catalog), [])
+        self.assertEqual(routes.catalog_problems(CATALOG), [], "a tamma before #826 has nothing to compare")
+        moved = {"engines": CATALOG["engines"] + [{"engine": 16, "spec_fields_added": ["stages.routes.ask.answers"]}]}
+        self.assertEqual(routes.catalog_problems(moved),
+                         ["tamma's catalog puts stages.routes.ask.answers at engine 16, not 15; update tools/routes.py"])
+
+    def test_a_spec_whose_stages_are_not_a_list(self):
+        for stages in (1, "x", {"a": {}}, None):
+            with self.subTest(stages=stages):
+                self.assertEqual(routes.fields_used({"stages": stages}), set())
+
     def test_a_child_a_person_stopped_ends_the_run_cancelled(self):
-        # CatalogFlowPolicy.Routes.cs:165: such an ask on halted is not asked; also through a loop that ran out.
+        # CatalogFlowPolicy.Routes.cs:165: such an ask on halted is not asked. Through a loop it is the ask reached
+        # once the loop has run out: before that, the run goes round the loop.
         def stage(halted):
             return routes.Stage(json.loads(S("a", ' "sub_flow": {"workflow_id": "x", "version": "1.0.0"}, "routes": {"halted": %s} ' % halted)))
-        self.assertTrue(routes.child_stop_cancels(stage(self.ASK % '"go": "next"')))
-        self.assertTrue(routes.child_stop_cancels(stage('{"goto": "a", "loop": "capped", "else": %s}' % (self.ASK % '"go": "next"'))))
-        self.assertFalse(routes.child_stop_cancels(stage('{"ask": {"choices": {"go": "next"}}}')), "a person's ask is asked")
-        self.assertFalse(routes.child_stop_cancels(stage('{"ask": {"choices": {"go": %s}}}' % (self.ASK % '"x": "next"'))),
+        self.assertTrue(routes.child_stop_may_cancel(stage(self.ASK % '"go": "next"')))
+        self.assertTrue(routes.child_stop_may_cancel(stage('{"goto": "a", "loop": "capped", "else": %s}' % (self.ASK % '"go": "next"'))))
+        self.assertFalse(routes.child_stop_may_cancel(stage('{"ask": {"choices": {"go": "next"}}}')), "a person's ask is asked")
+        self.assertFalse(routes.child_stop_may_cancel(stage('{"ask": {"choices": {"go": %s}}}' % (self.ASK % '"x": "next"'))),
                          "a choice is a person's pick, not reached by itself")
-        self.assertFalse(routes.child_stop_cancels(stage('"halt"')), "halt ends it cancelled by its own rule")
+        self.assertFalse(routes.child_stop_may_cancel(stage('"halt"')), "halt ends it cancelled by its own rule")
 
     def test_the_wire_marks_only_those_options(self):
         self.assertEqual(routes.wait_options({"go": True, "retry": False, "abort": False, "try_again-now": False}), [
@@ -344,8 +358,10 @@ class AnAskTheOrchestratorMayAnswer(Base):
             with self.subTest(routes=routes_):
                 spec = Flow(' "loops": {"capped": {"max": 2}} ', S("a", f' "routes": {{{routes_}}} '))
                 self.assertEqual(routes.required_engine(json.loads(spec), table), 15)
-                self.assertEqual(routes.findings(brain_file(spec, ">=14"), table),
-                                 ["routes: requires.engine is >=14, but its catalog spec uses fields from engine 15"])
+                for with_table in (table, None):  # the structure check has no tamma catalog: this module's own table
+                    self.assertEqual(routes.findings(brain_file(spec, ">=14"), with_table),
+                                     ["routes: requires.engine is >=14, but its catalog spec uses fields from engine 15"])
+                self.assertEqual(routes.findings(brain_file(spec, ">=15")), [])
         self.assertEqual(routes.required_engine(json.loads(Flow("", S("a", ' "routes": {"failed": "ask"} '))), table), 5)
 
 
@@ -929,29 +945,8 @@ class EngineFifteenNeedsADesktopFeature(TheRoutesFeatureIsSeenOnlyOnStages):
         doc["customProperties"]["tamma:needsEngine"] = ["routes"]
         self.assertEqual(self.found(doc), [], "an ask only a person answers")
 
-
-class EngineFifteenNeedsADesktopFeature(TheRoutesFeatureIsSeenOnlyOnStages):
-    """An ask the Orchestrator may answer (tamma#826) needs a Desktop that reads `options[].orchestrator`. No
-    pinned Desktop does yet. The field sits under a route key, so features.py finds it through routes.py."""
-
-    def test(self):
-        reg = json.loads(self.reg)["features"]
-        self.assertIsNone(reg["orchestrator-asks"]["desktop"])
-        self.assertEqual(reg["orchestrator-asks"]["detect"], {"brain": [], "desktop": []})
-        for routes_ in (' "failed": {"ask": {"answers": "orchestrator"}} ',
-                        ' "failed": {"goto": "a", "loop": "l", "else": {"ask": {"answers": "orchestrator"}}} ',
-                        ' "failed": {"ask": {"choices": {"x": {"ask": {"answers": "orchestrator"}}}}} '):
-            with self.subTest(routes=routes_):
-                doc = string_spec(Flow(' "loops": {"l": {"max": 1}} ', S("a", f' "routes": {{{routes_}}} ')), ">=15")
-                doc["customProperties"]["tamma:needsEngine"] = ["routes"]
-                found = self.found(doc)
-                self.assertEqual(len(found), 1, found)
-                self.assertTrue(found[0].startswith("brain/sample/1.0.0.json: uses orchestrator-asks (stages.routes.ask.answers)"), found)
-                doc["customProperties"]["tamma:needsEngine"] += ["orchestrator-asks"]
-                self.assertEqual(self.found(doc), [])
-        doc = string_spec(Flow("", S("a", ' "routes": {"failed": {"ask": {"reason": "stuck"}}} ')), ">=5")
-        doc["customProperties"]["tamma:needsEngine"] = ["routes"]
-        self.assertEqual(self.found(doc), [], "an ask only a person answers")
+    def test_a_spec_whose_stages_are_not_a_list(self):
+        self.assertIsInstance(self.found(string_spec('{"stages": 1}', ">=5")), list)
 
 
 if __name__ == "__main__":
