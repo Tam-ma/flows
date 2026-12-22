@@ -383,6 +383,24 @@ class Promises(unittest.TestCase):
         self.assertEqual(brain(ai("triage", ["tracker_read"]), bk("file", "tracker.issue.create"),
                                description="Scan the logs, and file follow-up issues."), ([], []))
 
+    def test_a_bookkeeping_call_keeps_the_promise_of_its_action(self):
+        def call(sid, type_, key):
+            return {"stage_id": sid, "title": "Book", "role": "orchestrator", "kind": "bookkeeping",
+                    "call": {"type": type_, "key": key}}
+        text = "Build it, then a commit, push, pull request and merge."
+        fail, _ = brain(ai("write"), call("commit", "git_action", "commit"), call("push", "git_action", "push"),
+                        call("pr", "git_action", "open_pull_request"), call("merge", "git_action", "merge"),
+                        description=text)
+        self.assertEqual(rule(fail, "promises"), [])
+        fail, _ = brain(ai("write"), call("file", "tracker_action", "tracker.issue.create"),
+                        description="Scan the logs, and file follow-up issues.")
+        self.assertEqual(rule(fail, "promises"), [])
+        # A check changes nothing, so it keeps no promise.
+        fail, _ = brain(ai("write"), {"stage_id": "verify", "title": "Check", "role": "orchestrator",
+                                      "kind": "bookkeeping", "call": {"type": "verify_gate", "checks": ["tests"]}},
+                        description="Write it, then push.")
+        self.assertEqual(rule(fail, "promises"), ["promises: the flow's name or description promises to push, and no step does it"])
+
     def test_review_3_an_undo_stage_does_not_keep_a_promise(self):
         fail, _ = brain(ai("write", on_fail={"goto": "open_pr"}), bk("open_pr", "forge.pr.create", only_on_fail=True),
                         name="Open a pull request")

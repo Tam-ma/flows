@@ -155,10 +155,25 @@ def reads(stage: dict, m: Matrix) -> set[str]:
     return {k for k in keys if k and ({"read", "observe"} & set(segs(k)) or k in ("web.fetch", "web.search"))}
 
 
+# The action a bookkeeping stage's `call` does (engine 9): git_action keys by the matrix action they stand for; a
+# tracker_action key is the action itself. A verify_gate changes nothing.
+GIT_ACTIONS = {"commit": "git.commit", "push": "git.push", "open_pull_request": "forge.pr.create",
+               "merge": "forge.pr.merge.default"}
+
+
+def call_action(call) -> str | None:
+    if not isinstance(call, dict) or not isinstance(call.get("key"), str):
+        return None
+    if call.get("type") == "git_action":
+        return GIT_ACTIONS.get(call["key"])
+    return call["key"] if call.get("type") == "tracker_action" else None
+
+
 def all_actions(stage: dict, m: Matrix) -> set[str]:
     """Every action a Brain stage can do, acting on the world or not."""
     if stage.get("kind") == "bookkeeping":
-        return {m.canon(stage["action_key"])} if isinstance(stage.get("action_key"), str) else set()
+        key = stage["action_key"] if isinstance(stage.get("action_key"), str) else call_action(stage.get("call"))
+        return {m.canon(key)} if key else set()
     if stage.get("kind") in AI:
         return {k for k in map(m.tool, stage.get("allowed_tools") or []) if k}
     return set()
