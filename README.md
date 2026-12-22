@@ -44,9 +44,9 @@ pull request or printed in a CI log here is public too: no secrets, tenant data 
 5. Merge. CI deploys it to the target's store; there is no other step here.
 
 **Published is not always live.** A version is live only where a running product reads its store. In `flows.json`
-each target has `read_by_product`, and a `note` when that is false. Today only Lite's gateway reads its store.
-Brain's servers run a pinned image, so a new Brain version reaches the store but not the running servers. No
-released Desktop app reads the store yet. Change the field when a product starts or stops reading.
+each target has `read_by_product`, and a `note` when that is false. Lite's gateway reads its store, and so does
+Desktop from v0.1.69, at startup and every hour. Brain's servers run a pinned image, so a new Brain version reaches
+the store but not the running servers. Change the field when a product starts or stops reading.
 
 The checks run at the product's released commit (`released` in `flows.json`) and at its `main`. A version
 that needs a newer engine than the released one is left out of the released run, which then proves the
@@ -133,6 +133,30 @@ When a product check ran, the artifact `check-report` holds
 the only thing wrong is that expected results are missing or different. `results` lists the files in
 `brain-results`. Without that artifact, something else
 failed. `check.py --json` has the same field.
+
+## Prompts
+
+`prompts/<role>/_system.md` is a role's system text, and `prompts/<role>/<action>.md` one of its actions. A role is
+lowercase words joined by `_`, an action lowercase words joined by `-`. Each file starts with front matter: `version`,
+and optionally `variables`, `enableTools` and `maxTokens`. The texts came from tamma's
+`apps/tamma-elsa/src/Tamma.Api/Prompts`; this is now where they live, and CI publishes them to every store with the
+flows ([docs/STORE.md](docs/STORE.md#prompts)).
+
+To change one, edit the file and raise its `version`. Unlike a flow version, the file itself changes: the store keeps
+every text it ever published, so a run that recorded an earlier one still finds it. The structure check
+(`tools/prompts.py`) checks names and front matter, that every `{{variable}}` is listed and every listed one used,
+64 KiB at most, no secret or machine path, and a `_system.md` for every role.
+
+A file may hold the line `## Standalone input and reply` once. Above it is the method part, which is all the engines
+send to a step; from it on are the input blocks and the reply format, for callers that are not flows. A file
+without that line is all method. A method part may use only `{{role}}` and `{{conventions}}`, and has no
+`[name]…[/name]` input block and no reply format. A flow stage names a prompt as `"prompt": {"role": …, "action": …}`
+(from engine 13); it may name only one that exists and whose method part passes, and a prompt that an active flow
+version names cannot be removed or renamed. Today no action's method part passes: they still carry their inputs
+and replies, and splitting them comes next.
+
+A change to prompts alone runs the structure check and the tests, no product build: the products' checks read flow
+files and pins, never a prompt.
 
 ## Engine features: when a version becomes active
 

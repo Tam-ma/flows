@@ -321,7 +321,7 @@ class Deploy(unittest.TestCase):
     def test_the_published_example_is_current(self):
         """examples/store is what products test their readers against."""
         tree = {p.relative_to(ROOT / "examples/flows").as_posix(): p.read_bytes()
-                for p in (ROOT / "examples/flows").rglob("*.json")}
+                for p in (ROOT / "examples/flows").rglob("*") if p.is_file()}
         dp.deploy_target("desktop", ("shared", "local"), tree, self.store, 3, "0" * 40, KEYS)
         want = {p.relative_to(self.dir).as_posix(): p.read_bytes() for p in self.dir.rglob("*") if p.is_file()}
         if os.environ.get("UPDATE_EXAMPLE") == "1":
