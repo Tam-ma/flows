@@ -760,7 +760,7 @@
           ],
           "routes": {
             "pass": {
-              "goto": "report_deferral"
+              "end": "deferred"
             },
             "denied": {
               "goto": "report_deferral"
@@ -832,7 +832,9 @@
             "settle_orchestrator"
           ],
           "routes": {
-            "pass": "next",
+            "pass": {
+              "end": "deferred"
+            },
             "denied": "next",
             "blocked": "next",
             "failed": "next"
@@ -846,15 +848,15 @@
           "allowed_tools": [
             "read",
             "grep",
-            "glob",
-            "tracker_read"
+            "glob"
           ],
           "recommended_tier": "fast",
           "max_retries": 1,
-          "brief": "Write the deferral's final result. The change itself is done: only the filing of its deferred work may have failed. Look on the tracker for the open issue whose title ends with the deferred work's issue title. When it is there, the deferred work was filed: give the issue's reference. When it is not, because the app refused the filing, a person declined it, or it failed, say plainly in the summary that the deferred work was not filed, and list each deferral with its issue title and its full text, so that nothing is lost. Change no files and write nothing on the tracker. Reply data: `filed` (true or false): always present; `issue` (string): the filed issue's reference; empty when it was not filed; `unfiled` (list of (title, text)): each deferral that was not filed, with its issue title and full text; empty when it was filed; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: none. Do not return `blocked`. Return `failed` only when the deferred work's issue title and text cannot be read. Otherwise return `succeeded`. Reads from `settle_orchestrator`: `issue_title`, `issue_body` (the deferred work's issue title and text, on this computer), and `ratings`.",
+          "brief": "Write the deferral's final result. The change itself is done: only the filing of its deferred work may not have gone through. Read each filing step's result. A filing that went through has `filed_issue` in its data: give its reference and nothing more, which is the issue's number and url, or its `doc_location` when the item went into a document instead of the tracker, where there is no number. A filing with no `filed_issue`, because it was skipped, the app refused it, a person declined it or it failed, did not file its deferral: say plainly in the summary that the deferred work was not filed, and list each such deferral with its issue title and its full text, so that nothing is lost. Change no files and write nothing on the tracker. Reply data: `filed` (true or false): true only when every deferral was filed; always present; `references` (list of string): each filed item's issue number and url, or its document location; empty when none was filed; `unfiled` (list of (title, text)): each deferral that was not filed, with its issue title and full text; empty when every one was filed; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: none. Do not return `blocked`. Return `failed` only when a deferral that was not filed has an issue title or text that cannot be read. Otherwise return `succeeded`. This step runs only when the filing did not go through, so `filed_issue` is expected to be absent. Reads from `settle_orchestrator`: `issue_title`, `issue_body` (the deferred work's issue title and text, on this computer), and `ratings`; from `file_tech_debt` or `file_known_issue`, whichever ran: its result.",
           "acceptance_checks": [
             "The result says plainly whether the deferred work was filed",
-            "When it was not filed, each deferral is listed with its issue title and full text",
+            "A filed item gets only its reference: the issue's number and url, or its document location",
+            "Each deferral that was not filed is listed with its issue title and full text",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
@@ -869,7 +871,9 @@
             }
           },
           "reads_stages": [
-            "settle_orchestrator"
+            "settle_orchestrator",
+            "file_tech_debt",
+            "file_known_issue"
           ],
           "proof_kind": "document"
         }
