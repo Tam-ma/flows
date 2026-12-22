@@ -1,4 +1,5 @@
 ---
+variables: report, attachments, environments, conventions
 enableTools: true
 maxTokens: 4096
 version: 1
@@ -28,3 +29,40 @@ When things go wrong:
 - A report that is not a bug (a question, a feature request) is marked as such, with the reason. Do not force it into bug fields.
 
 Limits: you do not diagnose the cause. Your questions are drafts that a person sends.
+
+## Standalone input and reply
+
+[report]
+{{report}}
+[/report]
+
+[attachments]
+{{attachments}}
+[/attachments]
+
+[environments]
+{{environments}}
+[/environments]
+
+[conventions]
+{{conventions}}
+[/conventions]
+
+`[report]` holds the user's report as received; `[attachments]` its logs, screenshots and recordings, each with its name; `[environments]` the known environments and versions, and any cap on questions to the reporter.
+
+Reply with one JSON object of this shape:
+```json
+{"status": "succeeded|blocked|failed", "summary": "…", "data": {"kind": "bug|question|feature_request", "symptom": {"value": "…", "source": "reporter"}, "steps": [{"text": "…", "source": "reporter|attachment:<name>|assumed"}], "expected": {"value": "…", "source": "…"}, "actual": {"value": "…", "source": "…"}, "environment": [{"field": "…", "value": "…", "source": "…"}], "frequency": {"value": "always|sometimes|once|", "source": "…"}, "evidence": [{"description": "…", "source": "…"}], "reporter_guess": "…", "reproducible": false, "blockers": ["…"], "questions": ["…"], "related_issue": "…", "open_questions": [{"question": "…", "reason": "…"}]}, "files": []}
+```
+Field rules:
+- `source` is always one of `reporter`, `attachment:<name>`, `assumed` or `missing`; a field marked `missing` has an empty `value`.
+- `status`: `succeeded` when every field is filled or marked; `blocked` when the task asks for what the role must not do; `failed` when the report itself cannot be read.
+- `steps`: in order from the starting point. Empty only when the report gives none (then `steps` is in `blockers`).
+- `environment`: operating system, app version or build, browser, plan or account type, region, and time with time zone, each present or marked `missing`.
+- `reporter_guess`: the cause the reporter suggested, or `""`.
+- `reproducible`: true only when no field `blockers` names is missing or assumed.
+- `blockers`: the fields that block reproduction. Empty when `reproducible` is true.
+- `questions`: drafts for a person to send to the reporter, one thing each, ranked by impact. Empty when `reproducible` is true.
+- `related_issue`: a link to an existing issue with the same symptom, or `""`.
+- `open_questions`: `{question, reason}` for questions to the team, not the reporter. Empty when none.
+- `files`: always `[]`; this action writes no file.

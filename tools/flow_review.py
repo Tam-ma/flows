@@ -52,6 +52,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from layout import clean_env  # tools/, beside this file
+
 try:
     import tomllib  # Python 3.11+
 except ModuleNotFoundError:  # pragma: no cover
@@ -311,6 +313,7 @@ def _git_show(repo: Path, ref: str, rel_path: str) -> str:
         ["git", "-C", str(repo), "show", f"{ref}:{rel_path}"],
         text=True,
         stderr=subprocess.PIPE,
+        env=clean_env(),
     )
 
 
@@ -319,6 +322,7 @@ def _git_rev_parse(repo: Path, ref: str) -> str:
         ["git", "-C", str(repo), "rev-parse", ref],
         text=True,
         stderr=subprocess.PIPE,
+        env=clean_env(),
     ).strip()
 
 
@@ -1286,6 +1290,7 @@ def _git_ls_files(repo: Path, ref: str, *prefixes: str) -> list[str]:
         ["git", "-C", str(repo), "ls-tree", "-r", "--name-only", ref, "--", *prefixes],
         text=True,
         stderr=subprocess.PIPE,
+        env=clean_env(),
     ).splitlines()
 
 
@@ -2629,7 +2634,7 @@ def publish_to_lawh(
     lawh_cli: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     cli = lawh_cli or default_lawh_cli()
-    env = dict(os.environ)
+    env = clean_env()
     env.setdefault("LAWH_AGENT", "antigravity")
     cmd = [
         "node",
