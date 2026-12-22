@@ -6,7 +6,7 @@
     "stage_id": "assess",
     "role": "product_owner",
     "recommended_tier": "balanced",
-    "brief": "Use the product_owner `score-ambiguity` prompt. Needs: the request this run was started for, and the clarified requirement from incorporate when there is one. Decide whether the request is clear enough to write requirements for. Report the result proceed when a reasonable engineer would not have to guess, clarify when they would have to guess what is wanted, or escalate when a person must decide: the request conflicts with itself or with the project, or is not something Tamma should do. Produces: that result. Changes nothing.",
+    "brief": "Use the product_owner `score-ambiguity` prompt. Needs: the request this run was started for, and the clarified requirement from incorporate when there is one. Decide whether the request is clear enough to write requirements for. Report the result proceed when a reasonable engineer would not have to guess, clarify when they would have to guess what is wanted, or escalate when a person must decide: the request conflicts with itself or with the project, or is not something Tamma should do. Produces: that result, reported as the verdict. Changes nothing.",
     "acceptance_checks": [
      "The result is proceed, clarify or escalate.",
      "The result follows from the request and the clarified requirement, not from a guess."
@@ -23,7 +23,19 @@
       ]
      }
     ],
-    "max_retries": 2
+    "max_retries": 2,
+    "output": {
+     "report": {
+      "verdict": {
+       "enum": [
+        "proceed",
+        "clarify",
+        "escalate"
+       ]
+      }
+     },
+     "result_from": "verdict"
+    }
    }
   },
   "ask #1": {
@@ -32,9 +44,9 @@
     "stage_id": "ask",
     "role": "product_owner",
     "recommended_tier": "balanced",
-    "brief": "Use the product_owner `clarify-requirements` prompt. Needs: the request, the assessment, and the clarified requirement when there is one. Write 1 to 5 plain questions that remove the guesswork. Each question asks one thing and has up to 4 short suggested answers. Do not ask a question that was already asked in this run. Produces: the questions, kept on this computer, and the result asked; or the result nothing_new when every open question was already asked. Changes nothing.",
+    "brief": "Use the product_owner `clarify-requirements` prompt. Needs: the request, the assessment, and the clarified requirement when there is one. Write 1 to 5 plain questions that remove the guesswork. Each question asks one thing in at most 500 characters and has up to 5 short suggested answers of at most 160 characters. Do not ask a question that was already asked in this run. Produces: the questions, kept on this computer, their number reported as questions, and the outcome asked; or the outcome nothing_new and 0 questions when every open question was already asked. Changes nothing.",
     "acceptance_checks": [
-     "1 to 5 questions, or the result nothing_new.",
+     "1 to 5 questions, or the outcome nothing_new with 0 questions.",
      "No question repeats one already asked in this run.",
      "Each question asks one thing."
     ],
@@ -53,7 +65,51 @@
     "max_retries": 2,
     "reads_stages": [
      "assess"
-    ]
+    ],
+    "output": {
+     "report": {
+      "outcome": {
+       "enum": [
+        "asked",
+        "nothing_new"
+       ]
+      },
+      "questions": {
+       "count": true
+      }
+     },
+     "result_from": "outcome",
+     "rules": [
+      {
+       "if": {
+        "gt": [
+         "questions",
+         5
+        ]
+       },
+       "result": "failed"
+      },
+      {
+       "if": {
+        "eq": [
+         "questions",
+         0
+        ]
+       },
+       "result": "nothing_new"
+      }
+     ],
+     "local": {
+      "questions": {
+       "max_items": 5,
+       "max_chars": 500
+      },
+      "options": {
+       "max_items": 5,
+       "max_chars": 160
+      }
+     }
+    }
    }
   },
   "answers #1": {
@@ -79,7 +135,7 @@
      }
     ],
     "action_key": "answers",
-    "expires": "after 86400 s"
+    "expires": "never"
    }
   },
   "incorporate #1": {
@@ -88,7 +144,7 @@
     "stage_id": "incorporate",
     "role": "product_owner",
     "recommended_tier": "balanced",
-    "brief": "Use the product_owner `incorporate-answers` prompt. Needs: the person's latest answers to the questions from ask, or the change they asked for at approve, both kept on this computer, and the requirements document from write when there is one. Fold the answers or the change into the clarified requirement. Produces: the clarified requirement, kept on this computer, and the result new_questions only when the answers open a real question that was not asked before, else settled. Changes nothing in the project.",
+    "brief": "Use the product_owner `incorporate-answers` prompt. Needs: the person's latest answers to the questions from ask, or the change they asked for at approve, both kept on this computer, and the requirements document from write when there is one. Fold the answers or the change into the clarified requirement. Produces: the clarified requirement, kept on this computer, and the outcome new_questions only when the answers open a real question that was not asked before, else settled. Either way the request is checked again next. Changes nothing in the project.",
     "acceptance_checks": [
      "The clarified requirement includes every answer or the change.",
      "The result is new_questions only for a question not asked before."
@@ -108,7 +164,18 @@
     "max_retries": 2,
     "reads_stages": [
      "ask"
-    ]
+    ],
+    "output": {
+     "report": {
+      "outcome": {
+       "enum": [
+        "new_questions",
+        "settled"
+       ]
+      }
+     },
+     "result_from": "outcome"
+    }
    }
   },
   "assess #2": {
@@ -117,7 +184,7 @@
     "stage_id": "assess",
     "role": "product_owner",
     "recommended_tier": "balanced",
-    "brief": "Use the product_owner `score-ambiguity` prompt. Needs: the request this run was started for, and the clarified requirement from incorporate when there is one. Decide whether the request is clear enough to write requirements for. Report the result proceed when a reasonable engineer would not have to guess, clarify when they would have to guess what is wanted, or escalate when a person must decide: the request conflicts with itself or with the project, or is not something Tamma should do. Produces: that result. Changes nothing.",
+    "brief": "Use the product_owner `score-ambiguity` prompt. Needs: the request this run was started for, and the clarified requirement from incorporate when there is one. Decide whether the request is clear enough to write requirements for. Report the result proceed when a reasonable engineer would not have to guess, clarify when they would have to guess what is wanted, or escalate when a person must decide: the request conflicts with itself or with the project, or is not something Tamma should do. Produces: that result, reported as the verdict. Changes nothing.",
     "acceptance_checks": [
      "The result is proceed, clarify or escalate.",
      "The result follows from the request and the clarified requirement, not from a guess."
@@ -137,7 +204,19 @@
     "max_retries": 2,
     "reads_stages": [
      "incorporate"
-    ]
+    ],
+    "output": {
+     "report": {
+      "verdict": {
+       "enum": [
+        "proceed",
+        "clarify",
+        "escalate"
+       ]
+      }
+     },
+     "result_from": "verdict"
+    }
    }
   },
   "ask #2": {
@@ -146,9 +225,9 @@
     "stage_id": "ask",
     "role": "product_owner",
     "recommended_tier": "balanced",
-    "brief": "Use the product_owner `clarify-requirements` prompt. Needs: the request, the assessment, and the clarified requirement when there is one. Write 1 to 5 plain questions that remove the guesswork. Each question asks one thing and has up to 4 short suggested answers. Do not ask a question that was already asked in this run. Produces: the questions, kept on this computer, and the result asked; or the result nothing_new when every open question was already asked. Changes nothing.",
+    "brief": "Use the product_owner `clarify-requirements` prompt. Needs: the request, the assessment, and the clarified requirement when there is one. Write 1 to 5 plain questions that remove the guesswork. Each question asks one thing in at most 500 characters and has up to 5 short suggested answers of at most 160 characters. Do not ask a question that was already asked in this run. Produces: the questions, kept on this computer, their number reported as questions, and the outcome asked; or the outcome nothing_new and 0 questions when every open question was already asked. Changes nothing.",
     "acceptance_checks": [
-     "1 to 5 questions, or the result nothing_new.",
+     "1 to 5 questions, or the outcome nothing_new with 0 questions.",
      "No question repeats one already asked in this run.",
      "Each question asks one thing."
     ],
@@ -168,7 +247,51 @@
     "reads_stages": [
      "assess",
      "incorporate"
-    ]
+    ],
+    "output": {
+     "report": {
+      "outcome": {
+       "enum": [
+        "asked",
+        "nothing_new"
+       ]
+      },
+      "questions": {
+       "count": true
+      }
+     },
+     "result_from": "outcome",
+     "rules": [
+      {
+       "if": {
+        "gt": [
+         "questions",
+         5
+        ]
+       },
+       "result": "failed"
+      },
+      {
+       "if": {
+        "eq": [
+         "questions",
+         0
+        ]
+       },
+       "result": "nothing_new"
+      }
+     ],
+     "local": {
+      "questions": {
+       "max_items": 5,
+       "max_chars": 500
+      },
+      "options": {
+       "max_items": 5,
+       "max_chars": 160
+      }
+     }
+    }
    }
   },
   "answers #2": {
@@ -194,7 +317,7 @@
      }
     ],
     "action_key": "answers",
-    "expires": "after 86400 s"
+    "expires": "never"
    }
   },
   "answers #3": {
@@ -220,7 +343,7 @@
      }
     ],
     "action_key": "answers",
-    "expires": "after 86400 s"
+    "expires": "never"
    }
   },
   "write #1": {
@@ -229,9 +352,9 @@
     "stage_id": "write",
     "role": "product_owner",
     "recommended_tier": "frontier",
-    "brief": "Use the product_owner `define-acceptance-criteria` prompt. Needs: the request, the assessment, and the clarified requirement when there is one. Write the requirements document: what is being built, the acceptance criteria (testable, one per line), what is out of scope, and the assumptions. State every assumption made where a question was not answered or was skipped. Produces: one requirements document, kept on this computer, reported with its sha256. Changes nothing in the project.",
+    "brief": "Use the product_owner `define-acceptance-criteria` prompt. Needs: the request, the assessment, and the clarified requirement when there is one. Write the requirements document: what is being built, the acceptance criteria (testable, one per line), what is out of scope, and the assumptions. State every assumption made where a question was not answered or was skipped. Produces: one requirements document, kept on this computer, reported with its sha256 as the hash requirements. Changes nothing in the project.",
     "acceptance_checks": [
-     "One requirements document is reported with its sha256.",
+     "One requirements document is reported with its sha256 as the hash requirements.",
      "Every acceptance criterion is testable and on its own line.",
      "Every assumption is stated."
     ],
@@ -252,7 +375,10 @@
      "assess",
      "ask",
      "incorporate"
-    ]
+    ],
+    "hash": {
+     "lock": "requirements"
+    }
    }
   },
   "approve #1": {
@@ -274,7 +400,11 @@
      }
     ],
     "action_key": "doc.accept.acceptance_criteria",
-    "expires": "after 86400 s"
+    "expires": "never",
+    "binds": {
+     "name": "requirements",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
    }
   },
   "complete #1": {
@@ -298,7 +428,7 @@
       "label": "Stop the run"
      }
     ],
-    "expires": "after 3600 s"
+    "expires": "never"
    }
   },
   "assess #4": {
@@ -327,7 +457,7 @@
       "label": "Stop the run"
      }
     ],
-    "expires": "after 3600 s"
+    "expires": "never"
    }
   },
   "assess #6": {
@@ -356,7 +486,7 @@
       "label": "Stop the run"
      }
     ],
-    "expires": "after 3600 s"
+    "expires": "never"
    }
   },
   "ask #4": {
@@ -385,7 +515,7 @@
       "label": "Stop the run"
      }
     ],
-    "expires": "after 3600 s"
+    "expires": "never"
    }
   },
   "incorporate #3": {
@@ -414,7 +544,7 @@
       "label": "Stop the run"
      }
     ],
-    "expires": "after 3600 s"
+    "expires": "never"
    }
   },
   "write #3": {
@@ -444,7 +574,11 @@
      }
     ],
     "action_key": "doc.accept.acceptance_criteria",
-    "expires": "after 86400 s"
+    "expires": "never",
+    "binds": {
+     "name": "requirements",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
    }
   },
   "answers #4": {
@@ -481,11 +615,12 @@
     "expires": "after 3600 s"
    }
   },
-  "halt #1": {
-   "kind": "halt",
+  "answers #6": {
+   "kind": "escalate",
    "body": {
-    "code": "policy_violation",
-    "message": "The wait at stage 'answers' was not answered in time. (wait_expired)"
+    "stage_id": "answers",
+    "reason_code": "wait_expired",
+    "message": "The wait at stage 'answers' was not answered in time."
    }
   },
   "approve #3": {
@@ -507,10 +642,14 @@
      }
     ],
     "action_key": "doc.accept.acceptance_criteria",
-    "expires": "after 86400 s"
+    "expires": "never",
+    "binds": {
+     "name": "requirements",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
    }
   },
-  "answers #6": {
+  "answers #7": {
    "kind": "await_human",
    "body": {
     "wait_id": "approve-answers-2",
@@ -536,7 +675,7 @@
     "expires": "after 3600 s"
    }
   },
-  "answers #7": {
+  "answers #8": {
    "kind": "await_human",
    "body": {
     "wait_id": "approve-answers-3",
@@ -568,7 +707,7 @@
     "stage_id": "incorporate",
     "role": "product_owner",
     "recommended_tier": "balanced",
-    "brief": "Use the product_owner `incorporate-answers` prompt. Needs: the person's latest answers to the questions from ask, or the change they asked for at approve, both kept on this computer, and the requirements document from write when there is one. Fold the answers or the change into the clarified requirement. Produces: the clarified requirement, kept on this computer, and the result new_questions only when the answers open a real question that was not asked before, else settled. Changes nothing in the project.",
+    "brief": "Use the product_owner `incorporate-answers` prompt. Needs: the person's latest answers to the questions from ask, or the change they asked for at approve, both kept on this computer, and the requirements document from write when there is one. Fold the answers or the change into the clarified requirement. Produces: the clarified requirement, kept on this computer, and the outcome new_questions only when the answers open a real question that was not asked before, else settled. Either way the request is checked again next. Changes nothing in the project.",
     "acceptance_checks": [
      "The clarified requirement includes every answer or the change.",
      "The result is new_questions only for a question not asked before."
@@ -589,7 +728,18 @@
     "reads_stages": [
      "ask",
      "write"
-    ]
+    ],
+    "output": {
+     "report": {
+      "outcome": {
+       "enum": [
+        "new_questions",
+        "settled"
+       ]
+      }
+     },
+     "result_from": "outcome"
+    }
    }
   },
   "approve #4": {
@@ -611,7 +761,11 @@
      }
     ],
     "action_key": "doc.accept.acceptance_criteria",
-    "expires": "after 86400 s"
+    "expires": "never",
+    "binds": {
+     "name": "requirements",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
    }
   },
   "approve #5": {
@@ -633,14 +787,19 @@
      }
     ],
     "action_key": "doc.accept.acceptance_criteria",
-    "expires": "after 3600 s"
+    "expires": "after 3600 s",
+    "binds": {
+     "name": "requirements",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
    }
   },
-  "halt #2": {
-   "kind": "halt",
+  "approve #6": {
+   "kind": "escalate",
    "body": {
-    "code": "policy_violation",
-    "message": "The wait at stage 'approve' was not answered in time. (wait_expired)"
+    "stage_id": "approve",
+    "reason_code": "wait_expired",
+    "message": "The wait at stage 'approve' was not answered in time."
    }
   },
   "assess #7": {
@@ -661,20 +820,62 @@
       "label": "Stop the run"
      }
     ],
+    "expires": "never"
+   }
+  },
+  "assess #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-assess-1",
+    "stage_id": "assess",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Check the request' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
     "expires": "after 3600 s"
    }
   },
-  "halt #3": {
+  "halt #1": {
    "kind": "halt",
    "body": {
     "code": "wait_expired",
     "message": "The wait at stage 'assess' was not answered in time."
    }
   },
-  "assess #8": {
+  "assess #9": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-assess-2",
+    "stage_id": "assess",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'Check the request' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "assess #10": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-assess-1",
     "stage_id": "assess",
     "kind": "escalation",
     "reason_code": "blocked",
@@ -710,10 +911,31 @@
       "label": "Stop the run"
      }
     ],
+    "expires": "never"
+   }
+  },
+  "ask #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-ask-1",
+    "stage_id": "ask",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Write questions' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
     "expires": "after 3600 s"
    }
   },
-  "halt #4": {
+  "halt #2": {
    "kind": "halt",
    "body": {
     "code": "wait_expired",
@@ -738,10 +960,31 @@
       "label": "Stop the run"
      }
     ],
+    "expires": "never"
+   }
+  },
+  "incorporate #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-incorporate-2",
+    "stage_id": "incorporate",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Add the answers' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
     "expires": "after 3600 s"
    }
   },
-  "halt #5": {
+  "halt #3": {
    "kind": "halt",
    "body": {
     "code": "wait_expired",
@@ -766,7 +1009,7 @@
       "label": "Stop the run"
      }
     ],
-    "expires": "after 3600 s"
+    "expires": "never"
    }
   },
   "write #5": {
@@ -787,7 +1030,7 @@
       "label": "Stop the run"
      }
     ],
-    "expires": "after 3600 s"
+    "expires": "never"
    }
   },
   "write #6": {
@@ -808,10 +1051,31 @@
       "label": "Stop the run"
      }
     ],
+    "expires": "never"
+   }
+  },
+  "write #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-write-4",
+    "stage_id": "write",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Write the requirements' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
     "expires": "after 3600 s"
    }
   },
-  "halt #6": {
+  "halt #4": {
    "kind": "halt",
    "body": {
     "code": "wait_expired",
@@ -823,19 +1087,26 @@
   "assess succeeded #1": {
    "status": "succeeded",
    "documents": [],
-   "result": "clarify",
+   "report": {
+    "verdict": "clarify"
+   },
    "executed_role": "product_owner"
   },
   "ask succeeded #1": {
    "status": "succeeded",
    "documents": [],
-   "result": "asked",
+   "report": {
+    "outcome": "asked",
+    "questions": 5
+   },
    "executed_role": "product_owner"
   },
   "incorporate succeeded #1": {
    "status": "succeeded",
    "documents": [],
-   "result": "new_questions",
+   "report": {
+    "outcome": "new_questions"
+   },
    "executed_role": "product_owner"
   },
   "write succeeded #1": {
@@ -848,6 +1119,9 @@
      "summary": "stub"
     }
    ],
+   "hashes": {
+    "requirements": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
    "executed_role": "product_owner"
   },
   "assess failed #1": {
@@ -857,7 +1131,9 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
-   "result": "clarify",
+   "report": {
+    "verdict": "clarify"
+   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -873,7 +1149,9 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
-   "result": "clarify",
+   "report": {
+    "verdict": "clarify"
+   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -890,7 +1168,9 @@
    "review_approved": false,
    "action_outcome": "denied",
    "changed": false,
-   "result": "clarify",
+   "report": {
+    "verdict": "clarify"
+   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -906,7 +1186,9 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
-   "result": "clarify",
+   "report": {
+    "verdict": "clarify"
+   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -922,7 +1204,10 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
-   "result": "asked",
+   "report": {
+    "outcome": "asked",
+    "questions": 5
+   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -938,7 +1223,10 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
-   "result": "asked",
+   "report": {
+    "outcome": "asked",
+    "questions": 5
+   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -954,7 +1242,9 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
-   "result": "new_questions",
+   "report": {
+    "outcome": "new_questions"
+   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -970,7 +1260,9 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
-   "result": "new_questions",
+   "report": {
+    "outcome": "new_questions"
+   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -993,6 +1285,9 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
+   "hashes": {
+    "requirements": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -1015,6 +1310,9 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
+   "hashes": {
+    "requirements": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -1026,7 +1324,9 @@
   "assess succeeded #2": {
    "status": "succeeded",
    "documents": [],
-   "result": "clarify",
+   "report": {
+    "verdict": "clarify"
+   },
    "requirements": {
     "verdict": "clarify"
    },
@@ -1035,7 +1335,10 @@
   "ask succeeded #2": {
    "status": "succeeded",
    "documents": [],
-   "result": "asked",
+   "report": {
+    "outcome": "asked",
+    "questions": 5
+   },
    "requirements": {
     "questions": [
      {
@@ -1051,7 +1354,9 @@
   "incorporate succeeded #2": {
    "status": "succeeded",
    "documents": [],
-   "result": "new_questions",
+   "report": {
+    "outcome": "new_questions"
+   },
    "requirements": {
     "new_questions": true
    },
@@ -1060,7 +1365,10 @@
   "ask succeeded #3": {
    "status": "succeeded",
    "documents": [],
-   "result": "asked",
+   "report": {
+    "outcome": "asked",
+    "questions": 5
+   },
    "requirements": {
     "questions": [
      {
@@ -1076,7 +1384,10 @@
   "ask succeeded #4": {
    "status": "succeeded",
    "documents": [],
-   "result": "asked",
+   "report": {
+    "outcome": "asked",
+    "questions": 5
+   },
    "requirements": {
     "questions": [
      {
@@ -1092,7 +1403,9 @@
   "assess succeeded #3": {
    "status": "succeeded",
    "documents": [],
-   "result": "clarify",
+   "report": {
+    "verdict": "clarify"
+   },
    "requirements": {
     "verdict": "escalate"
    },
@@ -1101,7 +1414,9 @@
   "assess succeeded #4": {
    "status": "succeeded",
    "documents": [],
-   "result": "clarify",
+   "report": {
+    "verdict": "clarify"
+   },
    "requirements": {
     "cause_unknown": true
    },
@@ -2749,8 +3064,8 @@
    "  -> ask succeeded #1",
    "answers #5",
    "  -> expired",
-   "halt #1",
-   "finished: halt:policy_violation"
+   "answers #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, pass, answers (time 2) answered proceed": [
    "started as v3",
@@ -2808,10 +3123,10 @@
    "  -> assess succeeded #1",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #6",
+   "answers #7",
    "  -> expired",
-   "halt #1",
-   "finished: halt:policy_violation"
+   "answers #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, pass, answers (time 3) answered proceed": [
    "started as v3",
@@ -2885,7 +3200,7 @@
    "  -> assess succeeded #1",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #6",
+   "answers #7",
    "  -> answer",
    "incorporate #1",
    "  -> incorporate succeeded #1",
@@ -2893,10 +3208,10 @@
    "  -> assess succeeded #1",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #7",
+   "answers #8",
    "  -> expired",
-   "halt #1",
-   "finished: halt:policy_violation"
+   "answers #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, pass, approve answered change": [
    "started as v3",
@@ -2951,7 +3266,7 @@
    "  -> assess succeeded #1",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #6",
+   "answers #7",
    "  -> answer",
    "incorporate #1",
    "  -> incorporate succeeded #1",
@@ -2959,7 +3274,7 @@
    "  -> assess succeeded #1",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #7",
+   "answers #8",
    "  -> answer",
    "incorporate #1",
    "  -> incorporate succeeded #1",
@@ -2967,8 +3282,8 @@
    "  -> write succeeded #1",
    "approve #5",
    "  -> expired",
-   "halt #2",
-   "finished: halt:policy_violation"
+   "approve #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, fail, assess answered retry": [
    "started as v3",
@@ -2999,9 +3314,9 @@
    "  -> assess failed #1",
    "assess #1",
    "  -> assess failed #1",
-   "assess #3",
+   "assess #8",
    "  -> expired",
-   "halt #3",
+   "halt #1",
    "finished: halt:wait_expired"
   ],
   "v3, blocked, assess answered retry": [
@@ -3012,7 +3327,7 @@
    "  -> retry",
    "assess #1",
    "  -> assess blocked #1",
-   "assess #8",
+   "assess #9",
    "  -> abort",
    "assess #4",
    "finished: escalate:aborted_by_person"
@@ -3021,9 +3336,9 @@
    "started as v3",
    "assess #1",
    "  -> assess blocked #1",
-   "assess #5",
+   "assess #10",
    "  -> expired",
-   "halt #3",
+   "halt #1",
    "finished: halt:wait_expired"
   ],
   "v3, recover, answers answered proceed": [
@@ -3088,8 +3403,8 @@
    "  -> ask succeeded #1",
    "answers #5",
    "  -> expired",
-   "halt #1",
-   "finished: halt:policy_violation"
+   "answers #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, recover, answers (time 2) answered proceed": [
    "started as v3",
@@ -3187,10 +3502,10 @@
    "  -> assess succeeded #1",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #6",
+   "answers #7",
    "  -> expired",
-   "halt #1",
-   "finished: halt:policy_violation"
+   "answers #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, recover, answers (time 3) answered proceed": [
    "started as v3",
@@ -3304,7 +3619,7 @@
    "  -> assess succeeded #1",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #6",
+   "answers #7",
    "  -> answer",
    "incorporate #1",
    "  -> incorporate succeeded #1",
@@ -3312,10 +3627,10 @@
    "  -> assess succeeded #1",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #7",
+   "answers #8",
    "  -> expired",
-   "halt #1",
-   "finished: halt:policy_violation"
+   "answers #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, recover, approve answered change": [
    "started as v3",
@@ -3398,7 +3713,7 @@
    "  -> assess succeeded #1",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #6",
+   "answers #7",
    "  -> answer",
    "incorporate #1",
    "  -> incorporate succeeded #1",
@@ -3406,7 +3721,7 @@
    "  -> assess succeeded #1",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #7",
+   "answers #8",
    "  -> answer",
    "incorporate #1",
    "  -> incorporate succeeded #1",
@@ -3418,8 +3733,8 @@
    "  -> write succeeded #1",
    "approve #5",
    "  -> expired",
-   "halt #2",
-   "finished: halt:policy_violation"
+   "approve #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, unclear once, answers answered proceed": [
    "started as v3",
@@ -3455,8 +3770,8 @@
    "  -> ask succeeded #1",
    "answers #5",
    "  -> expired",
-   "halt #1",
-   "finished: halt:policy_violation"
+   "answers #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, unclear once, answers (time 2) answered proceed": [
    "started as v3",
@@ -3514,10 +3829,10 @@
    "  -> assess succeeded #1",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #6",
+   "answers #7",
    "  -> expired",
-   "halt #1",
-   "finished: halt:policy_violation"
+   "answers #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, unclear once, answers (time 3) answered proceed": [
    "started as v3",
@@ -3591,7 +3906,7 @@
    "  -> assess succeeded #1",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #6",
+   "answers #7",
    "  -> answer",
    "incorporate #1",
    "  -> incorporate succeeded #1",
@@ -3599,10 +3914,10 @@
    "  -> assess succeeded #1",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #7",
+   "answers #8",
    "  -> expired",
-   "halt #1",
-   "finished: halt:policy_violation"
+   "answers #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, unclear once, approve answered change": [
    "started as v3",
@@ -3657,7 +3972,7 @@
    "  -> assess succeeded #1",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #6",
+   "answers #7",
    "  -> answer",
    "incorporate #1",
    "  -> incorporate succeeded #1",
@@ -3665,7 +3980,7 @@
    "  -> assess succeeded #1",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #7",
+   "answers #8",
    "  -> answer",
    "incorporate #1",
    "  -> incorporate succeeded #1",
@@ -3673,8 +3988,8 @@
    "  -> write succeeded #1",
    "approve #5",
    "  -> expired",
-   "halt #2",
-   "finished: halt:policy_violation"
+   "approve #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, unclear, with new questions each time, answers answered proceed": [
    "started as v3",
@@ -3710,8 +4025,8 @@
    "  -> ask succeeded #2",
    "answers #5",
    "  -> expired",
-   "halt #1",
-   "finished: halt:policy_violation"
+   "answers #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, unclear, with new questions each time, answers (time 2) answered proceed": [
    "started as v3",
@@ -3769,10 +4084,10 @@
    "  -> assess succeeded #2",
    "ask #2",
    "  -> ask succeeded #3",
-   "answers #6",
+   "answers #7",
    "  -> expired",
-   "halt #1",
-   "finished: halt:policy_violation"
+   "answers #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, unclear, with new questions each time, answers (time 3) answered proceed": [
    "started as v3",
@@ -3846,7 +4161,7 @@
    "  -> assess succeeded #2",
    "ask #2",
    "  -> ask succeeded #3",
-   "answers #6",
+   "answers #7",
    "  -> answer",
    "incorporate #1",
    "  -> incorporate succeeded #2",
@@ -3854,10 +4169,10 @@
    "  -> assess succeeded #2",
    "ask #2",
    "  -> ask succeeded #4",
-   "answers #7",
+   "answers #8",
    "  -> expired",
-   "halt #1",
-   "finished: halt:policy_violation"
+   "answers #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, unclear, with new questions each time, approve answered change": [
    "started as v3",
@@ -3912,7 +4227,7 @@
    "  -> assess succeeded #2",
    "ask #2",
    "  -> ask succeeded #3",
-   "answers #6",
+   "answers #7",
    "  -> answer",
    "incorporate #1",
    "  -> incorporate succeeded #2",
@@ -3920,7 +4235,7 @@
    "  -> assess succeeded #2",
    "ask #2",
    "  -> ask succeeded #4",
-   "answers #7",
+   "answers #8",
    "  -> answer",
    "incorporate #1",
    "  -> incorporate succeeded #2",
@@ -3928,8 +4243,8 @@
    "  -> write succeeded #1",
    "approve #5",
    "  -> expired",
-   "halt #2",
-   "finished: halt:policy_violation"
+   "approve #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, unclear, without new questions, answers answered proceed": [
    "started as v3",
@@ -3965,8 +4280,8 @@
    "  -> ask succeeded #1",
    "answers #5",
    "  -> expired",
-   "halt #1",
-   "finished: halt:policy_violation"
+   "answers #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, unclear, without new questions, answers (time 2) answered proceed": [
    "started as v3",
@@ -4024,10 +4339,10 @@
    "  -> assess succeeded #2",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #6",
+   "answers #7",
    "  -> expired",
-   "halt #1",
-   "finished: halt:policy_violation"
+   "answers #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, unclear, without new questions, answers (time 3) answered proceed": [
    "started as v3",
@@ -4101,7 +4416,7 @@
    "  -> assess succeeded #2",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #6",
+   "answers #7",
    "  -> answer",
    "incorporate #1",
    "  -> incorporate succeeded #1",
@@ -4109,10 +4424,10 @@
    "  -> assess succeeded #2",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #7",
+   "answers #8",
    "  -> expired",
-   "halt #1",
-   "finished: halt:policy_violation"
+   "answers #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, unclear, without new questions, approve answered change": [
    "started as v3",
@@ -4167,7 +4482,7 @@
    "  -> assess succeeded #2",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #6",
+   "answers #7",
    "  -> answer",
    "incorporate #1",
    "  -> incorporate succeeded #1",
@@ -4175,7 +4490,7 @@
    "  -> assess succeeded #2",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #7",
+   "answers #8",
    "  -> answer",
    "incorporate #1",
    "  -> incorporate succeeded #1",
@@ -4183,8 +4498,8 @@
    "  -> write succeeded #1",
    "approve #5",
    "  -> expired",
-   "halt #2",
-   "finished: halt:policy_violation"
+   "approve #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, escalated, answers answered proceed": [
    "started as v3",
@@ -4220,8 +4535,8 @@
    "  -> ask succeeded #1",
    "answers #5",
    "  -> expired",
-   "halt #1",
-   "finished: halt:policy_violation"
+   "answers #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, escalated, answers (time 2) answered proceed": [
    "started as v3",
@@ -4279,10 +4594,10 @@
    "  -> assess succeeded #3",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #6",
+   "answers #7",
    "  -> expired",
-   "halt #1",
-   "finished: halt:policy_violation"
+   "answers #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, escalated, answers (time 3) answered proceed": [
    "started as v3",
@@ -4356,7 +4671,7 @@
    "  -> assess succeeded #3",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #6",
+   "answers #7",
    "  -> answer",
    "incorporate #1",
    "  -> incorporate succeeded #1",
@@ -4364,10 +4679,10 @@
    "  -> assess succeeded #3",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #7",
+   "answers #8",
    "  -> expired",
-   "halt #1",
-   "finished: halt:policy_violation"
+   "answers #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, escalated, approve answered change": [
    "started as v3",
@@ -4422,7 +4737,7 @@
    "  -> assess succeeded #3",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #6",
+   "answers #7",
    "  -> answer",
    "incorporate #1",
    "  -> incorporate succeeded #1",
@@ -4430,7 +4745,7 @@
    "  -> assess succeeded #3",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #7",
+   "answers #8",
    "  -> answer",
    "incorporate #1",
    "  -> incorporate succeeded #1",
@@ -4438,8 +4753,8 @@
    "  -> write succeeded #1",
    "approve #5",
    "  -> expired",
-   "halt #2",
-   "finished: halt:policy_violation"
+   "approve #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, a bug without a known cause, answers answered proceed": [
    "started as v3",
@@ -4475,8 +4790,8 @@
    "  -> ask succeeded #1",
    "answers #5",
    "  -> expired",
-   "halt #1",
-   "finished: halt:policy_violation"
+   "answers #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, a bug without a known cause, answers (time 2) answered proceed": [
    "started as v3",
@@ -4534,10 +4849,10 @@
    "  -> assess succeeded #4",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #6",
+   "answers #7",
    "  -> expired",
-   "halt #1",
-   "finished: halt:policy_violation"
+   "answers #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, a bug without a known cause, answers (time 3) answered proceed": [
    "started as v3",
@@ -4611,7 +4926,7 @@
    "  -> assess succeeded #4",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #6",
+   "answers #7",
    "  -> answer",
    "incorporate #1",
    "  -> incorporate succeeded #1",
@@ -4619,10 +4934,10 @@
    "  -> assess succeeded #4",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #7",
+   "answers #8",
    "  -> expired",
-   "halt #1",
-   "finished: halt:policy_violation"
+   "answers #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, a bug without a known cause, approve answered change": [
    "started as v3",
@@ -4677,7 +4992,7 @@
    "  -> assess succeeded #4",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #6",
+   "answers #7",
    "  -> answer",
    "incorporate #1",
    "  -> incorporate succeeded #1",
@@ -4685,7 +5000,7 @@
    "  -> assess succeeded #4",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #7",
+   "answers #8",
    "  -> answer",
    "incorporate #1",
    "  -> incorporate succeeded #1",
@@ -4693,8 +5008,8 @@
    "  -> write succeeded #1",
    "approve #5",
    "  -> expired",
-   "halt #2",
-   "finished: halt:policy_violation"
+   "approve #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, assess fails, assess answered retry": [
    "started as v3",
@@ -4725,9 +5040,9 @@
    "  -> assess failed #1",
    "assess #1",
    "  -> assess failed #1",
-   "assess #3",
+   "assess #8",
    "  -> expired",
-   "halt #3",
+   "halt #1",
    "finished: halt:wait_expired"
   ],
   "v3, ask fails, ask answered retry": [
@@ -4763,9 +5078,9 @@
    "  -> ask failed #1",
    "ask #1",
    "  -> ask failed #1",
-   "ask #3",
+   "ask #6",
    "  -> expired",
-   "halt #4",
+   "halt #2",
    "finished: halt:wait_expired"
   ],
   "v3, incorporate fails, answers answered proceed": [
@@ -4802,8 +5117,8 @@
    "  -> ask succeeded #1",
    "answers #5",
    "  -> expired",
-   "halt #1",
-   "finished: halt:policy_violation"
+   "answers #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, incorporate fails, incorporate answered retry": [
    "started as v3",
@@ -4846,9 +5161,9 @@
    "  -> incorporate failed #1",
    "incorporate #1",
    "  -> incorporate failed #1",
-   "incorporate #2",
+   "incorporate #6",
    "  -> expired",
-   "halt #5",
+   "halt #3",
    "finished: halt:wait_expired"
   ],
   "v3, write fails, answers answered proceed": [
@@ -4889,8 +5204,8 @@
    "  -> ask succeeded #1",
    "answers #5",
    "  -> expired",
-   "halt #1",
-   "finished: halt:policy_violation"
+   "answers #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, write fails, answers (time 2) answered proceed": [
    "started as v3",
@@ -4952,10 +5267,10 @@
    "  -> assess succeeded #1",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #6",
+   "answers #7",
    "  -> expired",
-   "halt #1",
-   "finished: halt:policy_violation"
+   "answers #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, write fails, answers (time 3) answered proceed": [
    "started as v3",
@@ -5033,7 +5348,7 @@
    "  -> assess succeeded #1",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #6",
+   "answers #7",
    "  -> answer",
    "incorporate #1",
    "  -> incorporate succeeded #1",
@@ -5041,10 +5356,10 @@
    "  -> assess succeeded #1",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #7",
+   "answers #8",
    "  -> expired",
-   "halt #1",
-   "finished: halt:policy_violation"
+   "answers #6",
+   "finished: escalate:wait_expired"
   ],
   "v3, write fails, write answered retry": [
    "started as v3",
@@ -5105,7 +5420,7 @@
    "  -> assess succeeded #1",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #6",
+   "answers #7",
    "  -> answer",
    "incorporate #1",
    "  -> incorporate succeeded #1",
@@ -5113,7 +5428,7 @@
    "  -> assess succeeded #1",
    "ask #2",
    "  -> ask succeeded #1",
-   "answers #7",
+   "answers #8",
    "  -> answer",
    "incorporate #1",
    "  -> incorporate succeeded #1",
@@ -5123,9 +5438,9 @@
    "  -> write failed #1",
    "write #1",
    "  -> write failed #1",
-   "write #2",
+   "write #7",
    "  -> expired",
-   "halt #6",
+   "halt #4",
    "finished: halt:wait_expired"
   ]
  }

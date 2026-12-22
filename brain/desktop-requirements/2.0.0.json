@@ -5,7 +5,7 @@
   "description": "Turns a work request into approved requirements: assess the request, ask the person questions when it is unclear, fold in the answers, write the requirements document, and ask the person to approve it or ask for a change.",
   "version": 2,
   "requires": {
-    "engine": ">=5"
+    "engine": ">=8"
   },
   "customProperties": {
     "tamma:flowVersion": "2.0.0",
@@ -14,7 +14,10 @@
     ],
     "tamma:needsEngine": [
       "routes",
-      "step-outputs"
+      "step-outputs",
+      "step-report",
+      "hash-lock",
+      "open-wait"
     ],
     "tamma:catalogSpec": {
       "workflow_id": "desktop-requirements",
@@ -23,13 +26,10 @@
         "rounds": {
           "max": 2
         },
-        "changes": {
-          "max": 10
-        }
+        "changes": {}
       },
       "outcomes": {
-        "handed_off": "escalate",
-        "change_limit": "escalate"
+        "handed_off": "escalate"
       },
       "stages": [
         {
@@ -47,7 +47,7 @@
           "reads_stages": [
             "incorporate"
           ],
-          "brief": "Use the product_owner `score-ambiguity` prompt. Needs: the request this run was started for, and the clarified requirement from incorporate when there is one. Decide whether the request is clear enough to write requirements for. Report the result proceed when a reasonable engineer would not have to guess, clarify when they would have to guess what is wanted, or escalate when a person must decide: the request conflicts with itself or with the project, or is not something Tamma should do. Produces: that result. Changes nothing.",
+          "brief": "Use the product_owner `score-ambiguity` prompt. Needs: the request this run was started for, and the clarified requirement from incorporate when there is one. Decide whether the request is clear enough to write requirements for. Report the result proceed when a reasonable engineer would not have to guess, clarify when they would have to guess what is wanted, or escalate when a person must decide: the request conflicts with itself or with the project, or is not something Tamma should do. Produces: that result, reported as the verdict. Changes nothing.",
           "acceptance_checks": [
             "The result is proceed, clarify or escalate.",
             "The result follows from the request and the clarified requirement, not from a guess."
@@ -63,7 +63,28 @@
             },
             "clarify": "next",
             "escalate": "next",
-            "failed": "ask"
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            }
+          },
+          "output": {
+            "report": {
+              "verdict": {
+                "enum": [
+                  "proceed",
+                  "clarify",
+                  "escalate"
+                ]
+              }
+            },
+            "result_from": "verdict"
           }
         },
         {
@@ -82,9 +103,9 @@
             "assess",
             "incorporate"
           ],
-          "brief": "Use the product_owner `clarify-requirements` prompt. Needs: the request, the assessment, and the clarified requirement when there is one. Write 1 to 5 plain questions that remove the guesswork. Each question asks one thing and has up to 4 short suggested answers. Do not ask a question that was already asked in this run. Produces: the questions, kept on this computer, and the result asked; or the result nothing_new when every open question was already asked. Changes nothing.",
+          "brief": "Use the product_owner `clarify-requirements` prompt. Needs: the request, the assessment, and the clarified requirement when there is one. Write 1 to 5 plain questions that remove the guesswork. Each question asks one thing in at most 500 characters and has up to 5 short suggested answers of at most 160 characters. Do not ask a question that was already asked in this run. Produces: the questions, kept on this computer, their number reported as questions, and the outcome asked; or the outcome nothing_new and 0 questions when every open question was already asked. Changes nothing.",
           "acceptance_checks": [
-            "1 to 5 questions, or the result nothing_new.",
+            "1 to 5 questions, or the outcome nothing_new with 0 questions.",
             "No question repeats one already asked in this run.",
             "Each question asks one thing."
           ],
@@ -97,7 +118,60 @@
             "nothing_new": {
               "goto": "write"
             },
-            "failed": "ask"
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            }
+          },
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "asked",
+                  "nothing_new"
+                ]
+              },
+              "questions": {
+                "count": true
+              }
+            },
+            "result_from": "outcome",
+            "rules": [
+              {
+                "if": {
+                  "gt": [
+                    "questions",
+                    5
+                  ]
+                },
+                "result": "failed"
+              },
+              {
+                "if": {
+                  "eq": [
+                    "questions",
+                    0
+                  ]
+                },
+                "result": "nothing_new"
+              }
+            ],
+            "local": {
+              "questions": {
+                "max_items": 5,
+                "max_chars": 500
+              },
+              "options": {
+                "max_items": 5,
+                "max_chars": 160
+              }
+            }
           }
         },
         {
@@ -106,7 +180,6 @@
           "role": "product_owner",
           "kind": "gate",
           "human_approval_question": "Tamma has questions about this request. Answer them, skip them and let Tamma state its assumptions, or hand the request to a person.",
-          "timeout_seconds": 86400,
           "choices": {
             "answer": "Answer the questions",
             "proceed": "Skip and state the assumptions",
@@ -119,9 +192,9 @@
             },
             "escalate": {
               "end": "handed_off"
-            },
-            "timed_out": "halt"
-          }
+            }
+          },
+          "timeout": "none"
         },
         {
           "stage_id": "incorporate",
@@ -139,7 +212,7 @@
             "ask",
             "write"
           ],
-          "brief": "Use the product_owner `incorporate-answers` prompt. Needs: the person's latest answers to the questions from ask, or the change they asked for at approve, both kept on this computer, and the requirements document from write when there is one. Fold the answers or the change into the clarified requirement. Produces: the clarified requirement, kept on this computer, and the result new_questions only when the answers open a real question that was not asked before, else settled. Changes nothing in the project.",
+          "brief": "Use the product_owner `incorporate-answers` prompt. Needs: the person's latest answers to the questions from ask, or the change they asked for at approve, both kept on this computer, and the requirements document from write when there is one. Fold the answers or the change into the clarified requirement. Produces: the clarified requirement, kept on this computer, and the outcome new_questions only when the answers open a real question that was not asked before, else settled. Either way the request is checked again next. Changes nothing in the project.",
           "acceptance_checks": [
             "The clarified requirement includes every answer or the change.",
             "The result is new_questions only for a question not asked before."
@@ -157,9 +230,33 @@
               }
             },
             "settled": {
-              "goto": "write"
+              "goto": "assess",
+              "loop": "rounds",
+              "else": {
+                "goto": "write"
+              }
             },
-            "failed": "ask"
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            }
+          },
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "new_questions",
+                  "settled"
+                ]
+              }
+            },
+            "result_from": "outcome"
           }
         },
         {
@@ -180,15 +277,27 @@
             "ask",
             "incorporate"
           ],
-          "brief": "Use the product_owner `define-acceptance-criteria` prompt. Needs: the request, the assessment, and the clarified requirement when there is one. Write the requirements document: what is being built, the acceptance criteria (testable, one per line), what is out of scope, and the assumptions. State every assumption made where a question was not answered or was skipped. Produces: one requirements document, kept on this computer, reported with its sha256. Changes nothing in the project.",
+          "brief": "Use the product_owner `define-acceptance-criteria` prompt. Needs: the request, the assessment, and the clarified requirement when there is one. Write the requirements document: what is being built, the acceptance criteria (testable, one per line), what is out of scope, and the assumptions. State every assumption made where a question was not answered or was skipped. Produces: one requirements document, kept on this computer, reported with its sha256 as the hash requirements. Changes nothing in the project.",
           "acceptance_checks": [
-            "One requirements document is reported with its sha256.",
+            "One requirements document is reported with its sha256 as the hash requirements.",
             "Every acceptance criterion is testable and on its own line.",
             "Every assumption is stated."
           ],
           "routes": {
             "pass": "next",
-            "failed": "ask"
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            }
+          },
+          "hash": {
+            "lock": "requirements"
           }
         },
         {
@@ -198,7 +307,6 @@
           "kind": "gate",
           "human_approval_action": "doc.accept.acceptance_criteria",
           "human_approval_question": "Approve these requirements, or ask for a change.",
-          "timeout_seconds": 86400,
           "choices": {
             "approve": "Approve",
             "change": "Ask for a change"
@@ -207,14 +315,15 @@
             "approve": "complete",
             "change": {
               "goto": "incorporate",
-              "loop": "changes",
-              "else": {
-                "end": "change_limit"
-              }
-            },
-            "timed_out": "halt"
-          }
+              "loop": "changes"
+            }
+          },
+          "timeout": "none",
+          "binds": "requirements"
         }
+      ],
+      "hashes": [
+        "requirements"
       ]
     }
   },
