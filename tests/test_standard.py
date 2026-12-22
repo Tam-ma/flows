@@ -383,6 +383,38 @@ class Promises(unittest.TestCase):
         self.assertEqual(brain(ai("triage", ["tracker_read"]), bk("file", "tracker.issue.create"),
                                description="Scan the logs, and file follow-up issues."), ([], []))
 
+    def test_a_bookkeeping_call_keeps_the_promise_of_its_action(self):
+        def call(sid, type_, key):
+            return {"stage_id": sid, "title": "Book", "role": "orchestrator", "kind": "bookkeeping",
+                    "call": {"type": type_, "key": key}}
+        text = "Build it, then a commit, push, pull request and merge."
+        fail, _ = brain(ai("write"), call("commit", "git_action", "commit"), call("push", "git_action", "push"),
+                        call("pr", "git_action", "open_pull_request"), call("merge", "git_action", "merge"),
+                        description=text)
+        self.assertEqual(fail, [])  # Desktop runs a call and reports it done: no later step has to verify it
+        fail, _ = brain(ai("write"), call("file", "tracker_action", "tracker.issue.create"),
+                        description="Scan the logs, and file follow-up issues.")
+        self.assertEqual(rule(fail, "promises"), [])
+        # A check changes nothing, so it keeps no promise.
+        fail, _ = brain(ai("write"), {"stage_id": "verify", "title": "Check", "role": "orchestrator",
+                                      "kind": "bookkeeping", "call": {"type": "verify_gate", "checks": ["tests"]}},
+                        description="Write it, then push.")
+        self.assertEqual(rule(fail, "promises"), ["promises: the flow's name or description promises to push, and no step does it"])
+
+    def test_each_call_keeps_its_own_promise_and_no_other(self):
+        def call(sid, key):
+            return {"stage_id": sid, "title": "Book", "role": "orchestrator", "kind": "bookkeeping",
+                    "call": {"type": "git_action", "key": key}}
+        cases = [("Write it, then push.", "push", "push"),
+                 ("Write it, then open a pull request.", "open_pull_request", "open a pull request"),
+                 ("Write it, then merge it.", "merge", "merge")]
+        for text, key, verb in cases:
+            with self.subTest(text):
+                self.assertEqual(rule(brain(ai("write"), call("do", key), description=text)[0], "promises"), [])
+                others = [call(f"other{i}", k) for i, (_, k, _) in enumerate(cases) if k != key]
+                self.assertEqual(rule(brain(ai("write"), *others, description=text)[0], "promises"),
+                                 [f"promises: the flow's name or description promises to {verb}, and no step does it"])
+
     def test_review_3_an_undo_stage_does_not_keep_a_promise(self):
         fail, _ = brain(ai("write", on_fail={"goto": "open_pr"}), bk("open_pr", "forge.pr.create", only_on_fail=True),
                         name="Open a pull request")
