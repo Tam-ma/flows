@@ -86,10 +86,10 @@ Desktop gives a reviewer its own test output, not the report. [`review/step-read
 version reads, read by hand; a version without one is judged by its briefs' wording, which catches only some. The
 check notes each step of a new Brain or Lite version that reads an output a real Desktop would not pass it, and the
 Brain dry runs note it for the order their steps really ran in. A step's own `reads_stages` and what is read by
-hand or inferred stay apart: once Desktop forwards declared stages, only those are passed, and anything else a
-step reads is still a finding. These are notes until Desktop releases that forwarding. The pull request that moves
-tamma-desktop's `released` in `flows.json` to that release sets `READS_STAGES = True` in `tools/step_outputs.py`,
-and from then on a new version with a finding fails the check.
+hand or inferred stay apart: Desktop forwards declared stages, only those are passed, and anything else a step
+reads is still a finding. Desktop 0.1.69 (tamma-desktop#1056) forwards a Brain step's declared `reads_stages`, and
+the pin to it set `READS_STAGES = True` in `tools/step_outputs.py`: a new version with a finding fails the check,
+and a published version's findings stay notes.
 
 A tier takes flows once its product checks are wired in `flows.json` and `tools/check.py`.
 

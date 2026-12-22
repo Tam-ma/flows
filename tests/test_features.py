@@ -446,6 +446,11 @@ class Check(unittest.TestCase):
         new = copy.deepcopy(REAL)
         new["features"]["teleport"] = {"what": "x", "desktop": "0.1.1", "detect": {"brain": [], "desktop": []}}
         self.assertFinds(base, {**base, ft.REGISTRY: json.dumps(new).encode()}, "teleport becomes supported only with a Desktop release")
+        # Support for shared and local flows alone (desktop_local) is held to the same rule, at an unchanged pin.
+        pinned = {ft.REGISTRY: reg(desktop="0.1.69", desktop_engine="2"), "flows.json": flows_json("b" * 40)}
+        local = {**pinned, ft.REGISTRY: reg(desktop="0.1.69", desktop_engine="2", local={"step-outputs": "0.1.69"})}
+        self.assertFinds(pinned, local, "step-outputs becomes supported only with a Desktop release")
+        self.assertEqual(problems(pinned, {**local, "flows.json": flows_json("c" * 40)}), [])
 
     def test_check_py_runs_it(self):
         head = {ft.REGISTRY: reg(), "brain/alpha/1.0.0.json": brain(needs=["teleport"])}
