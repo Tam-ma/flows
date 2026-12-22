@@ -13,7 +13,12 @@ Two kinds of need:
   A version declares its features:
   - brain: customProperties["tamma:needsEngine"], a list of feature ids. tamma's schema allows other keys there.
   - shared and local: engine-needs.json, keyed "<folder>/<id>@<version>". Desktop's schema refuses unknown
-    fields, at the top and in `requires`, so the file cannot say it.
+    fields, at the top and in `requires`, so the file cannot say it. The value is the list of feature ids, or
+    {"features": [...], "min_desktop": "x.y.z"} for a version that needs a newer Desktop than its features say.
+- The oldest Desktop that runs a shared or Local version, `min_desktop` in the Desktop index: the newest release
+  that brings a feature it uses or declares (`desktop_local`), at least `targets.desktop.floor`, or the higher one
+  the version declares. The Desktop index's `active` is for the floor, the oldest release it serves, so an app
+  that reads only `active` never gets a version it cannot run; a newer app picks by min_desktop.
 - The product engine, `requires`. Full (tamma) and Lite (tamma-brain) each keep a table in their own
   catalog of the engine that added each field. A version's `requires.engine` has to be at least that of
   every field it uses; check.py reads the tables from the product clones it checks with
@@ -21,7 +26,8 @@ Two kinds of need:
 
 engine-features.json `targets` pins what the release each target is checked against (`released` in
 flows.json) offers: Desktop's version and engine API version, and the engine (and Lite's gateway) of tamma
-and tamma-brain. A Desktop feature becomes supported only in a change that also moves Desktop's `released`,
+and tamma-brain. `targets.desktop.floor` and `floor_engine` are not checked against a product: they are the oldest
+Desktop the Desktop index serves and its engine API version. A Desktop feature becomes supported only in a change that also moves Desktop's `released`,
 and then only when the released Desktop's flow schema has the feature's fields. A
 deploy has no product clone, so it reads the pins; CI makes sure they match those commits (pin_problems).
 """
@@ -41,7 +47,7 @@ SCHEMA = "tamma.engine-features.v1"
 FEATURE = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 PATH = re.compile(r"[a-z_]+(?:\.[a-z_]+)*")
 NEEDS_KEY = re.compile(rf"(shared|local)/({ID})@({VERSION})")
-PINS = {"desktop": {"release", "engine"}, "brain": {"engine"}, "lite": {"engine", "gateway"}}
+PINS = {"desktop": {"release", "engine", "floor", "floor_engine"}, "brain": {"engine"}, "lite": {"engine", "gateway"}}
 STAGE_ID = re.compile(r"[A-Za-z0-9._:-]{1,64}")
 DESKTOP = ("shared", "local")
 INIT_CATALOG_FLOW = "Tamma.BrainCell.InitCatalogFlow"
@@ -86,8 +92,10 @@ def registry_problems(doc) -> list[str]:
             pin = targets[t]
             if not isinstance(pin, dict) or set(pin) != keys or not all(isinstance(v, str) for v in pin.values()):
                 out.append(f"{REGISTRY}: targets.{t} has {', '.join(sorted(keys))}, as strings")
-            elif any(not re.fullmatch(VERSION if k in ("release", "gateway") else r"[1-9][0-9]*", v) for k, v in pin.items()):
-                out.append(f"{REGISTRY}: targets.{t}: release and gateway are major.minor.patch, engine a number")
+            elif any(not re.fullmatch(VERSION if k in ("release", "gateway", "floor") else r"[1-9][0-9]*", v) for k, v in pin.items()):
+                out.append(f"{REGISTRY}: targets.{t}: release, floor and gateway are major.minor.patch, engine and floor_engine a number")
+            elif t == "desktop" and (semver(pin["floor"]) > semver(pin["release"]) or int(pin["floor_engine"]) > int(pin["engine"])):
+                out.append(f"{REGISTRY}: targets.desktop: the floor is at most the pinned release, and its engine at most the pinned engine")
     return out
 
 
@@ -115,12 +123,19 @@ def since(e: dict, target: str) -> str | None:
     return e.get("desktop_local", e["desktop"]) if target == "desktop" else e["desktop"]
 
 
-def supported(reg: dict, target: str) -> set[str]:
-    """The Desktop features the pinned Desktop release has, for a target whose steps run on Desktop."""
+def supported(reg: dict, target: str, release: str | None = None) -> set[str]:
+    """The Desktop features the pinned Desktop release (or `release`) has, for a target whose steps run on Desktop."""
     pin = reg["targets"].get("desktop")
     if target == "lite" or not pin:
         return set()
-    return {f for f, e in reg["features"].items() if since(e, target) is not None and semver(pin["release"]) >= semver(since(e, target))}
+    at = semver(release or pin["release"])
+    return {f for f, e in reg["features"].items() if since(e, target) is not None and at >= semver(since(e, target))}
+
+
+def floor(reg: dict) -> str | None:
+    """The oldest Desktop the Desktop index serves: its `active` is for this release."""
+    pin = reg["targets"].get("desktop")
+    return pin and pin.get("floor")
 
 
 # --- what a version uses and declares ------------------------------------------------------
@@ -221,24 +236,58 @@ def used(tier: str, doc: dict, reg: dict, shared_ids=frozenset()) -> dict[str, s
     return out
 
 
+def side_entry(got) -> tuple[object, str | None]:
+    """A line of engine-needs.json: (its feature ids, the min_desktop it declares or None). The line is the list
+    of ids, or {"features": [...], "min_desktop": "x.y.z"}."""
+    if isinstance(got, dict):
+        says = got.get("min_desktop")
+        return got.get("features", []), says if isinstance(says, str) and re.fullmatch(VERSION, says) else None
+    return got, None
+
+
 def declared(tier: str, flow: str, version: str, doc: dict, needs: dict) -> list[str]:
     if tier == "brain":
         got = (doc.get("customProperties") or {}).get(BRAIN_KEY) or []
     elif tier in DESKTOP:
-        got = needs.get(f"{tier}/{flow}@{version}") or []
+        got = side_entry(needs.get(f"{tier}/{flow}@{version}"))[0] or []
     else:
         got = []
     return sorted(got) if isinstance(got, list) and all(isinstance(f, str) for f in got) else []
 
 
+def features_need(tier: str, flow: str, version: str, doc: dict, reg: dict, needs: dict) -> str | None:
+    """The newest Desktop release that brings a feature a shared or Local version uses or declares, to Desktop's own
+    flows (`desktop_local`). A feature no release has yet is left out: the version's `features` says it."""
+    names = set(declared(tier, flow, version, doc, needs)) | set(used(tier, doc, reg))
+    found = [since(reg["features"][f], "desktop") for f in names if f in reg["features"]]
+    return max((v for v in found if v), key=semver, default=None)
+
+
+def min_desktop(tier: str, flow: str, version: str, doc: dict, reg: dict, needs: dict) -> str | None:
+    """The oldest Desktop that runs a shared or Local version: what its features need, at least the floor, or the
+    higher min_desktop it declares. None for Brain and Lite, and without a Desktop pin."""
+    low = floor(reg)
+    if tier not in DESKTOP or not low:
+        return None
+    says = side_entry(needs.get(f"{tier}/{flow}@{version}"))[1]
+    return max((v for v in (low, features_need(tier, flow, version, doc, reg, needs), says) if v), key=semver)
+
+
 def held(target: str, tier: str, flow: str, version: str, doc: dict, reg: dict, needs: dict) -> dict | None:
     """Why a version may not be active in `target` yet: {"waiting_for": the Desktop features the pinned Desktop
-    lacks, "requires": what the pinned tamma or tamma-brain does not meet}. None when nothing holds it back."""
-    waiting = sorted(set(declared(tier, flow, version, doc, needs)) - supported(reg, target))
+    lacks, "requires": what the pinned tamma or tamma-brain does not meet}, and for the Desktop index
+    "min_desktop" when the version declares one above the floor. None when nothing holds it back.
+    The Desktop index is for its floor, the oldest release it serves; Brain runs for the pinned release."""
+    low = floor(reg) if target == "desktop" else None
+    waiting = sorted(set(declared(tier, flow, version, doc, needs)) - supported(reg, target, low))
     pin = reg["targets"].get(target)
-    offer = pin and ({"engine": pin["engine"]} if target == "desktop" else pin)
+    offer = pin and ({"engine": pin["floor_engine"]} if target == "desktop" else pin)  # the floor's engine API
     unmet = {k: v for k, v in requires(tier, doc).items() if not meets(offer, {k: v})} if offer else {}
-    return {"waiting_for": waiting, "requires": unmet} if waiting or unmet else None
+    says = low and tier in DESKTOP and side_entry(needs.get(f"{tier}/{flow}@{version}"))[1]
+    above = says if says and semver(says) > semver(low) else None
+    if not (waiting or unmet or above):
+        return None
+    return {"waiting_for": waiting, "requires": unmet, **({"min_desktop": above} if above else {})}
 
 
 # --- Full's reads_stages rules (Tam-ma/tamma#791, CatalogFlowPolicy.ValidateReadsStages) -------------
@@ -332,6 +381,10 @@ def problems(base, head, parts) -> list[str]:
             return None
     try:
         before_reg = json.loads(base[REGISTRY]) if REGISTRY in base else EMPTY
+        pin = before_reg.get("targets", {}).get("desktop") if isinstance(before_reg.get("targets"), dict) else None
+        if isinstance(pin, dict) and "release" in pin:
+            pin.setdefault("floor", pin["release"])  # a registry from before the floor pin
+            pin.setdefault("floor_engine", pin.get("engine"))
         before_sup = set() if registry_problems(before_reg) and REGISTRY in base else \
             {(t, f) for t in ("brain", "desktop") for f in supported(before_reg, t)}
     except ValueError:
@@ -370,11 +423,25 @@ def problems(base, head, parts) -> list[str]:
             continue
         if path not in head:
             out.append(f"{NEEDS}: {key}: no such flow version")
-        elif path in base and needs[key] != before.get(key):
+        elif path in base and (key not in before or needs[key] != before[key]):
             out.append(f"{NEEDS}: {key} was published; its needs never change")
-        why = ids_problem(needs[key])
+        got = needs[key]
+        if isinstance(got, dict):
+            if set(got) - {"features", "min_desktop"} or side_entry(got)[1] is None:
+                out.append(f"{NEEDS}: {key}: an object has min_desktop (major.minor.patch) and maybe features, and nothing else")
+                continue
+        why = ids_problem(got["features"] if isinstance(got, dict) else got) if not isinstance(got, dict) or "features" in got else None
         if why:
             out.append(f"{NEEDS}: {key}: {why}")
+            continue
+        says = side_entry(needs[key])[1]
+        if says and path in head:
+            try:
+                need = features_need(m[1], m[2], m[3], json.loads(head[path]), reg, needs)
+            except (AttributeError, TypeError, ValueError):
+                need = None  # its shape is said below
+            if need and semver(says) < semver(need):
+                out.append(f"{NEEDS}: {key}: min_desktop is lower than its features need ({need})")
 
     shared_ids = {p[1] for p in map(parts, head) if p and p[0] == "shared"}
     for path in sorted(p for p in head if p not in base and parts(p)):

@@ -12,7 +12,8 @@ built first (--build-runners). A tier's checks run only when something they read
 week CI runs everything with --all.
 
 1. Structure: paths, identity, and that nothing published (= on the base, by
-   default origin/main) changed or went away.
+   default origin/main) changed or went away; each new Brain version has the
+   bump tamma's version rule asks (tools/bump.py).
 2. For each tier with a change, that product's own checks, at its released
    commit (flows.json) and at its main. --tooling names a local clone of the
    product, fetched; it is cloned to a temp folder, never modified.
@@ -44,6 +45,8 @@ week CI runs everything with --all.
    _system.md for every role; every prompt a flow version's stage names exists, with its role's
    _system, and both method parts pass; one that a published version names cannot be removed or renamed. A change to
    prompts alone runs no product check: those read flow files and pins, never a prompt.
+9. Reply fields (tools/reply_fields.py): tamma's vendored list of what its server reads from each reply matches
+   its pin, and each prompt it covers matches it (contracts/tamma/).
 
 --record rewrites the expected results of the Brain flows (expected/brain/) from
 runs at tamma's main. Review that difference like code.
@@ -70,7 +73,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import action_keys  # noqa: E402
 import approvals  # noqa: E402
+import bump  # noqa: E402
 import step_outputs  # noqa: E402
 import brain_scenarios  # noqa: E402
 import standard  # noqa: E402
@@ -79,6 +84,7 @@ import features  # noqa: E402
 import enabled  # noqa: E402
 import subflows  # noqa: E402
 import prompts  # noqa: E402
+import reply_fields  # noqa: E402
 import review_status  # noqa: E402
 import routes  # noqa: E402
 from layout import (  # noqa: E402
@@ -171,7 +177,8 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
                 minimum(need)
         except (ValueError, TypeError, AttributeError):
             out.append(f"{path}: bad requires: each one is \">=N\"")
-    return out + features.problems(base, head, parts) + prompts.problems(base, head)
+    return (out + features.problems(base, head, parts) + prompts.problems(base, head)
+            + reply_fields.problems(head) + bump.problems(base, head) + action_keys.problems(base, head))
 
 
 def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple[list[str], list[str]]:
@@ -277,7 +284,8 @@ DESKTOP = ("shared", "local")
 CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tools/check.py", "tools/brain_scenarios.py",
            "tools/step_outputs.py", "tools/features.py", "tools/routes.py", "tools/enabled.py", enabled.FILE, "tools/layout.py",
            "tools/approvals.py", "tools/standard.py", "tools/subflows.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json",
-           "review/step-reads.json", features.REQUIRED, "tools/review_status.py", "tools/prompts.py")
+           "review/step-reads.json", features.REQUIRED, "tools/review_status.py", "tools/prompts.py", "tools/reply_fields.py",
+           "tools/bump.py", "tools/action_keys.py", action_keys.FILE, action_keys.COPY)
 
 
 def changed(base: Tree, head: Tree) -> set[str]:
@@ -775,7 +783,8 @@ DESKTOP_FILES = {"Cargo.toml": "Cargo.toml", "shared_flows.rs": "crates/tamma-wo
 
 def engine_checks(tier: str, clone: Path, commit: str, base: Tree, head: Tree) -> None:
     """With the product's own catalog: each new version declares the engine of every field it uses, and, at the
-    released commit (flows.json), the pins in engine-features.json are what it offers: a deploy has only the pins.
+    released commit (flows.json), the pins in engine-features.json are what it offers: a deploy has only the pins, and
+    action-keys.json's Desktop key file and coded flows are the product's (tools/action_keys.py).
     A catalog, engine table or Desktop file that is not where it was fails: the check never quietly stops."""
     wrong = []
     if tier in CATALOGS:
@@ -795,8 +804,11 @@ def engine_checks(tier: str, clone: Path, commit: str, base: Tree, head: Tree) -
         if tier in DESKTOP:
             files = {n: (clone / p).read_text("utf-8") for n, p in DESKTOP_FILES.items() if (clone / p).is_file()}
             wrong += features.pin_problems(tier, features.registry(head), {}, files)
+            wrong += action_keys.desktop_problems(head, clone)
         else:
             wrong += features.pin_problems(tier, features.registry(head), offer_of(tier, clone))
+        if tier == "brain":
+            wrong += action_keys.coded_problems(head, clone)
     for w in wrong:
         print(w, file=sys.stderr)
     if wrong:
@@ -918,7 +930,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     found = problems(base, head, tiers) + beyond_a_publish(a.branch, base, head, changed_modes(ROOT, a.base))
-    found += enabled.problems(head)
+    found += enabled.problems(head) + action_keys.pin_problems(head)
     failed, review_notes = review_status.review(base, head)
     found += failed
     for n in review_notes:
