@@ -41,6 +41,9 @@ if flow.get("hangs"):
 if flow.get("stuck"):
     say(type="run.finished", status="max_interactions", detail="200")
     sys.exit(4)
+for stage, role, brief in flow.get("steps", []):  # AI turns, each with a brief
+    hand_out("execute", stage, role=role, brief=brief, exact_calls=[{"type": "provider_turn", "role": role}])
+    say(type="client.reply", root=True, kind="receipt", stage_id=stage, receipt={"status": "succeeded", **answer(stage).get("receipt", {})})
 for _ in range(flow["limit"]):
     hand_out("stage", "build", text=flow["text"])
     receipt = {"status": "succeeded", "tests_passed": True, **flow.get("receipt", {}), **answer("build").get("receipt", {})}
@@ -84,8 +87,31 @@ class Scenarios(unittest.TestCase):
         f.write_text(json.dumps(doc))
 
     def check(self, record=False, part="") -> str:
-        wrong, different = b.check(self.runner, self.definitions, self.expected, self.actual, record, part)
+        wrong, different, _ = b.check(self.runner, self.definitions, self.expected, self.actual, record, part)
         return "\n".join(wrong + different)
+
+    def notes(self, readings=None) -> list[str]:
+        wrong, _, notes = b.check(self.runner, self.definitions, self.expected, self.actual, True, "", readings)
+        self.assertEqual(wrong, [])
+        return notes
+
+    def test_a_runner_without_a_manifest_is_wrong(self):
+        self.runner = [sys.executable, "-c", "import sys; sys.exit(3)"]
+        self.assertIn("manifest: exit 3", self.check())
+
+    def test_a_step_that_needs_an_output_desktop_would_not_pass_is_a_note(self):
+        steps = [["scan", "pentester", "Scan the code."], ["file", "orchestrator", "File the findings."]]
+        self.put(flow(steps=steps))
+        missed = "alpha@1.0.0: step file (orchestrator) reads the output of {}; a real Desktop passes it nothing"
+        self.assertEqual(self.notes(), ["alpha@1.0.0: no reading in review/step-reads.json; its steps are judged by "
+                                        "their briefs' wording", missed.format("an earlier step")])
+        recorded = self.expected.joinpath("alpha/1.0.0.json").read_bytes()
+        self.assertEqual(self.notes({"brain/alpha/1.0.0": {"file": ["scan"]}}), [missed.format("scan")])
+        self.assertEqual(self.notes({"brain/alpha/1.0.0": {}}), [])
+        self.assertEqual(self.expected.joinpath("alpha/1.0.0.json").read_bytes(), recorded, "notes are no results")
+        # The plan reaches a reviewer on a real Desktop, so a dry run that passes it hides nothing.
+        self.put(flow(steps=[["plan", "planner", "Plan it."], ["review", "reviewer", "Review it against the plan."]]))
+        self.assertEqual(self.notes({"brain/alpha/1.0.0": {"review": ["plan"]}}), [])
 
     def test_recorded_results_match_the_next_run(self):
         self.assertIn("does not exist", self.check())
@@ -157,7 +183,7 @@ class Scenarios(unittest.TestCase):
     def test_different_results_are_told_from_what_is_wrong(self):
         self.put(flow(text="Other."), version="1.1.0")
         self.put(flow(stuck=True))
-        wrong, different = b.check(self.runner, self.definitions, self.expected, self.actual, False)
+        wrong, different, _ = b.check(self.runner, self.definitions, self.expected, self.actual, False)
         self.assertEqual((len(wrong), len(different)), (1, 2))  # the stuck run; the new version and pools.json
 
     def test_a_flow_the_bridge_starts_has_to_be_here(self):
