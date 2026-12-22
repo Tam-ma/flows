@@ -143,7 +143,11 @@ version under `held`, with what it waits for.
 
 **Desktop features.** Brain, shared and Local flows run their steps on Desktop. The features Desktop is adding
 are in [`engine-features.json`](engine-features.json), each with the Desktop version that brings it (`null`
-while there is none):
+while there is none). `desktop` is the release that brings it to the Brain runs Desktop drives. An optional
+`desktop_local` is the release whose own shared and Local flows have it, when that differs (`null`: none yet;
+missing: the same as `desktop`). 0.1.69 has `reads_stages`, `for_each` and `on_fail` in Brain runs only, so those
+three features have `desktop_local: null`: a shared or Local version that uses them stays held, and only what
+shared and Local flows may use has to be in the released Desktop's flow schema.
 
 | Feature | What | A version uses it when it has |
 |---|---|---|
