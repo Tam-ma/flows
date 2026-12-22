@@ -28,6 +28,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import features  # noqa: E402
 import enabled  # noqa: E402
+import subflows  # noqa: E402
 import prompts  # noqa: E402
 from layout import FLOW_PATH, ROOT, Tree, clean_env, commit_tree, git, load_layout, meets, requires, semver, sha256  # noqa: E402
 
@@ -166,21 +167,48 @@ def r2_env() -> tuple[str, dict[str, str]]:
 
 # --- the index ----------------------------------------------------------------
 
+def pinned_calls(tree: Tree, path: str, source: str, doc: dict, lock: dict) -> dict[str, str]:
+    """The exact version of each flow this version starts, as subflows/lock.json pinned it when it was published.
+
+    A product runs these and resolves no range itself; the version's own file keeps its ranges, byte for byte.
+    """
+    found = subflows.calls(source, doc)
+    if not found:
+        return {}
+    flow, version = FLOW_PATH.fullmatch(path).group(2, 3)
+    pins = lock.get(path)
+    if not isinstance(pins, dict):
+        raise Failed(f"{flow}@{version} calls flows that {subflows.LOCK} does not pin")
+    called = {c.workflow_id for c in found}
+    for extra in sorted(pins.keys() - called, key=str):
+        raise Failed(f"{flow}@{version}: {subflows.LOCK} pins {extra}, which it does not call")
+    for c in found:
+        pin, rng = pins.get(c.workflow_id), subflows.range_of(source, c)
+        if not (isinstance(pin, str) and rng and pin in subflows.candidates(tree, source, c.workflow_id, doc)[1] and rng.matches(pin)):
+            raise Failed(f"{flow}@{version}: {subflows.LOCK} pins {c.workflow_id}@{pin}, which is not a version here that fits its call")
+    return dict(sorted(pins.items()))
+
+
 def build_flows(tree: Tree, sources, target: str | None = None) -> tuple[dict, dict[str, bytes], list[dict]]:
     """The index's `flows`, each object to store by its path, and the versions held back.
 
     With `target`, a flow's `active` is its newest version that target's pinned release can run: it has the
-    Desktop features the version declares and meets its `requires` (tools/features.py). A newer one is stored and listed, but held back: products start runs only on a
-    version at or below `active`. A flow none of whose versions can be active yet is left out of the index;
-    its versions are stored all the same.
+    Desktop features the version declares and meets its `requires` (tools/features.py), and so does every
+    sub-flow version it pins in subflows/lock.json, and theirs. A newer one is stored and listed, but held back:
+    products start runs only on a version at or below `active`, and a sub-flow run on the exact version pinned.
+    A flow none of whose versions can be active yet is left out of the index; its versions are stored all the same.
+    A caller declares at least what every version it pins needs (tools/subflows.py, floor_problems), so a caller
+    that pins a held sub-flow is held by the same rule, and a product that cannot run the sub-flow skips it.
     """
     flows: dict = {}
     objects: dict[str, bytes] = {}
     held: list[dict] = []
+    lock = subflows.read_lock(tree.get(subflows.LOCK))
     try:
         reg, needs = features.registry(tree), features.side_needs(tree)
     except ValueError as e:
         raise Failed(f"{features.REGISTRY} or {features.NEEDS} is not valid: {e}") from None
+    own: dict[tuple[str, str], dict | None] = {}  # (flow, version): why it is held by itself, or None
     found = [m for m in map(FLOW_PATH.fullmatch, tree) if m and m[1] in sources]
     for m in sorted(found, key=lambda m: (m[2], semver(m[3]))):
         source, flow, version = m.groups()
@@ -194,16 +222,30 @@ def build_flows(tree: Tree, sources, target: str | None = None) -> tuple[dict, d
         doc = json.loads(data)
         entry["versions"][version] = {"path": path, "sha256": sha256(data), "size": len(data),
                                       "requires": requires(source, doc)}
+        if calls := pinned_calls(tree, m[0], source, doc, lock):
+            entry["versions"][version]["calls"] = calls
         needed = features.declared(source, flow, version, doc, needs)  # Desktop features; none for Lite
         if needed:
             entry["versions"][version]["features"] = needed
-        why = target and features.held(target, source, flow, version, doc, reg, needs)
-        if why:
-            held.append({"flow": flow, "version": version, **why})
-        else:
-            entry["active"] = version  # the newest it can be: a rollback is a new version
+        own[flow, version] = (target and features.held(target, source, flow, version, doc, reg, needs)) or None
         objects[path] = data
+    blocked = held_sub_flows(flows, own)
+    for flow, entry in flows.items():
+        for version in sorted(entry["versions"], key=semver):  # the newest it can be: a rollback is a new version
+            why = own[flow, version]
+            if blocked.get((flow, version)):
+                why = {**(why or {"waiting_for": [], "requires": {}}), "sub_flows": blocked[flow, version]}
+            if why:
+                held.append({"flow": flow, "version": version, **why})
+            else:
+                entry["active"] = version
     flows = {f: e for f, e in flows.items() if e["active"]}
+    for flow, entry in flows.items():  # an active version pins only versions that are active too
+        for version, v in entry["versions"].items():
+            if (flow, version) not in blocked and not own[flow, version] and entry["source"] != "lite":
+                for child, pin in v.get("calls", {}).items():
+                    if pin not in flows.get(child, {}).get("versions", {}) or own.get((child, pin)) or (child, pin) in blocked:
+                        raise Failed(f"{flow}@{version} is active and pins {child}@{pin}, which is not active")
     packs = {f: tree[f"{e['source']}/{f}/{e['active']}.json"] for f, e in flows.items()}
     try:
         flows = enabled.apply(tree, sources, flows, packs)
@@ -213,6 +255,31 @@ def build_flows(tree: Tree, sources, target: str | None = None) -> tuple[dict, d
     if wrong:
         raise Failed("; ".join(wrong))
     return flows, objects, held
+
+
+def held_sub_flows(flows: dict, own: dict) -> dict[tuple[str, str], list[str]]:
+    """(flow, version): the pinned sub-flow versions that hold it back, because they are held themselves or one
+    they pin is. A sub-flow runs on its exact pin and is never swapped for an older one, so the caller waits.
+    Lite's calls are children inside the pack itself, so a pack never waits for another.
+
+    Holds spread from each held version to every version that pins it, again and again until nothing changes, so
+    a cycle is settled as a whole: no answer is taken from a version that is still being worked out."""
+    pins = {(flow, version): v.get("calls", {}) for flow, entry in flows.items() if entry["source"] != "lite"
+            for version, v in entry["versions"].items()}
+    blocked = {key for key, why in own.items() if why}
+    grew = True
+    while grew:
+        grew = False
+        for key, calls in pins.items():
+            if key not in blocked and any((child, pin) not in own or (child, pin) in blocked for child, pin in calls.items()):
+                blocked.add(key)
+                grew = True
+    out = {}
+    for key, calls in pins.items():
+        waits = sorted(f"{child}@{pin}" for child, pin in calls.items() if (child, pin) not in own or (child, pin) in blocked)
+        if waits:
+            out[key] = waits
+    return out
 
 
 def build_prompts(tree: Tree) -> tuple[dict, dict[str, bytes]]:
@@ -260,6 +327,18 @@ def choose(flow: dict, product: dict[str, str], refused=frozenset(), has=frozens
             if v not in refused and semver(v) <= semver(flow["active"])
             and meets(product, d["requires"]) and set(d.get("features", ())) <= set(has)]
     return max(fits, key=semver, default=None)
+
+
+def sub_flow_version(flows: dict, flow: str, version: str, child: str, product: dict[str, str], refused=frozenset(),
+                     has=frozenset()) -> str | None:
+    """The version a sub-flow run of `child`, started by `flow`@`version`, runs on: the exact one the caller's
+    `calls` pins, or None when the product cannot run that one. Never another version: the product refuses the run.
+    The reference for docs/STORE.md, "Sub-flows"."""
+    pin = flows.get(flow, {}).get("versions", {}).get(version, {}).get("calls", {}).get(child)
+    entry = pin and flows.get(child, {}).get("versions", {}).get(pin)
+    if not entry or pin in refused or not meets(product, entry["requires"]) or not set(entry.get("features", ())) <= set(has):
+        return None
+    return pin
 
 
 # --- deploying ------------------------------------------------------------------
@@ -316,7 +395,7 @@ def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, by
         for flow, entry in old["flows"].items():
             for version, was in entry["versions"].items():
                 now = flows.get(flow, {}).get("versions", {}).get(version)
-                if not now or now["sha256"] != was["sha256"]:
+                if not now or now["sha256"] != was["sha256"] or "calls" in was and now.get("calls") != was["calls"]:
                     raise Failed(f"{flow}@{version} is in the store and changed or missing in {commit[:12]}")
         # An earlier prompt text may go from the index, never from the store: a run that recorded it reads it there.
         unchanged = old["flows"] == flows and old.get("prompts", {}) == prompt_index and key_ids(before[0]) == key_ids(sealed)
@@ -463,7 +542,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"disabled  {r['target']}: {', '.join(r['disabled'])}")
         for h in r["held"] if r["channel"] == CHANNELS[-1] else []:
             print(f"held back {r['target']} {h['flow']}@{h['version']}: waiting for "
-                  + ", ".join(h["waiting_for"] + [f"{k} {v}" for k, v in h["requires"].items()]))
+                  + ", ".join(h["waiting_for"] + [f"{k} {v}" for k, v in h["requires"].items()]
+                              + [f"sub-flow {c}" for c in h.get("sub_flows", [])]))
     return 0 if report["ok"] else 1
 
 
