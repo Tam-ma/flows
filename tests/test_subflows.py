@@ -1053,3 +1053,54 @@ class RevisionsAndChildApprovals(unittest.TestCase):
         self.assertIn("brain/add-logging/1.0.0.json: step review: review-and-fix@1.2.0 asks for approval at stage approve_fix; "
                       "as a sub-flow only a person's explicit answer approves it (an automatic answer may only decline)", notes)
         self.assertFalse(any("approve_fix" in n for n in sf.problems({}, with_lock({**CHILD, "brain/add-logging/1.0.0.json": caller()}))[1]))
+
+
+class ReviewOf37(unittest.TestCase):
+    """Regressions from the review of the merged sub-flow tooling."""
+
+    def test_a_packs_own_playbook_with_a_shared_id_is_refused_not_dropped(self):
+        own = {**lite_child(child_only=False), "title": "The pack's own review", "subflow": None}
+        own.pop("subflow")
+        doc = pack(workflows=[lite_parent(), own])
+        with self.assertRaises(sf.Problem) as e:
+            sf.assemble(doc, SOURCES)
+        self.assertIn("own workflow lite-review-and-fix", str(e.exception))
+        path = "lite/reference/1.5.0.json"
+        self.assertTrue(any("own workflow lite-review-and-fix" in p for p in sf.assembly_problems(path, j(doc), SOURCES)))
+        with self.assertRaises(sf.Problem):  # the in-place command writes nothing for it
+            sf.assemble_paths([path], {}, {**SOURCES, path: j(doc)})
+
+    def test_an_earlier_assemblys_copy_is_still_chosen_again(self):
+        once = sf.assemble(pack(), SOURCES)
+        self.assertEqual(sf.assemble(json.loads(once), SOURCES), once)
+
+    def test_a_null_extra_pin_is_a_difference(self):
+        head = with_lock({**CHILD, "brain/add-logging/1.0.0.json": caller()})
+        lock = json.loads(head[sf.LOCK])["calls"]
+        lock["brain/add-logging/1.0.0.json"]["other-flow"] = None
+        found = fails({}, {**head, sf.LOCK: sf.lock_bytes(lock)})
+        self.assertTrue(any("pins other-flow, which it does not call" in p for p in found), found)
+        base = head
+        found = fails(base, {**head, sf.LOCK: sf.lock_bytes(lock)})
+        self.assertTrue(any("was published without other-flow; its pins never change" in p for p in found), found)
+
+    def test_an_offer_only_next_flow_is_no_call(self):
+        offered = {"stage_id": "finish", "title": "finish", "role": "developer", "kind": "work", "max_retries": 0,
+                   "routes": {"pass": {"end": "done", "next_flow": "later-flow"}}}
+        flows = {"review-and-fix": "^1.0.0", "later-flow": "^1.0.0"}
+        doc = json.loads(brain("add-logging", stages=[call_stage("review", call(checklist="Logging")), offered], flows=flows))
+        self.assertEqual({c.workflow_id for c in sf.calls("brain", doc)}, {"review-and-fix"})
+        # one that a step also starts stays a call
+        started = json.loads(brain("add-logging", stages=[call_stage("review", call(checklist="Logging")),
+                                                          call_stage("later", call("later-flow", checklist="x")),
+                                                          offered], flows=flows))
+        self.assertEqual({c.workflow_id for c in sf.calls("brain", started)}, {"review-and-fix", "later-flow"})
+        self.assertEqual(sf.offer_only("lite", doc, set()), set())
+
+    def test_the_lite_catalog_check_sees_a_removed_spawn_field(self):
+        catalog = {"engine": {"current": 4}, "features": {"field:SpawnDef.workflow_id": 1, "field:SpawnDef.role": 1,
+                                                         "field:SpawnDef.label": 1, "field:SpawnDef.version": 2}}
+        gone = {**catalog, "features": {k: v for k, v in catalog["features"].items() if k != "field:SpawnDef.label"}}
+        self.assertTrue(any("no longer lists SpawnDef.label" in p for p in sf.lite_catalog_problems(gone)))
+        # reads_stages (5) and inputs (6) wait for a later Lite engine, so their absence is no problem
+        self.assertFalse(any("reads_stages" in p or "inputs" in p for p in sf.lite_catalog_problems(catalog)))

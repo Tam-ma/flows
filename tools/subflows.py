@@ -26,6 +26,7 @@ from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import features  # noqa: E402
+import routes  # noqa: E402
 from features import catalog_specs  # noqa: E402
 from layout import FLOW_PATH, ID, ROOT, VERSION, Tree, commit_tree, minimum, requires, semver, work_tree  # noqa: E402
 
@@ -137,7 +138,8 @@ def stages_of(tier: str, doc: dict) -> list[tuple[str, dict]]:
 
 
 def calls(tier: str, doc: dict) -> list[Call]:
-    """Every sub-flow a version starts: its sub_flow and spawn keys, and requires.flows."""
+    """Every sub-flow a version starts: its sub_flow and spawn keys, and requires.flows. A flow a Brain end only offers
+    (next_flow) is listed in requires.flows but never started, so it is no call, unless a step also starts it."""
     out = []
     for prefix, st in stages_of(tier, doc):
         where = f"{prefix}step {st.get('stage_id')}"
@@ -151,8 +153,18 @@ def calls(tier: str, doc: dict) -> list[Call]:
             out.append(Call(where, c.get("workflow_id"), c.get("version"), c.get("inputs"), key, tuple(c)))
     if tier != "lite":
         flows = (doc.get("requires") or {}).get("flows") or {}
-        out += [Call("requires.flows", k, v, None, "requires") for k, v in flows.items()] if isinstance(flows, dict) else []
+        offered = offer_only(tier, doc, {c.workflow_id for c in out})
+        out += [Call("requires.flows", k, v, None, "requires") for k, v in flows.items()
+                if k not in offered] if isinstance(flows, dict) else []
     return out
+
+
+def offer_only(tier: str, doc: dict, started: set) -> set[str]:
+    """The flows a Brain version's ends only offer (next_flow) and no step of it starts."""
+    if tier != "brain":
+        return set()
+    offered = set().union(*(routes.offered_flows(spec) for spec in catalog_specs(doc)))
+    return offered - started
 
 
 def load(data: bytes):
@@ -522,7 +534,7 @@ def lock_problems(base: Tree, head: Tree) -> list[str]:
         called = {c.workflow_id for c in calls(found[path][0], found[path][1])}
         for child in sorted(pins.keys() | expect.keys(), key=str):
             have_v, want_v = pins.get(child), expect.get(child)
-            if have_v == want_v:
+            if have_v == want_v and (child in pins) == (child in expect):
                 continue
             name = child if re.fullmatch(ID, child) else "a flow"
             shown = have_v if isinstance(have_v, str) and re.fullmatch(VERSION, have_v) else None
@@ -602,7 +614,15 @@ def assemble(pack: dict, tree: Tree) -> bytes:
     declaration. Assembling an assembled pack gives the same bytes.
     """
     sources = lite_sources(tree)
-    own = [w for w in pack.get("workflows") or [] if not (isinstance(w, dict) and w.get("workflow_id") in sources)]
+    shared = [{k: v for k, v in doc.items() if k != LITE_KEY} for versions in sources.values() for doc in versions.values()]
+    own = []
+    for w in pack.get("workflows") or []:
+        if isinstance(w, dict) and w.get("workflow_id") in sources:
+            if w not in shared:  # an earlier assembly's copy is dropped and chosen again; anything else is the pack's own
+                raise Problem(f"the pack's own workflow {w.get('workflow_id')} has the id of a shared sub-flow in "
+                              "subflows/lite/: rename one of them")
+            continue
+        own.append(w)
 
     def ranges_of(chosen: dict[str, str]) -> dict[str, list[Range]]:
         out: dict[str, list] = {}
@@ -664,10 +684,18 @@ def lite_catalog_problems(catalog: dict) -> list[str]:
     current = (catalog.get("engine") or {}).get("current")
     if current != LITE_ENGINE:
         out.append(f"the released Lite engine is {current}: set LITE_ENGINE in tools/subflows.py to it")
+    listed = {}
     for feature, engine in sorted((catalog.get("features") or {}).items()):
-        if feature.startswith("field:SpawnDef.") and LITE_SPAWN_FIELDS.get(key := feature.split(".", 1)[1]) != engine:
-            out.append(f"Lite's catalog adds SpawnDef.{key} in engine {engine}; LITE_SPAWN_FIELDS in tools/subflows.py says "
-                       f"{LITE_SPAWN_FIELDS.get(key)}")
+        if feature.startswith("field:SpawnDef."):
+            listed[key := feature.split(".", 1)[1]] = engine
+            if LITE_SPAWN_FIELDS.get(key) != engine:
+                out.append(f"Lite's catalog adds SpawnDef.{key} in engine {engine}; LITE_SPAWN_FIELDS in tools/subflows.py "
+                           f"says {LITE_SPAWN_FIELDS.get(key)}")
+    for key, engine in sorted(LITE_SPAWN_FIELDS.items()):
+        # fields kept here for a later engine than the released LITE_ENGINE are not in the released catalog yet
+        if key not in listed and engine <= LITE_ENGINE:
+            out.append(f"Lite's catalog no longer lists SpawnDef.{key}, which LITE_SPAWN_FIELDS in tools/subflows.py "
+                       f"puts at engine {engine}")
     return out
 
 
