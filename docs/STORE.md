@@ -130,7 +130,8 @@ Every run leaves the artifact `flow-deploy-report` with `flow-deploy-report.json
 - `status` is `deployed`, `unchanged`, `failed` or `skipped` (no flows yet, or the channel before it
   failed); `reason` says why for the last two. `deployed` means it is in the store, which is not always live (above).
 - `held` lists the versions stored but not active: `waiting_for` the Desktop features the pinned Desktop
-  lacks, `requires` what the pinned tamma or tamma-brain does not meet.
+  lacks, `requires` what the pinned Desktop, tamma or tamma-brain engine does not meet. Every object written,
+  held ones included, is read back.
 - `active`, `seq` and `commit` are read back from the store. They are `null` when that was not reached.
   A product whose engine is older than `active` needs runs the version chosen by the rule above.
 - A re-run has the same `run_id` and a higher `run_attempt`. A rollback is an ordinary new version.

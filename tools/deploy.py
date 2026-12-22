@@ -280,6 +280,10 @@ def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, by
             got = store.get(f"{channel}/{v['path']}")
             if not got or sha256(got[0]) != v["sha256"] or len(got[0]) != v["size"]:
                 raise Failed(f"{label(v['path'])} read back does not match the index")
+    for path, data in objects.items():  # held-back versions too, which the index may not name
+        got = store.get(f"{channel}/{path}")
+        if not got or got[0] != data:
+            raise Failed(f"{label(path)} read back does not match what was written")
     result.update(status="unchanged" if unchanged else "deployed", seq=live["seq"], commit=live["commit"],
                   active={f: e["active"] for f, e in live["flows"].items()})
 

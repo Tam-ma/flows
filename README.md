@@ -141,9 +141,19 @@ is held back the same way. `reads_stages` in a Brain catalog spec also has to fo
 repeats; at most 8; and a later stage only when revise steps (not a gate's) lead back within `max_revise_rounds`.
 
 **What the targets have.** `targets` in `engine-features.json` pins what each target's released commit offers:
-Desktop's version, tamma's engine, and tamma-brain's engine and gateway. A deploy has no product clone, so it
-reads these; the product checks make sure they match the `released` commits. When a product releases, move
-`released` and its pin in the same pull request. That is what makes a held-back version active.
+Desktop's version and engine API version, tamma's engine, and tamma-brain's engine and gateway. A version whose
+`requires` the pinned release does not meet is held back too, in every target. A deploy has no product clone, so
+it reads these; the product checks make sure they match the `released` commits, and fail if the catalog, engine
+table or Desktop file they read is gone. When a product releases, move `released` and its pin in the same pull
+request. That is what makes a held-back version active.
+
+A Desktop feature can become supported only in a change that also moves Desktop's `released` in `flows.json`,
+whether its Desktop version is lowered, a feature is added, or the release pin moves. The check of that commit
+then also requires the feature's fields (`detect.desktop`) in the released Desktop's flow schema. A feature
+with no field yet, like `plan-approval`, has only the release rule.
+
+`tests/fixtures/active-baseline.json` freezes which version was active for every flow when this came in; a test
+makes sure those versions still activate the same way.
 
 ## Calling other flows
 

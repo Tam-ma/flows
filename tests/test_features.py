@@ -20,11 +20,36 @@ KEYS = ROOT / "examples/keys.json"
 REAL = json.loads((ROOT / ft.REGISTRY).read_text("utf-8"))
 
 
-def reg(desktop="0.1.68", brain="2", lite=("4", "0.4.0")):
-    """The registry in this repository, with other pins."""
+BASELINE = json.loads((ROOT / "tests/fixtures/active-baseline.json").read_text("utf-8"))
+
+
+def reg(desktop="0.1.68", brain="2", lite=("4", "0.4.0"), desktop_engine="1", **since):
+    """The registry in this repository, with other pins, and other Desktop versions for features."""
     r = copy.deepcopy(REAL)
-    r["targets"] = {"desktop": {"release": desktop}, "brain": {"engine": brain}, "lite": {"engine": lite[0], "gateway": lite[1]}}
+    r["targets"] = {"desktop": {"release": desktop, "engine": desktop_engine}, "brain": {"engine": brain},
+                    "lite": {"engine": lite[0], "gateway": lite[1]}}
+    for f, v in since.items():
+        r["features"][f.replace("_", "-")]["desktop"] = v
     return json.dumps(r).encode()
+
+
+def flows_json(desktop_released="fd3fbabd40a0619a159e91536f16306e47400f6c"):
+    doc = json.loads((ROOT / "flows.json").read_text("utf-8"))
+    for t in ("shared", "local"):
+        doc["sources"][t]["tooling"]["released"] = desktop_released
+    return json.dumps(doc).encode()
+
+
+def baseline_changes(tree) -> list[str]:
+    """What activates differently from the frozen baseline, for the versions that existed then."""
+    out = []
+    for target, t in layout.TARGETS.items():
+        then = BASELINE[target]
+        old = {f"{s}/{f}/{v}.json" for s in t["sources"] for f, e in then.items() for v in e["versions"]}
+        flows, _, _ = dp.build_flows({p: d for p, d in tree.items() if p in old or not cr.parts(p)}, t["sources"], target)
+        now = {f: e["active"] for f, e in flows.items()}
+        out += [f"{target} {f}: {now.get(f)} instead of {e['active']}" for f, e in then.items() if now.get(f) != e["active"]]
+    return out
 
 
 def shared(id="a.b", v="1.0.0", engine=1, **extra):
@@ -84,7 +109,7 @@ class Activation(unittest.TestCase):
         self.assertEqual((flows["a.b"]["active"], held), ("1.0.0", []))
 
     def test_a_held_version_below_active_is_never_chosen(self):
-        tree = {ft.REGISTRY: reg(), "shared/a.b/1.0.0.json": shared(), "shared/a.b/1.1.0.json": shared(v="1.1.0"),
+        tree = {ft.REGISTRY: reg(desktop_engine="2"), "shared/a.b/1.0.0.json": shared(), "shared/a.b/1.1.0.json": shared(v="1.1.0"),
                 "shared/a.b/1.2.0.json": shared(v="1.2.0", engine=2), ft.NEEDS: json.dumps({"shared/a.b@1.1.0": ["plan-approval"]}).encode()}
         flows, _, held = self.build(tree)
         f = flows["a.b"]
@@ -138,15 +163,24 @@ class Activation(unittest.TestCase):
         self.assertEqual(ft.supported(ft.EMPTY, "desktop"), set())
 
     def test_nothing_active_today_changes(self):
+        """Against tests/fixtures/active-baseline.json, the versions and what was active when this rule came in."""
         tree = layout.work_tree(ROOT)
-        for target, t in layout.TARGETS.items():
-            with self.subTest(target=target):
-                flows, objects, held = dp.build_flows(tree, t["sources"], target)
-                before, _, _ = dp.build_flows(tree, t["sources"])
-                self.assertEqual(held, [])
-                self.assertEqual({f: e["active"] for f, e in flows.items()},
-                                 {f: max(e["versions"], key=layout.semver) for f, e in before.items()})
-                self.assertEqual(flows, before)
+        self.assertEqual(baseline_changes(tree), [])
+        # A later held-back version doesn't change that, and isn't refused for being held.
+        later = {**tree, "shared/project.repos.discover/9.0.0.json": shared("project.repos.discover", "9.0.0"),
+                 ft.NEEDS: json.dumps({"shared/project.repos.discover@9.0.0": ["plan-approval"]}).encode()}
+        self.assertEqual(baseline_changes(later), [])
+        self.assertEqual([h["version"] for h in dp.build_flows(later, ("shared", "local"), "desktop")[2]], ["9.0.0"])
+        # Pinning a lower release would.
+        self.assertTrue(baseline_changes({**tree, ft.REGISTRY: reg(brain="1")}))
+
+    def test_desktop_is_held_by_the_released_engine_too(self):
+        tree = {ft.REGISTRY: reg(), "shared/a.b/1.0.0.json": shared(), "shared/a.b/1.1.0.json": shared(v="1.1.0", engine=99)}
+        flows, _, held = self.build(tree)
+        self.assertEqual(flows["a.b"]["active"], "1.0.0")
+        self.assertEqual(held, [{"flow": "a.b", "version": "1.1.0", "waiting_for": [], "requires": {"engine": ">=99"}}])
+        flows, _, held = self.build({**tree, ft.REGISTRY: reg(desktop_engine="99")})
+        self.assertEqual((flows["a.b"]["active"], held), ("1.1.0", []))
 
 
 class Report(unittest.TestCase):
@@ -189,6 +223,25 @@ class Report(unittest.TestCase):
         self.assertIn("held back desktop a.b@1.1.0: waiting for plan-approval", out.getvalue())
         report = json.loads((self.dir / "r.json").read_text())
         self.assertEqual({r["target"]: len(r["held"]) for r in report["targets"]}, {"desktop": 1, "lite": 0, "brain": 0})
+
+    def test_every_object_written_is_read_back_held_ones_too(self):
+        tree = {ft.REGISTRY: reg(), "shared/a.b/1.0.0.json": shared(), "shared/a.b/1.1.0.json": shared(v="1.1.0"),
+                "shared/c.d/1.0.0.json": shared("c.d"),
+                ft.NEEDS: json.dumps({"shared/a.b@1.1.0": ["plan-approval"], "shared/c.d@1.0.0": ["plan-approval"]}).encode()}
+        for bad in ("flows/a.b/1.1.0.json", "flows/c.d/1.0.0.json"):
+            with self.subTest(bad=bad), tempfile.TemporaryDirectory() as tmp:
+                class Lossy(dp.FolderStore):
+                    def get(self, key):
+                        got = super().get(key)
+                        return (b"lost", got[1]) if got and key.endswith(bad) and key in written else got
+
+                    def create(self, key, data):
+                        written.add(key)
+                        return super().create(key, data)
+                written = set()
+                got = dp.deploy_target("desktop", ("shared",), tree, Lossy(Path(tmp)), 1, "c" * 40, KEYS)
+                self.assertEqual((got[0]["status"], got[1]["status"]), ("failed", "skipped"), got[0]["reason"])
+                self.assertIn("read back does not match", got[0]["reason"])
 
     def test_a_bad_registry_fails_the_target(self):
         tree = {ft.REGISTRY: b'{"schema": "x"}', "shared/a.b/1.0.0.json": shared()}
@@ -299,6 +352,9 @@ class Check(unittest.TestCase):
         for bad in ("", " a", "a/b", "x" * 65, 3):
             self.assertEqual(found(stage("a"), stage("b", reads=[bad])), ["stage 2: reads_stages holds a value that is not a stage id (letters, digits, . _ - :, at most 64)"])
         self.assertEqual(found(stage("a.b_c-d:e"), stage("b", reads=["a.b_c-d:e"])), [])
+        for not_ascii in ("é", "a\u0661", "ß"):  # isalnum() would take these
+            self.assertEqual(found(stage(not_ascii), stage("b", reads=[not_ascii])),
+                             ["stage 2: reads_stages holds a value that is not a stage id (letters, digits, . _ - :, at most 64)"])
         # Later stages: only along real revise steps, within max_revise_rounds; a gate's on_revise_stage does not count.
         chain = [stage("a", reads=["d"]), stage("b"), stage("c", revise="a"), stage("d", "review_vote", revise="c")]
         self.assertEqual(ft.reads_stages_problems({"max_revise_rounds": 2, "stages": chain}), [])
@@ -314,6 +370,17 @@ class Check(unittest.TestCase):
         doc = brain(needs=["step-outputs"], stages=[stage("SECRET-A", reads=["SECRET-B"]), stage("SECRET-B")], as_string=True)
         found = problems({ft.REGISTRY: reg()}, {ft.REGISTRY: reg(), "brain/alpha/1.0.0.json": doc})
         self.assertEqual(found, ["brain/alpha/1.0.0.json: stage 1: reads_stages names stage 2, which always runs later"])
+
+    def test_a_feature_becomes_supported_only_with_a_desktop_release(self):
+        base = {ft.REGISTRY: reg(), "flows.json": flows_json()}
+        sooner = {**base, ft.REGISTRY: reg(plan_approval="0.1.68")}
+        self.assertFinds(base, sooner, "plan-approval becomes supported only with a Desktop release")
+        self.assertEqual(problems(base, {**sooner, "flows.json": flows_json("a" * 40)}), [])  # moved released: the pins are checked there
+        self.assertEqual(problems(base, {**base, ft.REGISTRY: reg(plan_approval="0.1.70")}), [])  # later is fine
+        self.assertFinds(base, {**base, ft.REGISTRY: reg(desktop="0.1.69")}, "becomes supported only with a Desktop release")
+        new = copy.deepcopy(REAL)
+        new["features"]["teleport"] = {"what": "x", "desktop": "0.1.1", "detect": {"brain": [], "desktop": []}}
+        self.assertFinds(base, {**base, ft.REGISTRY: json.dumps(new).encode()}, "teleport becomes supported only with a Desktop release")
 
     def test_check_py_runs_it(self):
         head = {ft.REGISTRY: reg(), "brain/alpha/1.0.0.json": brain(needs=["teleport"])}
@@ -384,16 +451,34 @@ class ProductCatalogs(unittest.TestCase):
 class Pins(unittest.TestCase):
     """The pins are what each target's released commit offers; CI checks them there."""
 
+    CARGO = '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "0.1.68"\nedition = "2021"\n\n[x]\nversion = "9.9.9"\n'
+    ENGINE = "/// The engine API.\npub const ENGINE_API_VERSION: u32 = 1;\n"
+    SCHEMA = json.dumps({"properties": {"stages": {"items": {"properties": {"stage_id": {}, "kind": {}}}}}})
+
+    def desktop(self, cargo=CARGO, engine=ENGINE, schema=SCHEMA):
+        return {"Cargo.toml": cargo, "shared_flows.rs": engine, "shared-flow.schema.json": schema}
+
     def test_pins(self):
         r = json.loads(reg())
-        cargo = '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "0.1.68"\nedition = "2021"\n\n[x]\nversion = "9.9.9"\n'
-        self.assertEqual(ft.desktop_release(cargo), "0.1.68")
-        self.assertEqual(ft.pin_problems("shared", r, {}, cargo), [])
-        self.assertEqual(len(ft.pin_problems("local", r, {}, cargo.replace("0.1.68", "0.1.69"))), 1)
+        self.assertEqual(ft.desktop_release(self.CARGO), "0.1.68")
+        self.assertEqual(ft.desktop_engine(self.ENGINE), "1")
+        self.assertEqual(ft.pin_problems("shared", r, {}, self.desktop()), [])
+        self.assertEqual(len(ft.pin_problems("local", r, {}, self.desktop(cargo=self.CARGO.replace("0.1.68", "0.1.69")))), 1)
+        self.assertEqual(len(ft.pin_problems("shared", r, {}, self.desktop(engine=self.ENGINE.replace("= 1", "= 2")))), 1)
+        self.assertEqual(len(ft.pin_problems("shared", r, {}, {})), 3)  # a moved file is a failure, not a pass
         self.assertEqual(ft.pin_problems("brain", r, {"engine": "2"}), [])
         self.assertEqual(len(ft.pin_problems("brain", r, {"engine": "3"})), 1)
         self.assertEqual(ft.pin_problems("lite", r, {"engine": "4", "gateway": "0.4.0"}), [])
         self.assertEqual(len(ft.pin_problems("lite", r, {"engine": "5", "gateway": "0.5.0"})), 1)
+
+    def test_a_supported_feature_has_its_fields_in_the_released_desktops_schema(self):
+        r = json.loads(reg(desktop="0.1.69"))
+        cargo = self.CARGO.replace("0.1.68", "0.1.69")
+        wrong = ft.pin_problems("shared", r, {}, self.desktop(cargo=cargo))
+        self.assertEqual(sorted(w.split(":")[1].strip() for w in wrong), ["for-each-target", "on-fail-route", "step-outputs", "subflow-call"])
+        stage_fields = {k: {} for k in ("stage_id", "reads_stages", "workflow_id", "version", "for_each", "on_fail", "only_on_fail")}
+        schema = json.dumps({"$defs": {"Stage": {"properties": stage_fields}}})
+        self.assertEqual(ft.pin_problems("shared", r, {}, self.desktop(cargo=cargo, schema=schema)), [])
 
     def test_the_desktop_pin_matches_the_released_desktop(self):
         """With a clone of tamma-desktop, as the tests of flow_review use."""
@@ -402,10 +487,42 @@ class Pins(unittest.TestCase):
             self.skipTest("TAMMA_DESKTOP_DIR is not set")
         released = layout.load_layout()["sources"]["shared"]["tooling"]["released"]
         try:
-            cargo = layout.git(Path(desktop), "show", f"{released}:Cargo.toml").decode()
+            files = {name: layout.git(Path(desktop), "show", f"{released}:{path}").decode() for name, path in cr.DESKTOP_FILES.items()}
         except SystemExit:
             self.skipTest("the Desktop clone does not have the released commit")
-        self.assertEqual(ft.pin_problems("shared", REAL, {}, cargo), [])
+        self.assertEqual(ft.pin_problems("shared", REAL, {}, files), [])
+
+
+class MissingCatalogs(unittest.TestCase):
+    """A product that moves or drops its catalog fails the check instead of skipping it."""
+
+    def setUp(self):
+        quiet = contextlib.redirect_stderr(io.StringIO())
+        quiet.__enter__()
+        self.addCleanup(quiet.__exit__, None, None, None)
+
+    def test_missing_or_tableless_catalogs_fail(self):
+        head = {ft.REGISTRY: reg()}
+        for tier, path, tableless in (("brain", cr.CATALOGS["brain"], {"engine_version": 2}),
+                                      ("lite", cr.CATALOGS["lite"], {"engine": {"current": 4}})):
+            for commit in ("main-commit", layout.load_layout()["sources"][tier]["tooling"]["released"]):
+                with self.subTest(tier=tier, commit=commit), tempfile.TemporaryDirectory() as tmp:
+                    clone = Path(tmp)
+                    with self.assertRaises(cr.subprocess.CalledProcessError):
+                        cr.engine_checks(tier, clone, commit, head, head)
+                    (clone / path).parent.mkdir(parents=True)
+                    (clone / path).write_text(json.dumps(tableless))
+                    with self.assertRaises(cr.subprocess.CalledProcessError):
+                        cr.engine_checks(tier, clone, commit, head, head)
+        self.assertEqual(ft.catalog_table("brain", {"engines": [{"engine": 1, "activities_added": []}]}), {})  # before #791: no spec fields yet
+        self.assertIsNone(ft.catalog_table("brain", {"engines": "x"}))
+
+    def test_a_missing_desktop_file_at_the_released_commit_fails(self):
+        released = layout.load_layout()["sources"]["shared"]["tooling"]["released"]
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(cr.subprocess.CalledProcessError):
+            cr.engine_checks("shared", Path(tmp), released, {}, {ft.REGISTRY: reg()})
+        with tempfile.TemporaryDirectory() as tmp:
+            cr.engine_checks("shared", Path(tmp), "main-commit", {}, {ft.REGISTRY: reg()})  # Desktop has no engine table to read at main
 
 
 if __name__ == "__main__":

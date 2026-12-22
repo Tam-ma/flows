@@ -483,18 +483,35 @@ def runnable(tree: Tree, tier: str, offer: dict[str, str]) -> Tree:
     return {p: d for p, d in tree.items() if fits(p)}
 
 
+CATALOGS = {"brain": "apps/tamma-elsa/flows/brain/catalog/activity-catalog.json", "lite": "schemas/flows/v1/lite-catalog.json"}
+DESKTOP_FILES = {"Cargo.toml": "Cargo.toml", "shared_flows.rs": "crates/tamma-workflows/src/shared_flows.rs",
+                 "shared-flow.schema.json": "crates/tamma-workflows/flows/shared-flow.schema.json"}
+
+
 def engine_checks(tier: str, clone: Path, commit: str, base: Tree, head: Tree) -> None:
     """With the product's own catalog: each new version declares the engine of every field it uses, and, at the
-    released commit (flows.json), the pins in engine-features.json are what it offers: a deploy has only the pins."""
+    released commit (flows.json), the pins in engine-features.json are what it offers: a deploy has only the pins.
+    A catalog, engine table or Desktop file that is not where it was fails: the check never quietly stops."""
     wrong = []
-    if commit == load_layout()["sources"][tier]["tooling"]["released"]:
-        cargo = clone / "Cargo.toml"
-        offer = {} if tier in DESKTOP else offer_of(tier, clone)
-        wrong += features.pin_problems(tier, features.registry(head), offer, cargo.read_text("utf-8") if cargo.is_file() else "")
-    catalog = {"brain": "apps/tamma-elsa/flows/brain/catalog/activity-catalog.json", "lite": "schemas/flows/v1/lite-catalog.json"}.get(tier)
-    if catalog and (clone / catalog).is_file():
-        new = {p: d for p, d in head.items() if p not in base and (parts(p) or ("",))[0] == tier}
-        wrong += features.catalog_problems(tier, json.loads((clone / catalog).read_text("utf-8")), new)
+    if tier in CATALOGS:
+        f = clone / CATALOGS[tier]
+        try:
+            catalog = json.loads(f.read_text("utf-8"))
+        except (OSError, ValueError):
+            catalog = None
+        if catalog is None:
+            wrong.append(f"{tier}: no catalog at {CATALOGS[tier]}: the engine each field needs cannot be read")
+        elif features.catalog_table(tier, catalog) is None:
+            wrong.append(f"{tier}: the catalog at {CATALOGS[tier]} has no engine table")
+        else:
+            new = {p: d for p, d in head.items() if p not in base and (parts(p) or ("",))[0] == tier}
+            wrong += features.catalog_problems(tier, catalog, new)
+    if not wrong and commit == load_layout()["sources"][tier]["tooling"]["released"]:
+        if tier in DESKTOP:
+            files = {n: (clone / p).read_text("utf-8") for n, p in DESKTOP_FILES.items() if (clone / p).is_file()}
+            wrong += features.pin_problems(tier, features.registry(head), {}, files)
+        else:
+            wrong += features.pin_problems(tier, features.registry(head), offer_of(tier, clone))
     for w in wrong:
         print(w, file=sys.stderr)
     if wrong:
