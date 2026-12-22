@@ -527,7 +527,8 @@ class BrainShards(unittest.TestCase):
 
     def test_the_parts_run_exactly_what_one_check_runs(self):
         everything = sorted(f"f{i:02}@{v}" for i in range(40) for v in ("1.0.0", "1.1.0", "2.0.0")[: 1 + i % 3])
-        for versions in (None, {"f01@1.0.0", "f01@1.1.0", "f07@1.0.0", "f30@2.0.0"}):
+        for versions in (None, {"f01@1.0.0", "f01@1.1.0", "f07@1.0.0", "f29@2.0.0"}):
+            self.assertLessEqual(versions or set(), set(everything), "a subset of versions there are")
             for released in (False, True):
                 with self.subTest(versions=versions, released=released):
                     ran, dry, scenarios = self.parts_of(None, versions, released)
@@ -552,6 +553,83 @@ class BrainShards(unittest.TestCase):
                     self.assertEqual(len(got), len(set(got)))
                     self.assertEqual([whole for _, _, ss in parts[1:] for _, whole in ss],
                                      [True] + [False] * (cr.SHARDS - 1), "the whole-tier files: in shard 0 alone")
+
+    def test_the_shards_of_the_scenario_check_find_what_the_whole_finds(self):
+        """The real brain_scenarios.check, with a runner's manifest and run_version standing in for the runs."""
+        import brain_scenarios as b
+        runner_py = (
+            "import json, pathlib, sys\n"
+            "d = pathlib.Path(sys.argv[sys.argv.index('--flows') + 1])\n"
+            "docs = {(f.parent.name, f.stem): json.loads(f.read_text()) for f in sorted(d.glob('*/*.json'))}\n"
+            "flows = [{'flow_id': f, 'version': v, 'pools': ['desktop']} for (f, v), doc in docs.items() if not doc.get('unlisted')]\n"
+            "names = sorted({f for (f, _), doc in docs.items() if not doc.get('child') and not doc.get('orphan')})\n"
+            "roots = [{'workflow_id': n, 'flow_id': n} for n in names] + [{'workflow_id': 'w', 'flow_id': 'ghost'}]\n"
+            "children = [{'workflow_id': f, 'flow_id': f} for (f, _), doc in docs.items() if doc.get('child')]\n"
+            "print(json.dumps({'flows': flows, 'roots': roots, 'children': children}))\n")
+
+        def run_version(runner, definitions, flow, version, cases, pool, readings=None, memo=None, known=None):
+            if flow == "broken":
+                raise b.Broken("it broke")
+            name = f"{flow}@{version}"
+            refusals = [("odd_call", f"{name}: refused odd_call")] if flow in ("caller", "held") else []
+            return ({"directives": {}, "receipts": {}, "runs": {"v3, pass": [name, json.dumps(cases, sort_keys=True)]}},
+                    [f"{name}: reads an output"] if version == "1.0.0" else [], refusals)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            definitions, expected = root / "definitions", root / "expected"
+            (root / "runner.py").write_text(runner_py)
+            runner = [sys.executable, str(root / "runner.py")]
+
+            def put(flow, version, **doc):
+                f = definitions / flow / f"{version}.json"
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text(json.dumps(doc))
+            for i in range(24):
+                for v in ("1.0.0", "1.1.0")[: 1 + i % 2]:
+                    put(f"f{i:02}", v)
+            put("kid", "1.0.0", child=True)          # only other flows start it
+            put("orphan", "1.0.0", orphan=True)      # nothing starts it: wrong
+            put("unlisted", "1.0.0", unlisted=True)  # the runner does not list it: wrong
+            put("broken", "1.0.0")                   # its runs fail
+            put("caller", "1.0.0")                   # a refused call: wrong
+            put("held", "1.0.0")                     # a refused call of a disabled flow: a note
+            put("badcases", "1.0.0")
+            for name, text in (("f01/cases.json", '{"build": {"receipt": {"x": 1}}}'),
+                               ("f03/cases/1.1.0.json", '{"build": {"receipt": {"y": 2}}}'),
+                               ("badcases/cases.json", "{not json")):
+                (expected / name).parent.mkdir(parents=True, exist_ok=True)
+                (expected / name).write_text(text)
+
+            def check(only=None, whole=True, record=False):
+                actual = root / "actual"
+                wrong, different, notes = b.check(runner, definitions, expected, actual, record, only, held={"held"},
+                                                  calls=set(), whole=whole)
+                got = {f.relative_to(actual).as_posix(): f.read_bytes() for f in actual.rglob("*.json")}
+                return sorted(wrong), sorted(different), sorted(notes), got
+
+            with unittest.mock.patch.object(b, "run_version", run_version), \
+                    unittest.mock.patch("sys.stderr", new=unittest.mock.MagicMock()):
+                check(record=True)
+                (expected / "f05/1.0.0.json").write_text("{}\n")    # differs
+                (expected / "f06/1.0.0.json").unlink()               # missing
+                (expected / "f07/0.1.0.json").write_text("{}\n")    # of no version
+                (expected / "pools.json").write_text("{}\n")        # differs
+                whole = check()
+                self.assertTrue(all(whole[:3]), "the fixture finds something wrong, different and noted")
+                for text in ("ghost", "orphan@1.0.0", "unlisted@1.0.0", "broken@1.0.0", "caller@1.0.0",
+                             "badcases@1.0.0", "f07/0.1.0.json"):
+                    self.assertTrue(any(text in w for w in whole[0]), text)
+                for versions in (None, {"f01@1.0.0", "f03@1.1.0", "f05@1.0.0", "kid@1.0.0", "broken@1.0.0"}):
+                    with self.subTest(versions=versions):
+                        want = whole if versions is None else check(sorted(versions))
+                        parts = [check(sorted(cr.shard_versions(definitions, versions, (k, cr.SHARDS))), whole=k == 0)
+                                 for k in range(cr.SHARDS)]
+                        for i in range(3):
+                            self.assertEqual(sorted(x for p in parts for x in p[i]), want[i])
+                        files = [f for p in parts for f in p[3]]
+                        self.assertEqual(len(files), len(set(files)), "each result file from one part")
+                        self.assertEqual({f: c for p in parts for f, c in p[3].items()}, want[3])
 
     def test_a_part_is_brain_and_well_formed(self):
         for wrong in (["--part", "tests"], ["--only", "lite", "--part", "0/6"], ["--only", "brain", "--part", "6/6"],

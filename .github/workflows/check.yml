@@ -89,8 +89,9 @@ jobs:
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
       SCHEDULED: ${{ github.event_name == 'schedule' }}
-      # The weekly run and one started by hand: both check main, all of it.
-      ON_MAIN: ${{ github.event_name != 'pull_request' }}
+      # The weekly run and one started by hand on main: both check main, all of it. A run started by hand on another
+      # branch or a tag checks it the same way, and writes nothing main's runs read.
+      ON_MAIN: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     steps:
       # Until this job says otherwise it failed. That also replaces what an earlier attempt of it said.
       - env:
@@ -286,7 +287,7 @@ jobs:
     env:
       FLOWS_BRAIN_CACHE: ${{ github.workspace }}/brain-cache
       PR: ${{ github.event_name == 'pull_request' }}
-      ON_MAIN: ${{ github.event_name != 'pull_request' }}
+      ON_MAIN: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
       SKIP: ${{ needs.brain-runners.outputs.skip == 'true' }}
       SHARD: ${{ matrix.part != 'tests' }}
     steps:
@@ -388,7 +389,7 @@ jobs:
             (cd brain-cache/runs && xargs -a ../../pr-runs.list cp -p --parents -t ../../brain-pr/runs)
             echo "save=true" >> "$GITHUB_OUTPUT"
           fi
-      - if: env.PR == 'true' && steps.own.outputs.save == 'true'
+      - if: env.SHARD == 'true' && env.PR == 'true' && steps.own.outputs.save == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: brain-pr
@@ -403,13 +404,15 @@ jobs:
           key: flows-brain-runs-s${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   # PRs move to a tamma main only when every part of the check passed at it, in a run of main (weekly, or by hand).
+  # The parts build the runners themselves when brain-runners failed, so this waits on them alone.
   brain-main:
-    needs: [brain-runners, brain]
-    if: github.event_name != 'pull_request' && needs.brain-runners.outputs.skip != 'true'
+    needs: [structure, brain-runners, brain]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.brain.result == 'success' && needs.brain-runners.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      MAIN: ${{ needs.brain-runners.outputs.main }}
+      # The commit the parts checked at: the same expression as theirs.
+      MAIN: ${{ needs.brain-runners.outputs.main || fromJSON(needs.structure.outputs.brain)[0].main }}
     steps:
       - run: |
           mkdir -p brain-main weekly-brain

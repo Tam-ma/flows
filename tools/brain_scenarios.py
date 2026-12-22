@@ -305,7 +305,8 @@ def step_findings(events: list[dict], flow: str, version: str, readings: dict) -
 def run_code() -> str:
     """The code that decides which runs a version gets and how they are started; not what is made of their events."""
     code = [inspect.getsource(f) for f in (scenarios, one_bad_step, questions, follow_ups, with_answer, with_deadlines, runs_of, started)]
-    return json.dumps([code, TROUBLE, PROFILES, PROTOCOLS, SUB_FLOWS, REFUSED, INPUTS], sort_keys=True)
+    # In the order they are written: the scenarios follow it, and so do the names and numbers in their results.
+    return json.dumps([code, TROUBLE, PROFILES, PROTOCOLS, SUB_FLOWS, REFUSED, INPUTS])
 
 
 def engine_id(runner: Path) -> str:

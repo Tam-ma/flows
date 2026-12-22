@@ -278,6 +278,14 @@ impl ExactCall {
         self.assertEqual(part[:2], ([], []))
         self.assertFalse((self.actual / "pools.json").exists())
 
+    def test_the_order_of_the_scenarios_is_part_of_the_run_cache_key(self):
+        # The runs follow these in order, and so do the names and numbers of their results.
+        key = b.memo_key("e", self.definitions, "alpha", "1.0.0", {})
+        for name in ("PROFILES", "PROTOCOLS", "SUB_FLOWS"):
+            with self.subTest(name), unittest.mock.patch.object(b, name, dict(reversed(getattr(b, name).items()))):
+                self.assertNotEqual(b.memo_key("e", self.definitions, "alpha", "1.0.0", {}), key)
+        self.assertEqual(b.memo_key("e", self.definitions, "alpha", "1.0.0", {}), key)
+
     def test_a_version_that_runs_nothing_says_why(self):
         self.put(flow(child=True, listed_child=True), id="kid")
         self.check(record=True)

@@ -374,6 +374,13 @@ def shard(part: str | None) -> tuple[int, int] | None:
     return (int(m[1]), int(m[2])) if m else None
 
 
+def shard_versions(definitions: Path, versions: set[str] | None, k: tuple[int, int]) -> set[str]:
+    """The versions shard k runs the scenarios of: of `versions`, or with None of every one placed in `definitions`, as
+    brain_scenarios.check takes none named to mean."""
+    every = versions if versions is not None else {f"{f.parent.name}@{f.stem}" for f in definitions.glob("*/*.json")}
+    return {v for v in every if shard_of(v, k[1]) == k[0]}
+
+
 def check_brain(clone: Path, base: Tree, head: Tree, released: bool, record: bool = False,
                 versions: set[str] | None = None, part: str | None = None) -> None:
     """`versions` are the ones to dry run and run the scenarios of (brain_versions()); None is all. `part` is the part
@@ -413,9 +420,8 @@ def check_brain(clone: Path, base: Tree, head: Tree, released: bool, record: boo
     if any(failed):
         raise next(e for e in failed if e)
     if not released:  # the expected results are those of main; another commit's engine may word things differently
-        if k:  # every version here, as brain_scenarios.check takes none named to mean
-            every = versions if versions is not None else {f"{f.parent.name}@{f.stem}" for f in definitions.glob("*/*.json")}
-            check_brain_results(clone, definitions, record, {v for v in every if ours(v)}, whole=k[0] == 0)
+        if k:
+            check_brain_results(clone, definitions, record, shard_versions(definitions, versions, k), whole=k[0] == 0)
         else:
             check_brain_results(clone, definitions, record, versions)
 
