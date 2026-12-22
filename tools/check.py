@@ -20,7 +20,8 @@ whose runs could differ (brain_versions). Once a week CI runs everything with --
    each flow that breaks the rules is listed, and fails nothing.
 4. enabled.json (tools/enabled.py): each flag is true or false, under brain,
    lite or desktop, for an id a person starts there (a Lite workflow id of the
-   newest or the active pack). A flow/* branch can't change it. A change to it
+   newest or the active pack). A flow/* branch can't change it, but for a
+   false line for the new id it publishes. A change to it
    runs every product check.
 5. Step outputs (tools/step_outputs.py): each step of a new Brain or Lite version that reads an
    earlier step's output a real Desktop would not pass it is a note, and so is a new Brain version
@@ -60,6 +61,7 @@ import brain_scenarios  # noqa: E402
 import deploy  # noqa: E402
 import features  # noqa: E402
 import enabled  # noqa: E402
+import review_status  # noqa: E402
 import routes  # noqa: E402
 from layout import (  # noqa: E402
     FLOW_PATH, ID, ROOT, SOURCES, VERSION, Tree, commit_tree, git, check_layout, identity, load_layout, meets, minimum, requires, semver, sha256, work_tree,
@@ -214,9 +216,12 @@ def beyond_a_publish(branch: str, base: Tree, head: Tree, modes: dict[str, str])
         return []
     results = re.compile(rf"expected/brain/(pools|{ID}/(cases/)?{VERSION})\.json")
     changed = {p for p in base.keys() | head.keys() if base.get(p) != head.get(p)} | modes.keys()
+    # The one other file: enabled.json, to add its own new flow ids as false (tools/review_status.py, rule 2).
+    own_off = enabled.FILE in changed and review_status.adds_own_flag_off(branch, base, head)
     return [f"{p}: a flow/* branch changes only flow versions, their expected results and own cases, and {features.NEEDS}, as plain files"
             for p in sorted(changed)
-            if not (FLOW_PATH.fullmatch(p) or results.fullmatch(p) or p == features.NEEDS) or modes.get(p, "100644") not in ("100644", "000000")]
+            if not (FLOW_PATH.fullmatch(p) or results.fullmatch(p) or p == features.NEEDS or (p == enabled.FILE and own_off))
+            or modes.get(p, "100644") not in ("100644", "000000")]
 
 
 def changed_modes(root: Path, base: str) -> dict[str, str]:
@@ -233,7 +238,8 @@ DESKTOP = ("shared", "local")
 # all. Other tooling, the tests, docs and review pages run no product check. tests/test_check.py keeps this list whole.
 CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tools/check.py", "tools/brain_scenarios.py",
            "tools/step_outputs.py", "tools/features.py", "tools/routes.py", "tools/enabled.py", enabled.FILE, "tools/layout.py",
-           "tools/approvals.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json", "review/step-reads.json")
+           "tools/approvals.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json", "review/step-reads.json",
+           "tools/review_status.py")
 
 
 def changed(base: Tree, head: Tree) -> set[str]:
@@ -371,14 +377,38 @@ def check_brain(clone: Path, base: Tree, head: Tree, released: bool, record: boo
         check_brain_results(clone, definitions, record, versions)
 
 
+def held_brain(tree: Tree) -> dict[str, list[str]]:
+    """The Brain versions the brain target's pins keep inactive, as id@version: the features and requires each waits
+    for. Read from the tree each time, so a pin or registry change that makes a version active ends its hold."""
+    try:
+        reg, needs = features.registry(tree), features.side_needs(tree)
+    except ValueError:
+        return {}  # the structure check says so
+    out = {}
+    for path in sorted(tree):
+        m = FLOW_PATH.fullmatch(path)
+        if not m or m[1] != "brain":
+            continue
+        try:
+            doc = json.loads(tree[path])
+            why = features.held("brain", "brain", m[2], m[3], doc, reg, needs if isinstance(needs, dict) else {})
+        except (ValueError, AttributeError, TypeError):
+            continue
+        if why:
+            out[f"{m[2]}@{m[3]}"] = why["waiting_for"] + [f"{k} {v}" for k, v in sorted(why["requires"].items())]
+    return out
+
+
 def check_brain_results(clone: Path, definitions: Path, record: bool, versions: set[str] | None) -> None:
     memo = (Path(CACHE) / "runs", brain_scenarios.engine_id(clone / "runner")) if CACHE else None
-    disabled = {f for f, on in enabled.read(work_tree(ROOT)).get("brain", {}).items() if not on}
+    tree = work_tree(ROOT)
+    disabled = {f for f, on in enabled.read(tree).get("brain", {}).items() if not on}
     wrong, different, notes = brain_scenarios.check(["dotnet", str(clone / "runner/Tamma.FlowRunner.dll")], definitions,
                                                     ROOT / "expected/brain", ROOT / "actual/brain", record, versions,
                                                     readings=step_outputs.load_readings(), memo=memo,
                                                     calls=brain_scenarios.known_calls(load_layout(ROOT)),
-                                                    held=disabled, excused=brain_scenarios.EXCUSED)
+                                                    held=disabled, excused=brain_scenarios.EXCUSED,
+                                                    waiting=held_brain(tree))
     for n in notes:
         print(f"note  step outputs: {n}", file=sys.stderr)
     for w in wrong + different:
@@ -760,11 +790,16 @@ def main(argv: list[str] | None = None) -> int:
             ap.error(f"--only {a.only}: no check of it applies to this change")
         applies = [a.only]
     if a.jobs:
+        # Listing only: CI's own structure job runs the checks of the files, review/status.yaml's among them.
         print(json.dumps(ci_jobs(applies, {t: remote_main(layout["sources"][t]["tooling"]["repository"]) for t in applies})))
         return 0
 
     found = problems(base, head, tiers) + beyond_a_publish(a.branch, base, head, changed_modes(ROOT, a.base))
     found += enabled.problems(head)
+    failed, review_notes = review_status.review(base, head)
+    found += failed
+    for n in review_notes:
+        print(f"note  {n}", file=sys.stderr)
     for target, ids in sorted(enabled.transitions(base, head).items()):
         for i, on in sorted(ids.items()):
             print(f"note  {enabled.FILE}: {'opens' if on else 'closes'} {target} {i}", file=sys.stderr)

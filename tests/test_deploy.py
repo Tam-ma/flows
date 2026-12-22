@@ -260,7 +260,7 @@ class Deploy(unittest.TestCase):
         self.assertEqual((sent[-1][1]["CacheControl"], sent[-1][1]["Body"]), ("no-cache", b"{}"))
         self.assertTrue(s.create("staging/flows/a/1.0.0.json", b""))
         self.assertIn("immutable", sent[-1][1]["CacheControl"])
-        self.assertTrue(s.create("staging/holds.json", b"{}"))
+        self.assertTrue(s.create("staging/other.json", b"{}"))
         self.assertEqual(sent[-1][1]["CacheControl"], "no-cache")
         for fault in (Answer("AccessDenied"), Answer("ConditionalRequestConflict"), Answer("InternalError"), Unreachable("x")):
             s.s3 = Client(fault)

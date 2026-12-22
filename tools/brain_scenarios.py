@@ -11,7 +11,7 @@ it is a note of the check, not a silent pass.
 The stand-in also refuses every call a step sends whose type the real gateway or Desktop doesn't know, by their
 published protocol files at their released commits (flows.json): `known_calls`. A Full run passes both, so a type
 counts only when both list it. A version that sends another type fails the check, unless the flow is disabled
-(enabled.json): then it is a note. So is a call type EXCUSED names for a flow, whose path with it is being fixed.
+(enabled.json) or the pins keep the version inactive (engine-features.json, check.held_brain): then it is a note. So is a call type EXCUSED names for a flow, whose path with it is being fixed.
 
 An expected file lists each directive once under "directives" (texts, limits, options) and each receipt under
 "receipts", and under "runs" what happened in order, by those names. `check.py --record` rewrites the files, and a check that finds a
@@ -502,14 +502,15 @@ def flow_list(manifest: dict) -> tuple[dict[str, dict[str, list[str]]], list[str
 
 def check(runner: list[str], definitions: Path, expected: Path, actual: Path, record: bool, only=None,
           readings: dict | None = None, memo: tuple[Path, str] | None = None, calls: set[str] | None = None,
-          held: set[str] = frozenset(), excused: dict[str, set[str]] | None = None
-          ) -> tuple[list[str], list[str], list[str]]:
+          held: set[str] = frozenset(), excused: dict[str, set[str]] | None = None,
+          waiting: dict[str, list[str]] | None = None) -> tuple[list[str], list[str], list[str]]:
     """(what is wrong, what differs from the expected results or has none yet, notes), as text to show. The new
     results go to `actual`; with `record` the expected ones are rewritten instead. `only` is the versions to run, as
     id@version; without it, every one. The list of pools and the files of expected/ are checked either way. The notes
     are the steps that read an earlier step's output a real Desktop would not pass them, by `readings`
     (step_outputs.load_readings()). `memo` is run_version's. With `calls` (known_calls()), a call of another type is
-    refused: wrong, or a note for a flow in `held` (disabled), or for a call type `excused` names for its flow."""
+    refused: wrong, or a note for a flow in `held` (disabled), for a version `waiting` (id@version: what the pins
+    lack for it) keeps inactive, or for a call type `excused` names for its flow."""
     if not os.environ.get("CI") and shutil.which("nice"):
         runner = ["nice", "-n", "15", *runner]
     r = subprocess.run([*runner, "manifest", "--flows", str(definitions)], capture_output=True, timeout=300)
@@ -563,6 +564,8 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
             for kind, r in refusals:
                 if flow in held:
                     notes.append(f"{r} (disabled)")
+                elif (waiting or {}).get(f"{flow}@{version}"):  # never started while it waits
+                    notes.append(f"{r} (held: waits for {', '.join(waiting[f'{flow}@{version}'])})")
                 elif kind in (excused or {}).get(flow, ()):
                     notes.append(f"{r} (excepted: being fixed)")
                 else:
