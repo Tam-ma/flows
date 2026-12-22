@@ -156,10 +156,12 @@ class Activation(unittest.TestCase):
         r = json.loads(reg())
         self.assertEqual([ft.supported(r, t) for t in ("desktop", "brain", "lite")], [set(), set(), set()])
         r = json.loads(reg(desktop="0.1.69"))
-        self.assertEqual(sorted(r["features"]), ["for-each-target", "on-fail-route", "plan-approval", "step-outputs", "subflow-call"])
+        self.assertEqual(sorted(r["features"]), ["calls-and-fill", "file-issue", "for-each-flows", "for-each-target", "hash-lock", "on-fail-route", "open-wait", "plan-approval",
+                                                 "routes", "seats", "step-outputs", "step-report", "subflow-call"])
         # Desktop 0.1.69 starts a sub-flow but passes it no inputs and gives the caller none of its output.
         self.assertIsNone(r["features"]["subflow-call"]["desktop"])
-        released = set(r["features"]) - {"subflow-call"}
+        released = set(r["features"]) - {"routes", "step-report", "hash-lock", "open-wait", "calls-and-fill", "seats", "for-each-flows", "file-issue",
+                                         "subflow-call"}  # no Desktop release has these yet
         self.assertEqual(ft.supported(r, "desktop"), released)
         self.assertEqual(ft.supported(r, "brain"), released)  # Brain's steps run on Desktop
         self.assertNotIn("subflow-call", ft.supported(json.loads(reg(desktop="9.9.9")), "desktop"))  # null: no release yet
@@ -269,8 +271,8 @@ class Check(unittest.TestCase):
         self.assertFinds(base, {**base, ft.NEEDS: b'{"shared/a.b@1.0.0": ["teleport"]}', "shared/a.b/1.1.0.json": shared(v="1.1.0")},
                          "a.b@1.0.0 was published")
         head = {**base, "shared/a.b/1.1.0.json": shared(v="1.1.0"), ft.NEEDS: b'{"shared/a.b@1.1.0": ["teleport"]}'}
-        self.assertFinds(base, head, "unknown feature ids ['teleport']")
-        self.assertFinds(base, {**base, "brain/alpha/1.0.0.json": brain(needs=["teleport"])}, "unknown feature ids ['teleport']")
+        self.assertFinds(base, head, "item 1 is not a feature id")
+        self.assertFinds(base, {**base, "brain/alpha/1.0.0.json": brain(needs=["teleport"])}, "item 1 is not a feature id")
         for bad in ([], "step-outputs", ["step-outputs", "step-outputs"]):
             self.assertFinds(base, {**base, "brain/alpha/1.0.0.json": brain(needs=bad)}, "a non-empty list of feature ids")
 
@@ -331,7 +333,7 @@ class Check(unittest.TestCase):
         self.assertEqual(problems(base, {**new, ft.NEEDS: b'{"shared/a.b@1.1.0": ["plan-approval"]}'}), [])
         self.assertFinds(base, {**new, ft.NEEDS: b'{"shared/a.b@1.0.0": ["plan-approval"]}'}, "was published; its needs never change")
         self.assertFinds(base, {**new, ft.NEEDS: b'{"shared/a.b@2.0.0": ["plan-approval"]}'}, "no such flow version")
-        self.assertFinds(base, {**new, ft.NEEDS: b'{"brain/alpha@1.0.0": ["plan-approval"]}'}, "a key is <shared|local>")
+        self.assertFinds(base, {**new, ft.NEEDS: b'{"brain/alpha@1.0.0": ["plan-approval"]}'}, "a key is not <shared|local>")
         self.assertFinds(base, {**new, ft.NEEDS: b"[]"}, "not a JSON object")
         published = {**base, ft.NEEDS: b'{"shared/a.b@1.0.0": ["plan-approval"]}'}
         self.assertFinds(published, {**published, ft.NEEDS: b"{}"}, "was published with these needs")
@@ -388,7 +390,9 @@ class Check(unittest.TestCase):
 
     def test_check_py_runs_it(self):
         head = {ft.REGISTRY: reg(), "brain/alpha/1.0.0.json": brain(needs=["teleport"])}
-        self.assertTrue(any("teleport" in p for p in cr.problems({}, head)))
+        found = cr.problems({}, head)
+        self.assertTrue(any("item 1 is not a feature id" in p for p in found), found)
+        self.assertFalse([p for p in found if "teleport" in p], "a value of the version is never printed")
         self.assertEqual(cr.beyond_a_publish("flow/shared-a.b-1.1.0", {}, {ft.NEEDS: b"{}"}, {}), [])
         self.assertEqual(len(cr.beyond_a_publish("flow/shared-a.b-1.1.0", {}, {ft.REGISTRY: b"{}"}, {})), 1)
         self.assertEqual(cr.changed_tiers({}, {ft.REGISTRY: b"{}"}), ["brain", "lite"])
