@@ -11,19 +11,23 @@ Reads:
         git_commit_push.rs,status_answer.rs}. They are not in this repository yet.
   - From this repository at HEAD (or --flows-repo / --flows-ref), by `git show`:
       * Lite definitions (40): lite/reference/1.3.0.json
-      * Full definitions (120): brain/<id>/1.0.0.json
-  - Real captured runner traces ONLY:
-      * Full: expected/brain/<id>/1.0.0.json (Tamma.FlowRunner captures)
-      * Optional --captured-traces-dir (<dir>/{local,lite,full}/<definition_id>.json) for real
-        captured runs from tamma-workflows, tamma-brain-flows, or Tamma.FlowRunner.
+      * Full definitions (120): brain/<id>/<newest version>.json
+  - Dry runs, shown on the pages and labelled as dry runs (a stubbed client; nothing was executed):
+      * Full: expected/brain/<id>/<the same version>.json, recordings of tamma's Tamma.FlowRunner with a
+        stubbed client (`dry_run_elsa_runner`).
+      * Lite: --lite-dry-runs <dir>/<workflow_id>.jsonl, the output of
+        `tamma-brain-flows run dry-run --definition lite/reference/1.3.0.json --workflow <id>`
+        (`dry_run_lite_runner`).
+  - Real runs: optional --captured-traces-dir (<dir>/{local,lite,full}/<definition_id>.json) from
+    tamma-workflows, tamma-brain-flows, or Tamma.FlowRunner. None exist yet.
     NEVER manufactures synthetic/mocked receipts or executed_role values from static definitions.
-    Any tier entry without a real captured trace is explicitly recorded as `trace_source: "pending_real_run"`
-    with `trace: null`, which blocks `epic_exit_ready` until genuine captured evidence exists.
+    A dry run is not real evidence. Any tier entry without a real run counts as pending a real run (with a dry
+    run, or with `trace_source: "pending_real_run"` and `trace: null`), which blocks `epic_exit_ready`.
 
 Outputs:
   - Trace bundle (--capture-traces, by default review/out/trace-bundle.v1.json, not committed) covering all
-    177 tier entries (17 Local + 40 Lite + 120 Full) with strict separation between captured traces and
-    pending runs.
+    177 tier entries (17 Local + 40 Lite + 120 Full), counting real runs, dry runs and pending real runs
+    apart.
   - Self-contained Lawh review bundle (index.html with strictly 120 <section id="job-<job_id>"> sections,
     dark/light data-lawh-mode support, zero external CDNs, full HTML escaping; decisions.json with strictly
     120 1-per-job decisions).
@@ -31,7 +35,7 @@ Outputs:
     plus master hub page linking all 6 area pages.
   - Per-job status tracker sync (review/status.yaml) recomputing EVERY job's status
     strictly from verified Lawh decision records (`status == "answered"` and `answer.decides == True`) and
-    real non-synthetic trace evidence (never trusting previously persisted `done` rows).
+    real runs (never dry runs, never trusting previously persisted `done` rows).
 
 The Lawh project (`tamma`), the hub slug (`flow-catalog-review`), the area slugs
 (`flow-catalog-review-<area slug>`) and the decision keys (`job-<job_id>`) must not change: the answers
@@ -40,6 +44,7 @@ already given in Lawh are keyed by them.
 from __future__ import annotations
 
 import argparse
+import copy
 import html
 import json
 import os
@@ -104,7 +109,45 @@ CAPTURED_TRACE_SOURCES: frozenset[str] = frozenset(
         "captured_local_runner",
     }
 )
+# Dry runs: a runner with a stubbed client. Shown on the pages, never evidence of a real run.
+DRY_RUN_TRACE_SOURCES: frozenset[str] = frozenset({"dry_run_elsa_runner", "dry_run_lite_runner"})
 PENDING_TRACE_SOURCE = "pending_real_run"
+DRY_RUN_PENDING = "dry run only; real run pending"
+DRY_RUN_LABEL = "Dry run (stubbed client, not a real run)"
+LITE_DRY_RUN_SCHEMA = "tamma.flow-runner.v1"
+# Version 3 labels the expected/brain/ recordings as dry runs; older bundles called them captured.
+TRACE_BUNDLE_SCHEMA_VERSION = 3
+NOT_SHOWN = "(not shown)"
+UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+# Values a trace may carry onto a page; anything else shows as NOT_SHOWN.
+KNOWN_RECEIPT_VALUES: frozenset[str] = frozenset(
+    {
+        "succeeded", "failed", "needs_revision", "blocked", "denied", "skipped", "cancelled", "timed_out", "done",
+        "clean", "gaps-found", "secret-staged", "secret-tracked", "staged", "committed", "pushed",
+        "nothing-to-commit", "blocked-secret", "not-requested", "proposed", "applied", "nothing-to-propose",
+        "proposal-changed",
+    }
+)
+KNOWN_ANSWERS: frozenset[str] = frozenset(
+    {
+        "approve", "expired", "abort", "decline", "retry", "answer", "tech_debt", "tech_debt_fix_next",
+        "known_issue", "known_issue_fix_next", "escalate", "proceed", "change", "more_info", "no_repro",
+        "accept", "skip", "needs-human", "reject", "request_changes",
+    }
+)
+KNOWN_LITE_OUTCOMES: frozenset[str] = frozenset({"pass", "fail", "retry", "revise", "blocked", "halt", "escalate", "skip"})
+KNOWN_LITE_DECISIONS: frozenset[str] = frozenset(
+    {"execute", "complete", "retry", "revise", "halt", "escalate", "await_human", "wait", "skip", "fail"}
+)
+KNOWN_RUN_OUTCOMES: frozenset[str] = frozenset({"succeeded", "failed", "cancelled", "halted", "paused", "escalated", "blocked"})
+
+
+def known(value: Any, allowed: frozenset[str]) -> str | None:
+    """`value` if it is one of `allowed`, None if absent, NOT_SHOWN otherwise (it might be a path or free text)."""
+    if value is None:
+        return None
+    return value if isinstance(value, str) and value in allowed else NOT_SHOWN
+SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 
 LEGACY_ROLE_MAP: dict[str, str] = {
     "orc": "orchestrator",
@@ -267,17 +310,6 @@ def _git_show(repo: Path, ref: str, rel_path: str) -> str:
         text=True,
         stderr=subprocess.PIPE,
     )
-
-
-def _git_ls_tree_names(repo: Path, ref: str, prefix: str) -> set[str]:
-    proc = subprocess.run(
-        ["git", "-C", str(repo), "ls-tree", "--name-only", ref, prefix],
-        text=True,
-        capture_output=True,
-    )
-    if proc.returncode != 0:
-        return set()
-    return {line.strip().split("/")[-1] for line in proc.stdout.splitlines() if line.strip()}
 
 
 def _git_rev_parse(repo: Path, ref: str) -> str:
@@ -696,10 +728,44 @@ def _load_external_captured_trace(
             trace_source = str(doc.get("trace_source") or source_map[tier])
             trace_obj = doc.get("trace") if isinstance(doc.get("trace"), dict) else doc
             trace_copy = dict(trace_obj)
-            # A trace that says it was not captured stays that way, whatever its source says.
-            trace_copy["is_captured"] = trace_source in CAPTURED_TRACE_SOURCES and trace_obj.get("is_captured", True) is True
+            dry = trace_source in DRY_RUN_TRACE_SOURCES or trace_marked_dry(trace_copy)
+            # Real only if the source is a real-run source, nothing marks it as a dry run, and it does not
+            # say it was not captured.
+            trace_copy["is_captured"] = (
+                trace_source in CAPTURED_TRACE_SOURCES and not dry and trace_obj.get("is_captured", True) is True
+            )
+            if dry:
+                trace_copy["dry_run"] = True
+                trace_source = {"lite": "dry_run_lite_runner", "full": "dry_run_elsa_runner"}.get(tier, trace_source)
             return trace_source, trace_copy, str(path.name)
     return PENDING_TRACE_SOURCE, None, None
+
+
+def trace_marked_dry(trace: Any) -> bool:
+    """Whether anything in a trace says it is a dry run or came from a stubbed client."""
+    if not isinstance(trace, dict):
+        return False
+    if trace.get("dry_run") is True or trace.get("mode") == "dry-run" or trace.get("client") == "stub":
+        return True
+    for r in trace.get("receipts") or []:
+        if isinstance(r, dict) and (r.get("source") == "stub" or str(r.get("proof_kind") or "").startswith("dry_run")):
+            return True
+    return False
+
+
+def entry_trace_kind(entry: dict[str, Any]) -> str:
+    """"real", "dry" or "pending". Real needs a real-run source, is_captured true, and no dry-run marker."""
+    source = entry.get("trace_source")
+    trace = entry.get("trace")
+    if not isinstance(trace, dict):
+        return "pending"
+    if source in DRY_RUN_TRACE_SOURCES or trace_marked_dry(trace):
+        return "dry"
+    if str(entry.get("trace_file") or "").startswith("expected/brain/"):
+        return "dry"  # a recording with a stubbed client, whatever an older bundle called it
+    if source in CAPTURED_TRACE_SOURCES and trace.get("is_captured") is True:
+        return "real"
+    return "pending"
 
 
 def build_local_entry(
@@ -756,7 +822,10 @@ def build_lite_entry(
     flows_sha: str,
     matrix: dict[str, dict[str, Any]],
     captured_dir: Path | None = None,
+    lite_dry_runs: Path | None = None,
 ) -> dict[str, Any]:
+    """A Lite playbook. Its trace is a real run from captured_dir if there is one, else its dry run from
+    <lite_dry_runs>/<workflow_id>.jsonl if there is one, else pending."""
     stages_out = []
     human_gates = []
     declared_ai_roles: set[str] = set()
@@ -811,6 +880,10 @@ def build_lite_entry(
     trace_source, trace_obj, trace_file = _load_external_captured_trace(
         captured_dir, "lite", wf["workflow_id"]
     )
+    if trace_source == PENDING_TRACE_SOURCE:
+        dry = load_lite_dry_run(lite_dry_runs, wf["workflow_id"])
+        if dry is not None:
+            trace_source, trace_obj, trace_file = "dry_run_lite_runner", dry, f"{wf['workflow_id']}.jsonl"
     return {
         "tier": "lite",
         "job_id": job["job_id"],
@@ -872,6 +945,146 @@ def _map_runner_terminal(last_line: str) -> str | None:
     return exact_map.get(head)
 
 
+def _allowed_tools_of(exact_calls: list[Any]) -> list[str]:
+    tools: list[str] = []
+    for c in exact_calls:
+        if isinstance(c, dict):
+            for t in c.get("allowed_tools") or []:
+                if t not in tools:
+                    tools.append(t)
+    return tools
+
+
+def _has_provider_turn(exact_calls: list[Any]) -> bool:
+    return any(isinstance(c, dict) and c.get("type") == "provider_turn" for c in exact_calls)
+
+
+def _recording_dry_run(
+    job: dict[str, Any],
+    expected_doc: dict[str, Any],
+    flows_sha: str,
+    version: str,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Read the "v3, pass" run of an expected/brain/ recording: Tamma.FlowRunner with a stubbed client.
+
+    Returns `(visits, trace)`: one visit per directive the run gave (its stage id, kind and body), and the
+    dry-run trace. Receipts are read verbatim from the recording; a missing receipt or terminal marker stays
+    missing, and `executed_role` is only what the stub's receipt holds.
+    """
+    fid = job["full_id"]
+    runs = expected_doc.get("runs") or {}
+    run_name = "v3, pass" if "v3, pass" in runs else ("v2, pass" if "v2, pass" in runs else next(iter(runs.keys())))
+    run = runs[run_name]
+    all_directives = expected_doc.get("directives") or {}
+    all_receipts = expected_doc.get("receipts") or {}
+
+    run_id = f"dry-run-brain-{fid}-{version}-{flows_sha[:7]}"
+
+    def event(event_type: str, status: str, outcome: str, **extra: Any) -> dict[str, Any]:
+        return {"definitionId": fid, "runId": run_id, "generation": 1, "eventType": event_type,
+                "status": status, "outcome": outcome, "terminal": False, **extra}
+
+    visits: list[dict[str, Any]] = []
+    directives_out: list[dict[str, Any]] = []
+    receipts_out: list[dict[str, Any]] = []
+    answers_out: list[dict[str, Any]] = []
+    recorded_roles: set[str] = set()
+    events_out = [event("RUN.STARTED", "running", "started")]
+
+    idx = 0
+    while idx < len(run):
+        line = run[idx]
+        idx += 1
+        if not isinstance(line, str) or line not in all_directives:
+            continue
+        d = all_directives[line]
+        kind = d.get("kind")
+        if kind == "complete":
+            continue
+        body = d.get("body") or {}
+        sid = body.get("stage_id") or line
+        canon, raw_alias = normalize_role(body.get("role"))
+        exact_calls = body.get("exact_calls") or []
+        is_ai_turn = _has_provider_turn(exact_calls)
+        visits.append({"stage_id": sid, "kind": kind, "body": body, "role": canon, "raw_role": raw_alias, "is_ai_turn": is_ai_turn})
+        seq = len(directives_out) + 1
+        directives_out.append(
+            {
+                "seq": seq,
+                "stage_id": sid,
+                "kind": kind,
+                "role": canon or "orchestrator",
+                "raw_role": raw_alias,
+                "skill": body.get("skill"),
+                "is_ai_turn": is_ai_turn,
+                "human_approval_action": body.get("action_key") if kind == "await_human" else None,
+            }
+        )
+        events_out.append(event("STAGE.STARTED", "running", "started", stageId=sid, role=canon or "orchestrator"))
+
+        # The answer to this directive: the next text line, past the bridge state objects, if it is `-> ...`.
+        nxt = idx
+        while nxt < len(run) and not isinstance(run[nxt], str):
+            nxt += 1
+        answer = run[nxt].strip() if nxt < len(run) else ""
+        if not answer.startswith("->"):
+            continue
+        idx = nxt + 1
+        key = answer[2:].strip()
+        receipt = all_receipts.get(key)
+        if isinstance(receipt, dict):
+            exec_role = receipt.get("executed_role")
+            if not (isinstance(exec_role, str) and exec_role in CANONICAL_ROLE_SET):
+                exec_role = None if exec_role is None else NOT_SHOWN
+            else:
+                recorded_roles.add(exec_role)
+            status = known(receipt.get("status"), KNOWN_RECEIPT_VALUES)
+            outcome = known(receipt.get("outcome") or receipt.get("action_outcome"), KNOWN_RECEIPT_VALUES) or status
+            receipts_out.append(
+                {
+                    "seq": seq,
+                    "stage_id": sid,
+                    "status": status,
+                    "executed_role": exec_role,
+                    "directive_role": canon or "orchestrator",
+                    "raw_role": raw_alias,
+                    "proof_kind": "dry_run_stub_receipt",
+                    "outcome": outcome,
+                }
+            )
+            events_out.append(event("STAGE.COMPLETED", "running", str(status or "unknown"), stageId=sid, role=canon or "orchestrator"))
+        elif kind == "await_human" and key:
+            # The runner answered the gate itself (e.g. `-> approve`): an answer, not a receipt; nobody executed anything.
+            answers_out.append({"seq": seq, "stage_id": sid, "answer": known(key, KNOWN_ANSWERS), "answered_by": "runner"})
+            events_out.append(event("STAGE.ANSWERED", "running", "answered", stageId=sid, role=canon or "orchestrator"))
+
+    last_line = str(run[-1]) if run else ""
+    terminal_end = _map_runner_terminal(last_line)
+    if terminal_end is not None:
+        end = event(f"RUN.{terminal_end.upper()}", terminal_end, terminal_end, reasonCode=terminal_end)
+        end["terminal"] = True
+        events_out.append(end)
+
+    trace = {
+        "is_captured": False,
+        "dry_run": True,
+        "client": "stub",
+        "run_id": run_id,
+        "run_scenario": run_name,
+        "definition_id": fid,
+        "flow_version": version,
+        "generation": 1,
+        "directives": directives_out,
+        "receipts": receipts_out,
+        "answers": answers_out,
+        "executed_roles": sorted(recorded_roles),
+        "events": events_out,
+        "terminal_end": terminal_end,
+        "recorded_variants_count": len(runs),
+    }
+    return visits, trace
+
+
 def build_full_entry_from_expected(
     job: dict[str, Any],
     brain_doc: dict[str, Any],
@@ -879,63 +1092,22 @@ def build_full_entry_from_expected(
     pools: list[str],
     flows_sha: str,
     matrix: dict[str, dict[str, Any]],
+    version: str = "1.0.0",
 ) -> dict[str, Any]:
-    """Extract a REAL captured Tamma.FlowRunner trace verbatim from expected/brain/<id>/1.0.0.json.
+    """A Full flow without a catalogSpec: its stages and its dry run both come from its expected/brain/ recording.
 
-    Never fabricates `receipt.executed_role`: reads `executed_role` strictly from the actual
-    captured receipt JSON (remains `None` if the runner capture did not emit it).
+    Never fabricates `receipt.executed_role`: it is read strictly from the recorded stub receipt (and stays
+    `None` if the recording did not emit it).
     """
-    runs = expected_doc.get("runs") or {}
-    run_name = "v3, pass" if "v3, pass" in runs else ("v2, pass" if "v2, pass" in runs else next(iter(runs.keys())))
-    v3_run = runs[run_name]
-    all_directives = expected_doc.get("directives") or {}
-    all_receipts = expected_doc.get("receipts") or {}
-
+    visits, trace = _recording_dry_run(job, expected_doc, flows_sha, version)
     stages_out = []
-    directives_out = []
-    receipts_out = []
     declared_ai_roles: set[str] = set()
-    recorded_executed_roles: set[str] = set()
     human_gates = []
-
-    run_id = f"expected-brain-{job['full_id']}-{flows_sha[:7]}"
-    events_out: list[dict[str, Any]] = [
-        {
-            "definitionId": job["full_id"],
-            "runId": run_id,
-            "generation": 1,
-            "eventType": "RUN.STARTED",
-            "status": "running",
-            "outcome": "started",
-            "terminal": False,
-        }
-    ]
-
-    idx = 0
-    while idx < len(v3_run):
-        entry = v3_run[idx]
-        idx += 1
-        if not isinstance(entry, str) or entry not in all_directives:
-            continue
-        d = all_directives[entry]
-        kind = d.get("kind")
-        body = d.get("body") or {}
-        if kind == "complete":
-            continue
-        sid = body.get("stage_id") or entry
-        raw_role = body.get("role")
-        canon, raw_alias = normalize_role(raw_role)
-        ec = body.get("exact_calls") or []
-        has_turn = any(isinstance(c, dict) and c.get("type") == "provider_turn" for c in ec)
-        if has_turn and canon:
+    for v in visits:
+        sid, kind, body, canon = v["stage_id"], v["kind"], v["body"], v["role"]
+        if v["is_ai_turn"] and canon:
             declared_ai_roles.add(canon)
-
-        allowed_tools: list[str] = []
-        for c in ec:
-            if isinstance(c, dict):
-                for t in c.get("allowed_tools") or []:
-                    if t not in allowed_tools:
-                        allowed_tools.append(t)
+        allowed_tools = _allowed_tools_of(body.get("exact_calls") or [])
         if not allowed_tools:
             if sid == "commit":
                 allowed_tools = ["git.commit"]
@@ -964,134 +1136,38 @@ def build_full_entry_from_expected(
             "stage_id": sid,
             "title": f"{sid} ({kind})",
             "role": canon or "orchestrator",
-            "raw_role": raw_alias,
+            "raw_role": v["raw_role"],
             "skill": body.get("skill"),
             "kind": kind,
-            "is_ai_turn": has_turn,
+            "is_ai_turn": v["is_ai_turn"],
             "allowed_tools": allowed_tools,
             "human_approval_action": ha,
             "human_approval_question": hq,
-            "proof_kind": "elsa_captured_receipt",
+            "proof_kind": "runner_receipt",
             "brief": brief,
         }
         st_obj["action_keys"] = _collect_stage_actions(st_obj, matrix)
         stages_out.append(st_obj)
 
-        directives_out.append(
-            {
-                "stage_id": sid,
-                "kind": kind,
-                "role": st_obj["role"],
-                "raw_role": raw_alias,
-                "skill": st_obj.get("skill"),
-                "is_ai_turn": has_turn,
-                "human_approval_action": ha,
-            }
-        )
-
-        # Read the real captured receipt verbatim (never fabricate missing receipts or executed_role)
-        has_real_receipt = False
-        receipt_status = None
-        receipt_outcome = None
-        receipt_exec_role = None
-        if idx < len(v3_run) and isinstance(v3_run[idx], str) and v3_run[idx].strip().startswith("->"):
-            rkey = v3_run[idx].strip()[2:].strip()
-            rval = all_receipts.get(rkey)
-            if isinstance(rval, dict):
-                has_real_receipt = True
-                receipt_status = rval.get("status")
-                receipt_outcome = rval.get("outcome") or rval.get("action_outcome") or receipt_status
-                receipt_exec_role = rval.get("executed_role")
-                idx += 1
-
-        events_out.append(
-            {
-                "definitionId": job["full_id"],
-                "runId": run_id,
-                "generation": 1,
-                "eventType": "STAGE.STARTED",
-                "stageId": sid,
-                "role": st_obj["role"],
-                "status": "running",
-                "outcome": "started",
-                "terminal": False,
-            }
-        )
-
-        if has_real_receipt:
-            if isinstance(receipt_exec_role, str) and receipt_exec_role:
-                recorded_executed_roles.add(receipt_exec_role)
-            receipts_out.append(
-                {
-                    "stage_id": sid,
-                    "status": receipt_status,
-                    "executed_role": receipt_exec_role,
-                    "directive_role": st_obj["role"],
-                    "raw_role": raw_alias,
-                    "proof_kind": "elsa_captured_receipt",
-                    "outcome": receipt_outcome,
-                }
-            )
-            events_out.append(
-                {
-                    "definitionId": job["full_id"],
-                    "runId": run_id,
-                    "generation": 1,
-                    "eventType": "STAGE.COMPLETED",
-                    "stageId": sid,
-                    "role": st_obj["role"],
-                    "status": "running",
-                    "outcome": str(receipt_status or "unknown"),
-                    "terminal": False,
-                }
-            )
-
-    last_line = str(v3_run[-1]) if v3_run else ""
-    terminal_end = _map_runner_terminal(last_line)
-    if terminal_end is not None:
-        events_out.append(
-            {
-                "definitionId": job["full_id"],
-                "runId": run_id,
-                "generation": 1,
-                "eventType": f"RUN.{terminal_end.upper()}",
-                "status": terminal_end,
-                "outcome": terminal_end,
-                "terminal": True,
-                "reasonCode": terminal_end,
-            }
-        )
-
+    trace_file = f"expected/brain/{job['full_id']}/{version}.json"
     return {
         "tier": "full",
         "job_id": job["job_id"],
         "definition_id": job["full_id"],
         "title": brain_doc.get("name") or job["title"],
         "description": brain_doc.get("description") or job["title"],
-        "source": f"flows@{flows_sha[:7]}:expected/brain/{job['full_id']}/1.0.0.json",
-        "trace_source": "captured_elsa_runner",
-        "trace_file": f"expected/brain/{job['full_id']}/1.0.0.json",
+        "source": f"flows@{flows_sha[:7]}:{trace_file}",
+        "version": version,
+        "trace_source": "dry_run_elsa_runner",
+        "trace_file": trace_file,
         "pools": pools,
-        "limits": {"captured_scenarios": len(runs)},
+        "limits": {"recorded_scenarios": len(expected_doc.get("runs") or {})},
         "gates": {},
         "human_gates": human_gates,
         "declared_ai_roles": sorted(declared_ai_roles),
         "stages": stages_out,
         "possible_ends": list(TERMINAL_ENDS) + (["paused"] if human_gates else []),
-        "trace": {
-            "is_captured": True,
-            "run_id": run_id,
-            "run_scenario": run_name,
-            "definition_id": job["full_id"],
-            "generation": 1,
-            "directives": directives_out,
-            "receipts": receipts_out,
-            "executed_roles": sorted(recorded_executed_roles),
-            "events": events_out,
-            "terminal_end": terminal_end,
-            "runner_terminal_line": last_line,
-            "captured_variants_count": len(runs),
-        },
+        "trace": trace,
     }
 
 
@@ -1102,8 +1178,14 @@ def build_full_entry_from_catalog_spec(
     flows_sha: str,
     matrix: dict[str, dict[str, Any]],
     captured_dir: Path | None = None,
+    expected_doc: dict[str, Any] | None = None,
+    version: str = "1.0.0",
 ) -> dict[str, Any]:
-    """Parse static Brain catalogSpec definition; attach ONLY external captured trace if present."""
+    """A Full flow with a catalogSpec: the stages come from the spec.
+
+    Its trace is a real run from --captured-traces-dir if there is one, else the dry run in its
+    expected/brain/ recording (`expected_doc`) if there is one, else pending.
+    """
     cp = brain_doc.get("customProperties") or {}
     spec = cp["tamma:catalogSpec"]
     activities = [a.get("type", "") for a in (brain_doc.get("root") or {}).get("activities") or []]
@@ -1148,20 +1230,24 @@ def build_full_entry_from_catalog_spec(
     trace_source, trace_obj, trace_file = _load_external_captured_trace(
         captured_dir, "full", job["full_id"]
     )
+    limits = {"max_steps": spec.get("max_steps"), "max_revise_rounds": spec.get("max_revise_rounds")}
+    if trace_source == PENDING_TRACE_SOURCE and expected_doc is not None:
+        _, trace_obj = _recording_dry_run(job, expected_doc, flows_sha, version)
+        trace_source = "dry_run_elsa_runner"
+        trace_file = f"expected/brain/{job['full_id']}/{version}.json"
+        limits["recorded_scenarios"] = len(expected_doc.get("runs") or {})
     return {
         "tier": "full",
         "job_id": job["job_id"],
         "definition_id": job["full_id"],
         "title": brain_doc.get("name") or job["title"],
         "description": brain_doc.get("description") or job["title"],
-        "source": f"flows@{flows_sha[:7]}:brain/{job['full_id']}/1.0.0.json",
+        "source": f"flows@{flows_sha[:7]}:brain/{job['full_id']}/{version}.json",
+        "version": version,
         "trace_source": trace_source,
         "trace_file": trace_file,
         "pools": pools,
-        "limits": {
-            "max_steps": spec.get("max_steps"),
-            "max_revise_rounds": spec.get("max_revise_rounds"),
-        },
+        "limits": limits,
         "gates": {},
         "human_gates": human_gates,
         "declared_ai_roles": sorted(declared_ai_roles),
@@ -1171,6 +1257,172 @@ def build_full_entry_from_catalog_spec(
     }
 
 
+def pick_full_versions(paths: list[str]) -> dict[str, dict[str, Any]]:
+    """The newest semver of each Brain flow in `paths` (repository paths), and whether it has a recording.
+
+    `{flow_id: {"version": "1.1.0", "recording": True}}`; a recording is expected/brain/<id>/<that version>.json.
+    """
+    versions: dict[str, list[tuple[int, int, int]]] = {}
+    recordings: set[tuple[str, str]] = set()
+    for path in paths:
+        parts = path.split("/")
+        if len(parts) == 3 and parts[0] == "brain" and parts[2].endswith(".json"):
+            m = SEMVER_RE.match(parts[2][: -len(".json")])
+            if m:
+                versions.setdefault(parts[1], []).append(tuple(int(x) for x in m.groups()))
+        elif len(parts) == 4 and parts[:2] == ["expected", "brain"] and parts[3].endswith(".json"):
+            recordings.add((parts[2], parts[3][: -len(".json")]))
+    out: dict[str, dict[str, Any]] = {}
+    for fid, vs in versions.items():
+        newest = ".".join(str(x) for x in max(vs))
+        out[fid] = {"version": newest, "recording": (fid, newest) in recordings}
+    return out
+
+
+def _git_ls_files(repo: Path, ref: str, *prefixes: str) -> list[str]:
+    return subprocess.check_output(
+        ["git", "-C", str(repo), "ls-tree", "-r", "--name-only", ref, "--", *prefixes],
+        text=True,
+        stderr=subprocess.PIPE,
+    ).splitlines()
+
+
+def lite_dry_run_trace(lines: list[dict[str, Any]], workflow_id: str) -> dict[str, Any]:
+    """Turn the JSON lines of `tamma-brain-flows run dry-run ... --workflow <id>` into a dry-run trace.
+
+    Refuses (ValueError) anything but one whole dry run of `workflow_id`: exactly one run.started with mode
+    dry-run and a UUID run_id, and schema tamma.flow-runner.v1, that flow_id and that run_id on every line.
+    Nobody executed anything in a dry run, so no receipt has an `executed_role`; a stage.finished without a
+    receipt stays without one. Values outside the known sets show as "(not shown)".
+    """
+    where = f"lite {workflow_id}"
+    if any(not isinstance(ln, dict) for ln in lines):
+        raise ValueError(f"{where}: a line is not a JSON object")
+    starts = [ln for ln in lines if ln.get("type") == "run.started"]
+    if len(starts) != 1:
+        raise ValueError(f"{where}: {len(starts)} run.started lines in its dry-run output, not 1")
+    started = starts[0]
+    if started.get("mode") != "dry-run":
+        raise ValueError(f"{where}: not the output of a dry-run (run.started mode {started.get('mode')!r})")
+    run_id = started.get("run_id")
+    if not isinstance(run_id, str) or not UUID_RE.match(run_id):
+        raise ValueError(f"{where}: run.started run_id is not a UUID")
+    for n, ln in enumerate(lines, 1):
+        if ln.get("schema") != LITE_DRY_RUN_SCHEMA:
+            raise ValueError(f"{where}: line {n} has schema {ln.get('schema')!r}, not {LITE_DRY_RUN_SCHEMA}")
+        if ln.get("flow_id") != workflow_id:
+            raise ValueError(f"{where}: line {n} has flow_id {ln.get('flow_id')!r}")
+        if ln.get("run_id") != run_id:
+            raise ValueError(f"{where}: line {n} belongs to another run")
+    finishes = [ln for ln in lines if ln.get("type") == "run.finished"]
+    if len(finishes) > 1:
+        raise ValueError(f"{where}: {len(finishes)} run.finished lines in its dry-run output")
+
+    def event(event_type: str, status: str, outcome: str, **extra: Any) -> dict[str, Any]:
+        return {"definitionId": workflow_id, "runId": run_id, "generation": 1, "eventType": event_type,
+                "status": status, "outcome": outcome, "terminal": False, **extra}
+
+    directives: list[dict[str, Any]] = []
+    receipts: list[dict[str, Any]] = []
+    results: list[dict[str, Any]] = []
+    events = [event("RUN.STARTED", "running", "started")]
+    open_visit: dict[str, Any] | None = None
+    for ln in lines:
+        kind = ln.get("type")
+        if kind == "stage.started":
+            inputs = ln.get("inputs") or {}
+            canon, raw_alias = normalize_role(inputs.get("role"))
+            if canon is not None and canon not in CANONICAL_ROLE_SET:
+                canon, raw_alias = None, NOT_SHOWN
+            seq = len(directives) + 1
+            open_visit = {"seq": seq, "stage_id": ln.get("stage_id"), "visit": ln.get("visit")}
+            directives.append(
+                {
+                    "seq": seq,
+                    "stage_id": ln.get("stage_id"),
+                    "kind": ln.get("kind"),
+                    "role": canon or "orchestrator",
+                    "raw_role": raw_alias,
+                    "is_ai_turn": _has_provider_turn(inputs.get("exact_calls") or []),
+                    "visit": ln.get("visit"),
+                }
+            )
+            events.append(event("STAGE.STARTED", "running", "started", stageId=ln.get("stage_id"), role=canon or "orchestrator"))
+        elif kind == "stage.finished":
+            if open_visit is None or open_visit["stage_id"] != ln.get("stage_id") or open_visit["visit"] != ln.get("visit"):
+                raise ValueError(f"{where}: stage.finished {ln.get('stage_id')!r} without its stage.started")
+            seq = open_visit["seq"]
+            open_visit = None
+            outcome = known(ln.get("outcome"), KNOWN_LITE_OUTCOMES)
+            results.append(
+                {
+                    "seq": seq,
+                    "stage_id": ln.get("stage_id"),
+                    "outcome": outcome,
+                    "decision": known(ln.get("decision"), KNOWN_LITE_DECISIONS),
+                    "source": "stub" if ln.get("source") == "stub" else known(ln.get("source"), frozenset()),
+                }
+            )
+            receipt = ln.get("receipt")
+            if isinstance(receipt, dict):
+                receipts.append(
+                    {
+                        "seq": seq,
+                        "stage_id": ln.get("stage_id"),
+                        "status": known(receipt.get("status"), KNOWN_RECEIPT_VALUES),
+                        "outcome": outcome,
+                        "executed_role": None,
+                        "directive_role": directives[-1]["role"],
+                        "proof_kind": "dry_run_stub_receipt",
+                    }
+                )
+            events.append(event("STAGE.COMPLETED", "running", str(outcome or "unknown"), stageId=ln.get("stage_id"), role=directives[-1]["role"]))
+
+    terminal_end = None
+    runner_outcome = None
+    if finishes:
+        runner_outcome = known(finishes[0].get("outcome"), KNOWN_RUN_OUTCOMES)
+        terminal_end = {"succeeded": "completed", "failed": "failed"}.get(runner_outcome or "", "halted")
+        end = event(f"RUN.{terminal_end.upper()}", terminal_end, terminal_end, reasonCode=str(runner_outcome))
+        end["terminal"] = True
+        events.append(end)
+    steps = finishes[0].get("steps") if finishes else None
+    return {
+        "is_captured": False,
+        "dry_run": True,
+        "client": "stub",
+        "run_id": run_id,
+        "run_scenario": "dry run",
+        "definition_id": workflow_id,
+        "generation": 1,
+        "directives": directives,
+        "receipts": receipts,
+        "stage_results": results,
+        "executed_roles": [],
+        "events": events,
+        "terminal_end": terminal_end,
+        "runner_outcome": runner_outcome,
+        "steps": steps if isinstance(steps, int) and not isinstance(steps, bool) else None,
+    }
+
+
+def load_lite_dry_run(dry_runs_dir: Path | None, workflow_id: str) -> dict[str, Any] | None:
+    """The dry run of a Lite playbook from <dry_runs_dir>/<workflow_id>.jsonl, or None if there is none."""
+    if dry_runs_dir is None:
+        return None
+    path = dry_runs_dir / f"{workflow_id}.jsonl"
+    if not path.is_file():
+        return None
+    lines = []
+    for n, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if raw.strip():
+            try:
+                lines.append(json.loads(raw))
+            except json.JSONDecodeError:
+                raise ValueError(f"lite {workflow_id}: line {n} of its dry run is not JSON") from None
+    return lite_dry_run_trace(lines, workflow_id)
+
+
 def capture_trace_bundle(
     catalog: dict[str, Any],
     matrix: dict[str, dict[str, Any]],
@@ -1178,16 +1430,26 @@ def capture_trace_bundle(
     flows_ref: str,
     desktop_dir: Path,
     captured_dir: Path | None = None,
+    lite_dry_runs: Path | None = None,
 ) -> dict[str, Any]:
     flows_sha = _git_rev_parse(flows_repo, flows_ref)
     local_defs = load_all_local_definitions(desktop_dir)
     lite_pack = json.loads(_git_show(flows_repo, flows_ref, "lite/reference/1.3.0.json"))
     lite_by_id = {w["workflow_id"]: w for w in lite_pack.get("workflows", [])}
     pools_doc = json.loads(_git_show(flows_repo, flows_ref, "expected/brain/pools.json"))
-    expected_brain_ids = _git_ls_tree_names(flows_repo, flows_ref, "expected/brain/") - {"pools.json"}
+    full_versions = pick_full_versions(_git_ls_files(flows_repo, flows_ref, "brain/", "expected/brain/"))
 
     entries: dict[str, dict[str, Any]] = {}
-    counts = {"local": 0, "lite": 0, "full": 0, "captured": 0, "pending_real_run": 0}
+    counts = {"local": 0, "lite": 0, "full": 0, "captured": 0, "dry_run": 0, "pending_real_run": 0}
+
+    def count(entry: dict[str, Any]) -> None:
+        kind = entry_trace_kind(entry)
+        if kind == "real":
+            counts["captured"] += 1
+            return
+        counts["pending_real_run"] += 1
+        if kind == "dry":
+            counts["dry_run"] += 1
 
     for job in catalog["jobs"]:
         tiers = job["implemented_tiers"]
@@ -1198,38 +1460,47 @@ def capture_trace_bundle(
             entry = build_local_entry(job, local_defs[lid], matrix, captured_dir=captured_dir)
             entries[f"local:{lid}"] = entry
             counts["local"] += 1
-            counts["captured" if entry["trace_source"] in CAPTURED_TRACE_SOURCES else "pending_real_run"] += 1
+            count(entry)
 
         if "lite" in tiers:
             lit = job["lite_id"]
             if lit not in lite_by_id:
                 raise RuntimeError(f"Lite playbook {lit!r} missing from lite/reference/1.3.0.json")
-            entry = build_lite_entry(job, lite_by_id[lit], flows_sha, matrix, captured_dir=captured_dir)
+            entry = build_lite_entry(
+                job, lite_by_id[lit], flows_sha, matrix, captured_dir=captured_dir, lite_dry_runs=lite_dry_runs
+            )
             entries[f"lite:{lit}"] = entry
             counts["lite"] += 1
-            counts["captured" if entry["trace_source"] in CAPTURED_TRACE_SOURCES else "pending_real_run"] += 1
+            count(entry)
 
         if "full" in tiers:
             fid = job["full_id"]
-            brain_doc = json.loads(_git_show(flows_repo, flows_ref, f"brain/{fid}/1.0.0.json"))
+            if fid not in full_versions:
+                raise RuntimeError(f"Brain flow {fid!r} has no brain/{fid}/<version>.json")
+            version = full_versions[fid]["version"]
+            brain_doc = json.loads(_git_show(flows_repo, flows_ref, f"brain/{fid}/{version}.json"))
             pools = (
-                pools_doc.get(fid, {}).get("1.0.0")
+                pools_doc.get(fid, {}).get(version)
                 or (brain_doc.get("customProperties") or {}).get("tamma:pools")
                 or [job["pool"].lower()]
             )
-            if fid in expected_brain_ids:
-                exp_doc = json.loads(_git_show(flows_repo, flows_ref, f"expected/brain/{fid}/1.0.0.json"))
-                entry = build_full_entry_from_expected(job, brain_doc, exp_doc, pools, flows_sha, matrix)
-            else:
+            exp_doc = None
+            if full_versions[fid]["recording"]:
+                exp_doc = json.loads(_git_show(flows_repo, flows_ref, f"expected/brain/{fid}/{version}.json"))
+            if "tamma:catalogSpec" in (brain_doc.get("customProperties") or {}):
                 entry = build_full_entry_from_catalog_spec(
-                    job, brain_doc, pools, flows_sha, matrix, captured_dir=captured_dir
+                    job, brain_doc, pools, flows_sha, matrix, captured_dir=captured_dir, expected_doc=exp_doc, version=version
                 )
+            elif exp_doc is not None:
+                entry = build_full_entry_from_expected(job, brain_doc, exp_doc, pools, flows_sha, matrix, version=version)
+            else:
+                raise RuntimeError(f"Brain flow {fid!r} {version} has neither a catalogSpec nor a recording in expected/brain/")
             entries[f"full:{fid}"] = entry
             counts["full"] += 1
-            counts["captured" if entry["trace_source"] in CAPTURED_TRACE_SOURCES else "pending_real_run"] += 1
+            count(entry)
 
     return {
-        "schema_version": 2,
+        "schema_version": TRACE_BUNDLE_SCHEMA_VERSION,
         "flows_commit": flows_sha,
         "flows_ref": flows_ref,
         "catalog_counts": {
@@ -1239,10 +1510,21 @@ def capture_trace_bundle(
             "full": counts["full"],
             "total_tier_entries": counts["local"] + counts["lite"] + counts["full"],
             "captured_traces": counts["captured"],
+            "dry_run_traces": counts["dry_run"],
             "pending_real_runs": counts["pending_real_run"],
         },
         "entries": entries,
     }
+
+
+def check_trace_bundle(bundle: Any) -> None:
+    """Refuse a bundle this version cannot read honestly: older ones call the dry-run recordings captured."""
+    version = bundle.get("schema_version") if isinstance(bundle, dict) else None
+    if version != TRACE_BUNDLE_SCHEMA_VERSION:
+        raise ValueError(
+            f"trace bundle schema_version {version!r} is not {TRACE_BUNDLE_SCHEMA_VERSION}: older bundles label "
+            "dry runs as captured. Build a new one with --capture-traces."
+        )
 
 
 def validate_trace_entry(
@@ -1254,8 +1536,99 @@ def validate_trace_entry(
 ) -> tuple[bool, bool, bool, list[str]]:
     """Strictly validate one tier entry's real trace evidence and its binding to the definition.
 
-    Returns `(traces_captured, executed_roles_valid, terminal_ends_valid, errors)`.
+    Returns `(traces_captured, executed_roles_valid, terminal_ends_valid, errors)`. A dry run is never real
+    evidence: all three are False, and the first error says so.
     """
+    if entry_trace_kind(entry) == "dry":
+        tag = f"{entry.get('tier')}:{entry.get('definition_id')}"
+        return False, False, False, [f"{tag}: {DRY_RUN_PENDING}"] + dry_run_trace_problems(
+            entry,
+            expected_job_id=expected_job_id,
+            expected_tier=expected_tier,
+            expected_definition_id=expected_definition_id,
+        )
+    return _check_trace(
+        entry,
+        expected_job_id=expected_job_id,
+        expected_tier=expected_tier,
+        expected_definition_id=expected_definition_id,
+    )
+
+
+def dry_run_trace_problems(
+    entry: dict[str, Any],
+    *,
+    expected_job_id: str | None = None,
+    expected_tier: str | None = None,
+    expected_definition_id: str | None = None,
+) -> list[str]:
+    """What is wrong with a dry-run trace: its binding to the entry's stages, its receipts, its terminal end.
+
+    The checks of a real run, except that nobody executed anything, so receipts need no `executed_role`.
+    An empty list means the dry run is well formed; it is still not a real run.
+    """
+    if entry_trace_kind(entry) != "dry":
+        return [f"{entry.get('tier')}:{entry.get('definition_id')}: not a dry run"]
+    probe = copy.deepcopy(entry)
+    probe["trace_source"] = "dry_run_elsa_runner" if entry.get("tier") == "full" else "dry_run_lite_runner"
+    if isinstance(probe.get("trace"), dict):
+        probe["trace"]["is_captured"] = True
+    *_, errors = _check_trace(
+        probe,
+        expected_job_id=expected_job_id,
+        expected_tier=expected_tier,
+        expected_definition_id=expected_definition_id,
+        dry_run=True,
+    )
+    return errors
+
+
+def bind_trace_visits(trace: dict[str, Any]) -> tuple[list[tuple[dict[str, Any], dict[str, Any] | None, dict[str, Any] | None]], list[str]]:
+    """Each directive with its own receipt and answer: `([(directive, receipt|None, answer|None)], problems)`.
+
+    When every directive has a `seq`, receipts and answers bind by their `seq`, so a missing receipt leaves its
+    own visit empty and never shifts the others. Without `seq` (older real-run traces) they bind by position,
+    and the counts must match.
+    """
+    problems: list[str] = []
+    directives = [d for d in trace.get("directives") or [] if isinstance(d, dict)]
+    receipts = [r for r in trace.get("receipts") or [] if isinstance(r, dict)]
+    answers = [a for a in trace.get("answers") or [] if isinstance(a, dict)]
+    if len(directives) != len(trace.get("directives") or []) or len(receipts) != len(trace.get("receipts") or []):
+        problems.append("non-object directive or receipt")
+    seqs = [d.get("seq") for d in directives]
+    if directives and all(isinstance(q, int) and not isinstance(q, bool) for q in seqs):
+        if len(set(seqs)) != len(seqs):
+            problems.append("two directives share a seq")
+
+        def by_seq(items: list[dict[str, Any]], what: str) -> dict[int, dict[str, Any]]:
+            out: dict[int, dict[str, Any]] = {}
+            for item in items:
+                q = item.get("seq")
+                if q not in seqs:
+                    problems.append(f"{what} for stage {item.get('stage_id')!r} names no directive (seq {q!r})")
+                elif q in out:
+                    problems.append(f"two {what}s for seq {q}")
+                else:
+                    out[q] = item
+            return out
+
+        r_by = by_seq(receipts, "receipt")
+        a_by = by_seq(answers, "answer")
+        return [(d, r_by.get(d["seq"]), a_by.get(d["seq"])) for d in directives], problems
+    if len(receipts) != len(directives):
+        problems.append(f"receipts count ({len(receipts)}) does not match directives ({len(directives)})")
+    return [(d, receipts[i] if i < len(receipts) else None, None) for i, d in enumerate(directives)], problems
+
+
+def _check_trace(
+    entry: dict[str, Any],
+    *,
+    expected_job_id: str | None = None,
+    expected_tier: str | None = None,
+    expected_definition_id: str | None = None,
+    dry_run: bool = False,
+) -> tuple[bool, bool, bool, list[str]]:
     errors: list[str] = []
     entry_tier = entry.get("tier")
     entry_def = entry.get("definition_id")
@@ -1264,7 +1637,8 @@ def validate_trace_entry(
     trace_source = entry.get("trace_source")
     trace = entry.get("trace")
 
-    if trace_source not in CAPTURED_TRACE_SOURCES or not isinstance(trace, dict) or trace.get("is_captured") is not True:
+    allowed_sources = DRY_RUN_TRACE_SOURCES if dry_run else CAPTURED_TRACE_SOURCES
+    if trace_source not in allowed_sources or not isinstance(trace, dict) or trace.get("is_captured") is not True:
         errors.append(f"{tag}: pending real run trace (trace_source={trace_source!r})")
         return False, False, False, errors
 
@@ -1312,25 +1686,35 @@ def validate_trace_entry(
     if not directives:
         roles_valid = False
         errors.append(f"{tag}: empty directives")
-    if not receipts or len(receipts) != len(directives):
+    visits, bind_problems = bind_trace_visits(trace)
+    for problem in bind_problems:
         roles_valid = False
-        errors.append(f"{tag}: receipts count ({len(receipts)}) does not match directives ({len(directives)})")
+        errors.append(f"{tag}: {problem}")
 
     seen_exec_roles: set[str] = set()
-    for d, r in zip(directives, receipts):
-        if not isinstance(d, dict) or not isinstance(r, dict):
-            roles_valid = False
-            errors.append(f"{tag}: non-object directive or receipt")
-            continue
+    for d, r, answer in visits:
         d_sid = d.get("stage_id")
+        if d_sid not in declared_stage_ids:
+            identity_valid = False
+            errors.append(f"{tag}: trace stage_id {d_sid!r} is not declared on {entry_def!r}")
+        if r is None:
+            if dry_run and answer is not None:
+                continue  # a gate the runner answered: an answer, not a receipt
+            roles_valid = False
+            errors.append(f"{tag}/{d_sid}: no receipt")
+            continue
         r_sid = r.get("stage_id")
         if not d_sid or d_sid != r_sid:
             identity_valid = False
             errors.append(f"{tag}: directive stage_id {d_sid!r} != receipt stage_id {r_sid!r}")
-        if d_sid not in declared_stage_ids:
-            identity_valid = False
-            errors.append(f"{tag}: trace stage_id {d_sid!r} is not declared on {entry_def!r}")
-        if d.get("is_ai_turn"):
+        if dry_run:
+            er = r.get("executed_role")
+            if er is not None and er not in CANONICAL_ROLE_SET:
+                roles_valid = False
+                errors.append(f"{tag}/{d_sid}: non-canonical executed_role {er!r} on a stub receipt")
+            elif er:
+                seen_exec_roles.add(er)
+        elif d.get("is_ai_turn"):
             er = r.get("executed_role")
             if not er or er not in CANONICAL_ROLE_SET:
                 roles_valid = False
@@ -1465,8 +1849,8 @@ def _compute_tier_additions(tier_entries: list[dict[str, Any]]) -> list[str]:
             parts.append("adds skills: " + ", ".join(added_skills))
         if added_gates:
             parts.append("adds gates: " + ", ".join(added_gates))
-        if curr.get("trace_source") == "captured_elsa_runner" and isinstance(curr.get("trace"), dict):
-            parts.append(f"{curr['trace'].get('captured_variants_count', 1)} captured Elsa scenarios")
+        if curr.get("trace_source") == "dry_run_elsa_runner" and isinstance(curr.get("trace"), dict):
+            parts.append(f"{curr['trace'].get('recorded_variants_count', 1)} recorded dry-run scenarios (stubbed client)")
         notes.append(f"{prev['tier'].title()} -> {curr['tier'].title()}: " + "; ".join(parts))
     return notes
 
@@ -1478,7 +1862,8 @@ def build_decisions_for_jobs(jobs: list[dict[str, Any]], bundle: dict[str, Any])
         tier_entries = _tier_entries_for_job(job, bundle)
         tier_names = " / ".join(t["tier"].title() for t in tier_entries)
         all_roles = sorted({r for t in tier_entries for r in _roles_for_entry(t)})
-        captured_ct = sum(1 for t in tier_entries if t.get("trace_source") in CAPTURED_TRACE_SOURCES)
+        real_ct = sum(1 for t in tier_entries if entry_trace_kind(t) == "real")
+        dry_ct = sum(1 for t in tier_entries if entry_trace_kind(t) == "dry")
         max_lvl = 0
         for t in tier_entries:
             for st in t["stages"]:
@@ -1490,7 +1875,7 @@ def build_decisions_for_jobs(jobs: list[dict[str, Any]], bundle: dict[str, Any])
             f"{job['title']} · Area: {AREA_META[job['area']]['title']} · "
             f"Tiers: {tier_names} · Pool: {job['pool']} · Reach: {reach_str} · "
             f"AI roles: {', '.join(all_roles) if all_roles else 'bookkeeping-only'} · "
-            f"Captured traces: {captured_ct}/{len(tier_entries)} · Max action level: {max_lvl}"
+            f"Real runs: {real_ct}/{len(tier_entries)} · Dry runs: {dry_ct}/{len(tier_entries)} · Max action level: {max_lvl}"
         )
         decisions.append(
             {
@@ -1502,7 +1887,7 @@ def build_decisions_for_jobs(jobs: list[dict[str, Any]], bundle: dict[str, Any])
                     {
                         "id": "approve",
                         "label": "Approve as designed (all tiers)",
-                        "detail": f"Signs off {jid} ({tier_names}) including stages, roles, actions, and captured trace status.",
+                        "detail": f"Signs off {jid} ({tier_names}) including stages, roles, actions, dry runs, and real-run status.",
                     },
                     {
                         "id": "approve-move-tier",
@@ -1585,43 +1970,97 @@ def _render_tier_column(entry: dict[str, Any], matrix: dict[str, dict[str, Any]]
         or '<li class="muted">None (governed by action-matrix dial only)</li>'
     )
 
-    if trace_source in CAPTURED_TRACE_SOURCES and isinstance(trace, dict):
+    kind = entry_trace_kind(entry)
+    is_dry = kind == "dry"
+    if kind in ("real", "dry"):
+        visits, _ = bind_trace_visits(trace)
+        declared = {st.get("stage_id") for st in entry["stages"]}
         trace_rows = []
-        for d, r in zip(trace.get("directives") or [], trace.get("receipts") or []):
-            er = r.get("executed_role")
+        for d, r, answer in visits:
+            sid = d.get("stage_id")
+            d_kind = d.get("kind")
+            if is_dry:
+                # Only what is known to be safe reaches the page: declared stage ids, plain kinds, known values.
+                sid = sid if sid in declared else NOT_SHOWN
+                d_kind = d_kind if isinstance(d_kind, str) and re.fullmatch(r"[a-z_]{1,32}", d_kind) else NOT_SHOWN
+            er = r.get("executed_role") if r else None
             if er:
-                er_label = esc(er)
+                shown = er if (not is_dry or er in CANONICAL_ROLE_SET) else NOT_SHOWN
+                er_label = esc(shown) + (" (stub receipt)" if is_dry else "")
+            elif is_dry:
+                er_label = "none (dry run: nothing executed)"
             elif d.get("is_ai_turn"):
-                er_label = f"not recorded in stub (directive: {esc(d.get('role'))})"
+                er_label = f"not recorded (directive: {esc(d.get('role'))})"
             else:
                 er_label = "null (bookkeeping)"
-            trace_rows.append(
+            if r:
+                status, outcome = r.get("status"), r.get("outcome")
+                if is_dry:
+                    status, outcome = known(status, KNOWN_RECEIPT_VALUES | {NOT_SHOWN}), known(outcome, KNOWN_RECEIPT_VALUES | KNOWN_LITE_OUTCOMES | {NOT_SHOWN})
+                got = f"{esc(status)} / {esc(outcome)}"
+            else:
+                got = "no receipt"
+            row = (
                 "<tr>"
-                f"<td><code>{esc(d.get('stage_id'))}</code></td>"
-                f"<td>{esc(d.get('kind'))}</td>"
+                f"<td><code>{esc(sid)}</code></td>"
+                f"<td>{esc(d_kind)}</td>"
                 f"<td><code>{er_label}</code></td>"
-                f"<td>{esc(r.get('status'))} / {esc(r.get('outcome'))}</td>"
-                "</tr>"
+                f"<td>{got}</td>"
             )
-        variants_note = f"{trace.get('captured_variants_count', 1)} captured scenario(s)"
-        trace_html = (
-            '<details class="trace-box trace-captured">'
-            f'<summary>Captured run trace · <code>{esc(trace_source)}</code> · {esc(variants_note)} · '
-            f'terminal: <code>{esc(trace.get("terminal_end"))}</code></summary>'
-            f'<div class="muted small trace-meta">Source: <code>{esc(entry.get("source"))}</code> · '
-            f'Run ID: <code>{esc(trace.get("run_id"))}</code> · '
-            f'Scenario: <code>{esc(trace.get("run_scenario") or "captured")}</code> · '
-            f'Recorded executed_roles: <code>{esc(", ".join(trace.get("executed_roles") or []) or "none recorded on receipts")}</code></div>'
-            '<div class="table-wrap"><table class="trace-table">'
-            "<thead><tr><th>Stage</th><th>Directive</th><th>receipt.executed_role</th><th>Receipt</th></tr></thead>"
-            f'<tbody>{"".join(trace_rows)}</tbody></table></div>'
-            "</details>"
+            if is_dry:
+                said = f"{esc(known(answer.get('answer'), KNOWN_ANSWERS))} (by the runner)" if answer else "—"
+                row += f"<td>{said}</td>"
+            trace_rows.append(row + "</tr>")
+        run_id = trace.get("run_id")
+        if is_dry and not (isinstance(run_id, str) and (UUID_RE.match(run_id) or re.fullmatch(r"dry-run-brain-[a-z0-9.-]{1,120}", run_id))):
+            run_id = NOT_SHOWN
+        trace_source = (
+            trace_source if trace_source in DRY_RUN_TRACE_SOURCES | CAPTURED_TRACE_SOURCES else NOT_SHOWN
         )
+        where = f"From: <code>{esc(entry.get('trace_file'))}</code> · " if entry.get("trace_file") else ""
+        if is_dry:
+            if trace_source == "dry_run_elsa_runner":
+                n_variants = trace.get("recorded_variants_count")
+                n_variants = n_variants if isinstance(n_variants, int) and not isinstance(n_variants, bool) else NOT_SHOWN
+                variants_note = f"{n_variants} recorded scenario(s), stubbed client"
+            else:
+                variants_note = "tamma-brain-flows run dry-run"
+            trace_html = (
+                '<details class="trace-box trace-dry">'
+                f"<summary>{esc(DRY_RUN_LABEL)} · <code>{esc(trace_source)}</code> · {esc(variants_note)} · "
+                f'terminal: <code>{esc(known(trace.get("terminal_end"), TERMINAL_END_SET))}</code></summary>'
+                '<div class="muted small trace-meta">'
+                + esc(
+                    "What the runner does, step by step, with a stubbed client: no model, tool or person acted, "
+                    "every receipt comes from the stub, and the runner answered any gate. "
+                    "It is no evidence for sign-off; that needs a real run, still pending. "
+                )
+                + 
+                f"{where}Run ID: <code>{esc(run_id)}</code> · "
+                f'Scenario: <code>{esc(known(trace.get("run_scenario"), frozenset({"v3, pass", "v2, pass", "dry run"})) or "dry run")}</code></div>'
+                '<div class="table-wrap"><table class="trace-table">'
+                "<thead><tr><th>Stage</th><th>Directive</th><th>receipt.executed_role</th><th>Stub receipt</th><th>Answer</th></tr></thead>"
+                f'<tbody>{"".join(trace_rows)}</tbody></table></div>'
+                "</details>"
+            )
+        else:
+            trace_html = (
+                '<details class="trace-box trace-real">'
+                f'<summary>Real run · <code>{esc(trace_source)}</code> · '
+                f'terminal: <code>{esc(trace.get("terminal_end"))}</code></summary>'
+                f'<div class="muted small trace-meta">Source: <code>{esc(entry.get("source"))}</code> · '
+                f'Run ID: <code>{esc(trace.get("run_id"))}</code> · '
+                f'executed_roles: <code>{esc(", ".join(trace.get("executed_roles") or []) or "none on receipts")}</code></div>'
+                '<div class="table-wrap"><table class="trace-table">'
+                "<thead><tr><th>Stage</th><th>Directive</th><th>receipt.executed_role</th><th>Receipt</th></tr></thead>"
+                f'<tbody>{"".join(trace_rows)}</tbody></table></div>'
+                "</details>"
+            )
     else:
         trace_html = (
             '<div class="trace-pending">'
             f'<strong>Trace status:</strong> <span class="pill lvl-mid">{esc(PENDING_TRACE_SOURCE)}</span> — '
-            "No synthetic or mocked receipt generated. Genuine engine execution trace is required before Epic D15 exit sign-off. "
+            "No dry run and no real run yet; no synthetic receipt is made up. A real run is required before Epic D15 exit sign-off. "
             f'<span class="muted small">Definition source: <code>{esc(entry.get("source"))}</code></span>'
             "</div>"
         )
@@ -1656,7 +2095,8 @@ def _render_job_section(job: dict[str, Any], bundle: dict[str, Any], matrix: dic
         {ak["key"] for t in tier_entries for st in t["stages"] for ak in (st.get("action_keys") or [])}
     )
     has_gate = any(bool(t.get("human_gates")) for t in tier_entries)
-    has_captured = any(t.get("trace_source") in CAPTURED_TRACE_SOURCES for t in tier_entries)
+    has_captured = any(entry_trace_kind(t) == "real" for t in tier_entries)
+    has_dry = any(entry_trace_kind(t) == "dry" for t in tier_entries)
     search_blob = " ".join(
         [
             jid,
@@ -1693,6 +2133,7 @@ def _render_job_section(job: dict[str, Any], bundle: dict[str, Any], matrix: dic
         f'data-roles="{esc(",".join(all_roles))}" '
         f'data-gated="{"true" if has_gate else "false"}" '
         f'data-captured="{"true" if has_captured else "false"}" '
+        f'data-dry-run="{"true" if has_dry else "false"}" '
         f'data-search="{esc(search_blob)}">'
         '<div class="job-header">'
         f'<div><h3 id="heading-job-{esc(jid)}"><code>{esc(jid)}</code> — {esc(job["title"])}</h3>'
@@ -1896,6 +2337,7 @@ details.trace-box {
   font-size: 0.8rem;
 }
 details.trace-box summary { cursor: pointer; font-weight: 600; }
+details.trace-box.trace-dry { border-style: dashed; border-color: var(--mid); }
 .trace-pending {
   margin-top: 4px;
   border: 1px dashed var(--mid);
@@ -1982,13 +2424,17 @@ def render_html(
     full_ct = sum(1 for j in jobs if "full" in j["implemented_tiers"])
     tier_ct = local_ct + lite_ct + full_ct
     captured_ct = 0
+    dry_ct = 0
     pending_ct = 0
     for j in jobs:
         for te in _tier_entries_for_job(j, bundle):
-            if te.get("trace_source") in CAPTURED_TRACE_SOURCES:
+            kind = entry_trace_kind(te)
+            if kind == "real":
                 captured_ct += 1
             else:
                 pending_ct += 1
+                if kind == "dry":
+                    dry_ct += 1
 
     area_options = ['<option value="">All areas</option>'] + [
         f'<option value="{esc(a)}">{esc(AREA_META[a]["title"])}</option>'
@@ -2043,7 +2489,8 @@ def render_html(
         '<div class="stats-bar">'
         f'<span class="stat"><strong>{len(jobs)}</strong> jobs (1 section per job)</span>'
         f'<span class="stat"><strong>{tier_ct}</strong> tier definitions ({local_ct} Local · {lite_ct} Lite · {full_ct} Full)</span>'
-        f'<span class="stat"><strong>{captured_ct}</strong> real captured traces · <strong>{pending_ct}</strong> pending real runs (zero synthetic)</span>'
+        f'<span class="stat"><strong>{captured_ct}</strong> real runs · <strong>{dry_ct}</strong> dry runs (stubbed client) · '
+        f'<strong>{pending_ct}</strong> still need a real run</span>'
         f'<span class="stat"><strong>{len(CANONICAL_ROLES)}</strong> canonical roles</span>'
         f'<span class="stat"><code>flows@{esc(str(bundle.get("flows_commit", ""))[:7])}</code></span>'
         '<span class="stat"><code>*</code> = gate action defaults to 101 (always ask)</span>'
@@ -2141,7 +2588,8 @@ def generate_review_package(
     )
     page_subtitle = (
         "Owner one-by-one review across Local, Lite, and Full tiers: side-by-side stages, canonical roles & skills, "
-        "triggers/pools, human approval gates, action-matrix-v2 shipped levels, ending outcomes, and real captured run traces (zero synthetic traces)."
+        "triggers/pools, human approval gates, action-matrix-v2 shipped levels, ending outcomes, and a dry run (stubbed client) of every "
+        "Lite and Full flow that has one. Dry runs are labelled as such; real runs are pending."
     )
     index_html = render_html(jobs, bundle, matrix, title=page_title, subtitle=page_subtitle, area_links=area_links)
     decisions = build_decisions_for_jobs(jobs, bundle)
@@ -2177,9 +2625,9 @@ def dump_review_status_yaml(state: dict[str, Any]) -> str:
     lines = [
         "# Per-job Lawh review status of the flow catalog (tamma-desktop epic D15, story D15-25).",
         "# Written by tools/flow_review.py (--init-status, --sync-status); do not edit by hand.",
-        "# Per-job Done: approving any single job with real captured trace evidence flips its status to `done` immediately.",
+        "# Per-job Done: approving any single job whose every tier has a real run flips its status to `done` immediately.",
         "# Epic D15 Exit: `epic_exit_ready` flips to `true` only when all 120 jobs are genuinely approved in Lawh",
-        "# (`status == answered` and `answer.decides == true`) AND carry real non-synthetic captured traces with",
+        "# (`status == answered` and `answer.decides == true`) AND every tier has a real run (a dry run does not count) with",
         "# valid canonical executed_role and consistent terminal end states across all tiers.",
         f"schema_version: {_yaml_scalar(state['schema_version'])}",
         f"epic: {_yaml_scalar(state['epic'])}",
@@ -2496,7 +2944,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--trace-bundle", type=Path, default=None, help="Read this trace bundle instead of building one from the flows")
     parser.add_argument("--flows-repo", type=Path, default=REPO_ROOT, help="Tam-ma/flows git repository (default: this repository)")
     parser.add_argument("--flows-ref", default="HEAD", help="Git ref inside --flows-repo (default: HEAD)")
-    parser.add_argument("--captured-traces-dir", type=Path, default=None, help="Optional directory containing real captured runner traces (<tier>/<definition_id>.json)")
+    parser.add_argument("--captured-traces-dir", type=Path, default=None, help="Optional directory of real runs (<tier>/<definition_id>.json); none exist yet")
+    parser.add_argument(
+        "--lite-dry-runs",
+        type=Path,
+        default=None,
+        metavar="DIR",
+        help="Directory of Lite dry runs, <workflow_id>.jsonl, each the output of "
+        "`tamma-brain-flows run dry-run --definition lite/reference/1.3.0.json --workflow <id>`. "
+        "Shown as dry runs (stubbed client), never as real runs",
+    )
     parser.add_argument(
         "--capture-traces",
         type=Path,
@@ -2539,7 +2996,13 @@ def main(argv: list[str] | None = None) -> int:
 
     if builds_bundle:
         bundle = capture_trace_bundle(
-            catalog, matrix, args.flows_repo, args.flows_ref, args.desktop, captured_dir=args.captured_traces_dir
+            catalog,
+            matrix,
+            args.flows_repo,
+            args.flows_ref,
+            args.desktop,
+            captured_dir=args.captured_traces_dir,
+            lite_dry_runs=args.lite_dry_runs,
         )
         if args.capture_traces is not None:
             args.capture_traces.parent.mkdir(parents=True, exist_ok=True)
@@ -2547,6 +3010,10 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"captured": str(args.capture_traces), "counts": bundle["catalog_counts"]}))
     else:
         bundle = json.loads(args.trace_bundle.read_text(encoding="utf-8"))
+        try:
+            check_trace_bundle(bundle)
+        except ValueError as err:
+            raise SystemExit(str(err)) from None
 
     if args.init_status:
         state = init_review_status(catalog, bundle)
@@ -2590,7 +3057,7 @@ def main(argv: list[str] | None = None) -> int:
                 project=args.project,
                 slug=args.slug,
                 title="Epic D15 Wave 7: Flow Catalog Review (120 Jobs)",
-                summary="Owner one-by-one review across 120 jobs (17 Local, 40 Lite, 120 Full = 177 tier definitions; zero synthetic traces).",
+                summary="Owner one-by-one review across 120 jobs (17 Local, 40 Lite, 120 Full = 177 tier definitions; dry runs with a stubbed client, real runs pending).",
                 decisions_path=args.out / "decisions.json",
                 lawh_cli=args.lawh_cli,
             )
@@ -2609,7 +3076,7 @@ def main(argv: list[str] | None = None) -> int:
                     project=args.project,
                     slug=area_info["slug"],
                     title=area_info["title"],
-                    summary=f"Epic D15 Wave 7 area review slice ({area_info['decisions_count']} jobs, 1 decision per job; zero synthetic traces).",
+                    summary=f"Epic D15 Wave 7 area review slice ({area_info['decisions_count']} jobs, 1 decision per job; dry runs with a stubbed client, real runs pending).",
                     decisions_path=adir / "decisions.json",
                     lawh_cli=args.lawh_cli,
                 )
@@ -2626,7 +3093,10 @@ def main(argv: list[str] | None = None) -> int:
                 project=args.project,
                 slug=args.slug,
                 title="Epic D15 Wave 7: Flow Catalog Review (120 Jobs)",
-                summary="Complete 120-job side-by-side review hub (17 Local / 40 Lite / 120 Full; real captured Elsa traces + honest pending_real_run status) linking all 6 area decision pages.",
+                summary=(
+                    f"Complete 120-job side-by-side review hub (17 Local / 40 Lite / 120 Full; {bundle['catalog_counts'].get('dry_run_traces', 0)} "
+                    "dry runs with a stubbed client, labelled as dry runs; real runs pending) linking all 6 area decision pages."
+                ),
                 decisions_path=None,
                 lawh_cli=args.lawh_cli,
             )

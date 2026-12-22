@@ -127,12 +127,18 @@ python3 tools/flow_review.py --desktop <clone of Tam-ma/tamma-desktop> \
 The bundle goes to `review/out/trace-bundle.v1.json` and the pages to `review/out/pages`, one per area plus the
 hub. `review/out/` is not committed. `--trace-bundle <file>` reuses a bundle instead of building one.
 
+The pages show a dry run of each flow that has one, labelled as a dry run: the runner with a stubbed client, so
+nothing was executed. A Full flow's dry run is its recording in `expected/brain/<id>/<version>.json`, for the
+newest version in `brain/<id>/`. A Lite playbook's is `<dir>/<workflow id>.jsonl` given with `--lite-dry-runs <dir>`,
+the output of `tamma-brain-flows run dry-run --definition lite/reference/1.3.0.json --workflow <id>`; those files
+are not committed. No real runs exist yet, and a dry run never counts as one.
+
 Save the decisions people answered in Lawh as JSON (one file per page is fine), then sync the status:
 ```
 python3 tools/flow_review.py --desktop <clone> --sync-status answers-1.json --sync-status answers-2.json
 ```
 That rewrites [`review/status.yaml`](review/status.yaml) from the answers and the traces; commit it. A job is
-`done` only when its approval is answered and decided in Lawh and every tier has a real captured trace.
+`done` only when its approval is answered and decided in Lawh and every tier has a real run.
 
 The Lawh project `tamma`, the page slugs `flow-catalog-review` and `flow-catalog-review-<area>`, and the
 decision keys `job-<job id>` must not change: the answers in Lawh are keyed by them. `--publish` and
