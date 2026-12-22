@@ -15,6 +15,10 @@ def reads(*stages, role="architect", stage="later", ai=True):
     return S(stage, role, tuple(stages), ai=ai)
 
 
+def declares(*stages, role="architect", stage="later", inferred=None):
+    return S(stage, role, inferred, declared=tuple(stages))
+
+
 class DesktopPasses(unittest.TestCase):
     """cloud_inputs.rs, as it is today: the issue-cycle roles only."""
 
@@ -49,19 +53,50 @@ class DesktopPasses(unittest.TestCase):
         self.assertEqual(so.passed("tester", old), [])
         self.assertEqual(so.passed("tester", old[1:] + [S("plan", "planner")]), ["plan"])
 
-    def test_desktops_own_checks_stand_for_a_verify_report(self):
-        earlier = [S("verify", "tester", checks=True)]
-        self.assertEqual(so.passed("reviewer", earlier), ["verify"])
-        self.assertEqual(so.passed("repairer", earlier), ["verify"])
-        self.assertEqual(so.passed("developer", earlier), [])
+    def test_a_verify_report_is_no_check_output(self):
+        # Desktop gives a reviewer its own test and lint output, not the report a verify step wrote (coverage
+        # before and after, as lite-test-authoring's coverage_verify reports and its review reads).
+        verify = S("coverage_verify", "tester")
+        self.assertEqual(so.passed("reviewer", [verify]), [])
+        self.assertEqual(so.passed("repairer", [verify]), [])
+        lite = [verify, S("review", "reviewer", prior=True)]
+        self.assertEqual(so.run_findings(lite), [{"stage": "review", "role": "reviewer", "reads": ["coverage_verify"],
+                                                  "desktop_passes": []}])
 
     def test_declared_reads_pass_only_once_desktop_forwards_them(self):
         earlier = [S("inventory", "researcher")]
         self.assertEqual(so.passed("devops", earlier, ["inventory"]), [])
+        self.assertFalse(so.fails_new_versions())
         with unittest.mock.patch.object(so, "READS_STAGES", True):
+            self.assertTrue(so.fails_new_versions())
             self.assertEqual(so.passed("devops", earlier, ["inventory"]), ["inventory"])
             self.assertEqual(so.passed("devops", earlier, []), [])
-            self.assertEqual(so.run_findings(earlier + [reads("inventory", role="devops")]), [])
+            self.assertEqual(so.run_findings(earlier + [declares("inventory", role="devops")]), [])
+
+    def test_with_forwarding_on_an_inferred_read_that_is_not_declared_stays_a_finding(self):
+        earlier = [S("dry_run", "dba"), S("notes", "sre")]
+        with unittest.mock.patch.object(so, "READS_STAGES", True):
+            self.assertEqual(so.run_findings(earlier + [reads("dry_run", role="reviewer")])[0]["reads"], ["dry_run"],
+                             "recorded by hand, declared nowhere")
+            both = so.run_findings(earlier + [declares("notes", role="reviewer", inferred=("dry_run", "notes"))])
+            self.assertEqual(both, [{"stage": "later", "role": "reviewer", "reads": ["dry_run"], "desktop_passes": ["notes"]}])
+            self.assertEqual(so.run_findings(earlier + [declares("notes", inferred=("notes",))]), [])
+            prior = S("later", "architect", None, True, declared=("dry_run",))
+            self.assertEqual(so.run_findings(earlier + [prior])[0]["reads"], ["notes"], "{{prior}} is not declared")
+            vague = so.step("later", "architect", "Rank the findings.", True, ["notes"], None)
+            self.assertEqual(so.run_findings(earlier + [vague]), [], "it says what it reads")
+            self.assertEqual(so.run_findings(earlier + [so.step("later", "architect", "Rank the findings.", True, None, None)])[0]["reads"],
+                             [so.EARLIER])
+
+    def test_with_forwarding_on_db_still_needs_its_dry_run(self):
+        doc = json.loads((ROOT / "brain/db/1.0.0.json").read_bytes())
+        readings = so.load_readings()
+        before = so.findings("brain", doc, readings, "db/1.0.0")
+        with unittest.mock.patch.object(so, "READS_STAGES", True):
+            self.assertEqual(so.findings("brain", doc, readings, "db/1.0.0"), before)
+        self.assertIn("step review_db_plan (reviewer) reads the output of dry_run_db_op; a real Desktop passes it nothing",
+                      before)
+        self.assertEqual(len(before), 2)
 
 
 class Findings(unittest.TestCase):
@@ -91,19 +126,20 @@ class Findings(unittest.TestCase):
         plain = so.step("scan", "pentester", "Scan the repository for secrets.", True, None, None)
         self.assertFalse(plain.refers_back)
 
-    def test_a_reading_comes_before_the_wording_and_a_declaration_before_both(self):
+    def test_a_reading_comes_before_the_wording_and_a_declaration_is_kept_apart(self):
         brief = "Rank the findings."
         self.assertTrue(so.step("rank", "po", brief, True, None, None).refers_back)
         self.assertEqual(so.step("rank", "po", brief, True, None, {}), S("rank", "po"))
         self.assertEqual(so.step("rank", "po", brief, True, None, {"rank": ["scan"]}).reads, ("scan",))
-        self.assertEqual(so.step("rank", "po", brief, True, ["audit"], {"rank": ["scan"]}).reads, ("audit",))
+        both = so.step("rank", "po", brief, True, ["audit"], {"rank": ["scan"]})
+        self.assertEqual((both.declared, both.reads), (("audit",), ("scan",)))
 
     def test_a_lite_prior_reads_the_ai_step_just_before(self):
-        def lite(stage, role, prior=True, ai=True, checks=False):
-            return S(stage, role, None, prior, False, ai, checks)
+        def lite(stage, role, prior=True, ai=True):
+            return S(stage, role, None, prior, False, ai)
         self.assertEqual(so.run_findings([lite("a", "researcher", False), lite("b", "architect")])[0]["reads"], ["a"])
         self.assertEqual(so.run_findings([lite("plan", "planner", False), lite("impl", "implementer")]), [])
-        self.assertEqual(so.run_findings([lite("verify", "tester", False, checks=True), lite("review", "reviewer")]), [])
+        self.assertEqual(so.run_findings([lite("verify", "tester", False), lite("review", "reviewer")])[0]["reads"], ["verify"])
         self.assertEqual(so.run_findings([lite("a", "researcher", False), lite("push", "orchestrator", ai=False)]), [],
                          "a git action has no use for its template")
         self.assertEqual(so.run_findings([lite("gate", "orchestrator", False, ai=False), lite("b", "architect")]), [])
@@ -137,6 +173,20 @@ class Flows(unittest.TestCase):
             "w: step store (orchestrator) reads the output of review; a real Desktop passes it nothing",
             "w: step review (reviewer) reads the output of impl; a real Desktop passes it plan, review"])  # round 2
         self.assertEqual(so.findings("lite", {"workflows": [wf]}, {"lite/w/1.0.0": {}}), [])
+
+
+    def test_a_lite_review_of_a_verify_report_is_a_finding(self):
+        # lite-test-authoring: coverage_verify writes a test report with coverage before and after; review reads it.
+        call = [{"type": "provider_turn"}]
+        wf = {"workflow_id": "w", "version": "1.0.0", "entry": "coverage_verify", "stages": [
+            {"stage_id": "coverage_verify", "role": "tester", "kind": "verify", "template": "Report coverage.",
+             "requires": {"documents": ["test_report"]}, "exact_calls": call, "on_pass": {"goto": "review"}},
+            {"stage_id": "review", "role": "reviewer", "kind": "review", "template": "{{prior.summary}}", "exact_calls": call}]}
+        self.assertEqual(so.findings("lite", {"workflows": [wf]}),
+                         ["w: step review (reviewer) reads the output of coverage_verify; a real Desktop passes it nothing"])
+        pack = json.loads((ROOT / "lite/reference/1.4.0.json").read_bytes())
+        self.assertIn("lite-test-authoring: step review (reviewer) reads the output of coverage_verify; a real Desktop "
+                      "passes it nothing", so.findings("lite", pack))
 
 
 class Readings(unittest.TestCase):

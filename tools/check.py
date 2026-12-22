@@ -19,7 +19,8 @@ CI splits the checks into the jobs that --jobs lists, each with --only, --produc
 4. Step outputs (tools/step_outputs.py): each step of a new Brain or Lite version that reads an
    earlier step's output a real Desktop would not pass it is a note, and so is a new Brain version
    with no reading in review/step-reads.json; the newest published versions are counted. Brain's
-   dry runs note the same for the order their steps really ran in. Notes fail nothing.
+   dry runs note the same for the order their steps really ran in. Notes fail nothing until Desktop
+   forwards reads_stages: then step_outputs.READS_STAGES is set, and a new version's findings fail.
 
 --record rewrites the expected results of the Brain flows (expected/brain/) from
 runs at tamma's main. Review that difference like code.
@@ -151,10 +152,11 @@ def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple
     return out, notes
 
 
-def step_output_notes(base: Tree, head: Tree, readings: dict) -> list[str]:
-    """Each step of a new Brain or Lite version that reads an earlier output a real Desktop would not pass it, and
-    how many of the newest published versions have one."""
-    notes, newest, published = [], {}, {"brain": 0, "lite": 0}
+def step_output_problems(base: Tree, head: Tree, readings: dict) -> tuple[list[str], list[str]]:
+    """(failures, notes): each step of a new Brain or Lite version that reads an earlier output a real Desktop would
+    not pass it, and how many of the newest published versions have one. They are notes until Desktop forwards
+    `reads_stages` (step_outputs.fails_new_versions()); then a new version's are failures."""
+    failed, notes, newest, published = [], [], {}, {"brain": 0, "lite": 0}
     for path in head:
         p = parts(path)
         if p and p[0] in published and ((p[0], p[1]) not in newest or p[2] > parts(newest[p[0], p[1]])[2]):
@@ -172,11 +174,11 @@ def step_output_notes(base: Tree, head: Tree, readings: dict) -> list[str]:
             continue
         if tier == "brain" and f"brain/{flow}/{version}" not in readings:
             notes.append(f"{path}: no reading in review/step-reads.json; its steps are judged by their briefs' wording")
-        notes += [f"{path}: {f}" for f in found]
+        (failed if step_outputs.fails_new_versions() else notes).extend(f"{path}: {f}" for f in found)
     if any(published.values()):
         notes.append(f"{published['brain']} newest published Brain versions and {published['lite']} Lite playbooks have a step "
                      "that reads an earlier step's output a real Desktop does not pass it")
-    return notes
+    return failed, notes
 
 
 def beyond_a_publish(branch: str, base: Tree, head: Tree, modes: dict[str, str]) -> list[str]:
@@ -614,7 +616,8 @@ def main(argv: list[str] | None = None) -> int:
         found += failed
         for n in notes:
             print(f"note  {n}", file=sys.stderr)
-    step_notes = step_output_notes(base, head, step_outputs.load_readings())
+    failed, step_notes = step_output_problems(base, head, step_outputs.load_readings())
+    found += failed
     for n in step_notes:
         print(f"note  step outputs: {n}", file=sys.stderr)
     checks = []

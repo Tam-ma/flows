@@ -40,15 +40,34 @@ class CheckRepo(unittest.TestCase):
         new = flow("1.1.0", ("scan", "pentester", "Scan."), ("rank", "orchestrator", "Rank."))
         base = {"brain/alpha/1.0.0.json": old}
         summary = "newest published Brain versions and 0 Lite playbooks have a step that reads"
-        self.assertEqual(len(cr.step_output_notes(base, base, {})), 1)
-        self.assertIn("1 " + summary, cr.step_output_notes(base, base, {})[0])
-        self.assertEqual(cr.step_output_notes(base, base, {"brain/alpha/1.0.0": {}}), [])
-        notes = cr.step_output_notes(base, {**base, "brain/alpha/1.1.0.json": new}, {"brain/alpha/1.1.0": {"rank": ["scan"]}})
+        self.assertEqual(len(cr.step_output_problems(base, base, {})[1]), 1)
+        self.assertIn("1 " + summary, cr.step_output_problems(base, base, {})[1][0])
+        self.assertEqual(cr.step_output_problems(base, base, {"brain/alpha/1.0.0": {}}), ([], []))
+        failed, notes = cr.step_output_problems(base, {**base, "brain/alpha/1.1.0.json": new}, {"brain/alpha/1.1.0": {"rank": ["scan"]}})
+        self.assertEqual(failed, [])
         self.assertEqual(notes, ["brain/alpha/1.1.0.json: step rank (orchestrator) reads the output of scan; a real Desktop "
                                  "passes it nothing"], "the new version is checked instead of the published one")
-        notes = cr.step_output_notes(base, {**base, "brain/alpha/1.1.0.json": new}, {})
+        notes = cr.step_output_problems(base, {**base, "brain/alpha/1.1.0.json": new}, {})[1]
         self.assertEqual(notes, ["brain/alpha/1.1.0.json: no reading in review/step-reads.json; its steps are judged by "
                                  "their briefs' wording"])
+
+    def test_once_desktop_forwards_reads_stages_a_new_version_with_a_finding_fails(self):
+        def flow(v, declared=None):
+            file = {"stage_id": "file", "role": "orchestrator", "kind": "work", "brief": "File the findings.",
+                    **({"reads_stages": declared} if declared else {})}
+            return json.dumps({"customProperties": {"tamma:flowVersion": v, "tamma:catalogSpec": {"stages": [
+                {"stage_id": "scan", "role": "pentester", "kind": "work", "brief": "Scan."}, file]}}}).encode()
+        base = {"brain/alpha/1.0.0.json": flow("1.0.0")}
+        readings = {"brain/alpha/1.0.0": {"file": ["scan"]}, "brain/alpha/1.1.0": {"file": ["scan"]}}
+        new = {**base, "brain/alpha/1.1.0.json": flow("1.1.0")}
+        self.assertEqual(cr.step_output_problems(base, new, readings)[0], [], "off until Desktop forwards reads_stages")
+        with unittest.mock.patch.object(cr.step_outputs, "READS_STAGES", True):
+            failed, notes = cr.step_output_problems(base, new, readings)
+            self.assertEqual(failed, ["brain/alpha/1.1.0.json: step file (orchestrator) reads the output of scan; "
+                                      "a real Desktop passes it nothing"])
+            self.assertEqual(cr.step_output_problems(base, base, readings)[0], [], "a published version only counts")
+            declared = {**base, "brain/alpha/1.1.0.json": flow("1.1.0", ["scan"])}
+            self.assertEqual(cr.step_output_problems(base, declared, readings)[0], [])
 
     def test_published_versions_never_change_or_go(self):
         base = {"brain/alpha/1.0.0.json": brain()}

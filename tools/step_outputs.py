@@ -9,23 +9,29 @@ role the step runs as (the issue-cycle rows of `inputs::needs`):
   and `reviewer` steps;
 - the test spec, the newest `tester` output: to `implementer` steps;
 - the newest `reviewer` output: to an `implementer` step when no change was made after it, and to every
-  `reviewer` step (its own earlier review);
-- Tamma's own test and lint output of the change, which stands for a Lite `verify` step's report: to `reviewer`
-  and `repairer` steps.
+  `reviewer` step (its own earlier review).
+
+Desktop also gives reviewer and repairer steps its own test and lint output of the change, but that is not a
+step's output: a verify step's written report (coverage before and after, a test report) does not reach them.
 
 Nothing else. A step that runs as `architect`, `developer`, `devops`, `sre`, `pentester` or any other role gets no
 earlier output; nor does a step that is an action, not an AI turn. The summary a Lite gateway puts in
 `{{prior.summary}}` is Desktop's `<role> turn output`, not the output. `passed` is that rule, the one place to
 change when Desktop does. Desktop has been asked to also forward the stages a step names in an explicit
-`reads_stages` field; when that ships, set READS_STAGES.
+`reads_stages` field.
 
-What a step reads, the first that applies:
-1. the stages its own `reads_stages` names;
-2. what review/step-reads.json records for its flow version (read by hand; {} means it reads none);
-3. for a Lite stage whose template uses `{{prior.…}}`, the step that ran just before it;
-4. when its brief refers to earlier work (`REFERS_BACK`), some earlier step. Briefs are terse, so this catches only
-   some: record a reading for every version that runs.
-A step that reads an output it would not get is a finding. Findings name stage ids and roles, never a brief.
+When Desktop releases that forwarding, set READS_STAGES = True in the pull request that moves `released` for
+tamma-desktop in flows.json to that release. It does two things: Desktop's forwarding of declared stages is
+assumed, and (`fails_new_versions`) check.py fails a new flow version with a finding instead of noting it.
+
+What a step reads is two things kept apart:
+- declared: the stages its own `reads_stages` names. Only these are ever forwarded;
+- inferred: what review/step-reads.json records for its flow version (read by hand; {} means none), else, for a
+  Lite stage whose template uses `{{prior.…}}`, the step that ran just before it, else, when its brief refers to
+  earlier work (`REFERS_BACK`), some earlier step. Briefs are terse, so the last catches only some.
+A step that reads an output, declared or inferred, that it would not get is a finding: so with READS_STAGES on,
+an inferred stage the step does not declare stays one. A brief's unnamed earlier step is not held against a step
+that declares what it reads. Findings name stage ids and roles, never a brief.
 
 `run_findings` takes the steps of one run in the order they ran (a stand-in's dry run); `findings` walks a Brain
 catalog flow's stages in order, or each Lite playbook along its transitions.
@@ -43,7 +49,6 @@ KEPT = 32  # cloud_inputs.rs MAX_STEPS: the newest outputs Desktop keeps per run
 PLAN_READERS = frozenset({"tester", "implementer", "repairer", "reviewer"})  # issue-cycle rows with Plan
 SPEC_READERS = frozenset({"implementer"})  # the row with TestSpec
 CHANGERS = frozenset({"implementer", "repairer"})
-CHECK_READERS = frozenset({"reviewer", "repairer"})  # brain_exec.rs gives review operations and repairs the checks
 READINGS = Path(__file__).resolve().parent.parent / "review" / "step-reads.json"
 EARLIER = "an earlier step"
 PRIOR = re.compile(r"\{\{\s*prior\.")
@@ -64,11 +69,17 @@ REFERS_BACK = re.compile(
 class Step(NamedTuple):
     stage: str
     role: str
-    reads: tuple[str, ...] | None = None  # the stages it reads, when declared or recorded
-    prior: bool = False  # a Lite template that reads {{prior.…}}
-    refers_back: bool = False  # a brief that refers to earlier work
+    reads: tuple[str, ...] | None = None  # inferred: the stages its version's reading records for it
+    prior: bool = False  # inferred: a Lite template that reads {{prior.…}}
+    refers_back: bool = False  # inferred: a brief that refers to earlier work
     ai: bool = True  # an AI turn. Desktop keeps and adds outputs for turns only.
-    checks: bool = False  # a Lite verify step: its report is the test and lint output Desktop has itself
+    declared: tuple[str, ...] | None = None  # its own reads_stages: the only stages Desktop is ever asked to forward
+
+
+def fails_new_versions() -> bool:
+    """Whether check.py fails a new flow version with a finding: once Desktop forwards reads_stages, a flow can
+    declare what it reads, so a finding is a mistake to fix, not a limit of Desktop's."""
+    return READS_STAGES
 
 
 def load_readings(path: Path = READINGS) -> dict[str, dict[str, list[str]]]:
@@ -76,14 +87,12 @@ def load_readings(path: Path = READINGS) -> dict[str, dict[str, list[str]]]:
     return json.loads(path.read_text("utf-8"))["versions"] if path.exists() else {}
 
 
-def step(stage: str, role: str, brief: str | None, ai: bool, declared, reading: dict | None, prior: bool = False,
-         checks: bool = False) -> Step:
-    """A step, reading what it declares, else what its version's reading records, else what its text says."""
-    if isinstance(declared, list):
-        return Step(stage, role, tuple(declared), False, False, ai, checks)
+def step(stage: str, role: str, brief: str | None, ai: bool, declared, reading: dict | None, prior: bool = False) -> Step:
+    """A step with what it declares, and what it is inferred to read: its version's reading, else its text."""
+    declared = tuple(declared) if isinstance(declared, list) else None
     if reading is not None:
-        return Step(stage, role, tuple(reading[stage]) if stage in reading else None, False, False, ai, checks)
-    return Step(stage, role, None, prior, bool(brief and REFERS_BACK.search(brief)), ai, checks)
+        return Step(stage, role, tuple(reading[stage]) if stage in reading else None, False, False, ai, declared)
+    return Step(stage, role, None, prior, bool(brief and REFERS_BACK.search(brief)), ai, declared)
 
 
 def passed(role: str, earlier: Iterable[Step], reads: Iterable[str] = ()) -> list[str]:
@@ -102,9 +111,6 @@ def passed(role: str, earlier: Iterable[Step], reads: Iterable[str] = ()) -> lis
     if last_review is not None and (role == "reviewer" or (
             role == "implementer" and (last_change is None or last_change < last_review))):
         out.append(kept[last_review].stage)
-    checks = next((s for s in reversed(list(earlier)) if s.checks), None)
-    if checks and role in CHECK_READERS:
-        out.append(checks.stage)
     if READS_STAGES:
         wanted = set(reads)
         out += [s.stage for s in kept if s.stage in wanted]
@@ -116,18 +122,17 @@ def run_findings(steps: list[Step]) -> list[dict]:
     out = []
     for n, s in enumerate(steps):
         ran = [e for e in steps[:n] if e.ai]
-        got = passed(s.role, ran, s.reads or ()) if s.ai else []
-        if s.reads is not None:
-            gone = [r for r in s.reads if any(e.stage == r for e in ran) and r not in got]
-        elif s.prior:  # the template only reaches an AI turn, and only an AI turn has an output to read
+        got = passed(s.role, ran, s.declared or ()) if s.ai else []
+        named = [*(s.declared or ()), *(s.reads or ())]
+        gone = [r for r in named if any(e.stage == r for e in ran) and r not in got]
+        if s.reads is None and s.prior:  # the template only reaches an AI turn, and only an AI turn has an output
             before = steps[n - 1] if n else None
-            gone = [before.stage] if s.ai and before and before.ai and before.stage not in (s.stage, *got) else []
-        elif s.refers_back:
-            gone = [EARLIER] if ran and not got else []
-        else:
-            gone = []
+            gone += [before.stage] if s.ai and before and before.ai and before.stage not in (s.stage, *got) else []
+        elif s.reads is None and s.refers_back and s.declared is None:
+            gone += [EARLIER] if ran and not got else []
         if gone:
-            out.append({"stage": s.stage, "role": s.role, "reads": list(dict.fromkeys(gone)), "desktop_passes": got})
+            gone = list(dict.fromkeys(gone))
+            out.append({"stage": s.stage, "role": s.role, "reads": gone, "desktop_passes": got})
     return out
 
 
@@ -149,8 +154,7 @@ def brain_steps(doc: dict, reading: dict | None) -> list[Step] | None:
 def lite_steps(playbook: dict, reading: dict | None) -> dict[str, Step]:
     return {s["stage_id"]: step(s["stage_id"], s.get("role", ""), None,
                                 any(c.get("type") == "provider_turn" for c in s.get("exact_calls") or []),
-                                s.get("reads_stages"), reading, bool(PRIOR.search(s.get("template") or "")),
-                                s.get("kind") == "verify")
+                                s.get("reads_stages"), reading, bool(PRIOR.search(s.get("template") or "")))
             for s in playbook.get("stages", [])}
 
 
