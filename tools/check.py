@@ -34,6 +34,10 @@ whose runs could differ (brain_versions). Once a week CI runs everything with --
 7. Routes (tools/routes.py): a new Brain version that uses Full's routing fields (engine 5) has to pass
    tamma's routing rules, and declare the engine they need. At the product check, tamma's catalog has
    to put those fields at the engine routes.py expects.
+8. Prompts (tools/prompts.py): names, front matter, variables, size, no secret or machine path, a
+   _system.md for every role; every prompt a flow version's stage names exists, with its role's
+   _system, and both method parts pass; one that a published version names cannot be removed or renamed. A change to
+   prompts alone runs no product check: those read flow files and pins, never a prompt.
 
 --record rewrites the expected results of the Brain flows (expected/brain/) from
 runs at tamma's main. Review that difference like code.
@@ -66,6 +70,7 @@ import standard  # noqa: E402
 import deploy  # noqa: E402
 import features  # noqa: E402
 import enabled  # noqa: E402
+import prompts  # noqa: E402
 import review_status  # noqa: E402
 import routes  # noqa: E402
 from layout import (  # noqa: E402
@@ -158,7 +163,7 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
                 minimum(need)
         except (ValueError, TypeError, AttributeError):
             out.append(f"{path}: bad requires: each one is \">=N\"")
-    return out + features.problems(base, head, parts)
+    return out + features.problems(base, head, parts) + prompts.problems(base, head)
 
 
 def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple[list[str], list[str]]:
@@ -262,7 +267,7 @@ DESKTOP = ("shared", "local")
 CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tools/check.py", "tools/brain_scenarios.py",
            "tools/step_outputs.py", "tools/features.py", "tools/routes.py", "tools/enabled.py", enabled.FILE, "tools/layout.py",
            "tools/approvals.py", "tools/standard.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json", "review/step-reads.json",
-           "tools/review_status.py")
+           "tools/review_status.py", "tools/prompts.py")
 
 
 def changed(base: Tree, head: Tree) -> set[str]:
