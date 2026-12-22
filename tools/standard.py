@@ -40,6 +40,20 @@ promises    Every effect the flow promises has a step on the success path (not a
             (the step). This adds to tools/approvals.py's wording rule, which already fails an unapproved AI step
             that starts with an acting verb; a step that rule names is not named again here.
 
+Two more rules, for every Brain catalog stage and Lite playbook stage:
+
+reach       A step that names an earlier step's output gets it. In Brain, a brief that names an earlier stage by its
+            id (an id with `_` or `-`, or any id in backticks or quotes) has that stage in its `reads_stages`;
+            tools/features.py already checks that a stage named there exists, runs earlier and is no gate. In
+            Lite, which has no `reads_stages`, a step reads documents: a template that names an earlier stage
+            needs that stage to declare `requires.documents`, and one that says it gets or works from the plan,
+            the test report, the review or the patch (READS_DOCUMENT) needs a stage that can run before it to
+            produce that document kind (`requires.documents` or `document_aliases`). Only stage ids and
+            document kinds are matched, never a guess at other words.
+read_tools  A step whose text asks it to open or read pull requests, issues or tickets, or web links and remote
+            pages (READ_ASKS, a short explicit table) has the tool that reads them in its allowed tools:
+            forge_read, tracker_read or web_fetch. "The issue" alone is not one: the run's issue is in its input.
+
 Brain specs are read wherever tamma reads them: customProperties["tamma:catalogSpec"] and an InitCatalogFlow
 activity's specJson (tools/features.py's catalog_specs).
 
@@ -162,6 +176,110 @@ def all_actions(stage: dict, m: Matrix) -> set[str]:
     if stage.get("kind") in AI:
         return {k for k in map(m.tool, stage.get("allowed_tools") or []) if k}
     return set()
+
+
+# --- reach and read_tools ---------------------------------------------------------------------------------------
+
+# A Lite template that says it gets an earlier step's document of one of these kinds (tamma-brain's DocumentKind).
+READS_DOCUMENT = re.compile(
+    r"\b(?:you get|you are given|given|read|reads|using|use|follow|follows|from|against|answer|answers|per)\s+"
+    r"(?:the|this run's|its)\s+(?:(?:newest|latest|approved|current|earlier|prior|existing|stated|reproduction)\s+)?"
+    r"(plan|test report|review|patch)\b", re.I)
+DOCUMENT_KIND = {"plan": "plan", "test report": "test_report", "review": "review", "patch": "patch"}
+# What a step's text asks it to read, the tool that reads it, and the words for it. A verb has to come first.
+# "Open", "review" and "list" are left out: to open a PR or an issue is to make one, a step lists what it reports,
+# and the issues a step reviews are often drafts of an earlier step. A sentence that says never, not or cannot asks
+# for nothing.
+READ_VERB = r"\b(?:read|reads|fetch|fetches|inspect|inspects|look at|looks at|go through|goes through|pull|pulls)\s+(?:[\w'-]+(?:,?\s+|/)){0,4}?"
+NOT = re.compile(r"\b(?:never|not|cannot|can't|don't|do not|no)\b", re.I)
+READ_ASKS: list[tuple[str, str, re.Pattern]] = [
+    ("pull requests", "forge_read", re.compile(READ_VERB + r"(?:pull requests?|PRs?|merge requests?|PR comments|review comments|review threads)\b", re.I)),
+    ("issues", "tracker_read", re.compile(READ_VERB + r"(?:issues|tickets?|backlog|issue tracker|linked issues?|related issues?|bug reports)\b", re.I)),
+    ("web links", "web_fetch", re.compile(READ_VERB + r"(?:urls?|links?|web ?pages?|websites?|documentation pages?|docs pages?|remote docs|online docs|online documentation)\b", re.I)),
+]
+
+
+def names_stage(text: str, sid) -> bool:
+    """Whether a text names a stage by its id: an id with `_` or `-` as a word, any id in backticks or quotes."""
+    if not isinstance(sid, str) or not sid or not isinstance(text, str):
+        return False
+    quoted = re.search(r"[`'\"\u2018\u201c]" + re.escape(sid) + r"[`'\"\u2019\u201d]", text)
+    return bool(quoted or (re.search(r"[_-]", sid) and re.search(r"(?<![\w-])" + re.escape(sid) + r"(?![\w-])", text)))
+
+
+def read_asks(text) -> list[tuple[str, str]]:
+    """(what, the tool that reads it) for each READ_ASKS entry the text asks for."""
+    if not isinstance(text, str):
+        return []
+    said = [c for c in re.split(r"[.;:!?\n]+", text) if not NOT.search(c)]
+    return [(what, tool) for what, tool, pat in READ_ASKS if any(pat.search(c) for c in said)]
+
+
+def brain_reach_findings(stages: list[dict]) -> list[str]:
+    out = []
+    for i, st in enumerate(stages):
+        reads = st.get("reads_stages") if isinstance(st.get("reads_stages"), list) else []
+        for j, earlier in enumerate(stages[:i]):
+            if names_stage(st.get("brief"), earlier.get("stage_id")) and earlier.get("stage_id") not in reads:
+                out.append(f"reach: {at(i)}: its brief names {at(j)}, which is not in its reads_stages")
+    return out
+
+
+def read_tool_findings(text, tools, where: str, field: str) -> list[str]:
+    have = {t for t in tools or [] if isinstance(t, str)}
+    return [f"read_tools: {where}: its {field} asks it to read {what}, and its allowed_tools has no {tool}"
+            for what, tool in read_asks(text) if tool not in have]
+
+
+def lite_edges(stage: dict) -> list:
+    return [t.get("goto") for k in ("on_pass", "on_fail", "on_exhausted", "on_revise", "on_denied")
+            if isinstance(t := stage.get(k), dict)]
+
+
+def lite_before(stages: list[dict], entry) -> dict[int, set[int]]:
+    """For each stage, the stages that can run before it in a run: reachable from the entry, and reaching it."""
+    ids = [s.get("stage_id") for s in stages]
+    nxt = {i: {ids.index(g) for g in lite_edges(s) if g in ids} for i, s in enumerate(stages)}
+
+    def reach(i: int) -> set[int]:
+        seen, todo = set(), [i]
+        while todo:
+            for k in nxt[todo.pop()]:
+                if k not in seen:
+                    seen.add(k)
+                    todo.append(k)
+        return seen
+
+    after = {i: reach(i) for i in range(len(stages))}
+    start = ids.index(entry) if entry in ids else 0
+    live = {start} | after[start] if stages else set()
+    return {i: {j for j in live if j != i and i in after[j]} for i in range(len(stages))}
+
+
+def produces(stage: dict) -> set[str]:
+    req = stage.get("requires") if isinstance(stage.get("requires"), dict) else {}
+    docs = {d for d in req.get("documents") or [] if isinstance(d, str)}
+    aliases = req.get("document_aliases") if isinstance(req.get("document_aliases"), dict) else {}
+    docs |= {a for v in aliases.values() if isinstance(v, list) for a in v if isinstance(a, str)}
+    return docs | ({"plan"} if "summary" in docs else set())  # a plan meets a summary requirement (compatibility_aliases)
+
+
+def lite_reach_findings(workflow: dict, k: int) -> list[str]:
+    stages = [s for s in workflow.get("stages") or [] if isinstance(s, dict)]
+    before = lite_before(stages, workflow.get("entry"))
+    out = []
+    for i, st in enumerate(stages):
+        where, text = f"playbook {k + 1}, {at(i)}", st.get("template")
+        for j in sorted(before[i]):
+            if names_stage(text, stages[j].get("stage_id")) and not produces(stages[j]):
+                out.append(f"reach: {where}: its template names {at(j)}, whose requires.documents is empty")
+        made = set().union(set(), *(produces(stages[j]) for j in before[i]))
+        said = [c for c in re.split(r"[.;:!?\n]+", text or "") if not NOT.search(c)]
+        for kind in dict.fromkeys(DOCUMENT_KIND[m.group(1).lower()] for c in said for m in READS_DOCUMENT.finditer(c)):
+            if kind not in made:
+                out.append(f"reach: {where}: its template reads the {kind}, and no stage that can run before it "
+                           "produces one (requires.documents)")
+    return out
 
 
 def calls(stage: dict) -> list[str]:
@@ -373,6 +491,10 @@ def spec_findings(spec: dict, m: Matrix) -> tuple[list[str], list[str], set[str]
                                  approvals_named=bool(said(st)) and not st.get("human_approval_action") and not does(st, m))
     more, also = undo_findings(stages, m)
     out, warn = out + route_findings(stages) + more, warn + also
+    out += brain_reach_findings(stages)
+    for i, st in enumerate(stages):
+        if st.get("kind") in AI and not calls_only(st):
+            out += read_tool_findings(st.get("brief"), st.get("allowed_tools"), at(i), "brief")
     # Only the success path keeps a promise: an undo stage runs only after something failed.
     done = set().union(set(), *(all_actions(s, m) for j, s in enumerate(stages) if normal[j]))
     return out, warn, done
@@ -425,6 +547,13 @@ def lite_findings(doc: dict, m: Matrix) -> tuple[list[str], list[str]]:
     understand and failure rules have nothing to look at there until a playbook gets an outside action, and verify
     leaves Lite out (see the module's notes)."""
     out, warn = [], []
+    for k, w in enumerate(x for x in doc.get("workflows") or [] if isinstance(x, dict)):
+        out += lite_reach_findings(w, k)
+        for i, st in enumerate(s for s in w.get("stages") or [] if isinstance(s, dict)):
+            turns = [c for c in st.get("exact_calls") or [] if isinstance(c, dict) and c.get("type") == "provider_turn"]
+            if turns or not st.get("exact_calls"):  # without exact_calls a stage gets its role's default tools
+                tools = [t for c in turns for t in c.get("allowed_tools") or []]  # none of them reads a remote
+                out += read_tool_findings(st.get("template"), tools, f"playbook {k + 1}, {at(i)}", "template")
     for w in doc.get("workflows") or []:
         wid = name(w.get("workflow_id"))
         stages = [s for s in w.get("stages") or [] if isinstance(s, dict)]

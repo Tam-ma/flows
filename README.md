@@ -105,6 +105,13 @@ to by its position, never by what the file wrote:
   merges, publishes, sends, files an issue, deploys, rolls back, rotates, pushes, ...) a step on the success path can
   do; an undo stage does not count. Whether a step changes anything is read from its actions and tools, never from
   other words: a step whose only output is a document changes nothing.
+- `reach`: a step that names an earlier step's output gets it. In Brain, a brief that names an earlier stage by its
+  id (an id with `_` or `-`, or any id in backticks or quotes) lists it in `reads_stages`. In Lite, a template that
+  names an earlier stage needs that stage to declare `requires.documents`, and one that gets or works from the plan,
+  the test report, the review or the patch needs a stage that can run before it to produce that document.
+- `read_tools`: a step asked to read pull requests, issues or tickets, or web links and remote pages (a short table
+  of verbs and objects in `tools/standard.py`) has `forge_read`, `tracker_read` or `web_fetch` in its allowed tools.
+  Making one ("open a pull request") or a sentence that says not is no ask.
 - `approval` (a warning): a Brain bookkeeping step whose action Desktop asks approval for at run time, with no earlier
   gate for it. From Full's engine 4 an action that comes back still needing approval ends the run.
 
