@@ -284,9 +284,12 @@ file keeps its ranges byte for byte, and the deploy puts the pins into the store
 ([docs/STORE.md](docs/STORE.md)). The deploy refuses a caller the lock does not pin, a pin that does not fit or is
 not here, and a published version whose pins changed. A caller version is active in a target only when every
 sub-flow version it pins, and every one those pin, can be active there too ("Engine features"); otherwise it is held
-back with them, and the deploy report lists the pins it waits for under `sub_flows`. A sub-flow run uses its exact
-pin and is never moved to an older version; a product that cannot run the pin refuses the run. A Lite pack never
-waits on another flow: its children are inside it.
+back with them, and the deploy report lists the pins it waits for under `sub_flows`. Holds spread to a fixed point,
+so flows that pin each other are held or active together. A sub-flow run uses its exact pin and is never moved to an
+older version; a product that cannot run the pin refuses the run. An older caller version can still pin a sub-flow
+that is held back and so not in the index; a product never falls back to it (`choose`). A Lite pack never waits on
+another flow: its children are inside it. A Brain spec is read wherever tamma reads one: `customProperties`, as an
+object or a JSON string, or a literal `specJson` on an `InitCatalogFlow` activity.
 
 **Inputs and outputs.** A sub-flow declares
 ```json
@@ -322,7 +325,8 @@ committed file differs. A pack stays one file: what is deployed is that committe
 never built again, so a newer sub-flow reaches a pack through a new pack version.
 
 **The copy check** lists steps that do what a shared sub-flow's step does instead of calling it: same tier, the
-same role and tools or action, and a brief (Lite: template; Desktop: the action's parameters) at least 0.85 alike
+same role and tools or action, and a brief (Lite: template; Desktop: the action's parameters) at least 0.85 alike. A
+Brain step's `human_approval_action` is left out of the match; when it differs, the warning says so
 (difflib's ratio over words, placeholders left out, both at least four words; a Desktop step with the same action
 and the same parameters counts even with none, like `{}`). On `main` in December 2026, steps
 that alike are one template with a noun changed (Lite's push and verify steps, 0.85 to 0.97); at 0.80 and below,

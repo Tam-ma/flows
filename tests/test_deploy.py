@@ -323,7 +323,7 @@ class Deploy(unittest.TestCase):
         self.assertEqual(flows["a.b"]["versions"]["1.0.0"]["requires"], {"engine": ">=2"})
         self.assertEqual(flows["a.b"]["versions"]["1.0.0"]["calls"], {"repo.find": "1.9.0"})
         self.assertNotIn("calls", flows["repo.find"]["versions"]["1.9.0"])
-        self.assertEqual(dp.choose(flows["a.b"], {"engine": "2"}), "1.0.0")
+        self.assertEqual(dp.choose(flows["a.b"], {"engine": "2"}, flows=flows), "1.0.0")
 
     def test_the_published_example_is_current(self):
         """examples/store is what products test their readers against."""

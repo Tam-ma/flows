@@ -81,8 +81,9 @@ In the `lite` index a flow is a pack, so the flag is one level down, per workflo
   from the file. A Lite pack has none; the check refuses it.
 - `calls`, only on a version that starts other flows: `{"<id>": "<exact version>"}`, the version of each it
   runs, pinned when it was published ([`subflows/lock.json`](../subflows/lock.json)). The file itself may name
-  a range; run the version `calls` gives, which is in the same index. A published version's `calls` never
-  change. In the `lite` store these are the children inside the pack.
+  a range; run the version `calls` gives. A version that is not held back pins only versions in the same index;
+  an older one, below `active`, may pin a sub-flow version that is held back and not there. A published
+  version's `calls` never change. In the `lite` store these are the children inside the pack.
 - In the `lite` store a flow is a whole pack, and its version the pack's.
 - Unknown fields are allowed and ignored. Any change that would break a reader gets a new `schema`; a
   reader refuses a `schema` it doesn't know. The same goes for the report and for `layout_version`.
@@ -116,7 +117,9 @@ value is always `>=` and dot-separated numbers; they compare one by one, and a m
 so `3` meets `>=3.0`.
 
 **Choosing a version** for a new run: the newest version that is not newer than `active`, whose every
-`requires` the product meets, whose every `features` entry it has, and that it can load. A held-back version
+`requires` the product meets, whose every `features` entry it has, that it can load, and whose every pinned
+sub-flow version in `calls`, and every one those pin, is in the index and meets the same `requires` and
+`features` (Brain and Desktop; never in the `lite` store). A held-back version
 can be older than `active`, so a product that falls back below `active` has to check `features` too. A `requires` key it doesn't know counts as not met.
 A version it cannot load (its bytes match the index but, say, fail the schema) is skipped and logged; it
 never makes the whole index unusable. Bytes that don't match the index are a bad download, not a version

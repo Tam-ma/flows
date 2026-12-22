@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from features import catalog_specs  # noqa: E402
 from layout import FLOW_PATH, ID, ROOT, VERSION, Tree, commit_tree, semver, work_tree  # noqa: E402
 
 LOCK = "subflows/lock.json"
@@ -128,9 +129,9 @@ def stages_of(tier: str, doc: dict) -> list[tuple[str, dict]]:
             if isinstance(w, dict):
                 out += [(f"{w.get('workflow_id')} ", s) for s in w.get("stages") or [] if isinstance(s, dict)]
         return out
-    if tier == "brain":
-        spec = (doc.get("customProperties") or {}).get("tamma:catalogSpec") or {}
-        return [("", s) for s in spec.get("stages") or [] if isinstance(s, dict)]
+    if tier == "brain":  # every catalog spec, in customProperties or on an InitCatalogFlow activity, object or JSON string
+        return [("", s) for spec in catalog_specs(doc) if isinstance(spec.get("stages"), list)
+                for s in spec["stages"] if isinstance(s, dict)]
     return [("", s) for s in doc.get("stages") or [] if isinstance(s, dict)]
 
 
@@ -442,9 +443,9 @@ def brain_tree_problems(tree: Tree, path: str, doc: dict, lock: dict, chain: tup
         if (first is None or first.get("kind") == "gate" or str(first.get("human_approval_action") or "").strip()
                 or "sub_flow" in first):
             out.append(f"{at}: {child}@{pin} must start with a step of its own, not with an approval or another flow")
-        outcomes = ((child_doc.get("customProperties") or {}).get("tamma:catalogSpec") or {}).get("outcomes") or {}
+        outcomes = {o for spec in catalog_specs(child_doc) if isinstance(spec.get("outcomes"), dict) for o in spec["outcomes"]}
         out += [f"{at}: {child}@{pin} declares the outcome {o}, which already means that a flow did not finish"
-                for o in NOT_FINISHED if isinstance(outcomes, dict) and o in outcomes]
+                for o in NOT_FINISHED if o in outcomes]
         out += brain_tree_problems(tree, child_path, child_doc, lock, (*chain, child))
     return out
 
@@ -726,19 +727,21 @@ class Step(NamedTuple):
     stage: str
     kind: tuple   # role, then the tools or the action: what has to be the same
     text: str
+    approval: object = None  # a Brain step's human_approval_action: compared apart, and only reported
 
 
-def step_of(tier: str, st: dict) -> tuple[tuple, str] | None:
+def step_of(tier: str, st: dict) -> tuple[tuple, str, object] | None:
+    """(what has to be the same, the words to compare, the approval). A Brain step's approval metadata is left out of
+    the comparison: the same step with another approval is still a copy, and the warning says the approvals differ."""
     if "sub_flow" in st or st.get("spawn"):
         return None  # a call, not a copy
     if tier == "brain":
-        return ((st.get("role"), st.get("kind"), tuple(sorted(map(str, st.get("allowed_tools") or []))),
-                 st.get("action_key"), st.get("human_approval_action")),
-                st.get("brief") or st.get("human_approval_question") or "")
+        return ((st.get("role"), st.get("kind"), tuple(sorted(map(str, st.get("allowed_tools") or []))), st.get("action_key")),
+                st.get("brief") or st.get("human_approval_question") or "", st.get("human_approval_action"))
     if tier == "lite":
         acts = sorted((str(c.get("type")), str(c.get("action_key"))) for c in st.get("exact_calls") or [] if isinstance(c, dict))
-        return (st.get("role"), st.get("kind"), tuple(acts)), st.get("template") or ""
-    return (st.get("kind"), st.get("action")), json.dumps(st.get("params") or {}, sort_keys=True)
+        return (st.get("role"), st.get("kind"), tuple(acts)), st.get("template") or "", None
+    return (st.get("kind"), st.get("action")), json.dumps(st.get("params") or {}, sort_keys=True), None
 
 
 def newest(tree: Tree) -> dict[tuple[str, str], str]:
@@ -795,8 +798,9 @@ def copies(tree: Tree, threshold: float = THRESHOLD) -> list[str]:
         scored = ((alike(s, t), t) for t in subs.get(s.group, []) if t.kind == s.kind)
         best = max(((r, t) for r, t in scored if r is not None), key=lambda x: x[0], default=None)
         if best and best[0] >= threshold:
+            differs = "; its human_approval_action differs from the sub-flow step's" if s.approval != best[1].approval else ""
             out.append(f"{s.flow} step {s.stage} is like sub-flow {best[1].flow} step {best[1].stage} "
-                       f"({best[0]:.2f}): call the sub-flow instead")
+                       f"({best[0]:.2f}): call the sub-flow instead{differs}")
     return out
 
 

@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import check as cr  # noqa: E402
 import deploy as dp  # noqa: E402
 import subflows as sf  # noqa: E402
+import features  # noqa: E402
 
 TEST_KEY = "example-only:" + "A" * 42 + "E"
 KEYS = ROOT / "examples/keys.json"
@@ -557,6 +558,10 @@ class Assembly(unittest.TestCase):
         self.assertTrue(any("SpawnDef.inputs" in p for p in sf.lite_catalog_problems(moved)))
 
 
+def semver_le(a, b):
+    return tuple(map(int, a.split("."))) <= tuple(map(int, b.split(".")))
+
+
 def flow_with(id, stages):
     return brain(id, stages=stages)
 
@@ -589,6 +594,18 @@ class Copies(unittest.TestCase):
         old = flow_with("docs-task", [stage("review", brief=self.BRIEF)])
         new = brain("docs-task", "1.1.0", stages=[stage("other", role="developer", brief="Write docs")])
         self.assertEqual(sf.copies({**CHILD, "brain/docs-task/1.0.0.json": old, "brain/docs-task/1.1.0.json": new}), [])
+
+    def test_codex_4_a_copy_with_another_approval_is_still_a_copy_and_says_so(self):
+        same = stage("review", brief="An independent reviewer reads the diff and proof and sets review_approved",
+                     human_approval_action="forge.pr.merge.default")
+        warn = sf.copies(with_lock({**CHILD, "brain/docs-task/1.0.0.json": flow_with("docs-task", [same])}))
+        self.assertEqual(len(warn), 1, warn)
+        self.assertTrue(warn[0].endswith("call the sub-flow instead; its human_approval_action differs from the sub-flow step's"),
+                        warn[0])
+        self.assertNotIn("forge.pr.merge", warn[0])  # what the file wrote there is not printed
+        plain = stage("review", brief="An independent reviewer reads the diff and proof and sets review_approved")
+        warn = sf.copies(with_lock({**CHILD, "brain/docs-task/1.0.0.json": flow_with("docs-task", [plain])}))
+        self.assertNotIn("differs", warn[0])
 
     def test_the_threshold(self):
         self.assertEqual(sf.THRESHOLD, 0.85)
@@ -726,6 +743,50 @@ class Activation(unittest.TestCase):
         self.assertEqual(held[0], {"flow": "add-logging", "version": "1.0.0", "waiting_for": [], "requires": {"engine": ">=10"},
                                    "sub_flows": ["review-and-fix@1.1.0"]})
 
+    def test_codex_2_a_cycle_is_settled_as_a_whole(self):
+        """Desktop deps A->B,C; B->A; D->B; C held: A and B are held, so D is too."""
+        def entry(**calls):
+            return {"source": "shared", "active": None, "versions": {"1.0.0": {"calls": {c: "1.0.0" for c in calls}} if calls else {}}}
+        flows = {"a": entry(b=1, c=1), "b": entry(a=1), "c": entry(), "d": entry(b=1)}
+        own = {("a", "1.0.0"): None, ("b", "1.0.0"): None, ("c", "1.0.0"): {"waiting_for": ["x"], "requires": {}},
+               ("d", "1.0.0"): None}
+        self.assertEqual(dp.held_sub_flows(flows, own),
+                         {("a", "1.0.0"): ["b@1.0.0", "c@1.0.0"], ("b", "1.0.0"): ["a@1.0.0"], ("d", "1.0.0"): ["b@1.0.0"]})
+        # The same in any order the flows come in.
+        flows = dict(reversed(list(flows.items())))
+        self.assertIn(("d", "1.0.0"), dp.held_sub_flows(flows, own))
+        # A cycle with nothing held holds nothing.
+        own[("c", "1.0.0")] = None
+        self.assertEqual(dp.held_sub_flows(flows, own), {})
+
+    def test_codex_3_an_older_caller_on_a_held_child_is_never_the_fallback(self):
+        held_child = needing(CHILD["brain/review-and-fix/1.1.0.json"], "step-outputs")
+        tree = {"brain/review-and-fix/1.1.0.json": held_child, "brain/add-logging/1.0.0.json": caller(sub=call(version="1.1.0", checklist="x"))}
+        tree = with_lock({**tree, "brain/add-logging/1.1.0.json": brain("add-logging", "1.1.0")}, with_lock(tree))
+        flows, _, held = self.build(tree)
+        self.assertEqual(flows["add-logging"]["active"], "1.1.0")
+        self.assertEqual(flows["add-logging"]["versions"]["1.0.0"]["calls"], {"review-and-fix": "1.1.0"})
+        self.assertNotIn("review-and-fix", flows)
+        self.assertIn({"flow": "add-logging", "version": "1.0.0", "waiting_for": [], "requires": {}, "sub_flows": ["review-and-fix@1.1.0"]}, held)
+        # 1.1.0 fails to load: the product does not fall back to 1.0.0, whose sub-flow the index does not have.
+        self.assertEqual(dp.choose(flows["add-logging"], {"engine": "9"}, flows=flows), "1.1.0")
+        self.assertIsNone(dp.choose(flows["add-logging"], {"engine": "9"}, refused={"1.1.0"}, flows=flows))
+        # Once the child runs, 1.0.0 is a fallback again.
+        flows = self.build(tree, desktop="0.1.69")[0]
+        self.assertEqual(dp.choose(flows["add-logging"], {"engine": "9"}, refused={"1.1.0"}, has={"step-outputs"}, flows=flows), "1.0.0")
+        self.assertIsNone(dp.choose(flows["add-logging"], {"engine": "9"}, refused={"1.1.0"}, flows=flows))  # without the feature
+
+    def test_every_version_a_product_can_choose_pins_only_versions_in_the_index(self):
+        tree = {**CHILD, "brain/review-and-fix/1.1.0.json": needing(CHILD["brain/review-and-fix/1.1.0.json"], "step-outputs"),
+                "brain/add-logging/1.0.0.json": caller(sub=call(version="1.0.0", checklist="x"))}
+        flows = self.build(tree)[0]
+        for flow, entry in flows.items():
+            for version, v in entry["versions"].items():
+                if semver_le(version, entry["active"]) and dp.choose(entry, {"engine": "9"}, refused=set(entry["versions"]) - {version},
+                                                                     flows=flows):
+                    for child, pin in v.get("calls", {}).items():
+                        self.assertIn(pin, flows[child]["versions"])
+
     def test_a_flow_that_calls_itself(self):
         # tamma refuses this (a cycle, see BrainRules); the deploy only must not loop on it.
         tree = {"brain/loop/1.0.0.json": brain("loop", iface=IFACE, stages=[stage("work"), call_stage("again", call("loop", "1.0.0", checklist="x"))],
@@ -772,6 +833,47 @@ class Activation(unittest.TestCase):
         with self.assertRaisesRegex(sf.Problem, "lite/reference/2.0.0.json is published"):
             sf.assemble_paths(["lite/reference/2.0.0.json"], base, tree)
         self.assertFalse(any("lite/reference/2.0.0.json" in p for p in sf.problems(base, tree)[0]))
+
+
+class SpecForms(unittest.TestCase):
+    """A Brain spec is read where tamma reads it (features.catalog_specs): customProperties, as an object or a JSON
+    string, or a literal specJson on an InitCatalogFlow activity."""
+
+    def on_activity(self, data: bytes, as_string=True) -> bytes:
+        doc = json.loads(data)
+        spec = doc["customProperties"].pop("tamma:catalogSpec")
+        doc["root"] = {"type": "Elsa.Flowchart", "activities": [{"type": features.INIT_CATALOG_FLOW, "specJson": {
+            "typeName": "String", "expression": {"type": "Literal", "value": json.dumps(spec) if as_string else spec}}}]}
+        return j(doc)
+
+    def as_string(self, data: bytes) -> bytes:
+        doc = json.loads(data)
+        doc["customProperties"]["tamma:catalogSpec"] = json.dumps(doc["customProperties"]["tamma:catalogSpec"])
+        return j(doc)
+
+    def test_codex_1_a_call_on_an_init_catalog_flow_activity_is_seen(self):
+        for doc in (self.on_activity(caller()), self.on_activity(caller(), as_string=False), self.as_string(caller())):
+            found = sf.calls("brain", json.loads(doc))
+            self.assertEqual([(c.key, c.workflow_id) for c in found], [("sub_flow", "review-and-fix"), ("requires", "review-and-fix")])
+            head = with_lock({**CHILD, "brain/add-logging/1.0.0.json": doc})
+            self.assertEqual(fails({}, head), [])
+            flows = dp.build_flows(head, ("brain",))[0]
+            self.assertEqual(flows["add-logging"]["versions"]["1.0.0"]["calls"], {"review-and-fix": "1.1.0"})
+        # A call the lock does not pin is refused, in that form too.
+        with self.assertRaisesRegex(dp.Failed, "calls flows that subflows/lock.json does not pin"):
+            dp.build_flows({**CHILD, "brain/add-logging/1.0.0.json": self.on_activity(caller()), sf.LOCK: b"{}"}, ("brain",))
+
+    def test_codex_1_a_rule_breaking_call_stage_on_an_activity_fails(self):
+        doc = json.loads(caller())
+        doc["customProperties"]["tamma:catalogSpec"]["stages"][1]["brief"] = "Review"
+        head = with_lock({**CHILD, "brain/add-logging/1.0.0.json": self.on_activity(j(doc))})
+        self.assertTrue(any("brief cannot be used with sub_flow" in p for p in fails({}, head)), fails({}, head))
+
+    def test_codex_1_a_child_outcome_is_read_from_a_json_string_spec(self):
+        child = json.loads(CHILD["brain/review-and-fix/1.1.0.json"])
+        child["customProperties"]["tamma:catalogSpec"]["outcomes"] = {"escalated": {}}
+        head = with_lock({**CHILD, "brain/review-and-fix/1.1.0.json": self.as_string(j(child)), "brain/add-logging/1.0.0.json": caller()})
+        self.assertTrue(any("declares the outcome escalated" in p for p in fails({}, head)), fails({}, head))
 
 
 class BrainRules(unittest.TestCase):

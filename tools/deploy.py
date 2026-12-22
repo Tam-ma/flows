@@ -195,6 +195,7 @@ def build_flows(tree: Tree, sources, target: str | None = None) -> tuple[dict, d
     sub-flow version it pins in subflows/lock.json, and theirs. A newer one is stored and listed, but held back:
     products start runs only on a version at or below `active`, and a sub-flow run on the exact version pinned.
     A flow none of whose versions can be active yet is left out of the index; its versions are stored all the same.
+    So an older version, below `active`, can pin a sub-flow the index does not have: `choose` skips it.
     """
     flows: dict = {}
     objects: dict[str, bytes] = {}
@@ -236,6 +237,12 @@ def build_flows(tree: Tree, sources, target: str | None = None) -> tuple[dict, d
             else:
                 entry["active"] = version
     flows = {f: e for f, e in flows.items() if e["active"]}
+    for flow, entry in flows.items():  # what a product can choose pins only versions the index has
+        for version, v in entry["versions"].items():
+            if (flow, version) not in blocked and not own[flow, version] and entry["source"] != "lite":
+                for child, pin in v.get("calls", {}).items():
+                    if pin not in flows.get(child, {}).get("versions", {}):
+                        raise Failed(f"{flow}@{version} pins {child}@{pin}, which the index does not have")
     packs = {f: tree[f"{e['source']}/{f}/{e['active']}.json"] for f, e in flows.items()}
     try:
         flows = enabled.apply(tree, sources, flows, packs)
@@ -250,30 +257,25 @@ def build_flows(tree: Tree, sources, target: str | None = None) -> tuple[dict, d
 def held_sub_flows(flows: dict, own: dict) -> dict[tuple[str, str], list[str]]:
     """(flow, version): the pinned sub-flow versions that hold it back, because they are held themselves or one
     they pin is. A sub-flow runs on its exact pin and is never swapped for an older one, so the caller waits.
-    Lite's calls are children inside the pack itself, so a pack never waits for another."""
-    memo: dict[tuple[str, str], bool] = {}
+    Lite's calls are children inside the pack itself, so a pack never waits for another.
 
-    def runs(flow: str, version: str, seen: frozenset) -> bool:
-        key = (flow, version)
-        if key in memo:
-            return memo[key]
-        if key in seen:  # a flow that starts itself: the cycle adds nothing
-            return True
-        entry = flows.get(flow, {}).get("versions", {}).get(version)
-        ok = entry is not None and not own.get(key) and all(
-            runs(child, pin, seen | {key}) for child, pin in entry.get("calls", {}).items()
-            if flows[flow]["source"] != "lite")
-        memo[key] = ok
-        return ok
-
+    Holds spread from each held version to every version that pins it, again and again until nothing changes, so
+    a cycle is settled as a whole: no answer is taken from a version that is still being worked out."""
+    pins = {(flow, version): v.get("calls", {}) for flow, entry in flows.items() if entry["source"] != "lite"
+            for version, v in entry["versions"].items()}
+    blocked = {key for key, why in own.items() if why}
+    grew = True
+    while grew:
+        grew = False
+        for key, calls in pins.items():
+            if key not in blocked and any((child, pin) not in own or (child, pin) in blocked for child, pin in calls.items()):
+                blocked.add(key)
+                grew = True
     out = {}
-    for flow, entry in flows.items():
-        if entry["source"] == "lite":
-            continue
-        for version, v in entry["versions"].items():
-            waits = sorted(f"{child}@{pin}" for child, pin in v.get("calls", {}).items() if not runs(child, pin, frozenset({(flow, version)})))
-            if waits:
-                out[flow, version] = waits
+    for key, calls in pins.items():
+        waits = sorted(f"{child}@{pin}" for child, pin in calls.items() if (child, pin) not in own or (child, pin) in blocked)
+        if waits:
+            out[key] = waits
     return out
 
 
@@ -304,16 +306,32 @@ def key_ids(data: bytes) -> list[str]:
     return sorted(s["key_id"] for s in json.loads(data)["signatures"])
 
 
-def choose(flow: dict, product: dict[str, str], refused=frozenset(), has=frozenset()) -> str | None:
+def choose(flow: dict, product: dict[str, str], refused=frozenset(), has=frozenset(), flows: dict | None = None) -> str | None:
     """The version a product starts new runs on: the reference for docs/STORE.md, "Choosing a version".
 
     `product` is what it offers, e.g. {"engine": "3", "gateway": "0.2.0"}; `refused` holds versions it could not load;
-    `has` the engine features it has (a version's `features` must all be among them).
+    `has` the engine features it has (a version's `features` must all be among them). `flows` is the whole index's
+    `flows`: a version with `calls` fits only when every version it pins, and theirs, is in the index and runs on
+    this product. An older version can pin a sub-flow that is held back, and a sub-flow never runs another version.
+    A Lite pack's `calls` are children inside the pack itself, so they are not looked up.
     """
     fits = [v for v, d in flow["versions"].items()
             if v not in refused and semver(v) <= semver(flow["active"])
-            and meets(product, d["requires"]) and set(d.get("features", ())) <= set(has)]
+            and meets(product, d["requires"]) and set(d.get("features", ())) <= set(has)
+            and (flow.get("source") == "lite" or pins_run(flows or {}, d.get("calls", {}), product, has))]
     return max(fits, key=semver, default=None)
+
+
+def pins_run(flows: dict, calls: dict, product: dict[str, str], has=frozenset(), seen=frozenset()) -> bool:
+    """Whether every pinned version in `calls`, and every one they pin, is in the index and runs on this product."""
+    for child, pin in calls.items():
+        if (child, pin) in seen:
+            continue  # a cycle: its other versions are checked on the way in
+        entry = flows.get(child, {}).get("versions", {}).get(pin)
+        if (not entry or not meets(product, entry["requires"]) or not set(entry.get("features", ())) <= set(has)
+                or not pins_run(flows, entry.get("calls", {}), product, has, seen | {(child, pin)})):
+            return False
+    return True
 
 
 def sub_flow_version(flows: dict, flow: str, version: str, child: str, product: dict[str, str], refused=frozenset(),
@@ -323,7 +341,8 @@ def sub_flow_version(flows: dict, flow: str, version: str, child: str, product: 
     The reference for docs/STORE.md, "Sub-flows"."""
     pin = flows.get(flow, {}).get("versions", {}).get(version, {}).get("calls", {}).get(child)
     entry = pin and flows.get(child, {}).get("versions", {}).get(pin)
-    if not entry or pin in refused or not meets(product, entry["requires"]) or not set(entry.get("features", ())) <= set(has):
+    if (not entry or pin in refused or not meets(product, entry["requires"]) or not set(entry.get("features", ())) <= set(has)
+            or not pins_run(flows, entry.get("calls", {}), product, has, frozenset({(child, pin)}))):
         return None
     return pin
 
