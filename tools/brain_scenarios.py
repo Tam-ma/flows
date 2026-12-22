@@ -45,6 +45,15 @@ INSTANCES = {"elsa_instance_id", "child_instance_ids"}
 REFUSED = ("bridge_error", "422 protocol_v2_required")  # how a flow that needs v2 answers a v1 client
 
 
+INPUTS = "$inputs"  # in a case: the flow's inputs to start with, as the runner's --input. No stage id has a $.
+
+
+def started(case: dict) -> tuple[list[str], dict]:
+    """(the runner options, the stubbed steps) of a case."""
+    inputs = case.get(INPUTS) or {}
+    return [x for k, v in inputs.items() for x in ("--input", f"{k}={v}")], {k: v for k, v in case.items() if k != INPUTS}
+
+
 class Broken(Exception):
     """A run that did not work, which is never an expected result."""
 
@@ -264,10 +273,11 @@ def run_version(runner: list[str], definitions: Path, flow: str, version: str, c
         run_all(jobs)
         # v1 has limits of its own, but some flows refuse it.
         protocols = [p for p in ("v1", "v3") if done[f"{p}, pass"][-1]["status"] == "finished"]
-        more = [(f"{p}, {name}", PROTOCOLS[p], steps) for p in protocols for name, steps in cases.items()]
+        cases = {name: started(case) for name, case in cases.items()}
+        more = [(f"{p}, {name}", PROTOCOLS[p] + inputs, steps) for p in protocols for name, (inputs, steps) in cases.items()]
         if sub_flows:
-            more += [(f"{p}, {name}, {what}", PROTOCOLS[p] + labels, steps)
-                     for p in protocols for what, labels in SUB_FLOWS.items() for name, steps in cases.items()]
+            more += [(f"{p}, {name}, {what}", PROTOCOLS[p] + labels + inputs, steps)
+                     for p in protocols for what, labels in SUB_FLOWS.items() for name, (inputs, steps) in cases.items()]
         more += one_bad_step(done["v3, pass"])
         run_all(more)
         run_all([again for name, args, steps in jobs + more if name.startswith("v3")

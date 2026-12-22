@@ -44,8 +44,9 @@ if flow.get("stuck"):
 for stage, role, brief in flow.get("steps", []):  # AI turns, each with a brief
     hand_out("execute", stage, role=role, brief=brief, exact_calls=[{"type": "provider_turn", "role": role}])
     say(type="client.reply", root=True, kind="receipt", stage_id=stage, receipt={"status": "succeeded", **answer(stage).get("receipt", {})})
+given = [sys.argv[i + 1] for i, a in enumerate(sys.argv) if a == "--input"]
 for _ in range(flow["limit"]):
-    hand_out("stage", "build", text=flow["text"])
+    hand_out("stage", "build", text=" ".join([flow["text"], *given]))
     receipt = {"status": "succeeded", "tests_passed": True, **flow.get("receipt", {}), **answer("build").get("receipt", {})}
     say(type="client.reply", root=True, kind="receipt", stage_id="build", receipt=receipt)
     if receipt["status"] == "succeeded":
@@ -225,6 +226,17 @@ class Scenarios(unittest.TestCase):
         self.assertEqual(self.check(part="checks"), "", "the cases of a version belong to it")
         (self.expected / "alpha/cases/0.9.0.json").write_text("{}")
         self.assertIn("alpha/cases/0.9.0.json belongs to no flow version", self.check(part="checks"))
+
+    def test_a_case_can_start_with_inputs(self):
+        (self.expected / "alpha").mkdir(parents=True)
+        (self.expected / "alpha/cases.json").write_text(json.dumps({"push only": {"$inputs": {"trigger": "agent-push"},
+                                                                                  "build": {"receipt": {"status": "blocked"}}}}))
+        self.assertEqual(self.check(record=True), "")
+        got = json.loads((self.expected / "alpha/1.0.0.json").read_text())
+        self.assertIn("Build it. trigger=agent-push", json.dumps(got["directives"]))
+        self.assertTrue(any(str(x).startswith("  -> build blocked") for x in got["runs"]["v3, push only"]))
+        self.assertIn("v3, push only, approve answered no", got["runs"], "the follow-ups start the same way")
+        self.assertEqual(json.dumps(got["runs"]["v3, pass"]).count("trigger"), 0)
 
     def test_results_of_no_version(self):
         self.check(record=True)
