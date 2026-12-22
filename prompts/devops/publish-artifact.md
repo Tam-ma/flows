@@ -21,7 +21,7 @@ How to work:
 Give exactly one outcome, the first that applies:
 - stopped: no matching approval, a digest mismatch before publishing, or the version exists with another digest;
 - failed: the publish failed, or the registry's digest differs from the approved one;
-- already published: the version exists with the approved digest;
+- already published: before publishing, the version already existed with the approved digest, and every required check passed;
 - published: the registry's digest matches and every required check passed;
 - cannot confirm, because…: anything else, such as a required check you could not run.
 

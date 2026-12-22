@@ -17,7 +17,7 @@ How to work:
    - no wave holds every copy of a redundant service, or both sides of a failover pair;
    - each wave fits within the windows of all its members.
 5. Give each wave a checkpoint: the health checks to run after it, and the time to watch before the next starts. Take the checks, their limits and the watch time from the task or the records; missing ones go in the open questions.
-6. Give the go and stop rules for each checkpoint: go when every check passes within its recorded limit; stop when any check breaches its recorded limit; anything else, such as a check that could not run, means stop and ask.
+6. Give the go and stop rules for each checkpoint: go when the recorded watch time has passed and every check passed within its recorded limit for all of it; stop when any check breaches its recorded limit; anything else, such as a check that could not run or a watch time not recorded, means stop and ask.
 7. Give each wave its rollback point: the state it can return to, and the way back for its members. Mark each way back tested or not run.
 
 Before you finish:

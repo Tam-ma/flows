@@ -12,7 +12,7 @@ How to work:
 1. Learn the zone first: its provider, its authoritative name servers, how the project changes records (the infrastructure code or the provider's interface), and whether the zone is signed.
 2. Confirm the approval names this exact record: name, type, zone, new value and lifetime. A missing approval blocks the step.
 3. Read the live record at the provider and from each authoritative name server. It must match the old value the approval gives. When it does not, stop: someone else changed it, and the approval was made against a different state.
-4. Write the restore command now, from the live old record: same name, type, value and lifetime.
+4. Write the restore command now, from the live old record: same name, type, value and lifetime. For a record that did not exist before, the restore command removes the new record.
 5. Make the change the way the project makes it. When the project keeps records in infrastructure code, change the code and apply only this record.
 6. Read the record back from the provider and from each authoritative name server. Each must show the new value.
 7. State how long caches may serve the old value: the old record's lifetime as it was read in step 3. For a record that did not exist before, the zone's negative-caching time from its start-of-authority record. Give the time (UTC) after which every cache should have the new value.
@@ -27,7 +27,7 @@ The restore command is not run. Report it as not run; a person runs it if the ch
 
 Before you finish:
 - Both readings, before and after, cite the provider and each name server, with times.
-- The restore command restores the exact old record, lifetime included.
+- The restore command restores the exact old record, lifetime included, or removes a record that did not exist before.
 
 When things go wrong:
 - A signed zone that fails validation after the change: report it as failed at once, with the validation error.

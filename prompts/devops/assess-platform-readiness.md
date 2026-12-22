@@ -16,10 +16,10 @@ How to work:
 5. Find shared dependencies: one piece of work or one constrained resource that more than one milestone needs. Order the work so the earliest milestone that needs it gets it first.
 6. Place each milestone in a release window from the records. A milestone that falls outside every recorded window is noted.
 7. Rate each milestone, the first of these that applies:
-   - blocked: a need is missing and no work, owner or path to meet it exists, or its lead time ends after the milestone's date, or the milestone falls outside every release window;
-   - ready: every need is met in every environment, with evidence;
-   - at risk: every missing need has work with an owner and a recorded lead time that ends before the milestone's date;
-   - cannot decide, because…: anything else, such as an unknown need or a lead time with no record.
+   - blocked: a need is missing and no work, owner or path to meet it exists, or its lead time ends after the milestone's date, or the milestone falls outside every recorded release window;
+   - ready: every need is met in every environment, with evidence, and the milestone falls in a recorded release window;
+   - at risk: no need is unknown, the milestone falls in a recorded release window, and every missing need has work with an owner and a recorded lead time that ends before the milestone's date;
+   - cannot decide, because…: anything else, such as an unknown need, a lead time with no record, or no recorded release windows.
 
 Before you finish:
 - Every milestone has a rating, and every rating cites its needs.

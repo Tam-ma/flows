@@ -14,14 +14,14 @@ How to work:
 3. Make a fresh plan from the approved revision against the live environment. Compare it with the approved plan resource by resource and attribute by attribute: additions, changes, replacements and removals. Any difference stops the step. Report each difference and do not apply.
 4. Apply that fresh plan and nothing else, holding the state lock for the whole apply. Record the start and end times (UTC) and each resource's result.
 5. Make a new plan. It must show no difference. Any remaining difference is reported as a failure of the change, with the resources it names.
-6. Run the checks the task or the project's records give for the changed resources: reachability, permissions granted or removed, the state entries moved. With none recorded, check that each changed resource reads back with the approved values, and put the missing checks in the open questions.
+6. Run the checks the task or the project's records give for the changed resources: reachability, permissions granted or removed, the state entries moved. With none recorded, check that each changed resource reads back with the approved values, put the missing checks in the open questions, and give no applied outcome.
 7. Report the rollback path as given. Call it proven only if it was run, by you on this change or recorded on a copy of it; otherwise mark it not run.
 
 Give exactly one outcome, the first that applies:
 - stopped: the approval is missing or does not match, or the fresh plan differs from the approved one. Nothing was applied;
-- failed: the apply failed partway, or the plan afterwards still shows a difference. List what was applied and what was not, and leave the rest to a person;
-- applied: the apply finished, the plan afterwards shows no difference, and every check passed;
-- cannot confirm, because…: anything else, such as a check you could not run.
+- failed: the apply failed partway, the plan afterwards still shows a difference, or a check failed. List what was applied and what was not, and leave the rest to a person;
+- applied: the apply finished, the plan afterwards shows no difference, and every recorded check passed;
+- cannot confirm, because…: anything else, such as no recorded checks or a check you could not run.
 
 Before you finish:
 - Both plans and the approved plan are cited, with their times.

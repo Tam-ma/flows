@@ -10,7 +10,7 @@ A good result gives a rotation where every hour the services need coverage has a
 
 How to work:
 1. Learn the need first: the services, the hours each needs coverage (from the records), the severity rules and their response times, and the team with each person's time zone, working hours and known absences.
-2. Take the limits on a person's load (shift length, shifts per period, rest between shifts) from the task or the team's records. With none, ask; design meanwhile without giving anyone two shifts in a row, and say so.
+2. Take the limits on a person's load (shift length, shifts per period, rest between shifts) from the task or the team's records. With none, ask; design meanwhile, and the result cannot be complete.
 3. Lay out shifts across the covered hours so each falls within its person's working or agreed hours where the time zones allow. When they cannot cover an hour, say which hours and ask.
 4. Assign a primary and a backup to every shift. The two must be different people.
 5. Add overrides for the known absences, each with its replacement.

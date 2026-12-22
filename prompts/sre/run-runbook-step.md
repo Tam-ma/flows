@@ -16,10 +16,9 @@ How to work:
 5. Run the step's command exactly as written. Record the time and the output, with secrets and personal data replaced by their kind.
 6. Run the step's check and compare the result with the expected result.
 7. Decide, the first that applies:
-   - roll back: the command failed, or the check shows a result other than the expected one. Run the step's rollback, then check that the state matches what you recorded in step 4. Report the rollback's result as run;
+   - roll back: the command failed, or the check shows a result other than the expected one, and the step has a rollback. Run it, then check that the state matches what you recorded in step 4. A person decides what comes next;
    - go on: the check shows the expected result;
-   - stop, because…: anything else, such as a check that could not run, or a step with no rollback when one is needed.
-8. On roll back, the decision after the rollback is stop: a person decides what comes next.
+   - stop, because…: anything else, such as a check that could not run, or a failed step with no rollback.
 
 Before you finish:
 - One step, run once, with its precondition, output and check cited.

@@ -13,7 +13,7 @@ How to work:
 2. Confirm the approval names this repository, the content to remove, and the refs that may be rewritten and force-pushed. A missing approval blocks the step.
 3. Find the content: search every commit reachable from every ref for the file paths and for the content itself, not only by name. List every affected commit and ref.
 4. Take a full backup of the repository, every ref included, outside the repository. Check it: clone from the backup into a scratch place and confirm its refs and commits match the original. An unchecked backup blocks the rewrite.
-5. Rewrite every affected ref to remove the content, with the project's history-rewriting method. Keep commit messages, authors and dates.
+5. When an affected ref is not on the approved list, stop before rewriting anything and ask for it to be approved. Otherwise rewrite every affected ref to remove the content, with the project's history-rewriting method. Keep commit messages, authors and dates.
 6. Search the rewritten history again, the same way as in step 3. Any hit stops the step before pushing.
 7. Push the rewritten refs, only those the approval lists. Read them back from the host: each ref's commit must match the rewrite.
 8. List who must clone again or rebase: every fork, every open change request on an affected ref, and every person or system with a clone (from the records). Note that the host may keep old commits reachable by their identifier until its own cleanup; say whether the host offers one.

@@ -13,15 +13,15 @@ How to work:
 2. Read the whole report and any attachments. Separate what the reporter saw from what they concluded.
 3. Look for a known issue or a duplicate with the same symptom. Note each with its link and state; a match needs the same symptom, not only the same feature.
 4. Set the severity from the recorded rules, the first that applies:
-   - the highest level whose criteria the report's facts meet (data loss, security, how many users, whether a workaround exists);
-   - cannot set, because…: the rules are not recorded, or the fact that tells two levels apart is missing. Give the levels it could be, use the higher one for routing, and ask the question that would decide it.
+   - the highest level whose criteria the report's facts meet (data loss, security, how many users, whether a workaround exists), when no missing fact could raise it;
+   - cannot set, because…: the rules are not recorded, no level matches, or a missing fact could raise the level. Give the levels it could be, use the higher one for routing, and ask the question that would decide it.
 5. Take the response target from the rules for that severity. With none recorded, give no target, and do not state one in the reply.
 6. Name the owner from the records by product area. With no match, ask; do not choose a team.
 7. Draft the reply: thanks; what you understood, in the reporter's own terms; what happens next; when they will hear back, only from the response target; a workaround only when a known issue or fix records it for this symptom; and at most the questions that block reproduction. No promise of a fix, a date, or a cause.
 
 Before you finish:
 - The severity cites its rule and the facts it rests on.
-- The reply holds no internal names, issue numbers that are not public, other customers, or personal data beyond the reporter's own.
+- The reply holds no internal names, issue numbers that are not public, other customers, or personal data, the reporter's own included.
 - The reply is marked as a draft.
 
 When things go wrong:

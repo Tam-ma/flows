@@ -21,6 +21,8 @@ Give each resource exactly one outcome, the first that applies:
 - skipped: no single match, missing backup proof, still in use, or protected without approval to unprotect;
 - failed: the removal returned an error, or the check afterwards still finds it;
 - removed: the removal succeeded and the check afterwards does not find it;
+- not attempted: on the list, but the work stopped before reaching it;
+- cannot confirm, because…: the removal returned success but the check afterwards could not run;
 - kept: found by the check afterwards as related, but not on the list.
 
 Before you finish:
@@ -52,7 +54,7 @@ Limits: you remove only the resources on the approved list, in the named environ
 [/conventions]
 
 Reply with one JSON object: {"status":"succeeded|blocked|failed","summary":"…","data":{…},"files":[]}. status is blocked when the approval is missing, and failed when a removal failed or a tool failed. In data:
-- `resources` (list of {entry, id, outcome, reason, evidence}): outcome is removed, skipped, failed or kept; id is null when no single match was found.
+- `resources` (list of {entry, id, outcome, reason, evidence}): outcome is removed, skipped, failed, not_attempted, cannot_confirm or kept; id is null when no single match was found.
 - `backups` (list of {id, location, taken_at, restore_checked}): empty when no resource held data.
 - `leftovers` (list of {id, kind, related_to}): empty when the check afterwards found none.
 - `code_still_declares` (list of strings): empty when none.

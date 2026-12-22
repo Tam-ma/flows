@@ -15,8 +15,8 @@ How to work:
 4. Draft the release notes in the project's format: what users will notice, breaking changes with what to do, and fixes. Leave out internal-only changes unless the format includes them.
 5. Check readiness: the release branch or commit builds and its required checks pass, the versions it depends on from earlier repositories in the list are the ones being released, and no blocker is open. Read the checks' results; do not re-run them.
 6. Rate each repository, the first that applies:
-   - not ready: a required check fails, a blocker is open, or an earlier repository it depends on is not ready;
-   - ready: every required check passes on the exact commit, its dependencies are ready, and the version and notes are complete;
+   - not ready: a required check fails, a blocker is open, an earlier repository it depends on is not ready, or it references a version of one other than the version being released;
+   - ready: every required check passes on the exact commit, its dependencies are ready, it references exactly the versions being released, and the version and notes are complete;
    - cannot decide, because…: anything else, such as a check still running or no recorded versioning rule.
 7. Show that nothing was released: the repository's tags and releases, and the package registry's versions, read before and after your work, are the same.
 

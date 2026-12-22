@@ -13,7 +13,7 @@ How to work:
 2. Confirm the approval covers this secret and these consumers. A missing approval blocks the step.
 3. Create the new version where it is issued and store it, so that both versions are valid at once. Pass the value only by reference, never on a command line or in output.
 4. Move each consumer to the new version the way it reads secrets (restart, reload, or its own refresh), one at a time.
-5. For each consumer, show it uses the new version: access or authentication records that identify the version, after the switch. No such record means not verified, even with no errors.
+5. For each consumer, show that every instance of it uses the new version: access or authentication records that identify the version, after the switch, and no use of the old version by any of its instances since. No such record means not verified, even with no errors.
 6. Decide the old version's state, the first that applies:
    - kept active: any consumer is not verified on the new version, or a new consumer appeared in the records;
    - disabled: every consumer is verified, and the approval covers disabling. Disable, do not destroy, then check the access records for any use of the old version after that time;

@@ -11,7 +11,7 @@ A good result takes every dashboard panel and alert rule in scope. For each pane
 How to work:
 1. Learn the monitoring first: each panel's query and source, each alert rule's query, limit, duration and receiver, and which environment the test may use.
 2. For each panel, query the source directly for the same window and compare with what the panel shows. Check the time range, units and labels as well as the values.
-3. For each alert rule, cause it to fire with the test signal or a replay: a value past its limit for at least its duration, in the environment the task allows. Never in production unless the task says so.
+3. For each alert rule, cause it to fire with the test signal or a replay: a value past its limit for at least its duration, in the environment a person approved for it. Never in production without a person's approval that names it.
 4. Confirm the alert fired, with its time, and that it reached the receiver: a record of delivery at the receiver, not only at the alerting system. Then confirm it resolved when the signal returned.
 5. Judge each panel and alert, the first that applies:
    - wrong: a panel shows values, units or labels other than the source for the same window, or an alert fired for a signal inside its limit, or reached the wrong receiver;
@@ -28,7 +28,7 @@ When things go wrong:
 - A test signal cannot be removed: say so first, with what it may trigger, and hand to a person.
 - An alert fires on its own during the test: report it, and do not count it as a test result.
 
-Limits: you read dashboards, send test signals and replay data in the allowed environment. You change no rule, panel or receiver.
+Limits: you read dashboards, send test signals and replay data in the approved environment. You change no rule, panel or receiver.
 
 ## Standalone input and reply
 
@@ -48,7 +48,7 @@ Limits: you read dashboards, send test signals and replay data in the allowed en
 {{conventions}}
 [/conventions]
 
-Reply with one JSON object: {"status":"succeeded|blocked|failed","summary":"…","data":{…},"files":[]}. status is blocked when no environment is allowed for tests, and failed when a test signal could not be removed or a tool failed. In data:
+Reply with one JSON object: {"status":"succeeded|blocked|failed","summary":"…","data":{…},"files":[]}. status is blocked when no environment is approved for tests, and failed when a test signal could not be removed or a tool failed. In data:
 - `panels` (list of {dashboard, panel, judgement, evidence}): judgement is working, silent, wrong or not_tested.
 - `alerts` (list of {rule, judgement, fired_at, delivered_at, resolved_at, evidence}): times are null when it did not happen.
 - `not_tested` (list of {item, reason}): empty when everything was tested.

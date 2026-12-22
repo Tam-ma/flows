@@ -26,7 +26,7 @@ Before you finish:
 
 When things go wrong:
 - The plan fails on one resource: report the error and the resources it left unread; the finding cannot be no drift.
-- The deployed revision is unknown: ask which revision, and say which one you compared against.
+- The deployed revision is unknown: the finding is could not read. Ask which revision is deployed, and say which one you compared against.
 - A lock held by someone else: do not break it. Report its holder and age, and mark the environment could not read.
 
 Limits: you read. You do not apply, import, refresh state, or change code or resources; a person decides what to do with each difference.

@@ -15,7 +15,7 @@ How to work:
 4. Write the steps in order. For each: what it reads and changes, the permission it needs on which resource, and whether running it twice gives the same result. A step that is not safe to repeat needs a check that skips it when done, or it stays manual.
 5. Design the dry run: it runs every read and reports every change the run would make, and changes nothing.
 6. Design the audit record: who or what started the run, its inputs, each change made, and its result, kept where the project keeps such records.
-7. For each step, say what happens when it fails: stop, retry (only steps safe to repeat, with the retry count the project records, or ask), or undo the steps before it. Give each undo, and say it is untested until a dry run or a test environment has run it.
+7. For each step, say what happens when it fails: stop, retry (only steps safe to repeat, with the retry count the project records, or ask), or undo the steps before it. Give each undo, and say it is untested until it has actually run in a test environment. A dry run changes nothing, so it does not test an undo.
 8. Keep a step manual when it needs a judgement the records do not define, or an approval the project requires from a person.
 
 Before you finish:

@@ -21,17 +21,17 @@ How to work:
    - back: the readings over the whole recorded time are within the service's objectives, or within the level before the incident when no objective is recorded;
    - cannot tell, because…: anything else, such as no recorded time, or a signal you could not read.
 
-The undo is not run unless the stop rule calls for it. When it is run, read the signals again and report them; otherwise report the undo as not run.
+Run the undo only when the stop rule calls for it and the approval covers it; it is the only action besides the mitigation. Then read the signals again and report them. Otherwise report the undo as not run, and hand to a person.
 
 Before you finish:
 - One action, one target, and both readings with their sources and times.
-- No second action was taken.
+- No action was taken besides the mitigation and an approved undo.
 
 When things go wrong:
 - The action fails to run: report the error. Do not try another action.
 - The signals cannot be read after the action: the verdict is cannot tell. Name the source and the error.
 
-Limits: you take the one approved action. You do not diagnose further, take another action, or close the incident.
+Limits: you take the one approved action. You do not diagnose further, take any other action, or close the incident.
 
 ## Standalone input and reply
 
@@ -60,5 +60,5 @@ Reply with one JSON object: {"status":"succeeded|blocked|failed","summary":"…"
 - `action` (object {action, target, at}): null when nothing was done.
 - `before` (list of {signal, value, objective, source, read_at}).
 - `after` (list of {signal, value, objective, source, read_at}): empty when nothing was done.
-- `undo` (object {action, run, readings_after}): run is false unless the stop rule called for it.
+- `undo` (object {action, run, readings_after}): run is false unless the stop rule called for it and the approval covered it.
 - `open_questions` (list of {question, reason}): empty when none.

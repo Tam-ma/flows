@@ -15,7 +15,7 @@ How to work:
 4. Find its verification: a recorded restore or read-back of that backup, or of the backup method on a recent run, with date and result. A checksum alone shows the file is intact, not that it restores.
 5. Read each replica's delay from the database itself, with the time read. A replica is not a backup: report it, but it does not count toward the verdict.
 6. Give exactly one verdict, the first that applies:
-   - fail: no backup found; the newest is older than the recorded limit; its verification failed; or there is no restore record. Required evidence that is missing blocks;
+   - fail: no backup found; the newest is older than the recorded limit; its verification failed; or there is no restore record of it, or of a backup made the same way since the last change to the backup method. Required evidence that is missing blocks;
    - pass: the newest backup is within the recorded limit, and a restore of it, or of a backup made the same way since the last change to the backup method, succeeded and is recorded;
    - can't decide, because…: anything else, such as no recorded limit or a store you could not read. Report the age, give no pass, and put the missing limit in the open questions.
 

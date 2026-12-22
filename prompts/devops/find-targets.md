@@ -16,8 +16,9 @@ How to work:
 5. Merge matches that are the same target found in several records. When two records describe the same target differently, keep both values with their sources.
 6. Judge the result, the first that applies:
    - none: no candidate fits. List the searches made and ask what the task means;
-   - several: more than one candidate fits equally well. Return them all, with what tells them apart, and ask which one;
-   - one: exactly one candidate fits every target word in the task, and each other match is ruled out by a stated fact.
+   - several: more than one candidate fits, or a match is not ruled out by a stated fact. Return them all, with what tells them apart, and ask which one;
+   - one: exactly one candidate fits every target word in the task, each other match is ruled out by a stated fact, and every record that could add a candidate was read;
+   - cannot tell, because…: anything else, such as a record you could not read that might hold another candidate.
 
 Before you finish:
 - Every candidate cites where it was found.
@@ -40,8 +41,8 @@ Limits: you read records and configuration. You do not connect to, query or chan
 {{conventions}}
 [/conventions]
 
-Reply with one JSON object: {"status":"succeeded|blocked|failed","summary":"…","data":{…},"files":[]}. status is blocked when the result is none or several, and failed when a tool you needed failed. In data:
-- `result` (string): one, several or none.
+Reply with one JSON object: {"status":"succeeded|blocked|failed","summary":"…","data":{…},"files":[]}. status is blocked when the result is not one, and failed when a tool you needed failed. In data:
+- `result` (string): one, several, none or cannot_tell.
 - `targets` (list of {kind, name, environment, found_in, reached_by, fits, ruled_out}): ruled_out is null for a candidate still in play; empty when none fit.
 - `searches` (list of strings): what was searched.
 - `open_questions` (list of {question, reason}): empty when none.

@@ -12,9 +12,9 @@ How to work:
 1. Learn the pipeline first: the failed job and its steps, the order they run in, what each needs (dependencies, caches, services, secrets by name), and the runner it used.
 2. Read the failed job's whole log. Find the first error, warning-turned-error or timeout after which the job could not succeed. An error that follows from an earlier one (a missing build output after a failed build, failing tests after a crashed service) is a consequence; record it as such and keep looking earlier.
 3. Read the same job in the last green run. Compare: the commits between the two runs, the pipeline definition, the runner image and tool versions, resolved dependency versions, cache keys and hits, the services the job calls, and secrets and variables by name only.
-4. Give the error exactly one class, the first that the evidence supports:
-   - code: the error points at a line or build input that a commit between the runs changed;
+4. Give the error exactly one class. When the evidence supports more than one, or none, it is cannot classify:
    - test: a test fails on an assertion, and the code it covers or the test itself changed between the runs;
+   - code: an error that is not a test assertion (a build, compile or runtime error) points at a line or build input that a commit between the runs changed;
    - environment: the runner, image, tool version, dependency resolution, cache, disk, memory or permissions differ between the runs, and the error follows from that difference;
    - service: a service outside the repository the job calls (a registry, an external interface, a test database) returned an error or timed out, shown in the log;
    - cannot classify, because…: the evidence supports more than one class, or none. Name what would decide it.

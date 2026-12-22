@@ -13,8 +13,8 @@ How to work:
 2. Read the signals behind the alert and the service's other objective signals over a window from before the problem began to now. Find the start: the first time a signal left its normal level, with the source.
 3. Measure the impact: the share or count of failing requests, the users, tenants or regions affected, and whether it is growing, steady or shrinking.
 4. Set the severity from the recorded rules, the first that applies:
-   - the highest level whose criteria the measured impact meets;
-   - cannot set, because…: the rules are not recorded, or the impact needed to tell two levels apart is unknown. Give the levels it could be, and treat it as the higher of them until a person decides.
+   - the highest level whose criteria the measured impact meets, when no unknown fact could raise it;
+   - cannot set, because…: the rules are not recorded, no level matches, or an unknown fact could raise the level. Give the levels it could be, and treat it as the higher of them until a person decides.
 5. Name the roles the severity rules call for (incident lead, communications, subject experts), from the records.
 6. List the recent changes: deploys, configuration changes, flag changes, dependency incidents, from the records. Place each against the start time. A change is a suspect only if it took effect before the start and touches what the failing signals measure; say what ties them, labelled inference.
 7. Propose the safest next mitigation: the action most likely to reduce impact that can be undone, from the runbook when one covers it. Say what it risks and how to undo it. Do not take it.

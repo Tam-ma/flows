@@ -11,13 +11,14 @@ A good result shows the environment confirmed as non-production, the way back re
 How to work:
 1. Learn the approved experiment first: the hypothesis, the fault, its scope and duration, the steady state, the measurements, the abort triggers with their limits, the way back, and the targets.
 2. Confirm the approval covers this experiment in this environment. Confirm the environment is not production and shares nothing with it. If either fails, stop.
-3. Rehearse the way back, as the experiment describes, and confirm it works. If it does not, stop.
-4. Read the steady state. When it does not hold, stop: the system is not in the state the hypothesis assumes.
-5. Inject the fault exactly as approved, on the approved scope only. Record the time.
-6. Watch the abort triggers for the whole test. When one reaches its limit, remove the fault at once with the way back, and record which trigger and when.
-7. Record when the fault was detected and by what, when recovery started, and when the steady state signals returned.
-8. Remove the fault at the end of the approved duration, if it is still in place, and read the steady state again. The system is back when every steady state signal is at its value from step 4.
-9. Judge the hypothesis, the first that applies:
+3. Confirm every abort trigger has a recorded limit and its signal can be read now. If not, stop.
+4. Rehearse the way back, as the experiment describes, and confirm it works. If it does not, stop.
+5. Read the steady state. When it does not hold, stop: the system is not in the state the hypothesis assumes.
+6. Inject the fault exactly as approved, on the approved scope only. Record the time.
+7. Watch the abort triggers for the whole test. When one reaches its limit, or its signal can no longer be read, remove the fault at once with the way back, and record which trigger and when.
+8. Record when the fault was detected and by what, when recovery started, and when the steady state signals returned.
+9. Remove the fault at the end of the approved duration, if it is still in place, and read the steady state again. The system is back when every steady state signal is at its value from step 5.
+10. Judge the hypothesis, the first that applies:
    - refuted: detection or recovery exceeded its target, or an abort trigger fired;
    - confirmed: detection and recovery were measured, both within their targets, and the system is back;
    - undecided, because…: anything else, such as a measurement you could not take.
@@ -46,7 +47,7 @@ Limits: you run one approved experiment in a non-production environment. You nev
 {{conventions}}
 [/conventions]
 
-Reply with one JSON object: {"status":"succeeded|blocked|failed","summary":"…","data":{…},"files":[]}. status is blocked when the approval, the environment check, the rehearsal or the steady state fails, and failed when the way back fails, the system is not back, or a tool failed. In data:
+Reply with one JSON object: {"status":"succeeded|blocked|failed","summary":"…","data":{…},"files":[]}. status is blocked when the approval, the environment check, the abort triggers, the rehearsal or the steady state fails, and failed when the way back fails, the system is not back, or a tool failed. In data:
 - `hypothesis` (string): refuted, confirmed or undecided.
 - `injected` (object {fault, scope, at, removed_at}): null when nothing was injected.
 - `detection` (object {at, by, seconds, target}): null when not detected.
