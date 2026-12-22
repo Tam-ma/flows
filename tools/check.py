@@ -55,6 +55,7 @@ import step_outputs  # noqa: E402
 import brain_scenarios  # noqa: E402
 import standard  # noqa: E402
 import deploy  # noqa: E402
+import features  # noqa: E402
 import held  # noqa: E402
 from layout import (  # noqa: E402
     FLOW_PATH, ID, ROOT, SOURCES, VERSION, Tree, commit_tree, git, check_layout, identity, load_layout, meets, minimum, requires, semver, sha256, work_tree,
@@ -132,7 +133,7 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
                 minimum(need)
         except (ValueError, TypeError, AttributeError):
             out.append(f"{path}: bad requires: each one is \">=N\"")
-    return out
+    return out + features.problems(base, head, parts)
 
 
 def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple[list[str], list[str]]:
@@ -200,8 +201,9 @@ def beyond_a_publish(branch: str, base: Tree, head: Tree, modes: dict[str, str])
         return []
     results = re.compile(rf"expected/brain/(pools|{ID}/{VERSION})\.json")
     changed = {p for p in base.keys() | head.keys() if base.get(p) != head.get(p)} | modes.keys()
-    return [f"{p}: a flow/* branch changes only flow versions and their expected results, as plain files" for p in sorted(changed)
-            if not (FLOW_PATH.fullmatch(p) or results.fullmatch(p)) or modes.get(p, "100644") not in ("100644", "000000")]
+    return [f"{p}: a flow/* branch changes only flow versions, their expected results and {features.NEEDS}, as plain files"
+            for p in sorted(changed)
+            if not (FLOW_PATH.fullmatch(p) or results.fullmatch(p) or p == features.NEEDS) or modes.get(p, "100644") not in ("100644", "000000")]
 
 
 def changed_modes(root: Path, base: str) -> dict[str, str]:
@@ -216,7 +218,7 @@ DESKTOP = ("shared", "local")
 
 def changed_tiers(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
     changed = {p for p in base.keys() | head.keys() if base.get(p) != head.get(p)}
-    if any(p == "flows.json" or p.startswith(("tools/", ".github/", "examples/flows/")) for p in changed):
+    if any(p in ("flows.json", features.REGISTRY) or p.startswith(("tools/", ".github/", "examples/flows/")) for p in changed):
         found = list(tiers)
     else:
         found = [t for t in tiers if any(p.startswith((t + "/", f"expected/{t}/")) for p in changed)]
@@ -533,6 +535,41 @@ def runnable(tree: Tree, tier: str, offer: dict[str, str]) -> Tree:
     return {p: d for p, d in tree.items() if fits(p)}
 
 
+CATALOGS = {"brain": "apps/tamma-elsa/flows/brain/catalog/activity-catalog.json", "lite": "schemas/flows/v1/lite-catalog.json"}
+DESKTOP_FILES = {"Cargo.toml": "Cargo.toml", "shared_flows.rs": "crates/tamma-workflows/src/shared_flows.rs",
+                 "shared-flow.schema.json": "crates/tamma-workflows/flows/shared-flow.schema.json"}
+
+
+def engine_checks(tier: str, clone: Path, commit: str, base: Tree, head: Tree) -> None:
+    """With the product's own catalog: each new version declares the engine of every field it uses, and, at the
+    released commit (flows.json), the pins in engine-features.json are what it offers: a deploy has only the pins.
+    A catalog, engine table or Desktop file that is not where it was fails: the check never quietly stops."""
+    wrong = []
+    if tier in CATALOGS:
+        f = clone / CATALOGS[tier]
+        try:
+            catalog = json.loads(f.read_text("utf-8"))
+        except (OSError, ValueError):
+            catalog = None
+        if catalog is None:
+            wrong.append(f"{tier}: no catalog at {CATALOGS[tier]}: the engine each field needs cannot be read")
+        elif features.catalog_table(tier, catalog) is None:
+            wrong.append(f"{tier}: the catalog at {CATALOGS[tier]} has no engine table")
+        else:
+            new = {p: d for p, d in head.items() if p not in base and (parts(p) or ("",))[0] == tier}
+            wrong += features.catalog_problems(tier, catalog, new)
+    if not wrong and commit == load_layout()["sources"][tier]["tooling"]["released"]:
+        if tier in DESKTOP:
+            files = {n: (clone / p).read_text("utf-8") for n, p in DESKTOP_FILES.items() if (clone / p).is_file()}
+            wrong += features.pin_problems(tier, features.registry(head), {}, files)
+        else:
+            wrong += features.pin_problems(tier, features.registry(head), offer_of(tier, clone))
+    for w in wrong:
+        print(w, file=sys.stderr)
+    if wrong:
+        raise subprocess.CalledProcessError(1, "engine")
+
+
 def runs(released: str, main: str) -> list[tuple[str, str]]:
     """The checkouts to check at. main is always one: it is the run that sees every version."""
     return ([("released", released)] if released != main else []) + [("main", main)]
@@ -553,6 +590,8 @@ def product_check(tier: str, source: Path, commit: str, released: bool, base: Tr
                 # It must still be able to pick an older version. main has to take every version.
                 offer = offer_of(tier, clone)
                 base, head = runnable(base, tier, offer), runnable(head, tier, offer)
+            if options.get("part", "") in ("", "checks"):
+                engine_checks(tier, clone, commit, base, head)
             CHECKS[tier](clone, base, head, released, **options)
             return {"status": "passed", "only_results_differ": False}
         except subprocess.CalledProcessError as e:

@@ -344,7 +344,8 @@ class CheckRepo(unittest.TestCase):
 
     def test_different_results_are_reported_apart_from_failures(self):
         for error, only in ((cr.ResultsDiffer(1, "x"), True), (subprocess.CalledProcessError(1, "x"), False)):
-            with unittest.mock.patch.object(cr, "run"), unittest.mock.patch.dict(cr.CHECKS, brain=unittest.mock.Mock(side_effect=error)):
+            with unittest.mock.patch.object(cr, "run"), unittest.mock.patch.object(cr, "engine_checks"), \
+                    unittest.mock.patch.dict(cr.CHECKS, brain=unittest.mock.Mock(side_effect=error)):
                 self.assertEqual(cr.product_check("brain", Path("."), "0" * 40, False, {}, {}), {"status": "failed", "only_results_differ": only})
 
     def test_changed_tiers(self):

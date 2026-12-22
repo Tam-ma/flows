@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import features  # noqa: E402
 import held as hold  # noqa: E402
 from layout import FLOW_PATH, ROOT, Tree, commit_tree, git, load_layout, meets, requires, semver, sha256  # noqa: E402
 
@@ -153,10 +154,21 @@ def r2_env() -> tuple[str, dict[str, str]]:
 
 # --- the index ----------------------------------------------------------------
 
-def build_flows(tree: Tree, sources) -> tuple[dict, dict[str, bytes]]:
-    """The index's `flows`, and each object to store by its path."""
+def build_flows(tree: Tree, sources, target: str | None = None) -> tuple[dict, dict[str, bytes], list[dict]]:
+    """The index's `flows`, each object to store by its path, and the versions held back.
+
+    With `target`, a flow's `active` is its newest version that target's pinned release can run: it has the
+    Desktop features the version declares and meets its `requires` (tools/features.py). A newer one is stored and listed, but held back: products start runs only on a
+    version at or below `active`. A flow none of whose versions can be active yet is left out of the index;
+    its versions are stored all the same.
+    """
     flows: dict = {}
     objects: dict[str, bytes] = {}
+    held: list[dict] = []
+    try:
+        reg, needs = features.registry(tree), features.side_needs(tree)
+    except ValueError as e:
+        raise Failed(f"{features.REGISTRY} or {features.NEEDS} is not valid: {e}") from None
     found = [m for m in map(FLOW_PATH.fullmatch, tree) if m and m[1] in sources]
     for m in sorted(found, key=lambda m: (m[2], semver(m[3]))):
         source, flow, version = m.groups()
@@ -164,14 +176,22 @@ def build_flows(tree: Tree, sources) -> tuple[dict, dict[str, bytes]]:
         path = f"flows/{flow}/{version}.json"
         if len(data) > MAX_VERSION:
             raise Failed(f"{flow}@{version} is over {MAX_VERSION} bytes")
-        entry = flows.setdefault(flow, {"source": source, "active": version, "versions": {}})
+        entry = flows.setdefault(flow, {"source": source, "active": None, "versions": {}})
         if entry["source"] != source:
             raise Failed(f"{flow} is in both {entry['source']} and {source}")
-        entry["active"] = version  # the newest: a rollback is a new version
+        doc = json.loads(data)
         entry["versions"][version] = {"path": path, "sha256": sha256(data), "size": len(data),
-                                      "requires": requires(source, json.loads(data))}
+                                      "requires": requires(source, doc)}
+        needed = features.declared(source, flow, version, doc, needs)  # Desktop features; none for Lite
+        if needed:
+            entry["versions"][version]["features"] = needed
+        why = target and features.held(target, source, flow, version, doc, reg, needs)
+        if why:
+            held.append({"flow": flow, "version": version, **why})
+        else:
+            entry["active"] = version  # the newest it can be: a rollback is a new version
         objects[path] = data
-    return flows, objects
+    return {f: e for f, e in flows.items() if e["active"]}, objects, held
 
 
 def node(*args: str, data: bytes) -> bytes:
@@ -201,14 +221,15 @@ def key_ids(data: bytes) -> list[str]:
     return sorted(s["key_id"] for s in json.loads(data)["signatures"])
 
 
-def choose(flow: dict, product: dict[str, str], refused=frozenset()) -> str | None:
+def choose(flow: dict, product: dict[str, str], refused=frozenset(), has=frozenset()) -> str | None:
     """The version a product starts new runs on: the reference for docs/STORE.md, "Choosing a version".
 
-    `product` is what it offers, e.g. {"engine": "3", "gateway": "0.2.0"}; `refused` holds versions it could not load.
+    `product` is what it offers, e.g. {"engine": "3", "gateway": "0.2.0"}; `refused` holds versions it could not load;
+    `has` the engine features it has (a version's `features` must all be among them).
     """
     fits = [v for v, d in flow["versions"].items()
             if v not in refused and semver(v) <= semver(flow["active"])
-            and meets(product, d["requires"])]
+            and meets(product, d["requires"]) and set(d.get("features", ())) <= set(has)]
     return max(fits, key=semver, default=None)
 
 
@@ -265,6 +286,10 @@ def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, by
             got = store.get(f"{channel}/{v['path']}")
             if not got or sha256(got[0]) != v["sha256"] or len(got[0]) != v["size"]:
                 raise Failed(f"{label(v['path'])} read back does not match the index")
+    for path, data in objects.items():  # held-back versions too, which the index may not name
+        got = store.get(f"{channel}/{path}")
+        if not got or got[0] != data:
+            raise Failed(f"{label(path)} read back does not match what was written")
     result.update(status="unchanged" if unchanged else "deployed", seq=live["seq"], commit=live["commit"],
                   active={f: e["active"] for f, e in live["flows"].items()})
 
@@ -278,13 +303,13 @@ def deploy_target(target: str, sources, tree: Tree, store, seq: int, commit: str
     results, stop = [], None
     for channel in CHANNELS:
         r = {"target": target, "channel": channel, "status": "skipped", "at": now(), "reason": stop,
-             "seq": None, "commit": None, "active": None, "written": []}
+             "seq": None, "commit": None, "active": None, "held": [], "written": []}
         results.append(r)
         if stop:
             continue
         try:
-            flows, objects = build_flows(tree, sources)
-            if not flows:
+            flows, objects, r["held"] = build_flows(tree, sources, target)
+            if not objects:
                 if store.get(f"{channel}/index.json"):
                     raise Failed("this target has published flows, but none are in this commit")
                 stop = r["reason"] = "no flows for this target yet"
@@ -433,7 +458,7 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as e:  # one target never hides or stops another
             reason = str(e) if isinstance(e, Failed) else f"unexpected {type(e).__name__}"
             results += [{"target": target, "channel": c, "status": "failed", "at": now(), "reason": reason,
-                         "seq": None, "commit": None, "active": None, "written": []} for c in CHANNELS]
+                         "seq": None, "commit": None, "active": None, "held": [], "written": []} for c in CHANNELS]
     holds = deploy_holds(tree, layout, stores, results, seq, commit, a.keys)
     run = os.environ.get("GITHUB_RUN_ID")
     report = {"schema": "tamma.flow-deploy-report.v1", "commit": commit, "seq": seq,
@@ -443,6 +468,9 @@ def main(argv: list[str] | None = None) -> int:
     for r in results:
         print(f"{r['status']:9} {r['target']}/{r['channel']}" + (f": {r['reason']}" if r["reason"] else "")
               + (f" wrote {', '.join(r['written'])}" if r["written"] else ""))
+        for h in r["held"] if r["channel"] == CHANNELS[-1] else []:
+            print(f"held back {r['target']} {h['flow']}@{h['version']}: waiting for "
+                  + ", ".join(h["waiting_for"] + [f"{k} {v}" for k, v in h["requires"].items()]))
     for r in holds:
         print(f"{r['status']:9} holds/{r['channel']}" + (f": {r['reason']}" if r["reason"] else "")
               + (f" seq {r['seq']}" if r["seq"] else ""))
