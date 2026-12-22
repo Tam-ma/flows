@@ -67,6 +67,41 @@ The signature covers the bytes `tamma-flow-index.v1\n` followed by the decoded p
 - `index.json` is at most 1 MiB and a version at most 4 MiB; the deploy refuses more. Today's indexes are
   a few KiB. Cap what you read before verifying it.
 
+## Holds
+
+The Lite store also has `<channel>/holds.json`, next to `index.json` (path: `HOLDS_KEY` in
+[`tools/held.py`](../tools/held.py)). It lists the flows a person must not start yet. It is made from
+[`held.json`](../held.json); see the README's "Holding a flow back". Tamma's gateway relays it on a public route, so
+it holds no definitions, hashes, version lists, or anything about what is wrong with a flow.
+
+```json
+{"schema": "tamma.signed-flow-holds.v1", "payload": "<base64url, no padding>",
+ "signatures": [{"key_id": "flows-2026-12-a", "sig": "<base64url Ed25519>"}]}
+```
+
+The signature covers the bytes `tamma-flow-holds.v1\n` followed by the decoded payload. The keys are the
+index's, but the domain is different, so an index signature never passes as a holds signature, nor the other way
+round. The payload:
+
+```json
+{"schema": "tamma.flow-holds.v1", "channel": "production", "seq": 12, "commit": "<commit of this repository>",
+ "reason": "being rewritten",
+ "held": {"brain": {"db": {"until_version": "1.1.0"}}, "lite": {"lite-research": {"until_version": "999.0.0"}}}}
+```
+
+- The keys under `brain` and `lite` are the ids a person starts: Full flow ids, and Lite workflow ids. A missing
+  tier holds nothing there, and empty tiers lift every hold.
+- A hold whose flow's active version reached `until_version` is left out. The gateway doesn't know Full versions,
+  so it relies on this.
+- `seq` uses the index's counter, but changes only when the holds or the signing keys change. A reader refuses a
+  lower `seq`, and the same `seq` with other content. The deploy refuses to write a change to the holds from a
+  commit that isn't newer than the one in the store, so a re-run of an older commit can't lift a hold.
+- Limits, all checked before signing: ids are 1 to 128 characters of `A-Z a-z 0-9 . _ : -`, at most 256 per
+  tier; `until_version` is optional `major.minor.patch`; `reason` is 1 to 64 printable characters; `channel` is
+  the channel; the payload is at most 64 KiB.
+- Each channel's deploy writes it after the index, reads it back and verifies it. The report says what it did
+  under `holds` (below).
+
 ## What a reader does
 
 **Refreshing the index**
@@ -122,6 +157,8 @@ Every run leaves the artifact `flow-deploy-report` with `flow-deploy-report.json
 
 - `status` is `deployed`, `unchanged`, `failed` or `skipped` (no flows yet, or the channel before it
   failed); `reason` says why for the last two. `deployed` means it is in the store, which is not always live (above).
+- For Lite, `holds` is `{"status": "deployed" | "unchanged", "seq": 12, "held": {"brain": [ids], "lite": [ids]}}`,
+  read back from the store; for other targets, and before it is reached, it is `null`.
 - `active`, `seq` and `commit` are read back from the store. They are `null` when that was not reached.
   A product whose engine is older than `active` needs runs the version chosen by the rule above.
 - A re-run has the same `run_id` and a higher `run_attempt`. A rollback is an ordinary new version.

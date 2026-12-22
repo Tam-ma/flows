@@ -16,6 +16,9 @@ CI splits the checks into the jobs that --jobs lists, each with --only, --produc
    --tooling names one for shared or local): every new flow version's approvals
    are for what its steps do. CI always runs it. The newest published version of
    each flow that breaks the rules is listed, and fails nothing.
+4. held.json (tools/held.py): every held id is in its tier, has a reason, and a
+   new or changed entry's until_version is above the active version. An entry
+   that no longer holds anything is listed as stale, and fails nothing.
 
 --record rewrites the expected results of the Brain flows (expected/brain/) from
 runs at tamma's main. Review that difference like code.
@@ -42,6 +45,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import approvals  # noqa: E402
 import brain_scenarios  # noqa: E402
 import deploy  # noqa: E402
+import held  # noqa: E402
 from layout import (  # noqa: E402
     FLOW_PATH, ID, ROOT, SOURCES, VERSION, Tree, commit_tree, git, check_layout, identity, load_layout, meets, minimum, requires, semver, sha256, work_tree,
 )
@@ -173,6 +177,8 @@ def changed_tiers(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
         found = list(tiers)
     else:
         found = [t for t in tiers if any(p.startswith((t + "/", f"expected/{t}/")) for p in changed)]
+        if held.FILE in changed and "lite" in tiers and "lite" not in found:  # the Lite store check deploys the holds too
+            found.append("lite")
     return [t for t in found if not (t == "local" and "shared" in found)]
 
 
@@ -572,6 +578,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     found = problems(base, head, tiers) + beyond_a_publish(a.branch, base, head, changed_modes(ROOT, a.base))
+    found += held.problems(head, base)
+    for n in held.stale(head):
+        print(f"note  {n}", file=sys.stderr)
     desktop = a.desktop or next((tooling[t] for t in DESKTOP if t in tooling and (Path(tooling[t]) / approvals.MATRIX).exists()), "")
     if desktop:
         failed, notes = approval_problems(base, head, approvals.load_matrix(Path(desktop)))

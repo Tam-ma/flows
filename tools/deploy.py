@@ -6,7 +6,8 @@
 
 Each target goes to its staging channel, is read back and checked, then to
 production. Definitions are written first and never overwritten; the signed
-index goes last. docs/STORE.md is the contract. Output never holds a flow's
+index goes last, and for Lite the signed holds document (held.json) after it.
+docs/STORE.md is the contract. Output never holds a flow's
 content, only ids, versions and hashes.
 """
 from __future__ import annotations
@@ -25,6 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import held as hold  # noqa: E402
 from layout import FLOW_PATH, ROOT, Tree, commit_tree, git, load_layout, meets, requires, semver, sha256  # noqa: E402
 
 CHANNELS = ("staging", "production")
@@ -179,16 +181,20 @@ def node(*args: str, data: bytes) -> bytes:
     return r.stdout
 
 
-def seal(index: dict) -> bytes:
-    payload = json.dumps(index, sort_keys=True, separators=(",", ":")).encode()
-    signed = {"schema": "tamma.signed-flow-index.v1",
+SIGNED = {"index": "tamma.signed-flow-index.v1", "holds": "tamma.signed-flow-holds.v1"}
+
+
+def seal(doc: dict, kind: str = "index") -> bytes:
+    """`kind` is index or holds: each is signed under its own domain (tools/sign.mjs)."""
+    payload = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode()
+    signed = {"schema": SIGNED[kind],
               "payload": base64.urlsafe_b64encode(payload).rstrip(b"=").decode(),
-              "signatures": json.loads(node("sign", data=payload))}
+              "signatures": json.loads(node("sign", kind, data=payload))}
     return json.dumps(signed, indent=2).encode() + b"\n"
 
 
-def open_index(data: bytes, keys: Path) -> dict:
-    return json.loads(node("verify", str(keys), data=data))
+def open_index(data: bytes, keys: Path, kind: str = "index") -> dict:
+    return json.loads(node("verify", str(keys), kind, data=data))
 
 
 def key_ids(data: bytes) -> list[str]:
@@ -213,8 +219,46 @@ def label(path: str) -> str:
     return f"{flow}@{name.removesuffix('.json')}"
 
 
+def deploy_holds(channel: str, holds: dict, store, seq: int, commit: str, keys: Path, result: dict) -> bool:
+    """Write the holds document after the index, read it back and verify it. True when it was already there.
+
+    Its `seq` is the index's counter: it only moves when the holds change, and a re-run of an older commit cannot take
+    a hold back.
+    """
+    key = hold.HOLDS_KEY.format(channel=channel)
+    before = store.get(key)
+    new = hold.payload(holds, channel, seq, commit)
+    bad = hold.payload_problems(new)
+    if bad:
+        raise Failed("; ".join(bad))
+    sealed = seal(new, "holds")
+    if open_index(sealed, keys, "holds") != new:
+        raise Failed("the signed holds document does not read back")
+    unchanged = False
+    if before:
+        old = open_index(before[0], keys, "holds")
+        if old.get("schema") != hold.HOLDS_SCHEMA or old.get("channel") != channel:
+            raise Failed(f"the holds document in the store is not one for {channel}")
+        unchanged = (old["held"], old["reason"]) == (holds, hold.REASON) and key_ids(before[0]) == key_ids(sealed)
+        if not unchanged and old["seq"] >= seq:
+            raise Failed(f"the holds in the store are at number {old['seq']}, this commit is {seq}: holds only move forward")
+    if not unchanged:
+        done = store.replace(key, sealed, before[1]) if before else store.create(key, sealed)
+        if not done:
+            raise Failed("the holds document changed in the store while deploying")
+    after = store.get(key)
+    if not after or after[0] != (before[0] if unchanged else sealed):
+        raise Failed("the holds document read back is not the one deployed")
+    live = open_index(after[0], keys, "holds")
+    if hold.payload_problems(live) or live["channel"] != channel:
+        raise Failed("the holds document read back is not valid")
+    result["holds"] = {"status": "unchanged" if unchanged else "deployed", "seq": live["seq"],
+                       "held": {tier: sorted(ids) for tier, ids in live["held"].items()}}
+    return unchanged
+
+
 def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, bytes], store, seq: int, commit: str,
-                   keys: Path, result: dict) -> None:
+                   keys: Path, result: dict, holds: dict | None = None) -> None:
     index_key = f"{channel}/index.json"
     before = store.get(index_key)
     new = {"schema": "tamma.flow-index.v1", "target": target, "channel": channel, "seq": seq, "commit": commit, "flows": flows}
@@ -259,6 +303,8 @@ def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, by
             got = store.get(f"{channel}/{v['path']}")
             if not got or sha256(got[0]) != v["sha256"] or len(got[0]) != v["size"]:
                 raise Failed(f"{label(v['path'])} read back does not match the index")
+    if holds is not None:
+        unchanged = deploy_holds(channel, holds, store, seq, commit, keys, result) and unchanged
     result.update(status="unchanged" if unchanged else "deployed", seq=live["seq"], commit=live["commit"],
                   active={f: e["active"] for f, e in live["flows"].items()})
 
@@ -268,11 +314,12 @@ def now() -> str:
 
 
 def deploy_target(target: str, sources, tree: Tree, store, seq: int, commit: str, keys: Path) -> list[dict]:
-    """One result per channel. A channel is tried only after the one before it passed."""
+    """One result per channel. A channel is tried only after the one before it passed. The Lite target also carries
+    the holds document."""
     results, stop = [], None
     for channel in CHANNELS:
         r = {"target": target, "channel": channel, "status": "skipped", "at": now(), "reason": stop,
-             "seq": None, "commit": None, "active": None, "written": []}
+             "seq": None, "commit": None, "active": None, "written": [], "holds": None}
         results.append(r)
         if stop:
             continue
@@ -283,7 +330,11 @@ def deploy_target(target: str, sources, tree: Tree, store, seq: int, commit: str
                     raise Failed("this target has published flows, but none are in this commit")
                 stop = r["reason"] = "no flows for this target yet"
                 continue
-            deploy_channel(target, channel, flows, objects, store, seq, commit, keys, r)
+            try:
+                holds = hold.holding(tree) if target == "lite" else None
+            except hold.Invalid as e:
+                raise Failed(str(e))
+            deploy_channel(target, channel, flows, objects, store, seq, commit, keys, r, holds)
         except Failed as e:
             r.update(status="failed", reason=str(e))
             stop = f"{channel} failed"
@@ -328,7 +379,7 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as e:  # one target never hides or stops another
             reason = str(e) if isinstance(e, Failed) else f"unexpected {type(e).__name__}"
             results += [{"target": target, "channel": c, "status": "failed", "at": now(), "reason": reason,
-                         "seq": None, "commit": None, "active": None, "written": []} for c in CHANNELS]
+                         "seq": None, "commit": None, "active": None, "written": [], "holds": None} for c in CHANNELS]
     run = os.environ.get("GITHUB_RUN_ID")
     report = {"schema": "tamma.flow-deploy-report.v1", "commit": commit, "seq": seq,
               "run_id": int(run) if run else None, "run_attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", 1)),

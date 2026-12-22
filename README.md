@@ -100,6 +100,35 @@ the only thing wrong is that expected results are missing or different. `results
 `brain-results`. Without that artifact, something else
 failed. `check.py --json` has the same field.
 
+## Holding a flow back
+
+A flow a person must not start until its rewritten version is live goes in [`held.json`](held.json), the only list
+of them:
+
+```json
+{"db": {"tier": "brain", "reason": "Being rewritten so it checks what it changes.", "until_version": "1.1.0"}}
+```
+
+The key is the id a person starts: a Full flow's id, or for Lite a workflow's `workflow_id` in the newest pack
+(not the pack id). `reason` is for the owner and stays here. Clients are only told "being rewritten".
+`until_version` is the rewritten version that clears the hold.
+
+Deploy publishes the list as a signed holds document in the Lite store (see [docs/STORE.md](docs/STORE.md#holds)).
+Tamma's gateway reads it and refuses those starts on both the Full and Lite routes with `WORKFLOW.NOT_AVAILABLE`.
+The flow indexes don't change.
+
+A hold clears by itself once the flow's active version is at `until_version` or above. For Lite, that is the
+workflow's own `version` in the newest pack. Deploy then leaves the hold out, and the check prints that the entry
+is stale and can be deleted. `active_versions` in [`tools/held.py`](tools/held.py) is the one place that decides
+the active version.
+
+The check fails when a held id isn't in its tier, when an id is in both tiers (the gateway holds by id alone), when
+`reason` is empty or longer than 200 characters, or when an entry added or changed here has an `until_version` that
+isn't above the active version, because then it holds nothing. A `flow/*` branch can't change the list.
+
+`lite-research` is held at `999.0.0` to test the refusal live. It only reads, so holding it breaks nothing. Remove
+it by hand once the test is done.
+
 ## Calling other flows
 
 A flow names the flows it starts in `requires.flows`, by id and version range. An id means a flow of the
