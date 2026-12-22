@@ -10,7 +10,7 @@ A flow is detailed when:
 7. verify — verifies with evidence that the result really happened, and handles failure: retry, undo or stop.
 8. report — reports what was done, what wasn't and what is left.
 Plus: steps — each step says what it needs, what it produces and what counts as done, specifically enough that an engineer who doesn't know the project could follow it.
-Plus: defaults — on a project that records no rules, an ordinary run asks no question about a rule or threshold (a severity or priority scale, a sample or repeat count, a margin, a watch window, a staleness or counting rule). The flow states a default for each such rule and passes it as a declared input (`policy` or similar); the project's recorded rule replaces it, and the result says which default was used. Defaults live in the flow file, never in a stored prompt. A person is asked only when the choice is really theirs (spending money, accepting a risk, product priority between real alternatives, anything irreversible) or when no default can be sensible (for example a privacy group size set by law or contract). Before a change to a live service or database, a missing limit still blocks; it is never defaulted.
+Plus: defaults — on a project that records no rules, an ordinary run asks no question about a rule or threshold that projects usually don't record (a severity or priority scale, a sample or repeat count, a margin, a watch window, a staleness rule, how velocity is counted). The flow states a default for each such rule or threshold and passes it as a declared input (`policy` or similar); the project's recorded rule replaces it, and the result says which default was used. Defaults live in the flow file, never in a prompt. A person is asked only when the choice is really theirs (spending money, accepting a risk, product priority between real alternatives, anything irreversible) or when no default can be sensible (for example a privacy group size set by law or contract). Before a change to a live service or database, a missing limit still blocks; it is never defaulted.
 
 Use what fits the job: an ADR needs no undo step; a small job stays small. Detail means the right steps, not more words or questions. Lite may be shorter than Full but never vague. Repeated parts go in shared sub-flows. Behaviour stays in the flow, not in the model's guesswork.
 
@@ -28,7 +28,7 @@ risk: "prod" (changes production, data, access, money or releases), "code" (chan
 {
  "job_id": "...", "area": "...", "tier": "full|lite|local|shared", "flow_id": "...", "version": "x.y.z",
  "risk": "prod|code|other",
- "points": {"understand": {"grade": "met|partial|missing|n/a", "why": "one line"}, "read": {...}, "method": {...}, "check_first": {...}, "plan_approval": {...}, "do": {...}, "verify": {...}, "report": {...}, "steps": {...}},
+ "points": {"understand": {"grade": "met|partial|missing|n/a", "why": "one line"}, "read": {...}, "method": {...}, "check_first": {...}, "plan_approval": {...}, "do": {...}, "verify": {...}, "report": {...}, "steps": {...}, "defaults": {...}},
  "grade": "A|B|C|D",
  "worst_steps": ["stage id: what is vague or missing", ...],
  "subflows": ["names of proposed shared sub-flows it should call, from the list below or a new one you propose"],
