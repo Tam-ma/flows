@@ -269,16 +269,22 @@ def load_action_matrix(path: Path) -> dict[str, dict[str, Any]]:
     if tomllib is None:
         raise SystemExit(TOML_MISSING)
     data = tomllib.loads(path.read_text(encoding="utf-8"))
-    return {
+    actions = [a for a in data.get("action", []) if "id" in a and "level" in a]
+    matrix = {
         a["id"]: {
             "id": a["id"],
             "level": int(a["level"]),
             "scope": a.get("scope"),
             "about": a.get("about", ""),
         }
-        for a in data.get("action", [])
-        if "id" in a and "level" in a
+        for a in actions
     }
+    # A plain alias (not "tool:" or "effect:", which name what a runtime reports) is the action it names.
+    for a in actions:
+        for alias in a.get("aliases") or []:
+            if isinstance(alias, str) and ":" not in alias and alias not in matrix:
+                matrix[alias] = matrix[a["id"]]
+    return matrix
 
 
 def resolve_action_entry(key: str, matrix: dict[str, dict[str, Any]]) -> dict[str, Any]:

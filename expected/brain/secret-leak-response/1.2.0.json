@@ -1,0 +1,2002 @@
+{
+ "directives": {
+  "rotate_exposed_credential #1": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-rotate_exposed_credential-1",
+    "stage_id": "rotate_exposed_credential",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve revoking and rotating the exposed credential?",
+    "options": [
+     {
+      "id": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "decline",
+      "label": "Decline"
+     }
+    ],
+    "action_key": "secret.rotate",
+    "expires": "after 3600 s"
+   }
+  },
+  "rotate_exposed_credential #2": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "rotate_exposed_credential",
+    "role": "devops",
+    "recommended_tier": "balanced",
+    "brief": "Revoke the exposed credential and rotate to a new one with zero downtime, using secret name references only.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "devops",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "secret_rotate"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "open_private_incident #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "open_private_incident",
+    "role": "orchestrator",
+    "recommended_tier": "balanced",
+    "brief": "Record the leaked secret's identifier (never its raw value), where and when it leaked, in this run's private incident notes.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "orchestrator",
+      "tier": "balanced",
+      "allowed_tools": [
+       "tracker_read"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "verify_consumers_healthy #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "verify_consumers_healthy",
+    "role": "sre",
+    "recommended_tier": "balanced",
+    "brief": "Confirm all services authenticate cleanly using the rotated credential.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "sre",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "cloud_read_production"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "verify_old_secret_revoked #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "verify_old_secret_revoked",
+    "role": "pentester",
+    "recommended_tier": "balanced",
+    "brief": "Verify the exposed credential is revoked and unusable with zero raw secret values logged. Report that git history still holds the leaked value until the next step rewrites it.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "pentester",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "cloud_read_production"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "rewrite_git_history #1": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-rewrite_git_history-2",
+    "stage_id": "rewrite_git_history",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "The credential is rotated and the old one is revoked. Approve rewriting git history to remove the leaked value? Every clone and fork will need to be re-cloned.",
+    "options": [
+     {
+      "id": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "decline",
+      "label": "Decline"
+     }
+    ],
+    "action_key": "git.history.rewrite",
+    "expires": "after 3600 s"
+   }
+  },
+  "rewrite_git_history #2": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "rewrite_git_history",
+    "role": "devops",
+    "recommended_tier": "balanced",
+    "brief": "Rewrite the repository's history to remove the leaked value from every commit that holds it, by file and commit only, never printing the value. Report the rewritten commits and that every clone and fork must be re-cloned.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "devops",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "git_read",
+       "git_history_rewrite"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "complete #1": {
+   "kind": "complete"
+  },
+  "rotate_exposed_credential #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "rotate_exposed_credential",
+    "reason_code": "stage_failed",
+    "message": "Stage 'rotate_exposed_credential' failed."
+   }
+  },
+  "rotate_exposed_credential #4": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "rotate_exposed_credential",
+    "reason_code": "blocked",
+    "message": "Stage 'rotate_exposed_credential' reported blocked or denied."
+   }
+  },
+  "open_private_incident #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "open_private_incident",
+    "reason_code": "stage_failed",
+    "message": "Stage 'open_private_incident' failed."
+   }
+  },
+  "verify_consumers_healthy #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "verify_consumers_healthy",
+    "reason_code": "stage_failed",
+    "message": "Stage 'verify_consumers_healthy' failed."
+   }
+  },
+  "verify_old_secret_revoked #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "verify_old_secret_revoked",
+    "reason_code": "stage_failed",
+    "message": "Stage 'verify_old_secret_revoked' failed."
+   }
+  },
+  "rewrite_git_history #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "rewrite_git_history",
+    "reason_code": "stage_failed",
+    "message": "Stage 'rewrite_git_history' failed."
+   }
+  },
+  "not_delivered #1": {
+   "kind": "not_delivered"
+  },
+  "halt #1": {
+   "kind": "halt",
+   "body": {
+    "code": "wait_expired",
+    "message": "Approval gate at 'rotate_exposed_credential' expired."
+   }
+  },
+  "halt #2": {
+   "kind": "halt",
+   "body": {
+    "code": "wait_expired",
+    "message": "Approval gate at 'rewrite_git_history' expired."
+   }
+  }
+ },
+ "receipts": {
+  "rotate_exposed_credential succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "devops"
+  },
+  "open_private_incident succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "orchestrator"
+  },
+  "verify_consumers_healthy succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "sre"
+  },
+  "verify_old_secret_revoked succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "pentester"
+  },
+  "rewrite_git_history succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "devops"
+  },
+  "rotate_exposed_credential failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "devops"
+  },
+  "rotate_exposed_credential blocked #1": {
+   "status": "blocked",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "devops"
+  },
+  "rotate_exposed_credential failed #2": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "denied",
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "devops"
+  },
+  "rotate_exposed_credential needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "devops"
+  },
+  "open_private_incident needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "orchestrator"
+  },
+  "open_private_incident failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "orchestrator"
+  },
+  "verify_consumers_healthy needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "sre"
+  },
+  "verify_consumers_healthy failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "sre"
+  },
+  "verify_old_secret_revoked needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "pentester"
+  },
+  "verify_old_secret_revoked failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "pentester"
+  },
+  "rewrite_git_history needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "devops"
+  },
+  "rewrite_git_history failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "devops"
+  }
+ },
+ "runs": {
+  "v1, pass": [
+   "started as v1",
+   "rotate_exposed_credential #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-leak-response",
+       "stage_id": "rotate_exposed_credential",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "rotate_exposed_credential #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "rotate_exposed_credential #2",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-leak-response",
+       "stage_id": "rotate_exposed_credential",
+       "stage_label": "rotate_exposed_credential",
+       "waiting_for": "step",
+       "decision": "rotate_exposed_credential #2",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> rotate_exposed_credential succeeded #1",
+   "open_private_incident #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-leak-response",
+       "stage_id": "open_private_incident",
+       "stage_label": "open_private_incident",
+       "waiting_for": "step",
+       "decision": "open_private_incident #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> open_private_incident succeeded #1",
+   "verify_consumers_healthy #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-leak-response",
+       "stage_id": "verify_consumers_healthy",
+       "stage_label": "verify_consumers_healthy",
+       "waiting_for": "step",
+       "decision": "verify_consumers_healthy #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_consumers_healthy succeeded #1",
+   "verify_old_secret_revoked #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-leak-response",
+       "stage_id": "verify_old_secret_revoked",
+       "stage_label": "verify_old_secret_revoked",
+       "waiting_for": "step",
+       "decision": "verify_old_secret_revoked #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_old_secret_revoked succeeded #1",
+   "rewrite_git_history #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-leak-response",
+       "stage_id": "rewrite_git_history",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "rewrite_git_history #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "rewrite_git_history #2",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-leak-response",
+       "stage_id": "rewrite_git_history",
+       "stage_label": "rewrite_git_history",
+       "waiting_for": "step",
+       "decision": "rewrite_git_history #2",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> rewrite_git_history succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "secret-leak-response",
+     "flow_version": "1.2.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "run.started",
+       "stage_id": "rotate_exposed_credential"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "rotate_exposed_credential",
+       "to_stage": "rotate_exposed_credential"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "rotate_exposed_credential",
+       "action_key": "secret.rotate",
+       "wait_id": "approve-rotate_exposed_credential-1"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "run.resumed",
+       "stage_id": "rotate_exposed_credential",
+       "wait_id": "approve-rotate_exposed_credential-1",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "open_private_incident",
+       "from_stage": "rotate_exposed_credential",
+       "to_stage": "open_private_incident"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_consumers_healthy",
+       "from_stage": "open_private_incident",
+       "to_stage": "verify_consumers_healthy"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_old_secret_revoked",
+       "from_stage": "verify_consumers_healthy",
+       "to_stage": "verify_old_secret_revoked"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "rewrite_git_history",
+       "from_stage": "verify_old_secret_revoked",
+       "to_stage": "rewrite_git_history"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "rewrite_git_history",
+       "action_key": "git.history.rewrite",
+       "wait_id": "approve-rewrite_git_history-2"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "run.resumed",
+       "stage_id": "rewrite_git_history",
+       "wait_id": "approve-rewrite_git_history-2",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "run.finished",
+       "stage_id": "rewrite_git_history",
+       "outcome": "completed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v1, fail": [
+   "started as v1",
+   "rotate_exposed_credential #1",
+   "  -> approve",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential failed #1",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential failed #1",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential failed #1",
+   "rotate_exposed_credential #3",
+   "finished: escalate:stage_failed"
+  ],
+  "v1, blocked": [
+   "started as v1",
+   "rotate_exposed_credential #1",
+   "  -> approve",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential blocked #1",
+   "rotate_exposed_credential #4",
+   "finished: escalate:blocked"
+  ],
+  "v1, denied": [
+   "started as v1",
+   "rotate_exposed_credential #1",
+   "  -> approve",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential failed #2",
+   "rotate_exposed_credential #4",
+   "finished: escalate:blocked"
+  ],
+  "v1, recover": [
+   "started as v1",
+   "rotate_exposed_credential #1",
+   "  -> approve",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential needs_revision #1",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential failed #1",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential succeeded #1",
+   "open_private_incident #1",
+   "  -> open_private_incident needs_revision #1",
+   "open_private_incident #1",
+   "  -> open_private_incident failed #1",
+   "open_private_incident #1",
+   "  -> open_private_incident succeeded #1",
+   "verify_consumers_healthy #1",
+   "  -> verify_consumers_healthy needs_revision #1",
+   "verify_consumers_healthy #1",
+   "  -> verify_consumers_healthy failed #1",
+   "verify_consumers_healthy #1",
+   "  -> verify_consumers_healthy succeeded #1",
+   "verify_old_secret_revoked #1",
+   "  -> verify_old_secret_revoked needs_revision #1",
+   "verify_old_secret_revoked #1",
+   "  -> verify_old_secret_revoked failed #1",
+   "verify_old_secret_revoked #1",
+   "  -> verify_old_secret_revoked succeeded #1",
+   "rewrite_git_history #1",
+   "  -> approve",
+   "rewrite_git_history #2",
+   "  -> rewrite_git_history needs_revision #1",
+   "rewrite_git_history #2",
+   "  -> rewrite_git_history failed #1",
+   "rewrite_git_history #2",
+   "  -> rewrite_git_history succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v2, pass": [
+   "started as v2",
+   "rotate_exposed_credential #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-leak-response",
+       "stage_id": "rotate_exposed_credential",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "rotate_exposed_credential #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "rotate_exposed_credential #2",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-leak-response",
+       "stage_id": "rotate_exposed_credential",
+       "stage_label": "rotate_exposed_credential",
+       "waiting_for": "step",
+       "decision": "rotate_exposed_credential #2",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> rotate_exposed_credential succeeded #1",
+   "open_private_incident #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-leak-response",
+       "stage_id": "open_private_incident",
+       "stage_label": "open_private_incident",
+       "waiting_for": "step",
+       "decision": "open_private_incident #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> open_private_incident succeeded #1",
+   "verify_consumers_healthy #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-leak-response",
+       "stage_id": "verify_consumers_healthy",
+       "stage_label": "verify_consumers_healthy",
+       "waiting_for": "step",
+       "decision": "verify_consumers_healthy #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_consumers_healthy succeeded #1",
+   "verify_old_secret_revoked #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-leak-response",
+       "stage_id": "verify_old_secret_revoked",
+       "stage_label": "verify_old_secret_revoked",
+       "waiting_for": "step",
+       "decision": "verify_old_secret_revoked #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_old_secret_revoked succeeded #1",
+   "rewrite_git_history #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-leak-response",
+       "stage_id": "rewrite_git_history",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "rewrite_git_history #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "rewrite_git_history #2",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-leak-response",
+       "stage_id": "rewrite_git_history",
+       "stage_label": "rewrite_git_history",
+       "waiting_for": "step",
+       "decision": "rewrite_git_history #2",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> rewrite_git_history succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "secret-leak-response",
+     "flow_version": "1.2.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "run.started",
+       "stage_id": "rotate_exposed_credential"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "rotate_exposed_credential",
+       "to_stage": "rotate_exposed_credential"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "rotate_exposed_credential",
+       "action_key": "secret.rotate",
+       "wait_id": "approve-rotate_exposed_credential-1"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "run.resumed",
+       "stage_id": "rotate_exposed_credential",
+       "wait_id": "approve-rotate_exposed_credential-1",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "open_private_incident",
+       "from_stage": "rotate_exposed_credential",
+       "to_stage": "open_private_incident"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_consumers_healthy",
+       "from_stage": "open_private_incident",
+       "to_stage": "verify_consumers_healthy"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_old_secret_revoked",
+       "from_stage": "verify_consumers_healthy",
+       "to_stage": "verify_old_secret_revoked"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "rewrite_git_history",
+       "from_stage": "verify_old_secret_revoked",
+       "to_stage": "rewrite_git_history"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "rewrite_git_history",
+       "action_key": "git.history.rewrite",
+       "wait_id": "approve-rewrite_git_history-2"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "run.resumed",
+       "stage_id": "rewrite_git_history",
+       "wait_id": "approve-rewrite_git_history-2",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "run.finished",
+       "stage_id": "rewrite_git_history",
+       "outcome": "completed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v2, fail": [
+   "started as v2",
+   "rotate_exposed_credential #1",
+   "  -> approve",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential failed #1",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential failed #1",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential failed #1",
+   "rotate_exposed_credential #3",
+   "finished: escalate:stage_failed"
+  ],
+  "v2, blocked": [
+   "started as v2",
+   "rotate_exposed_credential #1",
+   "  -> approve",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential blocked #1",
+   "rotate_exposed_credential #4",
+   "finished: escalate:blocked"
+  ],
+  "v2, denied": [
+   "started as v2",
+   "rotate_exposed_credential #1",
+   "  -> approve",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential failed #2",
+   "rotate_exposed_credential #4",
+   "finished: escalate:blocked"
+  ],
+  "v2, recover": [
+   "started as v2",
+   "rotate_exposed_credential #1",
+   "  -> approve",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential needs_revision #1",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential failed #1",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential succeeded #1",
+   "open_private_incident #1",
+   "  -> open_private_incident needs_revision #1",
+   "open_private_incident #1",
+   "  -> open_private_incident failed #1",
+   "open_private_incident #1",
+   "  -> open_private_incident succeeded #1",
+   "verify_consumers_healthy #1",
+   "  -> verify_consumers_healthy needs_revision #1",
+   "verify_consumers_healthy #1",
+   "  -> verify_consumers_healthy failed #1",
+   "verify_consumers_healthy #1",
+   "  -> verify_consumers_healthy succeeded #1",
+   "verify_old_secret_revoked #1",
+   "  -> verify_old_secret_revoked needs_revision #1",
+   "verify_old_secret_revoked #1",
+   "  -> verify_old_secret_revoked failed #1",
+   "verify_old_secret_revoked #1",
+   "  -> verify_old_secret_revoked succeeded #1",
+   "rewrite_git_history #1",
+   "  -> approve",
+   "rewrite_git_history #2",
+   "  -> rewrite_git_history needs_revision #1",
+   "rewrite_git_history #2",
+   "  -> rewrite_git_history failed #1",
+   "rewrite_git_history #2",
+   "  -> rewrite_git_history succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, pass": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-leak-response",
+       "stage_id": "rotate_exposed_credential",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "rotate_exposed_credential #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "rotate_exposed_credential #2",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-leak-response",
+       "stage_id": "rotate_exposed_credential",
+       "stage_label": "rotate_exposed_credential",
+       "waiting_for": "step",
+       "decision": "rotate_exposed_credential #2",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> rotate_exposed_credential succeeded #1",
+   "open_private_incident #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-leak-response",
+       "stage_id": "open_private_incident",
+       "stage_label": "open_private_incident",
+       "waiting_for": "step",
+       "decision": "open_private_incident #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> open_private_incident succeeded #1",
+   "verify_consumers_healthy #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-leak-response",
+       "stage_id": "verify_consumers_healthy",
+       "stage_label": "verify_consumers_healthy",
+       "waiting_for": "step",
+       "decision": "verify_consumers_healthy #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_consumers_healthy succeeded #1",
+   "verify_old_secret_revoked #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-leak-response",
+       "stage_id": "verify_old_secret_revoked",
+       "stage_label": "verify_old_secret_revoked",
+       "waiting_for": "step",
+       "decision": "verify_old_secret_revoked #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_old_secret_revoked succeeded #1",
+   "rewrite_git_history #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-leak-response",
+       "stage_id": "rewrite_git_history",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "rewrite_git_history #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "rewrite_git_history #2",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-leak-response",
+       "stage_id": "rewrite_git_history",
+       "stage_label": "rewrite_git_history",
+       "waiting_for": "step",
+       "decision": "rewrite_git_history #2",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> rewrite_git_history succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "secret-leak-response",
+     "flow_version": "1.2.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "run.started",
+       "stage_id": "rotate_exposed_credential"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "rotate_exposed_credential",
+       "to_stage": "rotate_exposed_credential"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "rotate_exposed_credential",
+       "action_key": "secret.rotate",
+       "wait_id": "approve-rotate_exposed_credential-1"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "run.resumed",
+       "stage_id": "rotate_exposed_credential",
+       "wait_id": "approve-rotate_exposed_credential-1",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "open_private_incident",
+       "from_stage": "rotate_exposed_credential",
+       "to_stage": "open_private_incident"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_consumers_healthy",
+       "from_stage": "open_private_incident",
+       "to_stage": "verify_consumers_healthy"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_old_secret_revoked",
+       "from_stage": "verify_consumers_healthy",
+       "to_stage": "verify_old_secret_revoked"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "rewrite_git_history",
+       "from_stage": "verify_old_secret_revoked",
+       "to_stage": "rewrite_git_history"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "rewrite_git_history",
+       "action_key": "git.history.rewrite",
+       "wait_id": "approve-rewrite_git_history-2"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "run.resumed",
+       "stage_id": "rewrite_git_history",
+       "wait_id": "approve-rewrite_git_history-2",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "secret-leak-response",
+       "flow_version": "1.2.0",
+       "kind": "run.finished",
+       "stage_id": "rewrite_git_history",
+       "outcome": "completed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v3, fail": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> approve",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential failed #1",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential failed #1",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential failed #1",
+   "rotate_exposed_credential #3",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, blocked": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> approve",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential blocked #1",
+   "rotate_exposed_credential #4",
+   "finished: escalate:blocked"
+  ],
+  "v3, denied": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> approve",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential failed #2",
+   "rotate_exposed_credential #4",
+   "finished: escalate:blocked"
+  ],
+  "v3, recover": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> approve",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential needs_revision #1",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential failed #1",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential succeeded #1",
+   "open_private_incident #1",
+   "  -> open_private_incident needs_revision #1",
+   "open_private_incident #1",
+   "  -> open_private_incident failed #1",
+   "open_private_incident #1",
+   "  -> open_private_incident succeeded #1",
+   "verify_consumers_healthy #1",
+   "  -> verify_consumers_healthy needs_revision #1",
+   "verify_consumers_healthy #1",
+   "  -> verify_consumers_healthy failed #1",
+   "verify_consumers_healthy #1",
+   "  -> verify_consumers_healthy succeeded #1",
+   "verify_old_secret_revoked #1",
+   "  -> verify_old_secret_revoked needs_revision #1",
+   "verify_old_secret_revoked #1",
+   "  -> verify_old_secret_revoked failed #1",
+   "verify_old_secret_revoked #1",
+   "  -> verify_old_secret_revoked succeeded #1",
+   "rewrite_git_history #1",
+   "  -> approve",
+   "rewrite_git_history #2",
+   "  -> rewrite_git_history needs_revision #1",
+   "rewrite_git_history #2",
+   "  -> rewrite_git_history failed #1",
+   "rewrite_git_history #2",
+   "  -> rewrite_git_history succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, rotate_exposed_credential fails": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> approve",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential failed #1",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential failed #1",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential failed #1",
+   "rotate_exposed_credential #3",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, open_private_incident fails": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> approve",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential succeeded #1",
+   "open_private_incident #1",
+   "  -> open_private_incident failed #1",
+   "open_private_incident #1",
+   "  -> open_private_incident failed #1",
+   "open_private_incident #1",
+   "  -> open_private_incident failed #1",
+   "open_private_incident #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, verify_consumers_healthy fails": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> approve",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential succeeded #1",
+   "open_private_incident #1",
+   "  -> open_private_incident succeeded #1",
+   "verify_consumers_healthy #1",
+   "  -> verify_consumers_healthy failed #1",
+   "verify_consumers_healthy #1",
+   "  -> verify_consumers_healthy failed #1",
+   "verify_consumers_healthy #1",
+   "  -> verify_consumers_healthy failed #1",
+   "verify_consumers_healthy #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, verify_old_secret_revoked fails": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> approve",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential succeeded #1",
+   "open_private_incident #1",
+   "  -> open_private_incident succeeded #1",
+   "verify_consumers_healthy #1",
+   "  -> verify_consumers_healthy succeeded #1",
+   "verify_old_secret_revoked #1",
+   "  -> verify_old_secret_revoked failed #1",
+   "verify_old_secret_revoked #1",
+   "  -> verify_old_secret_revoked failed #1",
+   "verify_old_secret_revoked #1",
+   "  -> verify_old_secret_revoked failed #1",
+   "verify_old_secret_revoked #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, rewrite_git_history fails": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> approve",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential succeeded #1",
+   "open_private_incident #1",
+   "  -> open_private_incident succeeded #1",
+   "verify_consumers_healthy #1",
+   "  -> verify_consumers_healthy succeeded #1",
+   "verify_old_secret_revoked #1",
+   "  -> verify_old_secret_revoked succeeded #1",
+   "rewrite_git_history #1",
+   "  -> approve",
+   "rewrite_git_history #2",
+   "  -> rewrite_git_history failed #1",
+   "rewrite_git_history #2",
+   "  -> rewrite_git_history failed #1",
+   "rewrite_git_history #2",
+   "  -> rewrite_git_history failed #1",
+   "rewrite_git_history #3",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, pass, rotate_exposed_credential answered decline": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, pass, rotate_exposed_credential expired": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, pass, rewrite_git_history answered decline": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> approve",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential succeeded #1",
+   "open_private_incident #1",
+   "  -> open_private_incident succeeded #1",
+   "verify_consumers_healthy #1",
+   "  -> verify_consumers_healthy succeeded #1",
+   "verify_old_secret_revoked #1",
+   "  -> verify_old_secret_revoked succeeded #1",
+   "rewrite_git_history #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, pass, rewrite_git_history expired": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> approve",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential succeeded #1",
+   "open_private_incident #1",
+   "  -> open_private_incident succeeded #1",
+   "verify_consumers_healthy #1",
+   "  -> verify_consumers_healthy succeeded #1",
+   "verify_old_secret_revoked #1",
+   "  -> verify_old_secret_revoked succeeded #1",
+   "rewrite_git_history #1",
+   "  -> expired",
+   "halt #2",
+   "finished: halt:wait_expired"
+  ],
+  "v3, fail, rotate_exposed_credential answered decline": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, fail, rotate_exposed_credential expired": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, blocked, rotate_exposed_credential answered decline": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, blocked, rotate_exposed_credential expired": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, denied, rotate_exposed_credential answered decline": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, denied, rotate_exposed_credential expired": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, recover, rotate_exposed_credential answered decline": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, recover, rotate_exposed_credential expired": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, recover, rewrite_git_history answered decline": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> approve",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential needs_revision #1",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential failed #1",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential succeeded #1",
+   "open_private_incident #1",
+   "  -> open_private_incident needs_revision #1",
+   "open_private_incident #1",
+   "  -> open_private_incident failed #1",
+   "open_private_incident #1",
+   "  -> open_private_incident succeeded #1",
+   "verify_consumers_healthy #1",
+   "  -> verify_consumers_healthy needs_revision #1",
+   "verify_consumers_healthy #1",
+   "  -> verify_consumers_healthy failed #1",
+   "verify_consumers_healthy #1",
+   "  -> verify_consumers_healthy succeeded #1",
+   "verify_old_secret_revoked #1",
+   "  -> verify_old_secret_revoked needs_revision #1",
+   "verify_old_secret_revoked #1",
+   "  -> verify_old_secret_revoked failed #1",
+   "verify_old_secret_revoked #1",
+   "  -> verify_old_secret_revoked succeeded #1",
+   "rewrite_git_history #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, recover, rewrite_git_history expired": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> approve",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential needs_revision #1",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential failed #1",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential succeeded #1",
+   "open_private_incident #1",
+   "  -> open_private_incident needs_revision #1",
+   "open_private_incident #1",
+   "  -> open_private_incident failed #1",
+   "open_private_incident #1",
+   "  -> open_private_incident succeeded #1",
+   "verify_consumers_healthy #1",
+   "  -> verify_consumers_healthy needs_revision #1",
+   "verify_consumers_healthy #1",
+   "  -> verify_consumers_healthy failed #1",
+   "verify_consumers_healthy #1",
+   "  -> verify_consumers_healthy succeeded #1",
+   "verify_old_secret_revoked #1",
+   "  -> verify_old_secret_revoked needs_revision #1",
+   "verify_old_secret_revoked #1",
+   "  -> verify_old_secret_revoked failed #1",
+   "verify_old_secret_revoked #1",
+   "  -> verify_old_secret_revoked succeeded #1",
+   "rewrite_git_history #1",
+   "  -> expired",
+   "halt #2",
+   "finished: halt:wait_expired"
+  ],
+  "v3, rotate_exposed_credential fails, rotate_exposed_credential answered decline": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, rotate_exposed_credential fails, rotate_exposed_credential expired": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, open_private_incident fails, rotate_exposed_credential answered decline": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, open_private_incident fails, rotate_exposed_credential expired": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, verify_consumers_healthy fails, rotate_exposed_credential answered decline": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, verify_consumers_healthy fails, rotate_exposed_credential expired": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, verify_old_secret_revoked fails, rotate_exposed_credential answered decline": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, verify_old_secret_revoked fails, rotate_exposed_credential expired": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, rewrite_git_history fails, rotate_exposed_credential answered decline": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, rewrite_git_history fails, rotate_exposed_credential expired": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, rewrite_git_history fails, rewrite_git_history answered decline": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> approve",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential succeeded #1",
+   "open_private_incident #1",
+   "  -> open_private_incident succeeded #1",
+   "verify_consumers_healthy #1",
+   "  -> verify_consumers_healthy succeeded #1",
+   "verify_old_secret_revoked #1",
+   "  -> verify_old_secret_revoked succeeded #1",
+   "rewrite_git_history #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, rewrite_git_history fails, rewrite_git_history expired": [
+   "started as v3",
+   "rotate_exposed_credential #1",
+   "  -> approve",
+   "rotate_exposed_credential #2",
+   "  -> rotate_exposed_credential succeeded #1",
+   "open_private_incident #1",
+   "  -> open_private_incident succeeded #1",
+   "verify_consumers_healthy #1",
+   "  -> verify_consumers_healthy succeeded #1",
+   "verify_old_secret_revoked #1",
+   "  -> verify_old_secret_revoked succeeded #1",
+   "rewrite_git_history #1",
+   "  -> expired",
+   "halt #2",
+   "finished: halt:wait_expired"
+  ]
+ }
+}
