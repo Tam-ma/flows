@@ -3,7 +3,8 @@
 A Brain catalog flow runs its stages in order, and a declined approval ends the run as not_delivered: it does not
 branch. A stage does an action when it is a bookkeeping stage with that `action_key`, or an AI stage given the
 tool for it (tool `deploy_dev` is the action `deploy.dev`, as in tools/flow_review.py), or a bookkeeping stage
-whose `call` does it (a git_action key in GIT_ACTIONS, or a tracker_action key). An action acts on the
+whose `call` does it (a key in GIT_ACTIONS or TRACKER_ACTIONS, or a tracker_action key that names the action;
+a merge call is either merge, and an approval of one covers it). An action acts on the
 world when it is not a read and Desktop's matrix puts it in deploy control, external communication, secrets or
 platform automation, or above the default dial of 75. So:
 
@@ -119,26 +120,36 @@ def does(stage: dict, matrix: Matrix) -> set[str]:
     return set()
 
 
-# The git_action keys of Tamma's catalog that act, and the action each one is. stage, apply, propose and
-# hygiene-check change nothing outside the run's own branch.
-GIT_ACTIONS = {"commit": "git.commit", "git-commit-push.commit": "git.commit", "push": "git.push",
-               "git-commit-push.push": "git.push", "open_pull_request": "forge.pr.create",
-               "merge": "forge.pr.merge.default"}
+# The call keys of Tamma's catalog (CatalogCalls.cs) that act, and the actions each can be. A merge is the merge to
+# the default branch or to another one, as Desktop decides by the pull request's base: the first is the one
+# reported when neither is approved. stage, apply, propose and hygiene-check change nothing outside the run's
+# own branch. A tracker_action key not listed here is a matrix id or alias itself.
+GIT_ACTIONS = {"commit": ("git.commit",), "git-commit-push.commit": ("git.commit",), "push": ("git.push",),
+               "git-commit-push.push": ("git.push",), "open_pull_request": ("forge.pr.create",),
+               "merge": ("forge.pr.merge.default", "forge.pr.merge.non_default")}
+TRACKER_ACTIONS = {"triage.mark": ("tracker.issue.label",), "triage.unmark": ("tracker.issue.label",),
+                   "labels.write": ("tracker.issue.label",), "split.create": ("tracker.issue.create",)}
 
 
-def call_action(call) -> str | None:
-    """The action a bookkeeping call does: a git_action key's action, or a tracker_action key."""
+def call_actions(call) -> tuple[str, ...]:
+    """The actions a bookkeeping call can be, the one to report first; empty for a call that acts on nothing."""
     if not isinstance(call, dict) or not isinstance(call.get("key"), str):
-        return None
+        return ()
     if call.get("type") == "git_action":
-        return GIT_ACTIONS.get(call["key"])
-    return call["key"] if call.get("type") == "tracker_action" else None
+        return GIT_ACTIONS.get(call["key"], ())
+    if call.get("type") == "tracker_action":
+        return TRACKER_ACTIONS.get(call["key"], (call["key"],))
+    return ()
+
+
+def call_alternatives(stage: dict, matrix: Matrix) -> tuple[str, ...]:
+    keys = call_actions(stage.get("call")) if stage.get("kind") == "bookkeeping" else ()
+    return tuple(dict.fromkeys(matrix.canon(k) for k in keys))
 
 
 def called(stage: dict, matrix: Matrix) -> set[str]:
-    """The action a bookkeeping stage's call does."""
-    key = call_action(stage.get("call")) if stage.get("kind") == "bookkeeping" else None
-    return {matrix.canon(key)} if key else set()
+    """Every action a bookkeeping stage's call can be."""
+    return set(call_alternatives(stage, matrix))
 
 
 def can_do(stage: dict, key: str, matrix: Matrix) -> bool:
@@ -172,8 +183,9 @@ def brain_findings(doc: dict, matrix: Matrix) -> tuple[list[str], list[str]]:
     for i, st in enumerate(stages):
         sid, kind, later = name(st.get("stage_id")), st.get("kind"), stages[i + 1:]
         asks = matrix.canon(st.get("human_approval_action"))
-        done = does(st, matrix) | called(st, matrix)
-        for key in dict.fromkeys(filter(None, (st.get("human_approval_action"), st.get("action_key")))):
+        alts = call_alternatives(st, matrix)
+        done = does(st, matrix) | set(alts[:1])
+        for key in dict.fromkeys(filter(None, (st.get("human_approval_action"), st.get("action_key"), *alts))):
             if key not in matrix:
                 out.append(f"{sid}: {name(key)} is not an action in Desktop's action matrix")
         if (kind in ("work", "review_vote") and asks in matrix and not matrix.decision(asks)
@@ -183,6 +195,8 @@ def brain_findings(doc: dict, matrix: Matrix) -> tuple[list[str], list[str]]:
             if asks in matrix and not any(asks in does(s, matrix) | called(s, matrix) for s in later):
                 out.append(f"{sid}: approves {name(asks)}, and no later step does it")
         mine = approved | ({asks} if asks else set())
+        if mine & set(alts):  # the call is one of these, and one of them is approved
+            done -= set(alts)
         for key in sorted(k for k in done - mine if not (kind in ("work", "review_vote") and matrix.covers(asks, k))):
             if any(matrix.canon(s.get("human_approval_action")) == key for s in later):
                 out.append(f"{sid}: does {name(key)} before a later step asks to approve it")

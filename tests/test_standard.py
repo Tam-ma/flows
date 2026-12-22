@@ -401,6 +401,20 @@ class Promises(unittest.TestCase):
                         description="Write it, then push.")
         self.assertEqual(rule(fail, "promises"), ["promises: the flow's name or description promises to push, and no step does it"])
 
+    def test_each_call_keeps_its_own_promise_and_no_other(self):
+        def call(sid, key):
+            return {"stage_id": sid, "title": "Book", "role": "orchestrator", "kind": "bookkeeping",
+                    "call": {"type": "git_action", "key": key}}
+        cases = [("Write it, then push.", "push", "push"),
+                 ("Write it, then open a pull request.", "open_pull_request", "open a pull request"),
+                 ("Write it, then merge it.", "merge", "merge")]
+        for text, key, verb in cases:
+            with self.subTest(text):
+                self.assertEqual(rule(brain(ai("write"), call("do", key), description=text)[0], "promises"), [])
+                others = [call(f"other{i}", k) for i, (_, k, _) in enumerate(cases) if k != key]
+                self.assertEqual(rule(brain(ai("write"), *others, description=text)[0], "promises"),
+                                 [f"promises: the flow's name or description promises to {verb}, and no step does it"])
+
     def test_review_3_an_undo_stage_does_not_keep_a_promise(self):
         fail, _ = brain(ai("write", on_fail={"goto": "open_pr"}), bk("open_pr", "forge.pr.create", only_on_fail=True),
                         name="Open a pull request")
