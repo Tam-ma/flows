@@ -217,7 +217,8 @@ then the action, so a stage may name only an action that exists and whose method
 `_system` passes too. A prompt that any published flow version names cannot be removed or renamed, active or not:
 a product may fall back to an older listed version. Today every `_system` text passes, and so do the actions
 written in that shape: `dba/dry-run-database-change`, `orchestrator/settle-review`, `researcher/investigate-code`,
-`reviewer/review-tests`, `sre/verify-service-health` and `support/intake-report`. The other actions, copied from
+`reviewer/review-tests`, `sre/verify-service-health` and `support/intake-report`, and every action written new for
+`developer`, `senior_developer` and `dba` since. The other actions, copied from
 tamma, still carry their inputs and replies in the method part; splitting them comes next.
 
 A Full cell (tamma engine 13) leaves out every flow version that names a prompt it cannot use, and every version
