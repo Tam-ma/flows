@@ -35,6 +35,7 @@ import routes
 
 REGISTRY = "engine-features.json"
 NEEDS = "engine-needs.json"
+REQUIRED = "review/required-features.json"
 BRAIN_KEY = "tamma:needsEngine"
 SCHEMA = "tamma.engine-features.v1"
 FEATURE = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
@@ -383,6 +384,38 @@ def problems(base, head, parts) -> list[str]:
                     out.append(f"{path}: uses {f} ({shown}) but does not declare it in {where}")
         except (AttributeError, TypeError, ValueError):
             out.append(f"{path}: its shape is not one the engine-feature check can read")
+    return out + required_problems(head, reg, ids_problem, shared_ids)
+
+
+def required_problems(head, reg: dict, ids_problem, shared_ids) -> list[str]:
+    """Each version review/required-features.json lists, when it is here, uses each feature listed for it."""
+    if REQUIRED not in head:
+        return []
+    try:
+        doc = json.loads(head[REQUIRED])
+    except ValueError:
+        return [f"{REQUIRED}: not valid JSON"]
+    listed = doc.get("versions") if isinstance(doc, dict) else None
+    if not isinstance(listed, dict):
+        return [f"{REQUIRED}: an object whose versions maps a flow version's path to the features it must use"]
+    out = []
+    for n, (path, want) in enumerate(sorted(listed.items()), 1):
+        m = isinstance(path, str) and re.fullmatch(rf"(brain|shared|local)/({ID})/({VERSION})\.json", path)
+        if not m:
+            out.append(f"{REQUIRED}: entry {n} is not brain|shared|local/<id>/<major.minor.patch>.json")
+            continue
+        if path not in head:
+            continue
+        why = ids_problem(want)
+        if why:
+            out.append(f"{REQUIRED}: {path}: {why}")
+            continue
+        try:
+            doc = json.loads(head[path])
+            have = used(m[1], doc, reg, shared_ids) if isinstance(doc, dict) else {}
+        except (ValueError, AttributeError, TypeError):
+            continue  # problems() says what is wrong with the file
+        out += [f"{path}: {REQUIRED} says it must use {f}, and it does not" for f in want if f not in have]
     return out
 
 

@@ -615,3 +615,48 @@ class MissingCatalogs(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RequiredFeatures(unittest.TestCase):
+    """review/required-features.json: versions that must use a feature, so an app without it refuses them at the start."""
+
+    PATH = "brain/alpha/1.0.0.json"
+
+    def tree(self, uses: bool, listed=("on-fail-route",)):
+        doc = json.loads(brain(stages=[{**stage("a"), **({"on_fail": {"goto": "a"}} if uses else {})}]))
+        if uses:
+            doc["customProperties"][ft.BRAIN_KEY] = ["on-fail-route"]
+        return {ft.REGISTRY: reg(), self.PATH: json.dumps(doc).encode(),
+                ft.REQUIRED: json.dumps({"versions": {self.PATH: list(listed)}}).encode()}
+
+    def test_a_listed_version_uses_each_listed_feature(self):
+        self.assertEqual(problems({}, self.tree(uses=True)), [])
+        self.assertIn(f"{self.PATH}: {ft.REQUIRED} says it must use on-fail-route, and it does not",
+                      problems({}, self.tree(uses=False)))
+
+    def test_it_applies_to_a_published_version_too(self):
+        head = self.tree(uses=False)
+        self.assertIn(f"{self.PATH}: {ft.REQUIRED} says it must use on-fail-route, and it does not", problems(head, head))
+
+    def test_a_version_not_here_yet_is_not_checked(self):
+        head = self.tree(uses=False)
+        del head[self.PATH]
+        self.assertEqual(problems({}, head), [])
+
+    def test_a_feature_the_registry_lacks_fails(self):
+        self.assertIn(f"{ft.REQUIRED}: {self.PATH}: item 1 is not a feature id {ft.REGISTRY} lists",
+                      problems({}, self.tree(uses=True, listed=("no-such-feature",))))
+
+    def test_a_malformed_file_fails(self):
+        for bad in (b"[", b"[]", json.dumps({"versions": {"brain/alpha/1.0.0.json": "on-fail-route"}}).encode(),
+                    json.dumps({"versions": {"not a path": ["on-fail-route"]}}).encode()):
+            with self.subTest(bad=bad):
+                head = {**self.tree(uses=True), ft.REQUIRED: bad}
+                self.assertTrue(any(p.startswith(ft.REQUIRED) for p in problems({}, head)), problems({}, head))
+
+    def test_the_desktop_coding_flows_2_0_0_need_stored_prompts(self):
+        """The 2.0.0 coding flows change the steps Desktop's coding driver runs. Each names stored prompts, so it needs
+        stage_prompts, which an app before 0.1.70 does not declare: such an app is refused at the start."""
+        listed = json.loads((ROOT / ft.REQUIRED).read_text("utf-8"))["versions"]
+        for flow in ("desktop-coding", "desktop-debug", "desktop-issue-cycle"):
+            self.assertEqual(listed.get(f"brain/{flow}/2.0.0.json"), ["stage-prompts"], flow)
