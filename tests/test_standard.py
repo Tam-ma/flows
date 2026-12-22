@@ -422,6 +422,184 @@ class Promises(unittest.TestCase):
                          ([], []))
 
 
+class Reach(unittest.TestCase):
+    """A step that names an earlier step's output gets it: reads_stages in Brain, an earlier document in Lite."""
+
+    def test_a_brief_naming_an_earlier_stage_has_it_in_reads_stages(self):
+        plan = ai("draft_plan", brief="Write the plan")
+        use = ai("apply", brief="Apply what draft_plan wrote")
+        self.assertEqual(rule(brain(plan, use)[0], "reach"), ["reach: stage 2: its brief names stage 1, which is not in its reads_stages"])
+        self.assertEqual(rule(brain(plan, ai("apply", brief="Apply what draft_plan wrote", reads_stages=["draft_plan"]))[0], "reach"), [])
+
+    def test_a_one_word_id_counts_only_in_backticks_or_quotes(self):
+        plan = ai("plan", brief="Write it")
+        self.assertEqual(rule(brain(plan, ai("apply", brief="Apply the plan"))[0], "reach"), [])
+        self.assertEqual(rule(brain(plan, ai("apply", brief="Apply the output of `plan`"))[0], "reach"),
+                         ["reach: stage 2: its brief names stage 1, which is not in its reads_stages"])
+        # A longer id that only contains an earlier stage's id does not name it.
+        self.assertEqual(rule(brain(ai("draft_plan"), ai("apply", brief="Apply draft_plan_v2"))[0], "reach"), [])
+        self.assertEqual(rule(brain(ai("draft_plan"), ai("apply", brief="Apply draft_plan"))[0], "reach"),
+                         ["reach: stage 2: its brief names stage 1, which is not in its reads_stages"])
+        # A later stage is not an earlier step's output.
+        self.assertEqual(rule(brain(ai("apply", brief="Apply draft_plan"), ai("draft_plan"))[0], "reach"), [])
+
+    def test_a_lite_step_that_reads_a_document_needs_one_made_before_it(self):
+        plan = lstage("plan", docs=("plan",), on_pass={"goto": "code"})
+        code = lstage("code", docs=("patch",), template="You get the plan. Write the change.")
+        wf = lambda *st: {"workflows": [{"workflow_id": "w", "title": "Code", "entry": st[0]["stage_id"], "stages": list(st)}]}
+        self.assertEqual(rule(s.findings("lite", wf(plan, code), MATRIX)[0], "reach"), [])
+        made_after = lstage("plan", docs=("plan",))
+        first = lstage("code", docs=("patch",), template="You get the plan. Write the change.", on_pass={"goto": "plan"})
+        self.assertEqual(rule(s.findings("lite", wf(first, made_after), MATRIX)[0], "reach"), [
+            "reach: playbook 1, stage 1: its template reads the plan, and no stage that can run before it produces one "
+            "(requires.documents)"])
+        # A summary requirement is met by a plan, so it counts as one; a sentence that says not asks for nothing.
+        self.assertEqual(rule(s.findings("lite", wf(lstage("plan", docs=("summary",), on_pass={"goto": "code"}), code), MATRIX)[0], "reach"), [])
+        alone = lambda template: rule(s.findings("lite", wf(lstage("code", docs=("patch",), template=template)), MATRIX)[0], "reach")
+        self.assertEqual(alone("Use the plan."), ["reach: playbook 1, stage 1: its template reads the plan, and no stage that can "
+                                                  "run before it produces one (requires.documents)"])
+        self.assertEqual(alone("Do not use the plan."), [])
+
+    def test_codex_3_each_document_after_a_read_verb_is_checked(self):
+        plan = lstage("plan", docs=("plan",), on_pass={"goto": "code"})
+        wf = lambda template: {"workflows": [{"workflow_id": "w", "title": "Code", "entry": "plan", "stages": [
+            plan, lstage("code", docs=("patch",), template=template)]}]}
+        for template in ("Use the plan and the patch.", "Use the plan, the patch.", "Use the plan or the latest patch."):
+            self.assertEqual(rule(s.findings("lite", wf(template), MATRIX)[0], "reach"), [
+                "reach: playbook 1, stage 2: its template reads the patch, and no stage that can run before it produces one "
+                "(requires.documents)"], template)
+        self.assertEqual(rule(s.findings("lite", wf("Use the plan and the issue."), MATRIX)[0], "reach"), [])
+
+    def test_codex_64_a_compound_noun_is_no_document_and_a_list_shares_its_the(self):
+        plan = lstage("plan", docs=("plan",), on_pass={"goto": "code"})
+        wf = lambda template: {"workflows": [{"workflow_id": "w", "title": "Code", "entry": "plan", "stages": [
+            plan, lstage("code", docs=("patch",), template=template)]}]}
+        patch = ["reach: playbook 1, stage 2: its template reads the patch, and no stage that can run before it produces one "
+                 "(requires.documents)"]
+        self.assertEqual(rule(s.findings("lite", wf("Use the plan and patch."), MATRIX)[0], "reach"), patch)
+        self.assertEqual(rule(s.findings("lite", wf("Use the plan and patch the fix."), MATRIX)[0], "reach"), [])
+        alone = lambda template: rule(s.findings("lite", {"workflows": [{"workflow_id": "w", "title": "Code", "entry": "code",
+                                                  "stages": [lstage("code", docs=("patch",), template=template)]}]}, MATRIX)[0], "reach")
+        for template in ("Read the review comments.", "Use the plan template."):
+            self.assertEqual(alone(template), [], template)
+        # A "no" later in the sentence does not take the read back.
+        self.assertEqual(len(alone("Use the plan to ensure no errors.")), 1)
+
+    def test_a_lite_step_naming_an_earlier_stage_needs_its_document(self):
+        wf = {"workflows": [{"workflow_id": "w", "title": "Docs", "entry": "draft_diagram", "stages": [
+            lstage("draft_diagram", docs=(), on_pass={"goto": "check"}),
+            lstage("check", template="Check what draft_diagram drew.")]}]}
+        self.assertEqual(rule(s.findings("lite", wf, MATRIX)[0], "reach"),
+                         ["reach: playbook 1, stage 2: its template names stage 1, whose requires.documents is empty"])
+
+
+class ReadTools(unittest.TestCase):
+    """A step asked to read pull requests, issues or web links has forge_read, tracker_read or web_fetch."""
+
+    def test_each_ask_needs_its_tool(self):
+        for brief, tool in (("Read the open pull requests on this repository", "forge_read"),
+                            ("Fetch all unresolved review comments", "forge_read"),
+                            ("Inspect git history, related PRs/issues and owners", "tracker_read"),
+                            ("Look at the linked issues for context", "tracker_read"),
+                            ("Fetch the documentation pages the issue cites", "web_fetch")):
+            fail, _ = brain(ai("look", ["read"], brief=brief))
+            self.assertIn(f"its allowed_tools has no {tool}", " ".join(rule(fail, "read_tools")), brief)
+            self.assertTrue(all(f.startswith("read_tools: stage 1: its brief asks it to read ") for f in rule(fail, "read_tools")))
+            self.assertEqual(rule(brain(ai("look", ["read", "forge_read", "tracker_read", "web_fetch"], brief=brief))[0], "read_tools"), [])
+
+    def test_making_one_or_saying_not_is_no_read(self):
+        for brief in ("Open a pull request with the change", "Never push or open a PR", "This step cannot read the pull request",
+                      "Review the drafted child issues", "File the drafted issues", "Read the issue and plan the change"):
+            self.assertEqual(rule(brain(ai("x", ["read"], brief=brief))[0], "read_tools"), [], brief)
+
+    def test_codex_1_pull_as_a_noun_and_feedback_the_step_is_given_are_no_ask(self):
+        for brief in ("Answer the pull request review comments one by one",
+                      "Address each pull request review thread"):
+            self.assertEqual(rule(brain(ai("x", ["read"], brief=brief))[0], "read_tools"), [], brief)
+        # Comments an earlier step collected, or that the step is given, are not read from the forge.
+        self.assertEqual(rule(brain(ai("x", ["read"], brief="Read the collected PR review comments and fix each"))[0], "read_tools"), [])
+        given = lstage("fix", template="Read the PR review comments in {{prior.summary}} and fix each.")
+        self.assertEqual(rule(lite(given)[0], "read_tools"), [])
+        # Without either, reading them is an ask; pull as a verb still is.
+        self.assertEqual(len(rule(brain(ai("x", ["read"], brief="Read the PR review comments and fix each"))[0], "read_tools")), 1)
+        self.assertEqual(len(rule(brain(ai("x", ["read"], brief="Pull the open PRs on this repository"))[0], "read_tools")), 1)
+        # Collecting or gathering them is reading them.
+        self.assertEqual(len(rule(brain(ai("x", ["read"], brief="Collect all unresolved pull request review comments"))[0], "read_tools")), 1)
+        self.assertEqual(len(rule(brain(ai("x", ["read"], brief="Gather the related issues"))[0], "read_tools")), 1)
+
+    def test_codex_2_a_literal_url_or_a_numbered_issue_is_an_ask(self):
+        for brief, tool in (("Fetch https://example.org/docs and summarise it", "web_fetch"),
+                            ("Open https://example.org/docs/page.html. Note what it says", "web_fetch"),
+                            ("Read issue #42 before you start", "tracker_read"),
+                            ("Read issues 42 and 43", "tracker_read"),
+                            ("Read PR #7 for context", "forge_read")):
+            fail = rule(brain(ai("look", ["read"], brief=brief))[0], "read_tools")
+            self.assertEqual(len(fail), 1, (brief, fail))
+            self.assertTrue(fail[0].endswith(f"no {tool}"), (brief, fail))
+            self.assertNotIn("example.org", fail[0])
+        self.assertEqual(rule(brain(ai("look", ["read", "web_fetch"], brief="Fetch https://example.org/docs"))[0], "read_tools"), [])
+
+    def test_codex_64_negation_is_scoped_to_its_ask(self):
+        ask = lambda brief, tools=("read",): rule(brain(ai("x", list(tools), brief=brief))[0], "read_tools")
+        self.assertEqual(len(ask("Read PRs with no approvals")), 1)
+        for brief in ("Don\u2019t read the PR", "Don't read the PR", "Never read or fetch the URL"):
+            self.assertEqual(ask(brief), [], brief)
+        self.assertEqual(len(ask("Do not edit files and read the open PRs")), 1)
+        self.assertEqual(len(ask("Do not read files, then fetch PRs")), 1)
+        self.assertEqual(ask("Read files, don\u2019t fetch PRs"), [])
+
+    def test_codex_64_another_action_ends_the_ask(self):
+        ask = lambda brief: rule(brain(ai("x", ["read"], brief=brief))[0], "read_tools")
+        self.assertEqual(ask("Read files and open a PR"), [])
+        self.assertEqual(len(ask("Read issues and PRs")), 2)
+
+    def test_codex_64_a_provided_link_is_still_read_and_a_url_keeps_its_full_stop(self):
+        for brief, tool in (("Open the provided URL", "web_fetch"),
+                            ("Fetch https://example.org. Do not edit files.", "web_fetch"),
+                            ("Read the pull request comments", "forge_read"),
+                            ("Read the tracker", "tracker_read"),
+                            ("Gather remote docs", "web_fetch")):
+            fail = rule(brain(ai("x", ["read"], brief=brief))[0], "read_tools")
+            self.assertEqual(len(fail), 1, (brief, fail))
+            self.assertTrue(fail[0].endswith(f"no {tool}"), (brief, fail))
+
+    def test_a_lite_template_and_its_provider_turn_tools(self):
+        st = lstage("look", template="Read the open pull requests.",
+                    exact_calls=[{"type": "provider_turn", "role": "researcher", "tier": "fast", "allowed_tools": ["read_file", "search"]}])
+        self.assertEqual(rule(lite(st)[0], "read_tools"),
+                         ["read_tools: playbook 1, stage 1: its template asks it to read pull requests, and its allowed_tools has no forge_read"])
+        st["exact_calls"][0]["allowed_tools"].append("forge_read")
+        self.assertEqual(rule(lite(st)[0], "read_tools"), [])
+
+    def test_the_messages_hold_no_value_from_the_file(self):
+        marker = "MARKER-tool-1"
+        fail, _ = brain(ai("draft_" + marker), ai("look", [marker], brief=f"Read the pull requests of {marker}; apply draft_{marker}"))
+        found = rule(fail, "read_tools") + rule(fail, "reach")
+        self.assertEqual(len(found), 2, found)
+        self.assertNotIn("MARKER", json.dumps(found))
+
+    HANDED = "read_tools: stage 2: it reads earlier stages' output (reads_stages), which Desktop hands over as files, and its allowed_tools has no read"
+
+    def test_a_step_that_reads_earlier_stages_has_the_read_tool(self):
+        # From Desktop 0.1.70 an AI step's result is a file in the run's folder; a later step gets its path and opens it.
+        self.assertEqual(rule(brain(ai("draft"), ai("check", ["web_fetch"], reads_stages=["draft"]))[0], "read_tools"), [self.HANDED])
+        self.assertEqual(rule(brain(ai("draft"), ai("check", [], reads_stages=["draft"]))[0], "read_tools"), [self.HANDED])
+        self.assertEqual(rule(brain(ai("draft"), ai("check", ["read"], reads_stages=["draft"]))[0], "read_tools"), [])
+        self.assertEqual(rule(brain(ai("draft"), ai("check", ["web_fetch"], reads_stages=[]))[0], "read_tools"), [])
+        self.assertEqual(rule(brain(ai("draft"), ai("check", ["web_fetch"]))[0], "read_tools"), [])
+        vote = {**ai("check", ["forge_read"], reads_stages=["draft"]), "kind": "review_vote"}
+        self.assertEqual(rule(brain(ai("draft"), vote)[0], "read_tools"), [self.HANDED])
+
+    def test_shared_and_local_steps_too_and_lite_has_no_reads_stages(self):
+        for tier in ("shared", "local"):
+            doc = {"id": "x", "stages": [ai("draft"), ai("check", ["web_fetch"], reads_stages=["draft"])]}
+            self.assertEqual(rule(s.findings(tier, doc, MATRIX)[0], "read_tools"), [self.HANDED], tier)
+            doc["stages"][1]["allowed_tools"].append("read")
+            self.assertEqual(rule(s.findings(tier, doc, MATRIX)[0], "read_tools"), [], tier)
+        # Lite has no reads_stages: a key there is not one, and nothing is asked of its tools.
+        self.assertEqual(rule(lite(lstage("plan"), lstage("check", reads_stages=["plan"]))[0], "read_tools"), [])
+
+
 class NoLeaks(unittest.TestCase):
     def test_findings_name_no_text_from_the_file(self):
         secret = "SECRET-TEXT"
