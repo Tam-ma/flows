@@ -20,6 +20,8 @@ difference leaves what it got in actual/brain/ (an artifact of the CI run). Revi
 from __future__ import annotations
 
 import difflib
+import hashlib
+import inspect
 import json
 import os
 import re
@@ -289,11 +291,71 @@ def step_findings(events: list[dict], flow: str, version: str, readings: dict) -
             for who, steps in runs.items() for f in step_outputs.run_findings(steps)]
 
 
+def run_code() -> str:
+    """The code that decides which runs a version gets and how they are started; not what is made of their events."""
+    code = [inspect.getsource(f) for f in (scenarios, one_bad_step, questions, follow_ups, with_answer, with_deadlines, runs_of)]
+    return json.dumps([code, TROUBLE, PROFILES, PROTOCOLS, SUB_FLOWS, REFUSED], sort_keys=True)
+
+
+def engine_id(runner: Path) -> str:
+    """What a built runner is, by its files. tamma's runner builds to the same bytes from the same code wherever it is
+    built (check.build_runner), except two files that name the folder."""
+    h = hashlib.sha256()
+    for f in sorted(f for f in runner.rglob("*") if f.is_file() and ".staticwebassets." not in f.name):
+        h.update(f"{f.relative_to(runner).as_posix()}\0".encode() + hashlib.sha256(f.read_bytes()).digest())
+    return h.hexdigest()
+
+
+def memo_key(engine: str, definitions: Path, flow: str, version: str, cases: dict) -> str:
+    """What decides the events of a version's runs: the engine (engine_id), the code that starts the runs, the
+    version, its cases, and every version of the flows it may start, and of those they may start, and so on."""
+    h = hashlib.sha256(json.dumps([engine, flow, version, cases, run_code()]).encode())
+    seen, todo, files = set(), [definitions / flow / f"{version}.json"], set()
+    while todo:
+        f = todo.pop()
+        if f in files:
+            continue
+        files.add(f)
+        for child in (json.loads(f.read_bytes()).get("requires") or {}).get("flows") or {}:
+            if child not in seen:
+                seen.add(child)
+                todo += sorted((definitions / child).glob("*.json"))
+    for f in sorted(files, key=lambda f: (f.parent.name, f.name)):
+        h.update(f"{f.parent.name}/{f.name}\0".encode() + hashlib.sha256(f.read_bytes()).digest())
+    return h.hexdigest()
+
+
 def run_version(runner: list[str], definitions: Path, flow: str, version: str, cases: dict, pool: ThreadPoolExecutor,
-                readings: dict | None = None, known: set[str] | None = None) -> tuple[dict, list[str], list[str]]:
+                readings: dict | None = None, memo: tuple[Path, str] | None = None,
+                known: set[str] | None = None) -> tuple[dict, list[str], list[tuple[str, str]]]:
     """(what this version does in every scenario, what its steps read that a real Desktop would not pass them, the
-    calls the stand-in refuses: `refused`, by `known`, when given). `definitions` has to be a folder of that name."""
+    calls the stand-in refuses: `refused`, by `known`, when given). `definitions` has to be a folder of that name. With
+    `memo` (a folder, the engine's id) the runs' events are kept there, and the same inputs at the same engine are not
+    run again: everything after the runs still is."""
     requires = json.loads((definitions / flow / f"{version}.json").read_bytes()).get("requires") or {}
+    kept = memo[0] / f"{memo_key(memo[1], definitions, flow, version, cases)}.json" if memo else None
+    done: dict[str, list[dict]] = json.loads(kept.read_bytes()) if kept and kept.exists() else {}
+    if done:
+        kept.touch()  # CI drops what no run used for a week
+    else:
+        done = runs_of(runner, definitions, flow, version, cases, pool, requires)
+        if kept:
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            kept.write_text(json.dumps(done), "utf-8")
+    trace = Trace()
+    runs = {name: trace.lines(events, views=re.fullmatch(r"v[123], pass(, sub-flows)?", name) is not None)
+            for name, events in done.items()}
+    found = dict.fromkeys(f for events in done.values() for f in step_findings(events, flow, version, readings or {}))
+    if f"brain/{flow}/{version}" not in (readings or {}):
+        found = {"no reading in review/step-reads.json; its steps are judged by their briefs' wording": None, **found}
+    refusals = dict.fromkeys(r for events in done.values() for r in refused(events, known)) if known is not None else {}
+    return ({"directives": trace.directives, "receipts": trace.receipts, "runs": runs}, [f"{flow}@{version}: {f}" for f in found],
+            [(kind, f"{flow}@{version}: {r}") for kind, r in refusals])
+
+
+def runs_of(runner: list[str], definitions: Path, flow: str, version: str, cases: dict, pool: ThreadPoolExecutor,
+            requires: dict) -> dict[str, list[dict]]:
+    """The events of every scenario of a version, by scenario."""
     done: dict[str, list[dict]] = {}
     with tempfile.TemporaryDirectory() as tmp:
         expiring = Path(tmp) / "definitions"
@@ -334,15 +396,7 @@ def run_version(runner: list[str], definitions: Path, flow: str, version: str, c
         run_all(more)
         run_all([again for name, args, steps in jobs + more if name.startswith("v3")
                  for again in follow_ups(name, args, steps, done[name])])
-    trace = Trace()
-    runs = {name: trace.lines(events, views=re.fullmatch(r"v[123], pass(, sub-flows)?", name) is not None)
-            for name, events in done.items()}
-    found = dict.fromkeys(f for events in done.values() for f in step_findings(events, flow, version, readings or {}))
-    if f"brain/{flow}/{version}" not in (readings or {}):
-        found = {"no reading in review/step-reads.json; its steps are judged by their briefs' wording": None, **found}
-    refusals = dict.fromkeys(r for events in done.values() for r in refused(events, known)) if known is not None else {}
-    return ({"directives": trace.directives, "receipts": trace.receipts, "runs": runs}, [f"{flow}@{version}: {f}" for f in found],
-            [(kind, f"{flow}@{version}: {r}") for kind, r in refusals])
+    return done
 
 
 def text(result: dict) -> str:
@@ -359,15 +413,16 @@ def flow_list(manifest: dict) -> tuple[dict[str, dict[str, list[str]]], list[str
     return pools, [r["flow_id"] for r in manifest["roots"]], missing
 
 
-def check(runner: list[str], definitions: Path, expected: Path, actual: Path, record: bool, part: str = "",
-          readings: dict | None = None, calls: set[str] | None = None, held: set[str] = frozenset(),
-          excused: dict[str, set[str]] | None = None) -> tuple[list[str], list[str], list[str]]:
+def check(runner: list[str], definitions: Path, expected: Path, actual: Path, record: bool, only=None,
+          readings: dict | None = None, memo: tuple[Path, str] | None = None, calls: set[str] | None = None,
+          held: set[str] = frozenset(), excused: dict[str, set[str]] | None = None
+          ) -> tuple[list[str], list[str], list[str]]:
     """(what is wrong, what differs from the expected results or has none yet, notes), as text to show. The new
-    results go to `actual`; with `record` the expected ones are rewritten instead. `part` is one version to run, as
-    id@version, or "checks" for all but the runs; without it, everything. The notes are the steps that read an
-    earlier step's output a real Desktop would not pass them, by `readings` (step_outputs.load_readings()). With
-    `calls` (known_calls()), a call of another type is refused: wrong, or a note for a flow in `held` (disabled), or
-    for a call type `excused` names for its flow."""
+    results go to `actual`; with `record` the expected ones are rewritten instead. `only` is the versions to run, as
+    id@version; without it, every one. The list of pools and the files of expected/ are checked either way. The notes
+    are the steps that read an earlier step's output a real Desktop would not pass them, by `readings`
+    (step_outputs.load_readings()). `memo` is run_version's. With `calls` (known_calls()), a call of another type is
+    refused: wrong, or a note for a flow in `held` (disabled), or for a call type `excused` names for its flow."""
     if not os.environ.get("CI") and shutil.which("nice"):
         runner = ["nice", "-n", "15", *runner]
     r = subprocess.run([*runner, "manifest", "--flows", str(definitions)], capture_output=True, timeout=300)
@@ -377,20 +432,26 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
     pools, roots, wrong = flow_list(manifest)
     # What the runner itself says only another flow starts. A part that runs nothing has to be one of these.
     started_by_others = {c["flow_id"] for c in manifest["children"]}
-    whole = part in ("", "checks")
-    results = {"pools.json": pools} if whole else {}
+    results = {"pools.json": pools}
     shutil.rmtree(actual, ignore_errors=True)  # an earlier check's
     versions = [(flow, version) for flow in sorted(set(roots) & set(pools)) for version in pools[flow]]
     known = {"pools.json"} | {f"{flow}/{version}.json" for flow, version in versions}
-    if part:
-        versions = [v for v in versions if "@".join(v) == part]
-        flow, _, version = part.partition("@")
-        if not whole and version not in pools.get(flow, {}):
-            wrong.append(f"{part}: the runner does not list it")
-        elif not whole and not versions and flow in started_by_others:
-            print(f"{part}: only other flows start it, so it runs in their jobs", file=sys.stderr)
-        elif not whole and not versions:
-            wrong.append(f"{part}: runs nothing, and the runner does not say that only other flows start it")
+    if only is not None:
+        only = sorted(set(only))
+        versions = [v for v in versions if "@".join(v) in only]
+    # Every version named, or with none named every one here, is one the runner lists, and runs or is only started by
+    # other flows.
+    for name in only if only is not None else sorted(f"{f.parent.name}@{f.stem}" for f in definitions.glob("*/*.json")):
+        flow, _, version = name.partition("@")
+        if version not in pools.get(flow, {}):
+            wrong.append(f"{name}: the runner does not list it")
+        elif flow in roots:
+            continue
+        elif flow in started_by_others:
+            if only is not None:
+                print(f"{name}: only other flows start it, so it runs in the flows that start it", file=sys.stderr)
+        else:
+            wrong.append(f"{name}: runs nothing, and the runner does not say that only other flows start it")
     notes: list[str] = []
     with ThreadPoolExecutor(WORKERS) as pool, ThreadPoolExecutor(max(1, len(versions))) as flows:
         def one(job: tuple[str, str]) -> tuple[dict, list[str], list[str]] | str:
@@ -398,7 +459,8 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
             extra = expected / flow / "cases.json"
             cases = json.loads(extra.read_bytes()) if extra.exists() else {}
             try:
-                return run_version(runner, definitions, flow, version, cases, pool, readings, calls)
+                return run_version(runner, definitions, flow, version, cases, pool, readings=readings, memo=memo,
+                                   known=calls)
             except (Broken, subprocess.TimeoutExpired) as e:
                 return f"{flow}@{version}, {e}"
         for (flow, version), result in zip(versions, flows.map(one, versions)):
@@ -432,7 +494,6 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
         else:
             lines = difflib.unified_diff(want.splitlines(), got.splitlines(), f"{f} (expected)", "this run", lineterm="", n=2)
             different.append("\n".join(list(lines)[:80]))
-    if whole:
-        kept = {expected / name for name in known} | set(expected.glob("*/cases.json"))
-        wrong += [f"{f} belongs to no flow version" for f in sorted(set(expected.rglob("*.json")) - kept)]
+    kept = {expected / name for name in known} | set(expected.glob("*/cases.json"))
+    wrong += [f"{f} belongs to no flow version" for f in sorted(set(expected.rglob("*.json")) - kept)]
     return wrong, different, notes

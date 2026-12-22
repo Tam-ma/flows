@@ -144,6 +144,7 @@ class Flags(unittest.TestCase):
                 self.assertEqual(enabled.problems(head), [])
                 self.assertEqual(enabled.transitions(base, head), {section: {flow: True}})
                 self.assertIn(tier, cr.changed_tiers(base, head, ("brain", "lite", "shared", "local")))
+                self.assertIsNone(cr.brain_versions(base, head))  # every Brain version: the flags are the checker's
                 removed = json.loads(base[enabled.FILE])
                 del removed[section][flow]  # a missing flag is true: the same opening
                 self.assertEqual(enabled.transitions(base, {**base, enabled.FILE: json.dumps(removed).encode()}), {section: {flow: True}})

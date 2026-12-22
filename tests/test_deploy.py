@@ -26,6 +26,19 @@ BASE = {"shared/repo.find/1.0.0.json": flow("repo.find", "1.0.0"),
         "brain/other/1.0.0.json": b"{}"}
 
 
+class SideBySide(unittest.TestCase):
+    def test_what_worked_is_reported_also_when_another_call_failed(self):
+        def call(n):
+            if n == 2:
+                raise dp.Failed("two")
+            return n
+        done = []
+        with self.assertRaisesRegex(dp.Failed, "two"):
+            dp.each(call, [0, 1, 2, 3], done.append)
+        self.assertEqual(done, [0, 1, 3])
+        self.assertEqual(dp.each(call, [3, 1, 0]), [3, 1, 0])  # in order
+
+
 class Deploy(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

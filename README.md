@@ -101,13 +101,31 @@ then each run up to the way it ended. Normal runs also have their run events and
 runs that need particular answers, as the runner's stub steps. `expected/brain/pools.json` has the pools each
 version lists.
 
-The run at tamma's `main` compares all of it, for every published version. A difference fails the check, whether
+The run at tamma's `main` compares all of it. A difference fails the check, whether
 a flow or tamma caused it. A new version of a flow that others start also changes what those do. If the change
 is wanted, commit the new results; the difference in the pull request is what to review. The failed CI run has
 them as its artifact `brain-results`, as files to copy over `expected/brain/`. `--record` makes the same files locally, but slowly: outside CI only two
 runs go at a time. The same check makes sure that every flow tamma starts is here.
 
-CI runs each Brain version in a job of its own, and a version only other flows start in the jobs of those. When a product check ran, the artifact `check-report` holds
+### What CI runs, and when
+
+CI bills by the minute, so each run does what the change needs and no more:
+
+- A draft PR gets the structure check alone (paths, publishing rules, tests). The rest runs when it is ready for review.
+- Each tier whose flows or expected results changed gets one product job. It builds the product once at each commit
+  and runs all of that tier's checks from that build. A change to a pin (`flows.json`, `engine-features.json`), to
+  `enabled.json`, or to the checks' own code (`tools/check.py` and what it uses: `CHECKER` there) runs every tier. Docs, review pages, the
+  tests and other tooling run no product build.
+- Of the Brain versions, only those whose runs could differ run (`brain_versions`): the changed versions, those
+  whose expected results changed, and every version that starts one of their flows. The checker's own changes run
+  all of them.
+- The Windows job runs when `tools/` or `tests/` changed.
+- Once a week (and on demand, from the Actions tab, e.g. before a new cell image goes live) everything runs against each product's newest `main`, for a
+  product whose `main` moved since. That run keeps tamma's built runners and each version's run events in the
+  Actions cache, by the runner's bytes and the code that starts the runs, so a version is run again only when one of
+  those or the version changed. A PR checks Brain against the tamma `main` that run last saw, and reuses what it kept.
+
+When a product check ran, the artifact `check-report` holds
 `check-report.json` (`tamma.flow-check-report.v1`): `ok`, each job, and `only_results_differ`, which is true when
 the only thing wrong is that expected results are missing or different. `results` lists the files in
 `brain-results`. Without that artifact, something else
@@ -188,8 +206,8 @@ index target, and each maps the id a person starts to `true` or `false`:
 - **The check** fails a flag that isn't `true` or `false`, a section that isn't a target, and an id no flow has.
   For Lite that is a workflow in neither the newest pack version nor the one deploy makes active (a newer one can
   be held back), so typos are caught. A `flow/*` branch can't change the file.
-- **A flag that moves** is listed by the check (`opens` or `closes`), and runs the product checks of its tier: a
-  Full flow that opens goes through the Brain checks.
+- **A flag that moves** is listed by the check (`opens` or `closes`). Any change to `enabled.json` runs every
+  product check, so a Full flow that opens goes through the Brain checks.
 
 The flows off today are those that need what the released app or cell lacks. Full: a tool the released Desktop's
 Brain executor doesn't take, a bookkeeping step (`tracker_action`), a step `skill`, git action keys Desktop blocks,
