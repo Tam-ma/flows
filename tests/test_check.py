@@ -33,7 +33,9 @@ class CheckRepo(unittest.TestCase):
         self.ok({}, {**base, "lite/pack/1.0.0.json": lite(), "README.md": b"x"})
         self.ok(base, {**base, "brain/alpha/1.0.1.json": brain(v="1.0.1")})
 
+    @unittest.mock.patch.object(cr.step_outputs, "READS_STAGES", False)
     def test_steps_that_read_what_desktop_would_not_pass_are_notes(self):
+        # Before Desktop forwards reads_stages (READS_STAGES off): findings are notes. The next test has it on.
         def flow(v, *stages):
             return json.dumps({"customProperties": {"tamma:flowVersion": v, "tamma:catalogSpec": {"stages": [
                 {"stage_id": s, "role": r, "kind": "work", "brief": t} for s, r, t in stages]}}}).encode()
@@ -61,7 +63,11 @@ class CheckRepo(unittest.TestCase):
         base = {"brain/alpha/1.0.0.json": flow("1.0.0")}
         readings = {"brain/alpha/1.0.0": {"file": ["scan"]}, "brain/alpha/1.1.0": {"file": ["scan"]}}
         new = {**base, "brain/alpha/1.1.0.json": flow("1.1.0")}
-        self.assertEqual(cr.step_output_problems(base, new, readings)[0], [], "off until Desktop forwards reads_stages")
+        with unittest.mock.patch.object(cr.step_outputs, "READS_STAGES", False):
+            failed, notes = cr.step_output_problems(base, new, readings)
+            self.assertEqual(failed, [], "off until Desktop forwards reads_stages")
+            self.assertIn("brain/alpha/1.1.0.json: step file (orchestrator) reads the output of scan; "
+                          "a real Desktop passes it nothing", notes, "a note instead")
         with unittest.mock.patch.object(cr.step_outputs, "READS_STAGES", True):
             failed, notes = cr.step_output_problems(base, new, readings)
             self.assertEqual(failed, ["brain/alpha/1.1.0.json: step file (orchestrator) reads the output of scan; "

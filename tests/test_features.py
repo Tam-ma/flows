@@ -172,9 +172,18 @@ class Activation(unittest.TestCase):
         """Against tests/fixtures/active-baseline.json, the versions and what was active when this rule came in."""
         tree = layout.work_tree(ROOT)
         self.assertEqual(baseline_changes(tree), [])
-        # A later held-back version doesn't change that, and isn't refused for being held.
+        # Desktop 0.1.69 brought step-outputs (tamma-desktop#1056), which research 1.1.0 waited for. Pinned at
+        # 0.1.68 (engine 1) it stays at 1.0.0, and nothing else in the baseline moves.
+        registry = json.loads(tree[ft.REGISTRY])
+        before = {**registry, "targets": {**registry["targets"], "desktop": {"release": "0.1.68", "engine": "1"}}}
+        self.assertEqual(baseline_changes({**tree, ft.REGISTRY: json.dumps(before).encode()}), ["brain research: 1.0.0 instead of 1.1.0"])
+        # A later held-back version doesn't change that, and isn't refused for being held: it waits for a feature
+        # no Desktop release has (set here, whatever today's registry says).
+        unreleased = {**registry, "features": {**registry["features"], "test-unreleased": {
+            "what": "A feature no release has, for this test.", "desktop": None, "detect": {"brain": [], "desktop": []}}}}
         later = {**tree, "shared/project.repos.discover/9.0.0.json": shared("project.repos.discover", "9.0.0"),
-                 ft.NEEDS: json.dumps({"shared/project.repos.discover@9.0.0": ["plan-approval"]}).encode()}
+                 ft.REGISTRY: json.dumps(unreleased).encode(),
+                 ft.NEEDS: json.dumps({"shared/project.repos.discover@9.0.0": ["test-unreleased"]}).encode()}
         self.assertEqual(baseline_changes(later), [])
         self.assertEqual([h["version"] for h in dp.build_flows(later, ("shared", "local"), "desktop")[2]], ["9.0.0"])
         # Pinning a lower release would.
