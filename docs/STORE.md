@@ -86,21 +86,26 @@ round. The payload:
 ```json
 {"schema": "tamma.flow-holds.v1", "channel": "production", "seq": 12, "commit": "<commit of this repository>",
  "reason": "being rewritten",
- "held": {"brain": {"db": {"until_version": "1.1.0"}}, "lite": {"lite-research": {"until_version": "999.0.0"}}}}
+ "held": {"brain": {"db": {"until_version": "1.1.0"}, "hold-check": {}}, "lite": {"hold-check": {}}}}
 ```
 
 - The keys under `brain` and `lite` are the ids a person starts: Full flow ids, and Lite workflow ids. A missing
   tier holds nothing there, and empty tiers lift every hold.
-- A hold whose flow's active version reached `until_version` is left out. The gateway doesn't know Full versions,
-  so it relies on this.
-- `seq` uses the index's counter, but changes only when the holds or the signing keys change. A reader refuses a
-  lower `seq`, and the same `seq` with other content. The deploy refuses to write a change to the holds from a
-  commit that isn't newer than the one in the store, so a re-run of an older commit can't lift a hold.
+- Deploy writes it after every target, from what each store read back in that run. A hold is left out only when
+  all of these are true: its tier's product reads its store (`read_by_product`); the hold has an `until_version`;
+  and that tier's deploy succeeded on the same channel with that version active. The gateway doesn't know Full
+  versions, so it relies on this.
+- `seq` is this commit's number (the index's counter), on every deploy, even when the holds are the same. A
+  reader refuses a lower `seq`, and the same `seq` with other content. The deploy refuses a commit whose number is
+  below the stored one, and the same number with other content, so a re-run of an older commit can never undo a
+  newer decision. A re-run of the same commit writes nothing.
+- Lifting every hold publishes empty tiers with a higher `seq`. The document is never deleted, because readers
+  keep the last copy they verified.
 - Limits, all checked before signing: ids are 1 to 128 characters of `A-Z a-z 0-9 . _ : -`, at most 256 per
   tier; `until_version` is optional `major.minor.patch`; `reason` is 1 to 64 printable characters; `channel` is
-  the channel; the payload is at most 64 KiB.
-- Each channel's deploy writes it after the index, reads it back and verifies it. The report says what it did
-  under `holds` (below).
+  the channel; the payload, and the whole signed document, are at most 64 KiB.
+- Each channel's holds are written, read back and verified; production only after staging. The report says what
+  happened under `holds` (below).
 
 ## What a reader does
 
@@ -157,8 +162,8 @@ Every run leaves the artifact `flow-deploy-report` with `flow-deploy-report.json
 
 - `status` is `deployed`, `unchanged`, `failed` or `skipped` (no flows yet, or the channel before it
   failed); `reason` says why for the last two. `deployed` means it is in the store, which is not always live (above).
-- For Lite, `holds` is `{"status": "deployed" | "unchanged", "seq": 12, "held": {"brain": [ids], "lite": [ids]}}`,
-  read back from the store; for other targets, and before it is reached, it is `null`.
+- `holds` has one entry per channel: `{"channel", "status", "at", "reason", "seq", "held": {"brain": [ids], "lite": [ids]}}`,
+  with `seq` and `held` read back from the store. A failed holds channel makes `ok` false.
 - `active`, `seq` and `commit` are read back from the store. They are `null` when that was not reached.
   A product whose engine is older than `active` needs runs the version chosen by the rule above.
 - A re-run has the same `run_id` and a higher `run_attempt`. A rollback is an ordinary new version.

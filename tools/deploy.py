@@ -6,8 +6,8 @@
 
 Each target goes to its staging channel, is read back and checked, then to
 production. Definitions are written first and never overwritten; the signed
-index goes last, and for Lite the signed holds document (held.json) after it.
-docs/STORE.md is the contract. Output never holds a flow's
+index goes last. After every target, the signed holds document (held.json) goes
+to the Lite store, from what each store read back. docs/STORE.md is the contract. Output never holds a flow's
 content, only ids, versions and hashes.
 """
 from __future__ import annotations
@@ -219,46 +219,8 @@ def label(path: str) -> str:
     return f"{flow}@{name.removesuffix('.json')}"
 
 
-def deploy_holds(channel: str, holds: dict, store, seq: int, commit: str, keys: Path, result: dict) -> bool:
-    """Write the holds document after the index, read it back and verify it. True when it was already there.
-
-    Its `seq` is the index's counter: it only moves when the holds change, and a re-run of an older commit cannot take
-    a hold back.
-    """
-    key = hold.HOLDS_KEY.format(channel=channel)
-    before = store.get(key)
-    new = hold.payload(holds, channel, seq, commit)
-    bad = hold.payload_problems(new)
-    if bad:
-        raise Failed("; ".join(bad))
-    sealed = seal(new, "holds")
-    if open_index(sealed, keys, "holds") != new:
-        raise Failed("the signed holds document does not read back")
-    unchanged = False
-    if before:
-        old = open_index(before[0], keys, "holds")
-        if old.get("schema") != hold.HOLDS_SCHEMA or old.get("channel") != channel:
-            raise Failed(f"the holds document in the store is not one for {channel}")
-        unchanged = (old["held"], old["reason"]) == (holds, hold.REASON) and key_ids(before[0]) == key_ids(sealed)
-        if not unchanged and old["seq"] >= seq:
-            raise Failed(f"the holds in the store are at number {old['seq']}, this commit is {seq}: holds only move forward")
-    if not unchanged:
-        done = store.replace(key, sealed, before[1]) if before else store.create(key, sealed)
-        if not done:
-            raise Failed("the holds document changed in the store while deploying")
-    after = store.get(key)
-    if not after or after[0] != (before[0] if unchanged else sealed):
-        raise Failed("the holds document read back is not the one deployed")
-    live = open_index(after[0], keys, "holds")
-    if hold.payload_problems(live) or live["channel"] != channel:
-        raise Failed("the holds document read back is not valid")
-    result["holds"] = {"status": "unchanged" if unchanged else "deployed", "seq": live["seq"],
-                       "held": {tier: sorted(ids) for tier, ids in live["held"].items()}}
-    return unchanged
-
-
 def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, bytes], store, seq: int, commit: str,
-                   keys: Path, result: dict, holds: dict | None = None) -> None:
+                   keys: Path, result: dict) -> None:
     index_key = f"{channel}/index.json"
     before = store.get(index_key)
     new = {"schema": "tamma.flow-index.v1", "target": target, "channel": channel, "seq": seq, "commit": commit, "flows": flows}
@@ -303,8 +265,6 @@ def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, by
             got = store.get(f"{channel}/{v['path']}")
             if not got or sha256(got[0]) != v["sha256"] or len(got[0]) != v["size"]:
                 raise Failed(f"{label(v['path'])} read back does not match the index")
-    if holds is not None:
-        unchanged = deploy_holds(channel, holds, store, seq, commit, keys, result) and unchanged
     result.update(status="unchanged" if unchanged else "deployed", seq=live["seq"], commit=live["commit"],
                   active={f: e["active"] for f, e in live["flows"].items()})
 
@@ -314,12 +274,11 @@ def now() -> str:
 
 
 def deploy_target(target: str, sources, tree: Tree, store, seq: int, commit: str, keys: Path) -> list[dict]:
-    """One result per channel. A channel is tried only after the one before it passed. The Lite target also carries
-    the holds document."""
+    """One result per channel. A channel is tried only after the one before it passed."""
     results, stop = [], None
     for channel in CHANNELS:
         r = {"target": target, "channel": channel, "status": "skipped", "at": now(), "reason": stop,
-             "seq": None, "commit": None, "active": None, "written": [], "holds": None}
+             "seq": None, "commit": None, "active": None, "written": []}
         results.append(r)
         if stop:
             continue
@@ -330,11 +289,7 @@ def deploy_target(target: str, sources, tree: Tree, store, seq: int, commit: str
                     raise Failed("this target has published flows, but none are in this commit")
                 stop = r["reason"] = "no flows for this target yet"
                 continue
-            try:
-                holds = hold.holding(tree) if target == "lite" else None
-            except hold.Invalid as e:
-                raise Failed(str(e))
-            deploy_channel(target, channel, flows, objects, store, seq, commit, keys, r, holds)
+            deploy_channel(target, channel, flows, objects, store, seq, commit, keys, r)
         except Failed as e:
             r.update(status="failed", reason=str(e))
             stop = f"{channel} failed"
@@ -343,6 +298,104 @@ def deploy_target(target: str, sources, tree: Tree, store, seq: int, commit: str
             stop = f"{channel} failed"
         r["at"] = now()
     return results
+
+
+# --- holds -----------------------------------------------------------------------
+
+def published_versions(stores: dict, results: list[dict], channel: str, keys: Path) -> dict[tuple[str, str], str]:
+    """The version new runs start on, per (tier, id), in each held tier's store for `channel`, read back now.
+
+    A tier whose deploy did not succeed for this channel in this run is left out, so its holds stay.
+    """
+    out = {}
+    for tier in hold.TIERS:
+        ok = [r for r in results if (r["target"], r["channel"]) == (tier, channel) and r["status"] in ("deployed", "unchanged")]
+        if not ok or tier not in stores:
+            continue
+        got = stores[tier].get(f"{channel}/index.json")
+        if not got:
+            raise Failed(f"the {tier} index read back is missing")
+        index = open_index(got[0], keys)
+        if (index["target"], index["channel"], index["seq"]) != (tier, channel, ok[0]["seq"]):
+            raise Failed(f"the {tier} index read back is not the one this run left")
+        for flow, entry in index["flows"].items():
+            if tier == "brain":
+                out[tier, flow] = entry["active"]
+                continue
+            v = entry["versions"][entry["active"]]
+            data = stores[tier].get(f"{channel}/{v['path']}")
+            if not data or sha256(data[0]) != v["sha256"] or len(data[0]) != v["size"]:
+                raise Failed(f"{label(v['path'])} read back does not match the index")
+            out.update(((tier, w), version) for w, version in hold.workflows(data[0]).items())
+    return out
+
+
+def write_holds(channel: str, holds: dict, store, seq: int, commit: str, keys: Path, result: dict) -> None:
+    """Write the holds document, read it back and verify it.
+
+    Its `seq` is this commit's number, so it moves on every deploy, also when the holds are the same: a later re-run
+    of an older commit is refused, and can never undo a newer decision. A re-run of the same commit writes nothing.
+    """
+    key = hold.HOLDS_KEY.format(channel=channel)
+    before = store.get(key)
+    new = hold.payload(holds, channel, seq, commit)
+    bad = hold.payload_problems(new)
+    if bad:
+        raise Failed("; ".join(bad))
+    sealed = seal(new, "holds")
+    if open_index(sealed, keys, "holds") != new:
+        raise Failed("the signed holds document does not read back")
+    if len(sealed) > hold.MAX_HOLDS:
+        raise Failed(f"the signed holds document is over {hold.MAX_HOLDS} bytes")
+    unchanged = False
+    if before:
+        old = open_index(before[0], keys, "holds")
+        if old.get("schema") != hold.HOLDS_SCHEMA or old.get("channel") != channel:
+            raise Failed(f"the holds document in the store is not one for {channel}")
+        if old["seq"] > seq:
+            raise Failed(f"the holds in the store are from number {old['seq']}, this commit is {seq}: holds only move forward")
+        if old["seq"] == seq and old != new:
+            raise Failed(f"the holds in the store are from this commit ({seq}) and say something else; they stay")
+        unchanged = old["seq"] == seq
+    if not unchanged:
+        done = store.replace(key, sealed, before[1]) if before else store.create(key, sealed)
+        if not done:
+            raise Failed("the holds document changed in the store while deploying")
+    after = store.get(key)
+    if not after or after[0] != (before[0] if unchanged else sealed):
+        raise Failed("the holds document read back is not the one deployed")
+    live = open_index(after[0], keys, "holds")
+    if hold.payload_problems(live) or live["channel"] != channel:
+        raise Failed("the holds document read back is not valid")
+    result.update(status="unchanged" if unchanged else "deployed", seq=live["seq"],
+                  held={tier: sorted(ids) for tier, ids in live["held"].items()})
+
+
+def deploy_holds(tree: Tree, layout: dict, stores: dict, results: list[dict], seq: int, commit: str, keys: Path) -> list[dict]:
+    """The holds document of each channel, after every target: one result per channel, production only after staging."""
+    reads = {t for t in hold.TIERS if layout["targets"][t]["read_by_product"] is True}
+    out, stop = [], None
+    for channel in CHANNELS:
+        r = {"channel": channel, "status": "skipped", "at": now(), "reason": stop, "seq": None, "held": None}
+        out.append(r)
+        if stop:
+            continue
+        try:
+            if "lite" not in stores:
+                raise Failed("the Lite store is not reachable")
+            try:
+                holds = hold.holding(tree, published_versions(stores, results, channel, keys), reads)
+            except hold.Invalid as e:
+                raise Failed(str(e))
+            write_holds(channel, holds, stores["lite"], seq, commit, keys, r)
+        except Failed as e:
+            r.update(status="failed", reason=str(e))
+            stop = f"{channel} failed"
+        except Exception as e:  # its text could hold content
+            r.update(status="failed", reason=f"unexpected {type(e).__name__}")
+            stop = f"{channel} failed"
+        r["at"] = now()
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -364,7 +417,7 @@ def main(argv: list[str] | None = None) -> int:
             access = r2_env()
         except Failed as e:
             problem = str(e)
-    results = []
+    results, stores = [], {}
     for target, t in layout["targets"].items():
         try:
             if problem:
@@ -375,19 +428,24 @@ def main(argv: list[str] | None = None) -> int:
                 store = R2Store(t["bucket"], *access)
                 if any(p.startswith(tuple(s + "/" for s in t["sources"])) for p in tree):
                     store.ensure()
+            stores[target] = store
             results += deploy_target(target, t["sources"], tree, store, seq, commit, a.keys)
         except Exception as e:  # one target never hides or stops another
             reason = str(e) if isinstance(e, Failed) else f"unexpected {type(e).__name__}"
             results += [{"target": target, "channel": c, "status": "failed", "at": now(), "reason": reason,
-                         "seq": None, "commit": None, "active": None, "written": [], "holds": None} for c in CHANNELS]
+                         "seq": None, "commit": None, "active": None, "written": []} for c in CHANNELS]
+    holds = deploy_holds(tree, layout, stores, results, seq, commit, a.keys)
     run = os.environ.get("GITHUB_RUN_ID")
     report = {"schema": "tamma.flow-deploy-report.v1", "commit": commit, "seq": seq,
               "run_id": int(run) if run else None, "run_attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", 1)),
-              "ok": all(r["status"] != "failed" for r in results), "targets": results}
+              "ok": all(r["status"] != "failed" for r in results + holds), "targets": results, "holds": holds}
     a.report.write_text(json.dumps(report, indent=2) + "\n", "utf-8")
     for r in results:
         print(f"{r['status']:9} {r['target']}/{r['channel']}" + (f": {r['reason']}" if r["reason"] else "")
               + (f" wrote {', '.join(r['written'])}" if r["written"] else ""))
+    for r in holds:
+        print(f"{r['status']:9} holds/{r['channel']}" + (f": {r['reason']}" if r["reason"] else "")
+              + (f" seq {r['seq']}" if r["seq"] else ""))
     return 0 if report["ok"] else 1
 
 
