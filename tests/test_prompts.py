@@ -272,6 +272,335 @@ class Stages(unittest.TestCase):
         self.assertEqual(pr.missing(tree, flows, index), ["team.review@1.0.0 names prompt product_owner/write-story"])
 
 
+def cell_flow(id="alpha", v="1.0.0", stages=None, flows=None, rounds=None):
+    """A Brain version whose catalog spec stages are `stages` (default: one work stage naming REF)."""
+    spec = {"stages": stages if stages is not None else [{"stage_id": "s", "kind": "work", "title": "Write", "brief": "Do it.",
+                                                         "prompt": REF}]}
+    if rounds is not None:
+        spec["max_revise_rounds"] = rounds
+    doc = {"definitionId": id, "requires": {"engine": ">=13", **({"flows": flows} if flows else {})},
+           "customProperties": {"tamma:flowVersion": v, "tamma:catalogSpec": spec}}
+    return json.dumps(doc).encode()
+
+
+def body_bytes(n: int) -> bytes:
+    """A prompt file whose body, as the cell sends it, is exactly n bytes."""
+    return prompt("x" * n + "\n")
+
+
+class CellRefuses(unittest.TestCase):
+    """What tamma's cell (84addf9, BrainPrompts.cs) would refuse, refused here first."""
+
+    def tree(self, **more):
+        return {**GOOD, "brain/alpha/1.0.0.json": cell_flow(), **more}
+
+    def found(self, tree, index=None, objects=None):
+        built = pr.build(tree)
+        return pr.cell_problems(tree, built[0] if index is None else index, built[1] if objects is None else objects)
+
+    def test_the_built_index_passes(self):
+        self.assertEqual(self.found(self.tree()), [])
+        self.assertEqual(pr.cell_problems(work_tree(ROOT), *pr.build(work_tree(ROOT))), [])
+
+    def test_what_the_cell_sends_of_a_file(self):
+        self.assertEqual(pr.body_of(prompt("  Do it.\n\n")), "Do it.")
+        self.assertEqual(pr.body_of(prompt(f"Do it.\n{pr.STANDALONE}\n[x]\n{{{{x}}}}\n[/x]\n", variables="x")), "Do it.")
+        self.assertEqual(pr.body_of(prompt("Do it.\n").replace(b"\n", b"\r\n")), "Do it.")
+        for none in (b"", b"no front matter\n", b"---\nversion: 1\n", b"---\nversion: 1\n---", prompt("  \n"),
+                     prompt(f"{pr.STANDALONE}\nall standalone\n")):
+            self.assertIsNone(pr.body_of(none), none)
+
+    def bad_entry(self, change, why, objects=None):
+        tree = self.tree()
+        index, built = pr.build(tree)
+        index = json.loads(json.dumps(index))
+        change(index["product_owner/write-story"])
+        got = self.found(tree, index, objects if objects is not None else built)
+        self.assertEqual(len(got), 1, got)
+        self.assertTrue(got[0].startswith("prompt product_owner/write-story: "), got)
+        self.assertIn(why, got[0])
+        self.assertIn("alpha@1.0.0", got[0], "it names the flow that would become unavailable")
+        return got[0]
+
+    def test_an_index_entry_the_cell_would_not_read(self):
+        data = GOOD["prompts/product_owner/write-story.md"]
+        sha = pr.sha256(data)
+        self.bad_entry(lambda e: e.update(path=f"prompts/product_owner/other/{sha}.md"), "prompts/<role>/<action>/<sha256>.md")
+        self.bad_entry(lambda e: e.update(path=f"prompts/product_owner/write-story/{sha}.txt"), "prompts/<role>/<action>/<sha256>.md")
+        self.bad_entry(lambda e: e.update(path=f"x/prompts/product_owner/write-story/{sha}.md"), "prompts/<role>/<action>/<sha256>.md")
+        upper = sha.upper()
+        self.bad_entry(lambda e: e.update(sha256=upper, path=f"prompts/product_owner/write-story/{upper}.md"), "lowercase")
+        other = pr.sha256(b"other")
+        self.bad_entry(lambda e: e.update(sha256=other, path=f"prompts/product_owner/write-story/{other}.md"), "digest",
+                       {**pr.build(self.tree())[1], f"prompts/product_owner/write-story/{other}.md": data})
+        self.bad_entry(lambda e: e.update(size=len(data) + 1), "size")
+        self.bad_entry(lambda e: e.update(size="12"), "size")
+
+    def test_the_object_itself(self):
+        def with_object(data):
+            sha = pr.sha256(data)
+            path = f"prompts/product_owner/write-story/{sha}.md"
+            tree = self.tree()
+            index, objects = pr.build(tree)
+            index["product_owner/write-story"] = {**index["product_owner/write-story"], "path": path, "sha256": sha, "size": len(data)}
+            return pr.cell_problems(tree, index, {**objects, path: data})
+        for data, why in ((b"", "1 byte to 65536"), (prompt("x" * pr.MAX_PROMPT), "1 byte to 65536"),
+                          (b"version: 1\n---\nx\n", "first line is ---"), (b"\n---\nversion: 1\n---\nx\n", "first line is ---"),
+                          (prompt("   \n"), "nothing to send")):
+            with self.subTest(why=why):
+                got = with_object(data)
+                self.assertEqual(len(got), 1, got)
+                self.assertIn(why, got[0])
+                self.assertIn("alpha@1.0.0", got[0])
+        tree = self.tree()
+        index, objects = pr.build(tree)
+        del objects[index["product_owner/write-story"]["path"]]
+        self.assertIn("no object", pr.cell_problems(tree, index, objects)[0])
+
+    def test_an_entry_no_flow_names_still_fails(self):
+        tree = dict(GOOD)
+        index, objects = pr.build(tree)
+        index["security/threat-model"]["size"] += 1
+        got = pr.cell_problems(tree, index, objects)
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("prompt security/threat-model", got[0])
+        self.assertIn("no flow names it", got[0])
+
+    def test_a_flow_names_a_prompt_the_index_lacks(self):
+        tree = self.tree()
+        index, objects = pr.build(tree)
+        del index["product_owner/_system"]
+        got = pr.cell_problems(tree, index, objects)
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("prompt product_owner/_system: not in the index", got[0])
+        self.assertIn("alpha@1.0.0", got[0])
+
+    def test_the_suffix(self):
+        # tamma CatalogFlowPolicy.Prompts.cs:81 appends " (Revision round N.)", N at most MaxReviseRounds (10).
+        self.assertEqual(pr.MAX_SUFFIX, len(" (Revision round 10.)".encode()), 21)
+        # The products allow 128 KiB a step; this repository allows 127 KiB, to leave room for the gateway's watermark.
+        self.assertEqual(pr.PRODUCT_MAX_STEP, 128 * 1024)
+        self.assertEqual(pr.MAX_STEP, 127 * 1024)
+
+    def stage(self, id, **more):
+        return {"stage_id": id, "kind": "work", "title": "T", "brief": "B", **more}
+
+    def test_the_longest_brief(self):
+        spec = {"stages": [self.stage("a"), self.stage("b", on_revise_stage="b"), self.stage("c"),
+                           {"stage_id": "g", "kind": "gate", "title": "G", "on_revise_stage": "a"},
+                           self.stage("u", only_on_fail=True)]}
+        lengths = [pr.longest_brief(spec, s) for s in spec["stages"]]
+        # Before the first stage a revise goes back to, no round; from it on, rounds up to 3 (the default). A gate's
+        # on_revise_stage does not count, and a gate's own brief never carries the round.
+        self.assertEqual(lengths, [1, 1 + len(" (Revision round 3.)"), 1 + len(" (Revision round 3.)"), 1, 1 + len(" (Revision round 3.)")])
+        for rounds, suffix in ((0, 0), (10, 21), (99, 21), (-4, 0), (9, 20)):
+            self.assertEqual(pr.longest_brief({**spec, "max_revise_rounds": rounds}, spec["stages"][2]), 1 + suffix, rounds)
+        # No revise at all: an undo stage gets no round either.
+        plain = {"stages": [self.stage("a"), self.stage("u", only_on_fail=True)]}
+        self.assertEqual([pr.longest_brief(plain, s) for s in plain["stages"]], [1, 1])
+        # The title when the brief is blank or a fill; bytes, not characters.
+        self.assertEqual(pr.longest_brief(plain, self.stage("x", brief="  ", title="Ünï")), len("Ünï".encode()))
+        self.assertEqual(pr.longest_brief(plain, self.stage("x", brief={"fill": "{{a}}"}, title="Tt")), 2)
+        self.assertEqual(pr.longest_brief(plain, {"stage_id": "x", "kind": "work", "title": "Tt"}), 2)
+
+    def sized(self, system, action, brief, rounds=None, revise=False):
+        stages = [{"stage_id": "s", "kind": "work", "title": "T", "brief": "b" * brief, "prompt": REF,
+                   **({"on_revise_stage": "s"} if revise else {})}]
+        return {**GOOD, "prompts/product_owner/_system.md": body_bytes(system),
+                "prompts/product_owner/write-story.md": body_bytes(action),
+                "brain/alpha/1.0.0.json": cell_flow(stages=stages, rounds=rounds)}
+
+    def test_a_step_is_at_most_127_kib(self):
+        half = pr.MAX_PROMPT - 1000
+        fits = pr.MAX_STEP - 2 * half
+        self.assertEqual(self.found(self.sized(half, half, fits)), [])
+        got = self.found(self.sized(half, half, fits + 1))
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("alpha@1.0.0 stage 1", got[0])
+        self.assertIn(f"{pr.MAX_STEP + 1} bytes", got[0])
+        self.assertIn("product_owner/_system", got[0])
+        self.assertIn("product_owner/write-story", got[0])
+        # With a revise round the brief is longer by the suffix.
+        self.assertEqual(self.found(self.sized(half, half, fits - pr.MAX_SUFFIX, rounds=10, revise=True)), [])
+        self.assertEqual(len(self.found(self.sized(half, half, fits - pr.MAX_SUFFIX + 1, rounds=10, revise=True))), 1)
+        # The bytes counted are the ones sent: front matter and the standalone part are not.
+        small = pr.MAX_PROMPT - 1000
+        exact = pr.MAX_STEP - 2 * small
+        standalone = {**self.sized(small, small, exact), "prompts/product_owner/write-story.md":
+                      prompt("x" * small + f"\n{pr.STANDALONE}\n" + "y" * 100 + "\n")}
+        self.assertEqual(self.found(standalone), [])
+        self.assertEqual(len(self.found({**standalone, "brain/alpha/1.0.0.json": self.sized(small, small, exact + 1)["brain/alpha/1.0.0.json"]})), 1)
+
+    def test_a_brief_over_64_kib(self):
+        got = self.found(self.sized(10, 10, pr.MAX_PROMPT + 1))
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("brief", got[0])
+        self.assertEqual(self.found(self.sized(10, 10, pr.MAX_PROMPT)), [])
+
+    def test_callers_through_sub_flows(self):
+        # As tamma's BrainFlowSubflows.Check: a caller goes with the exact version its sub_flow pins (a bare x.y.z;
+        # ^ and ~ pin nothing without the index's calls), and only through a stage that starts it.
+        def calls(id, v, child, pin, **more):
+            return cell_flow(id, v, stages=[{"stage_id": "s", "kind": "work", "title": "T",
+                                             "sub_flow": {"workflow_id": child, "version": pin}}], **more)
+        tree = {**self.sized(pr.MAX_PROMPT - 30, pr.MAX_PROMPT - 30, 100),
+                "brain/alpha/2.0.0.json": cell_flow("alpha", "2.0.0", stages=[]),
+                "brain/beta/1.0.0.json": calls("beta", "1.0.0", "alpha", "1.0.0"),
+                "brain/gamma/2.0.0.json": calls("gamma", "2.0.0", "beta", "1.0.0"),
+                "brain/pinned/1.0.0.json": calls("pinned", "1.0.0", "alpha", "2.0.0"),
+                "brain/ranged/1.0.0.json": calls("ranged", "1.0.0", "alpha", "^1.0.0"),
+                "brain/coded/1.0.0.json": cell_flow("coded", stages=[], flows={"alpha": "^1.0.0"}),
+                "brain/delta/1.0.0.json": cell_flow("delta", stages=[])}
+        got = self.found(tree)
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("unavailable: alpha@1.0.0, and through sub-flow calls beta@1.0.0, gamma@2.0.0", got[0])
+        for other in ("delta", "pinned", "ranged", "coded"):
+            self.assertNotIn(other, got[0])
+
+    def test_only_brain_flows_are_held_to_the_cells_step_limit(self):
+        tree = {**self.sized(pr.MAX_PROMPT - 30, pr.MAX_PROMPT - 30, 100), "shared/team.review/1.0.0.json": shared_flow(prompt_ref=REF)}
+        del tree["brain/alpha/1.0.0.json"]
+        self.assertEqual(self.found(tree), [])
+
+    def test_findings_name_no_text(self):
+        tree = self.sized(pr.MAX_PROMPT - 30, pr.MAX_PROMPT - 30, 100)
+        got = self.found(tree)
+        self.assertTrue(got)
+        self.assertFalse(any("xxxx" in g or "bbbb" in g for g in got), got)
+
+    def test_the_structure_check_runs_it(self):
+        tree = self.sized(pr.MAX_PROMPT - 100, pr.MAX_PROMPT - 100, 300)
+        got = pr.problems({}, tree)
+        self.assertTrue(any("alpha@1.0.0 stage 1" in p and "over" in p for p in got), got)
+
+
+def lite_stage(id="s", prompt_ref=REF, **more):
+    st = {"stage_id": id, "kind": "work", "role": "developer", "title": "Build", "template": "Fix {{issue.title}}.",
+          "acceptance_checks": ["Tests pass"], **more}
+    if prompt_ref is not None:
+        st["prompt"] = prompt_ref
+    return st
+
+
+def lite_flow(workflows=None, v="1.0.0"):
+    workflows = workflows if workflows is not None else [{"workflow_id": "w", "stages": [lite_stage()]}]
+    return json.dumps({"pack_id": "pack", "version": v, "workflows": workflows}).encode()
+
+
+class LiteRefuses(unittest.TestCase):
+    """What tamma-brain's Lite gateway (0b1e191, engine 6) would refuse, refused here first."""
+
+    def tree(self, **more):
+        return {**GOOD, "lite/pack/1.0.0.json": lite_flow(), **more}
+
+    def found(self, tree, index=None, objects=None):
+        built = pr.build(tree)
+        return pr.cell_problems(tree, built[0] if index is None else index, built[1] if objects is None else objects)
+
+    def test_the_built_index_passes(self):
+        self.assertEqual(self.found(self.tree()), [])
+
+    def test_what_lite_sends_of_a_file(self):
+        # Front matter is optional; leading space and line ends are the author's; a byte order mark goes.
+        self.assertEqual(pr.lite_text(b"Plain.\n\n  \n"), "Plain.")
+        self.assertEqual(pr.lite_text(prompt("\n  Indented\n")), "\n  Indented")
+        self.assertEqual(pr.lite_text(prompt("A\nB\n").replace(b"\n", b"\r\n")), "A\r\nB")
+        self.assertEqual(pr.lite_text("\ufeff---\nversion: 1\n---\nBody".encode()), "Body")
+        self.assertEqual(pr.lite_text(prompt(f"A\n{pr.STANDALONE}\nB\n")), "A")
+        self.assertEqual(pr.lite_text(b"A\n---\nB\n---\n"), "A\n---\nB\n---")
+        for none in (b"", b"  \n\t\n", prompt(""), prompt("\n  \n"), b"---\nversion: 1\nYou are x.\n", b"\xff\xfex",
+                     prompt(f"{pr.STANDALONE}\nx\n")):
+            self.assertIsNone(pr.lite_text(none), none)
+
+    def test_the_least_step_text(self):
+        # tamma-brain watermark.rs shortest_block_len, for the LINES and HEADING at 0b1e191.
+        self.assertEqual(pr.LITE_SHORTEST_BLOCK, 461)
+        brief = ("# Work order: Build\n\nRole: Developer · Attempt 1\nIssue: x\n\nFix x.\n"
+                 "\n## Acceptance checks\n\n- Tests pass\n")
+        self.assertEqual(pr.lite_least_step(lite_stage()), len(brief.encode()) + 1 + 461)
+        # Each variable as it renders for the shortest issue, on a first attempt with no prior step.
+        every = ("{{issue.title}}|{{ issue.summary }}|{{issue.labels}}|{{issue.language}}|{{prior.status}}|"
+                 "{{prior.summary}}|{{attempt}}|{{max_attempts}}|{{user.decisions}}")
+        rendered = ("x|(no description provided)|none|unspecified|none (first step)|No prior step output.|1|unlimited|"
+                    "(none)\n")
+        self.assertEqual(pr.lite_least_step(lite_stage(template=every, acceptance_checks=[], role="ux_designer", title="T")),
+                         len(f"# Work order: T\n\nRole: UX Designer · Attempt 1\nIssue: x\n\n{rendered}".encode()) + 1 + 461)
+        self.assertEqual(pr.lite_least_step({"stage_id": "s", "kind": "work", "role": "developer", "title": "T"}), 1)
+
+    def sized(self, system, action, **stage):
+        return {**GOOD, "prompts/product_owner/_system.md": body_bytes(system),
+                "prompts/product_owner/write-story.md": body_bytes(action),
+                "lite/pack/1.0.0.json": lite_flow([{"workflow_id": "w", "stages": [lite_stage(**stage)]},
+                                                   {"workflow_id": "lead", "stages": [lite_stage("l", None, spawn={"workflow_id": "w"})]},
+                                                   {"workflow_id": "other", "stages": [lite_stage("o", None)]}])}
+
+    def test_a_step_is_at_most_127_kib(self):
+        half = pr.MAX_PROMPT - 300
+        step = pr.lite_least_step(lite_stage())
+        # The step text is the least one, so pad the action to the exact limit.
+        action = pr.MAX_STEP - half - step
+        self.assertEqual(self.found(self.sized(half, action)), [])
+        got = self.found(self.sized(half, action + 1))
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("pack@1.0.0 workflow w stage 1", got[0])
+        self.assertIn(f"{pr.MAX_STEP + 1} bytes", got[0])
+        self.assertIn("unavailable: pack@1.0.0 workflow w, and through sub-flow calls pack@1.0.0 workflow lead", got[0])
+        self.assertNotIn("other", got[0])
+
+    def test_a_step_text_over_64_kib(self):
+        big = "y" * pr.MAX_PROMPT
+        got = self.found(self.sized(10, 10, template=big))
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("least step text", got[0])
+        self.assertNotIn("yyyy", got[0])
+
+    def test_a_named_prompt_lite_cannot_read(self):
+        tree = self.tree()
+        index, objects = pr.build(tree)
+        index["product_owner/write-story"]["size"] += 1
+        got = pr.cell_problems(tree, index, objects)
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("prompt product_owner/write-story", got[0])
+        self.assertIn("pack@1.0.0 workflow w", got[0])
+        self.assertNotIn("whole index", got[0], "a wrong size leaves out only the flows that name it")
+
+    def test_a_name_only_lite_refuses_still_refuses_its_whole_index(self):
+        # A role of 65 letters: a valid name here and for a cell, but not for Lite (1 to 64 of a-z 0-9 - _).
+        role = "r" * 65
+        tree = {**self.tree(), f"prompts/{role}/_system.md": SYSTEM}
+        # The structure check refuses it, with or without a Lite pack in the tree.
+        no_lite = pr.problems({}, {k: v for k, v in tree.items() if not k.startswith("lite/")})
+        self.assertEqual(len(no_lite), 1, no_lite)
+        self.assertIn("the Lite gateway may not list it", no_lite[0])
+        got = self.found(tree)
+        self.assertEqual(len(got), 1, got)
+        self.assertIn(f"prompt {role}/_system: the Lite gateway may not list it", got[0])
+        self.assertIn("a Lite gateway would refuse the whole index", got[0])
+
+    def test_an_entry_lite_may_not_list_refuses_its_whole_index(self):
+        tree = self.tree()
+        index, objects = pr.build(tree)
+        sha = index["security/threat-model"]["sha256"]
+        index["security/threat-model"]["path"] = f"prompts/security/other/{sha}.md"
+        got = pr.cell_problems(tree, index, objects)
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("prompt security/threat-model", got[0])
+        self.assertIn("a Lite gateway would refuse the whole index", got[0])
+
+    def test_front_matter_is_the_cells_rule_only(self):
+        data = b"Write it.\n"
+        sha = pr.sha256(data)
+        path = f"prompts/product_owner/write-story/{sha}.md"
+        tree = {**self.tree(), "brain/alpha/1.0.0.json": cell_flow()}
+        index, objects = pr.build(tree)
+        index["product_owner/write-story"] = {**index["product_owner/write-story"], "path": path, "sha256": sha, "size": len(data)}
+        got = pr.cell_problems(tree, index, {**objects, path: data})
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("first line is ---", got[0])
+        self.assertIn("alpha@1.0.0", got[0])
+        self.assertNotIn("pack@1.0.0", got[0], "Lite reads a file without front matter")
+
+
 class Index(unittest.TestCase):
     def test_entries_and_objects(self):
         index, objects = pr.build({**GOOD, "README.md": b"x"})
