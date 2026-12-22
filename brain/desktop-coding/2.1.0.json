@@ -1,0 +1,1686 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "desktop-coding",
+  "name": "Desktop Coding",
+  "description": "Test-first coding: design notes, failing tests, the change that makes them pass, a refactor, a verification and a self-review, then one commit; deferred findings are filed as an issue. A stuck self-review is settled by the Orchestrator or a person. Runs alone or as one part of desktop-issue-cycle.",
+  "version": 3,
+  "requires": {
+    "engine": ">=12"
+  },
+  "customProperties": {
+    "tamma:flowVersion": "2.1.0",
+    "tamma:pools": [
+      "desktop"
+    ],
+    "tamma:needsEngine": [
+      "routes",
+      "step-outputs",
+      "step-report",
+      "open-wait",
+      "calls-and-fill",
+      "seats",
+      "file-issue"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "desktop-coding",
+      "max_steps": 200,
+      "inputs": {
+        "pass": {
+          "values": [
+            "first",
+            "revision"
+          ],
+          "from_labels": {
+            "tamma:revision": "revision",
+            "*": "first"
+          }
+        }
+      },
+      "loops": {
+        "red_redo": {
+          "max": 2
+        },
+        "green_attempts": {
+          "max": 3
+        },
+        "refactor_redo": {
+          "max": 2
+        },
+        "runaway": {
+          "max": 10
+        },
+        "different": {
+          "max": 1
+        },
+        "settle_rounds": {
+          "max": 1
+        },
+        "person": {}
+      },
+      "outcomes": {
+        "done": "complete",
+        "tech_debt": "complete",
+        "known_issue": "complete",
+        "needs_person": "escalate",
+        "needs_debug": "escalate",
+        "action_denied": "escalate",
+        "red_change_rejected": "escalate",
+        "not_filed": "escalate"
+      },
+      "stages": [
+        {
+          "stage_id": "design",
+          "title": "Write the design notes",
+          "role": "architect",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "frontier",
+          "max_retries": 3,
+          "brief": {
+            "fill": "Use the developer plan-implementation prompt. Needs: the task, the plan's part for this run when it is one part of a larger change, and on this computer what sent the last design back. This run's pass is {input.pass}. Write the design notes for this task before any code: read the surrounding code and the project's conventions, then decide the error handling, the logging, the observability and the data handling. Change no files. Produces: design.md in the run folder, a plan document. Report each checklist item with the commands you ran and a short summary of their output, or the reason it does not apply. Keep every text, log and document on this computer; report only the closed values asked for. Done when the notes are written."
+          },
+          "acceptance_checks": [
+            "conventions",
+            "error_handling",
+            "logging",
+            "observability",
+            "data"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "red",
+          "title": "Write the failing tests",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "edit",
+            "write",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "max_retries": 3,
+          "brief": {
+            "fill": "Use the tester write-tests prompt. Needs: the design notes, and on this computer why the last tests were sent back. This run's pass is {input.pass}. Write the failing tests for this task from the design notes: the acceptance tests, the edge cases, invalid input, the failure paths (the error handling actually works) and the logs and traces emitted where the project tests them. Run them with the project's own test command and read the output. Every new test must fail, and fail because the behaviour is missing (an assertion, or code that does not exist yet), not because the test is broken. When the pass is revision and the findings change no behaviour (naming, comments, structure), add no tests and give the existing tests that cover the change as the acceptance evidence. Produces: the tests, the run output as a test_report document, the counts tests_written and tests_failed from the run output (never from what you wrote), the fail_reason, and the outcome failing, or no_new_tests only on a revision pass that needs none. Report each checklist item with the commands you ran and a short summary of their output, or the reason it does not apply. Keep every text, log and document on this computer; report only the closed values asked for. Done when that is reported."
+          },
+          "acceptance_checks": [
+            "acceptance",
+            "edge_cases",
+            "invalid_input",
+            "failure_paths",
+            "logs_traces"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "failing": "next",
+            "no_new_tests": "next",
+            "already_passing": {
+              "goto": "red",
+              "loop": "red_redo",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "choices": {
+                    "retry": {
+                      "goto": "design",
+                      "loop": "person",
+                      "reset": [
+                        "red_redo",
+                        "refactor_redo",
+                        "green_attempts"
+                      ]
+                    },
+                    "escalate": {
+                      "end": "needs_person"
+                    }
+                  },
+                  "reason": "retries_exhausted"
+                }
+              }
+            },
+            "wrong_reason": {
+              "goto": "red",
+              "loop": "red_redo",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "choices": {
+                    "retry": {
+                      "goto": "design",
+                      "loop": "person",
+                      "reset": [
+                        "red_redo",
+                        "refactor_redo",
+                        "green_attempts"
+                      ]
+                    },
+                    "escalate": {
+                      "end": "needs_person"
+                    }
+                  },
+                  "reason": "retries_exhausted"
+                }
+              }
+            }
+          },
+          "result": [
+            "failing",
+            "no_new_tests",
+            "already_passing",
+            "wrong_reason"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "failing",
+                  "no_new_tests",
+                  "already_passing",
+                  "wrong_reason"
+                ]
+              },
+              "tests_written": {
+                "count": true
+              },
+              "tests_failed": {
+                "count": true
+              },
+              "fail_reason": {
+                "enum": [
+                  "assertion",
+                  "missing_code",
+                  "test_error",
+                  "environment"
+                ]
+              }
+            },
+            "result_from": "outcome",
+            "rules": [
+              {
+                "if": {
+                  "in": [
+                    "fail_reason",
+                    [
+                      "test_error",
+                      "environment"
+                    ]
+                  ]
+                },
+                "result": "wrong_reason"
+              },
+              {
+                "if": {
+                  "gt": [
+                    "tests_written",
+                    "tests_failed"
+                  ]
+                },
+                "result": "already_passing"
+              }
+            ]
+          }
+        },
+        {
+          "stage_id": "green",
+          "title": "Make the tests pass",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "edit",
+            "write",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "max_retries": 3,
+          "brief": "Use the developer implement-fix prompt when the task is a bug, otherwise implement-feature. Needs: the design notes, the red tests, and on this computer what sent the last attempt back (the self-review findings, a failed verification, a rejected change to the red tests, or a direction). Make the red tests pass by implementing the task against the design notes. Do not edit the red tests. If a red test is wrong and must change, change it and write down why; a reviewer decides. When told to take a different approach, do not repeat the last one. Fix each finding everywhere the same pattern occurs, and add a test for each place you fix. Produces: the change, tests_passed from the run, and the outcome green, not_green, or red_changed when you changed a red test. Report each checklist item with the commands you ran and a short summary of their output, or the reason it does not apply. Keep every text, log and document on this computer; report only the closed values asked for. Done when that is reported.",
+          "acceptance_checks": [
+            "red_tests_pass",
+            "design_followed"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "green": {
+              "goto": "refactor"
+            },
+            "not_green": {
+              "goto": "green",
+              "loop": "green_attempts",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "choices": {
+                    "retry": {
+                      "goto": "green",
+                      "loop": "person",
+                      "reset": [
+                        "green_attempts"
+                      ]
+                    },
+                    "redesign": {
+                      "goto": "design",
+                      "loop": "person",
+                      "reset": [
+                        "green_attempts",
+                        "red_redo",
+                        "refactor_redo"
+                      ]
+                    },
+                    "escalate": {
+                      "end": "needs_debug"
+                    }
+                  },
+                  "reason": "needs_debug"
+                }
+              }
+            },
+            "red_changed": {
+              "goto": "red_review"
+            }
+          },
+          "result": [
+            "green",
+            "not_green",
+            "red_changed"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "green",
+                  "not_green",
+                  "red_changed"
+                ]
+              },
+              "tests_passed": {
+                "bool": true
+              }
+            },
+            "result_from": "outcome",
+            "rules": [
+              {
+                "if": {
+                  "is": [
+                    "tests_passed",
+                    false
+                  ]
+                },
+                "result": "not_green"
+              }
+            ]
+          }
+        },
+        {
+          "stage_id": "red_review",
+          "title": "Review the red-test change",
+          "role": "reviewer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "frontier",
+          "max_retries": 3,
+          "brief": "Use the senior_developer code-review prompt. Needs: the change to the red tests and the reason written for it, on this computer. Review only that change: approve it when the test was wrong and the change keeps testing the acceptance criteria, otherwise reject it. Change no files. Produces: the verdict approved or rejected. Done when it is reported.",
+          "acceptance_checks": [
+            "the change keeps testing the acceptance criteria"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "approved": {
+              "goto": "refactor"
+            },
+            "rejected": {
+              "goto": "green",
+              "loop": "green_attempts",
+              "else": {
+                "goto": "settle"
+              }
+            }
+          },
+          "result": [
+            "approved",
+            "rejected"
+          ],
+          "output": {
+            "report": {
+              "verdict": {
+                "enum": [
+                  "approved",
+                  "rejected"
+                ]
+              }
+            },
+            "result_from": "verdict"
+          }
+        },
+        {
+          "stage_id": "settle",
+          "title": "Settle the red-test change",
+          "role": "orchestrator",
+          "kind": "review_vote",
+          "recommended_tier": "frontier",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "max_retries": 3,
+          "seats": [
+            "orchestrator",
+            "developer",
+            "reviewer"
+          ],
+          "pass": "majority",
+          "brief": "The review of the red-test change ran out of rounds and the reviewer still rejects it. Needs: the review, the change and its reason, on this computer. Each seat votes to accept the change to the red tests, or not. An open blocking or major issue outside documentation, maintainability, performance, style and test is a red flag: vote no. Change no files. Produces: the votes. Done when every seat voted.",
+          "routes": {
+            "pass": {
+              "goto": "refactor"
+            },
+            "revise": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "accept": {
+                    "goto": "refactor"
+                  },
+                  "revise": {
+                    "goto": "green",
+                    "loop": "person",
+                    "reset": [
+                      "green_attempts"
+                    ]
+                  },
+                  "escalate": {
+                    "end": "red_change_rejected"
+                  }
+                },
+                "reason": "red_change_rejected"
+              }
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "refactor",
+          "title": "Refactor",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "edit",
+            "write",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "max_retries": 3,
+          "brief": "Use the developer refactor prompt. Needs: the new code and its tests. Refactor the new code for clarity without changing behaviour. Keep every test green and leave the red tests unchanged. Produces: the change, tests_passed from the full run, and the outcome green or not_green. Report each checklist item with the commands you ran and a short summary of their output, or the reason it does not apply. Keep every text, log and document on this computer; report only the closed values asked for. Done when that is reported.",
+          "acceptance_checks": [
+            "behaviour_kept"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "green": "next",
+            "not_green": {
+              "goto": "refactor",
+              "loop": "refactor_redo",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "choices": {
+                    "retry": {
+                      "goto": "design",
+                      "loop": "person",
+                      "reset": [
+                        "red_redo",
+                        "refactor_redo",
+                        "green_attempts"
+                      ]
+                    },
+                    "escalate": {
+                      "end": "needs_person"
+                    }
+                  },
+                  "reason": "retries_exhausted"
+                }
+              }
+            }
+          },
+          "result": [
+            "green",
+            "not_green"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "green",
+                  "not_green"
+                ]
+              },
+              "tests_passed": {
+                "bool": true
+              }
+            },
+            "result_from": "outcome",
+            "rules": [
+              {
+                "if": {
+                  "is": [
+                    "tests_passed",
+                    false
+                  ]
+                },
+                "result": "not_green"
+              }
+            ]
+          }
+        },
+        {
+          "stage_id": "verify",
+          "title": "Verify the change",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "max_retries": 3,
+          "brief": "Use the tester verify-change prompt. Needs: the change and the gate's results. Run the project's own build, full test suite and linter, then run the change itself and check the real output: read the logs it produces, confirm its traces or metrics show up, and read back the data it writes (apply and revert a migration where there is one). Change no files. Produces: tests_passed, lint_passed, and the outcome verified, or sent_back when anything failed. Report each checklist item with the commands you ran and a short summary of their output, or the reason it does not apply. Keep every text, log and document on this computer; report only the closed values asked for. Done when that is reported.",
+          "acceptance_checks": [
+            "build",
+            "tests",
+            "lint",
+            "run",
+            "logs",
+            "traces",
+            "data"
+          ],
+          "after": [
+            {
+              "type": "verify_gate",
+              "checks": [
+                "build",
+                "tests",
+                "lint"
+              ]
+            }
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "verified": "next",
+            "sent_back": {
+              "goto": "green",
+              "loop": "green_attempts",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "choices": {
+                    "retry": {
+                      "goto": "green",
+                      "loop": "person",
+                      "reset": [
+                        "green_attempts"
+                      ]
+                    },
+                    "redesign": {
+                      "goto": "design",
+                      "loop": "person",
+                      "reset": [
+                        "green_attempts",
+                        "red_redo",
+                        "refactor_redo"
+                      ]
+                    },
+                    "escalate": {
+                      "end": "needs_debug"
+                    }
+                  },
+                  "reason": "needs_debug"
+                }
+              }
+            }
+          },
+          "result": [
+            "verified",
+            "sent_back"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "verified",
+                  "sent_back"
+                ]
+              },
+              "tests_passed": {
+                "bool": true
+              },
+              "lint_passed": {
+                "bool": true
+              }
+            },
+            "result_from": "outcome",
+            "rules": [
+              {
+                "if": {
+                  "is": [
+                    "tests_passed",
+                    false
+                  ]
+                },
+                "result": "sent_back"
+              },
+              {
+                "if": {
+                  "is": [
+                    "lint_passed",
+                    false
+                  ]
+                },
+                "result": "sent_back"
+              }
+            ]
+          }
+        },
+        {
+          "stage_id": "self_review",
+          "title": "Review your own change",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "bash"
+          ],
+          "recommended_tier": "frontier",
+          "max_retries": 3,
+          "brief": "Use the developer self-review prompt. Needs: the whole change (git diff base...HEAD), the design notes and the checklist, and on this computer the findings of earlier rounds and any direction. Review the change as its author. Give each finding a short stable id, a severity (blocking, major, minor or nit) and a category; keep the id of an earlier finding. Only these block: a security finding, or a major or blocking finding in acceptance, plan or regression. On a re-check, re-check every earlier finding and add a new one only if it blocks. Write the diff summary and the test list to the run folder. Change no files. Produces: the count of blocking findings, and the outcome approved when nothing blocks and the tests pass, progress when the blocking findings changed since the last round, or stuck when one came back or nothing changed. Report each checklist item with the commands you ran and a short summary of their output, or the reason it does not apply. Keep every text, log and document on this computer; report only the closed values asked for. Done when that is reported.",
+          "acceptance_checks": [
+            "error_handling",
+            "logging",
+            "traces",
+            "data",
+            "tests",
+            "docs",
+            "config"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "approved": {
+              "goto": "commit"
+            },
+            "progress": {
+              "goto": "green",
+              "loop": "runaway",
+              "else": {
+                "goto": "settle_orchestrator"
+              }
+            },
+            "stuck": {
+              "goto": "green",
+              "loop": "different",
+              "else": {
+                "goto": "settle_orchestrator"
+              }
+            }
+          },
+          "result": [
+            "approved",
+            "progress",
+            "stuck"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "approved",
+                  "progress",
+                  "stuck"
+                ]
+              },
+              "blocking": {
+                "count": true
+              }
+            },
+            "result_from": "outcome"
+          }
+        },
+        {
+          "stage_id": "settle_orchestrator",
+          "title": "Settle the self-review",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "frontier",
+          "max_retries": 1,
+          "brief": "The self-review loop is stuck, or it reached its runaway guard. Needs: the review, the change and what was tried, on this computer. First rate every open finding by impact, probability and severity, each with a short reason. Then decide by the risk: continue with a direction, replan the design, defer as tech_debt, record as known_issue, or ask a person. A critical finding can never be deferred. Change no files. Produces: the decision, the count of critical findings, and the direction and rationale on this computer. Done when the decision is reported. Also rate the priority of the open findings, p0 (most urgent) to p3, from the most urgent finding. Whatever you decide, write on this computer the issue that would file them if they are deferred: issue_title, one line naming the findings' ids; issue_body, each finding with its id, severity, category and risk, what was tried, your decision and reason, and the suggested fix.",
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "continue": {
+              "goto": "green",
+              "loop": "settle_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "choices": {
+                    "retry": {
+                      "goto": "green",
+                      "loop": "person"
+                    },
+                    "tech_debt": {
+                      "goto": "commit_tech_debt"
+                    },
+                    "known_issue": {
+                      "goto": "commit_known_issue"
+                    },
+                    "abort": "halt"
+                  },
+                  "reason": "stuck"
+                }
+              }
+            },
+            "replan": {
+              "goto": "design",
+              "loop": "settle_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "choices": {
+                    "retry": {
+                      "goto": "green",
+                      "loop": "person"
+                    },
+                    "tech_debt": {
+                      "goto": "commit_tech_debt"
+                    },
+                    "known_issue": {
+                      "goto": "commit_known_issue"
+                    },
+                    "abort": "halt"
+                  },
+                  "reason": "stuck"
+                }
+              }
+            },
+            "tech_debt": "next",
+            "known_issue": {
+              "goto": "defer_known_issue"
+            },
+            "person": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "green",
+                    "loop": "person"
+                  },
+                  "tech_debt": {
+                    "goto": "commit_tech_debt"
+                  },
+                  "known_issue": {
+                    "goto": "commit_known_issue"
+                  },
+                  "abort": "halt"
+                },
+                "reason": "stuck"
+              }
+            }
+          },
+          "result": [
+            "continue",
+            "replan",
+            "tech_debt",
+            "known_issue",
+            "person"
+          ],
+          "output": {
+            "report": {
+              "decision": {
+                "enum": [
+                  "continue",
+                  "replan",
+                  "tech_debt",
+                  "known_issue",
+                  "person"
+                ]
+              },
+              "critical": {
+                "count": true
+              },
+              "priority": {
+                "enum": [
+                  "p0",
+                  "p1",
+                  "p2",
+                  "p3"
+                ]
+              }
+            },
+            "result_from": "decision",
+            "rules": [
+              {
+                "if": {
+                  "gt": [
+                    "critical",
+                    0
+                  ]
+                },
+                "result": "person"
+              }
+            ],
+            "local": {
+              "issue_title": {
+                "max_chars": 150
+              },
+              "issue_body": {
+                "max_chars": 3800
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "defer_tech_debt",
+          "title": "Defer as tech debt",
+          "role": "orchestrator",
+          "kind": "gate",
+          "max_retries": 0,
+          "timeout": "none",
+          "human_approval_question": "The Orchestrator chose to defer the open self-review findings as tech debt. Go with it, give a direction, or stop?",
+          "choices": {
+            "approve": "Defer as tech debt",
+            "direction": "Continue with my direction",
+            "abort": "Cancel the run"
+          },
+          "routes": {
+            "approve": {
+              "goto": "commit_tech_debt"
+            },
+            "direction": {
+              "goto": "green",
+              "loop": "person"
+            },
+            "abort": "halt"
+          }
+        },
+        {
+          "stage_id": "defer_known_issue",
+          "title": "Record a known issue",
+          "role": "orchestrator",
+          "kind": "gate",
+          "max_retries": 0,
+          "timeout": "none",
+          "human_approval_question": "The Orchestrator chose to record the open self-review findings as a known issue. Go with it, give a direction, or stop?",
+          "choices": {
+            "approve": "Record as a known issue",
+            "direction": "Continue with my direction",
+            "abort": "Cancel the run"
+          },
+          "routes": {
+            "approve": {
+              "goto": "commit_known_issue"
+            },
+            "direction": {
+              "goto": "green",
+              "loop": "person"
+            },
+            "abort": "halt"
+          }
+        },
+        {
+          "stage_id": "commit",
+          "title": "Commit the change",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Commit the reviewed change. Needs: the change self-review approved. Produces: one commit. Done when the call reports done.",
+          "call": {
+            "type": "git_action",
+            "key": "commit"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "pass": {
+              "end": "done"
+            },
+            "denied": {
+              "end": "action_denied"
+            }
+          }
+        },
+        {
+          "stage_id": "commit_tech_debt",
+          "title": "Commit with tech debt",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Commit the change; its open findings are deferred as tech debt. Needs: the change and the approved deferral. Produces: one commit. Done when the call reports done.",
+          "call": {
+            "type": "git_action",
+            "key": "commit"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "pass": "next",
+            "denied": {
+              "end": "action_denied"
+            }
+          }
+        },
+        {
+          "stage_id": "file_tech_debt",
+          "title": "File the tech debt",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "File the open findings, deferred as tech debt, as one tracker issue. Needs: the issue title, body and priority written for them. Produces: the filed issue, or the open one with the same title. Done when the call reports done.",
+          "call": {
+            "type": "tracker_action",
+            "key": "file_issue",
+            "params": {
+              "title": {
+                "fill": "Tech debt: {settle_orchestrator.issue_title}"
+              },
+              "body": {
+                "fill": "{settle_orchestrator.issue_body}"
+              },
+              "labels": [
+                "tech-debt",
+                {
+                  "fill": "tamma:{settle_orchestrator.priority}"
+                }
+              ]
+            }
+          },
+          "reads_stages": [
+            "settle_orchestrator"
+          ],
+          "routes": {
+            "pass": {
+              "end": "tech_debt"
+            },
+            "denied": {
+              "end": "not_filed"
+            },
+            "blocked": {
+              "end": "not_filed"
+            },
+            "failed": {
+              "end": "not_filed"
+            }
+          }
+        },
+        {
+          "stage_id": "commit_known_issue",
+          "title": "Commit with a known issue",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Commit the change; its open findings are recorded as a known issue. Needs: the change and the approved record. Produces: one commit. Done when the call reports done.",
+          "call": {
+            "type": "git_action",
+            "key": "commit"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "pass": "next",
+            "denied": {
+              "end": "action_denied"
+            }
+          }
+        },
+        {
+          "stage_id": "file_known_issue",
+          "title": "File the known issue",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "File the open findings, recorded as a known issue, as one tracker issue. Needs: the issue title, body and priority written for them. Produces: the filed issue, or the open one with the same title. Done when the call reports done.",
+          "call": {
+            "type": "tracker_action",
+            "key": "file_issue",
+            "params": {
+              "title": {
+                "fill": "Known issue: {settle_orchestrator.issue_title}"
+              },
+              "body": {
+                "fill": "{settle_orchestrator.issue_body}"
+              },
+              "labels": [
+                "known-issue",
+                {
+                  "fill": "tamma:{settle_orchestrator.priority}"
+                }
+              ]
+            }
+          },
+          "reads_stages": [
+            "settle_orchestrator"
+          ],
+          "routes": {
+            "pass": {
+              "end": "known_issue"
+            },
+            "denied": {
+              "end": "not_filed"
+            },
+            "blocked": {
+              "end": "not_filed"
+            },
+            "failed": {
+              "end": "not_filed"
+            }
+          }
+        }
+      ]
+    },
+    "tamma:subflow": {
+      "inputs": [
+        {
+          "name": "pass",
+          "meaning": "first for new work, revision when a review sent the work back",
+          "required": true
+        },
+        {
+          "name": "index",
+          "meaning": "Which part of the plan this run is, from 0",
+          "required": false
+        },
+        {
+          "name": "count",
+          "meaning": "How many parts the plan has",
+          "required": false
+        }
+      ],
+      "outputs": [
+        {
+          "name": "result",
+          "meaning": "How the coding run ended",
+          "codes": [
+            "done",
+            "tech_debt",
+            "known_issue",
+            "needs_person",
+            "needs_debug",
+            "action_denied",
+            "red_change_rejected"
+          ]
+        }
+      ]
+    }
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}
