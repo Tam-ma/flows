@@ -245,6 +245,18 @@ traits = { group = "deploy-control" }
                 self.assertEqual(a.main([str(desk), str(bad)]), 0)
 
 
+def own(found: list[str]) -> list[str]:
+    """This module's findings in the check's output: tools/standard.py's start with their rule name."""
+    rules = ("understand", "verify", "failure", "result", "promises", "approval")
+    return [f for f in found if not any(f"json: {r}: " in f or f"json (published): {r}: " in f or f"warning: {r}: " in f
+                                        for r in rules)]
+
+
+def approval_problems(base, head, matrix):
+    fail, notes = check.approval_problems(base, head, matrix)
+    return own(fail), own(notes)
+
+
 class InTheCheck(unittest.TestCase):
     def tree(self, *flows):
         return {f"brain/{d['definitionId']}/{d['customProperties']['tamma:flowVersion']}.json": json.dumps(d).encode() for d in flows}
@@ -254,39 +266,30 @@ class InTheCheck(unittest.TestCase):
         good = flow(gate("g", "forge.pr.merge.default"), bk("m", "forge.pr.merge.default"), fid="good")
         base = self.tree(bad)
         head = {**base, **self.tree(good, flow(bk("m", "forge.pr.merge.default"), gate("g", "forge.pr.merge.default"), fid="new-bad"))}
-        fail, notes = check.approval_problems(base, head, MATRIX)
+        fail, notes = approval_problems(base, head, MATRIX)
         self.assertEqual(fail, ["brain/new-bad/1.0.0.json: m: does forge.pr.merge.default before a later step asks to approve it",
                                 "brain/new-bad/1.0.0.json: g: approves forge.pr.merge.default, and no later step does it"])
-        self.assertEqual(notes, ["brain/bad/1.0.0.json (published): g: approves forge.pr.merge.default, and no later step does it",
-                                 # tools/standard.py: the merge comes before the gate that approves it.
-                                 "brain/new-bad/1.0.0.json: warning: approval: m: does forge.pr.merge.default, which Desktop "
-                                 "asks approval for at run time, with no earlier gate for it; an answer still needing approval "
-                                 "now ends the run"])
+        self.assertEqual(notes, ["brain/bad/1.0.0.json (published): g: approves forge.pr.merge.default, and no later step does it"])
 
     def test_a_published_version_with_a_fix_is_not_listed(self):
         bad = flow(gate("g", "forge.pr.merge.default"), fid="f")
         fixed = flow(bk("m", "forge.pr.merge.default", ask="forge.pr.merge.default"), fid="f", version="1.1.0")
         base = self.tree(bad)
-        # Approved on its own step, not by an earlier gate: tools/standard.py's warning, a note.
-        warning = ("warning: approval: m: does forge.pr.merge.default, which Desktop asks approval for at run time, with no "
-                   "earlier gate for it; an answer still needing approval now ends the run")
-        self.assertEqual(check.approval_problems(base, {**base, **self.tree(fixed)}, MATRIX),
-                         ([], [f"brain/f/1.1.0.json: {warning}"]))
-        self.assertEqual(check.approval_problems({**base, **self.tree(fixed)}, {**base, **self.tree(fixed)}, MATRIX),
-                         ([], [f"brain/f/1.1.0.json (published): {warning}"]))
+        self.assertEqual(approval_problems(base, {**base, **self.tree(fixed)}, MATRIX), ([], []))
+        self.assertEqual(approval_problems({**base, **self.tree(fixed)}, {**base, **self.tree(fixed)}, MATRIX), ([], []))
 
     def test_every_new_version_is_checked_not_only_the_newest(self):
         bad = flow(gate("g", "forge.pr.merge.default"), fid="f")
         fixed = flow(bk("m", "forge.pr.merge.default", ask="forge.pr.merge.default"), fid="f", version="1.1.0")
-        fail, _ = check.approval_problems({}, self.tree(bad, fixed), MATRIX)
+        fail, _ = approval_problems({}, self.tree(bad, fixed), MATRIX)
         self.assertEqual(len(fail), 1)
         self.assertTrue(fail[0].startswith("brain/f/1.0.0.json: "))
 
     def test_a_file_that_is_not_json_is_left_to_the_structure_check(self):
-        self.assertEqual(check.approval_problems({}, {"brain/f/1.0.0.json": b"{"}, MATRIX), ([], []))
+        self.assertEqual(approval_problems({}, {"brain/f/1.0.0.json": b"{"}, MATRIX), ([], []))
 
     def test_a_file_of_another_shape_fails(self):
-        fail, _ = check.approval_problems({}, {"brain/f/1.0.0.json": b'{"customProperties": [1]}'}, MATRIX)
+        fail, _ = approval_problems({}, {"brain/f/1.0.0.json": b'{"customProperties": [1]}'}, MATRIX)
         self.assertEqual(fail, ["brain/f/1.0.0.json: its shape is not one this check can read"])
 
 

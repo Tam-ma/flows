@@ -7,33 +7,37 @@ well a step does any of that; it can see whether the step is there. Five rules, 
 understand  A step that changes something outside the repository (an action that acts on the world, per
             tools/approvals.py, in deploy control or secrets, or of the deploy, infra, dns, db, access, secret,
             cert, host, flag, env, cloud, billing or purchase families, or that releases, publishes or sends)
-            has an earlier step that identifies and reads that target: an AI step with a tool that reads it
-            (cloud, db, env, storage, logs; the forge or the web for a release; the tracker, the forge or
-            messages for a send), a step whose id says it identifies or inspects (understand, identify, inventory,
-            discover, snapshot, preflight, baseline, inspect, survey, profile, assess), or a called sub-flow whose id
-            starts with understand or preflight.
-verify      Each such step, except a send (its receipt is the evidence) or an undo stage, has a later AI step that
-            checks the result: one whose id or title says it verifies, or with a tool that reads the target. Undo
-            stages (`only_on_fail`) do not count as understanding or verifying a run that went well: it skips them.
-failure     Each such step that changes production, data, access, money or releases has a failure route: an
-            `on_fail` that goes forward to an existing stage, or halts or escalates. Full has no on_fail yet: a
-            failed stage there uses its retries and escalates, which the rule accepts and reports as a warning
-            that needs the on-fail feature. An undo stage (`only_on_fail`) needs none: its failure stops the run.
-            Full's on_fail (engine 4) is only {"goto": a later only_on_fail stage}. An undo stage has no on_fail,
-            reads no undo stage of another undo (nor does a normal stage read one), and an undo stage with an
-            action_key has proof_kind action_done: the engine counts it only when the action is done.
+            has an earlier step that reads that same target (see TARGETS), or calls a sub-flow whose id starts
+            with understand or preflight. A step's id or title does not count: only what it can read.
+verify      Every acting step (one that acts on the world per tools/approvals.py, or pushes) has a later step that
+            reads the same target: the cloud or the environment after a deploy, the database after a migration,
+            the forge after a merge or a push, the tracker, the forge or the messages after a send. Undo stages
+            (`only_on_fail`) neither count nor need it: a run that went well skips them, and an undo shows its
+            own action done. Lite is left out: no Lite tool reads a remote, and a deliver stage's receipt says
+            what landed.
+failure     Each step that changes production, data, access, money or releases has a failure route. Full's (engine
+            4, Tam-ma/tamma#792) is {"goto": a later only_on_fail stage}; without one a stage that fails for good
+            retries and escalates, which is a warning that needs the on-fail feature. Every Full route is held to
+            #792's rules, on every stage: an undo stage has no on_fail; the goto names an existing, later undo
+            stage; an undo block no on_fail leads to is refused; an on_revise_stage does not cross between normal
+            and undo stages; a flow is not only undo stages; an undo stage reads no stage of another undo and a
+            normal stage reads none. Our standard (stricter than the engine, which checks the action's outcome
+            either way) also gives an undo stage with an action_key proof_kind action_done. In Lite: halt,
+            escalate, a forward goto, or a retry that ends in one of those.
 approval    A warning, for Full: a bookkeeping step whose action Desktop asks approval for at run time and that no
             earlier gate approves. From engine 4 an action that comes back still needing approval ends the run.
 result      Each step says what it produces and what counts as done, in fields the products already read:
             Full work steps a `proof_kind` and `acceptance_checks`, review votes `acceptance_checks`; Lite stages
-            `acceptance_checks`, and a product: `requires.documents`, `tests_pass`/`lint_pass`, a verify gate or a
-            changing git action. A gate's product is its decision and a bookkeeping step's is its action receipt.
-promises    Every effect the flow promises has a step that can cause it. The flow's name or description, or the
-            start of a step's title or of a sentence of its brief, promising to open a pull request, merge,
-            publish, release, send or post, file an issue, deploy, roll back, rotate, renew, push or tag: then
-            some step does that action (the flow) or the step itself does it (the step). This adds to
-            tools/approvals.py's wording rule, which already fails an unapproved AI step that starts with an
-            acting verb; a step that rule names is not named again here.
+            `acceptance_checks`, and a product the engine checks: `requires.documents`, `tests_pass`/`lint_pass`,
+            a verify gate, spawned children or a changing git action. A check that is one word, or only repeats
+            the step's title, says nothing. A gate's product is its decision and a bookkeeping step's is its
+            action receipt.
+promises    Every effect the flow promises has a step on the success path (not an undo stage) that can cause it.
+            The flow's name or description, or the start of a clause of a step's title or brief, promising to open
+            a pull request, merge, publish, release, send or post, file an issue, deploy, roll back, rotate,
+            renew, push or tag: then some normal step does that action (the flow) or the step itself does it
+            (the step). This adds to tools/approvals.py's wording rule, which already fails an unapproved AI step
+            that starts with an acting verb; a step that rule names is not named again here.
 
 Findings name the rule, stage ids, action keys and verbs from the fixed lists here, never other text from a file.
 """
@@ -49,10 +53,6 @@ OUTSIDE_FAMILIES = {"deploy", "infra", "dns", "db", "access", "secret", "cert", 
 OUTSIDE_WORDS = {"release", "publish", "send"}
 PROD_WORDS = {"production", "release", "publish", "access", "billing", "purchase", "secret", "dns", "cert", "host",
               "infra", "db", "flag"}
-# Words of a stage id or title, matched at the start of a word ("provenance" is no proof).
-UNDERSTANDS = re.compile(r"(?<![a-z])(understand|identif|inventor|discover|snapshot|preflight|baseline|inspect|survey|"
-                         r"profil|assess|current)", re.I)
-VERIFIES = re.compile(r"(?<![a-z])(verif|confirm|check|validat|smoke|prove(?![a-z])|proof|health|probe|monitor|watch|assert)", re.I)
 SUBFLOW = re.compile(r"(understand|preflight)([-_.].*)?", re.I)
 AI = ("work", "review_vote")
 
@@ -80,12 +80,6 @@ PROMISES: list[tuple[str, re.Pattern, tuple[str, ...]]] = [
     ("tag", re.compile(r"tags? (the |a )?(release|version|commit)\b"), ("git.tag.push", "git.tag.local")),
 ]
 NEGATED = re.compile(r"\b(never|not|no|without|nothing)\b")
-# A change a step's title can promise that a step with only read tools cannot make. "Write" and "record" are left
-# out: a step writes its report as its output.
-CHANGES = re.compile(r"(updates?|apply|applies|creates?|closes?|stores?|commits?|triggers?|deletes?|prunes?|removes?|"
-                     r"tears? down|archives?|labels?|assigns?|schedules?|enables?|disables?|turns? (on|off)|configures?|"
-                     r"installs?|patch(es)?|upgrades?|migrates?|restarts?|revokes?|grants?|provisions?|rotates?)\b")
-HARNESS_READS = {"read", "grep", "glob", "read_file", "search"}
 # What a Lite git action does, in the same terms.
 LITE_GIT = {"push": "git.push", "open_pull_request": "forge.pr.create", "merge": "git.merge.local", "commit": "git.commit"}
 
@@ -109,17 +103,38 @@ def prod(key: str, m: Matrix) -> bool:
     return outside(key, m) and m[key][1] != "external-comms" and bool(PROD_WORDS & set(segs(key)))
 
 
-def sends(key: str, m: Matrix) -> bool:
-    return m[key][1] == "external-comms" or "send" in segs(key)
+def acting(key: str, m: Matrix) -> bool:
+    """An action whose result a later step verifies: it acts on the world (tools/approvals.py), or it pushes."""
+    return key in m and (m.acts(key) or "push" in segs(key))
 
 
-def reads_for(key: str, m: Matrix):
-    """Which read actions read the target of an outside action."""
-    if sends(key, m):
-        return lambda r: segs(r)[0] in ("tracker", "forge", "message", "thread")
-    if {"release", "publish"} & set(segs(key)):
-        return lambda r: segs(r)[0] in ("forge", "web") or r == "git.read"
-    return lambda r: segs(r)[0] in ("cloud", "db", "env", "storage") or r == "data.read.logs"
+# The target an action changes, and the read actions that read that target. Before the change ("understand") the
+# web is documentation, not the target; after it ("verify") a fetch of the live endpoint is evidence.
+def target(key: str, m: Matrix) -> str:
+    s = segs(key)
+    if key in m and m[key][1] == "external-comms" or "send" in s:
+        return "messages"
+    if s[0] in ("db",) or key == "env.db.write":
+        return "database"
+    if {"release", "publish"} & set(s):
+        return "release"
+    if s[0] in ("forge", "git", "repo", "pkg"):
+        return "forge"
+    if s[0] == "tracker":
+        return "tracker"
+    return "environment"
+
+
+def reads_target(kind: str, r: str, after: bool) -> bool:
+    s = segs(r)
+    return {
+        "messages": s[0] in ("tracker", "forge", "message", "thread"),
+        "database": s[0] == "db" or r == "env.db.read",
+        "release": s[0] == "forge" or (after and s[0] == "web"),
+        "forge": s[0] == "forge" or r in ("git.read", "git.fetch"),
+        "tracker": s[0] == "tracker",
+        "environment": s[0] in ("cloud", "env", "storage") or r == "data.read.logs" or (after and r == "web.fetch"),
+    }[kind]
 
 
 def reads(stage: dict, m: Matrix) -> set[str]:
@@ -139,10 +154,6 @@ def all_actions(stage: dict, m: Matrix) -> set[str]:
     return set()
 
 
-def words(stage: dict) -> str:
-    return " ".join(x for x in (stage.get("stage_id"), stage.get("title")) if isinstance(x, str))
-
-
 def calls(stage: dict) -> list[str]:
     """Sub-flows a stage starts: Full's coming `sub_flow`, Lite's `spawn`."""
     sub = stage.get("sub_flow")
@@ -151,19 +162,14 @@ def calls(stage: dict) -> list[str]:
 
 
 def understood(before: list[dict], key: str, m: Matrix) -> bool:
-    target = reads_for(key, m)
-    for st in before:
-        if any(target(r) for r in reads(st, m)) or UNDERSTANDS.search(str(st.get("stage_id") or "")):
-            return True
-        if any(isinstance(c, str) and SUBFLOW.fullmatch(c) for c in calls(st)):
-            return True
-    return False
+    kind = target(key, m)
+    return any(any(reads_target(kind, r, False) for r in reads(st, m))
+               or any(isinstance(c, str) and SUBFLOW.fullmatch(c) for c in calls(st)) for st in before)
 
 
 def verified(after: list[dict], key: str, m: Matrix) -> bool:
-    target = reads_for(key, m)
-    return any(st.get("kind") in AI and (VERIFIES.search(words(st)) or any(target(r) for r in reads(st, m)))
-               for st in after)
+    kind = target(key, m)
+    return any(reads_target(kind, r, True) for st in after for r in reads(st, m))
 
 
 def clauses(text: str) -> list[str]:
@@ -214,11 +220,13 @@ def failure_route(stage: dict, ids: list[str], i: int) -> str | None:
 
 
 def brain_route(stages: list[dict], i: int) -> str | None:
-    """Full's on_fail (engine 4, Tam-ma/tamma#792) is only {"goto": a later only_on_fail stage}; without it a stage that
-    fails for good escalates. None when the route is good, "none" when there is none, else why it is wrong."""
-    route, ids = stages[i].get("on_fail"), [s.get("stage_id") for s in stages]
+    """A stage's own Full on_fail, as #792 reads it: None when good, "none" when there is none, else why it is wrong."""
+    st, ids = stages[i], [s.get("stage_id") for s in stages]
+    route = st.get("on_fail")
     if route is None:
         return "none"
+    if st.get("only_on_fail") is True:
+        return "an undo stage has no on_fail; a failed undo stops the run"
     if not (isinstance(route, dict) and set(route) == {"goto"}):
         return "its on_fail is not {\"goto\": <stage>}, the only form Full has"
     to = route["goto"]
@@ -229,6 +237,34 @@ def brain_route(stages: list[dict], i: int) -> str | None:
     if stages[ids.index(to)].get("only_on_fail") is not True:
         return f"its on_fail goes to {name(to)}, which is not an undo stage (only_on_fail)"
     return None
+
+
+def route_findings(stages: list[dict]) -> list[str]:
+    """Every route of a Full flow, as Tam-ma/tamma#792's ValidateOnFail checks them (CatalogFlowPolicy.cs)."""
+    out, ids = [], [s.get("stage_id") for s in stages]
+    undo = [s.get("only_on_fail") is True for s in stages]
+    targets = set()
+    for i, st in enumerate(stages):
+        sid = name(st.get("stage_id"))
+        why = brain_route(stages, i)
+        if why not in (None, "none"):
+            out.append(f"failure: {sid}: {why}")
+        elif why is None:
+            targets.add(ids.index(st["on_fail"]["goto"]))
+        revise = st.get("on_revise_stage")
+        if revise in ids and undo[ids.index(revise)] != undo[i]:
+            out.append(f"failure: {sid}: its on_revise_stage crosses between normal and undo stages")
+    for i in range(len(stages)):
+        if not undo[i]:
+            continue
+        first = i
+        while first > 0 and undo[first - 1] and first not in targets:
+            first -= 1
+        if first not in targets:
+            out.append(f"failure: {name(stages[i].get('stage_id'))}: an undo stage no on_fail leads to")
+    if stages and all(undo):
+        out.append("failure: the flow is only undo stages; it needs one that runs when nothing failed")
+    return out
 
 
 def undo_block(stages: list[dict], i: int) -> int:
@@ -244,8 +280,6 @@ def undo_findings(stages: list[dict], m: Matrix) -> tuple[list[str], list[str]]:
     ids = [s.get("stage_id") for s in stages]
     for i, st in enumerate(stages):
         sid, undo = name(st.get("stage_id")), st.get("only_on_fail") is True
-        if undo and st.get("on_fail") is not None:
-            out.append(f"failure: {sid}: an undo stage has no on_fail; a failed undo stops the run")
         for read in st.get("reads_stages") or [] if isinstance(st.get("reads_stages"), list) else []:
             j = ids.index(read) if read in ids else -1
             if j >= 0 and stages[j].get("only_on_fail") is True:
@@ -254,8 +288,8 @@ def undo_findings(stages: list[dict], m: Matrix) -> tuple[list[str], list[str]]:
                 elif undo_block(stages, j) != undo_block(stages, i):
                     out.append(f"failure: {sid}: reads {name(read)}, which belongs to another undo")
         if undo and st.get("action_key") and st.get("proof_kind") != "action_done":
-            out.append(f"failure: {sid}: an undo stage with an action counts only when the action is done; its "
-                       "proof_kind is action_done")
+            out.append(f"failure: {sid}: our standard gives an undo stage with an action proof_kind action_done (the "
+                       "engine counts its action only when done either way)")
         key = m.canon(st.get("action_key"))
         if st.get("kind") == "bookkeeping" and key in m and m.asks(key) and key not in gated:
             # Engine 4 ends the run when an action comes back still needing approval. The stage's own approval is
@@ -282,54 +316,60 @@ def brain_findings(doc: dict, m: Matrix) -> tuple[list[str], list[str]]:
     for i, st in enumerate(stages):
         sid, kind = name(st.get("stage_id")), st.get("kind")
         before = [s for j, s in enumerate(stages[:i]) if normal[j]]
+        later = [s for j, s in enumerate(stages) if j > i and normal[j]]
+        acts = all_actions(st, m)
         for key in sorted(k for k in does(st, m) if k in m and outside(k, m)):
             if not understood(before, key, m):
-                out.append(f"understand: {sid}: does {name(key)} with no earlier step that identifies and reads its target")
-            # An undo stage's evidence is its own action_done (see undo_findings).
-            if normal[i] and not sends(key, m) and not verified([s for j, s in enumerate(stages) if j > i and normal[j]], key, m):
-                out.append(f"verify: {sid}: does {name(key)} with no later step that verifies the result")
-        if any(prod(k, m) for k in does(st, m) if k in m) and st.get("only_on_fail") is not True:  # an undo stops
-            why = brain_route(stages, i)
-            if why == "none":
-                warn.append(f"failure: {sid}: changes production, data, access, money or releases; with no on_fail "
-                            "a failed stage retries and escalates (needs the on-fail feature)")
-            elif why:
-                out.append(f"failure: {sid}: {why}")
+                out.append(f"understand: {sid}: does {name(key)} with no earlier step that reads its target ({target(key, m)})")
+        if normal[i]:  # an undo stage's evidence is its own action done (see undo_findings)
+            for key in sorted(k for k in acts if acting(k, m)):
+                if not verified(later, key, m):
+                    out.append(f"verify: {sid}: does {name(key)} with no later step that reads its target ({target(key, m)})")
+        if normal[i] and any(prod(k, m) for k in does(st, m) if k in m) and brain_route(stages, i) == "none":
+            warn.append(f"failure: {sid}: changes production, data, access, money or releases; with no on_fail "
+                        "a failed stage retries and escalates (needs the on-fail feature)")
         if kind == "work" and not st.get("proof_kind"):
             out.append(f"result: {sid}: has no proof_kind (what it produces)")
-        if kind in AI and not checks(st):
-            out.append(f"result: {sid}: has no acceptance_checks (what counts as done)")
         if kind in AI:
-            out += step_promises(st, sid, all_actions(st, m), st.get("allowed_tools") or [], m=m,
+            out += check_findings(st, sid)
+        if kind in AI:
+            out += step_promises(st, sid, acts,
                                  approvals_named=bool(said(st)) and not st.get("human_approval_action") and not does(st, m))
     more, also = undo_findings(stages, m)
-    out, warn = out + more, warn + also
-    done = set().union(*(all_actions(s, m) for s in stages)) if stages else set()
+    out, warn = out + route_findings(stages) + more, warn + also
+    # Only the success path keeps a promise: an undo stage runs only after something failed.
+    done = set().union(set(), *(all_actions(s, m) for j, s in enumerate(stages) if normal[j]))
     for verb in dict.fromkeys(promises(doc.get("name")) + promises(doc.get("description"))):
         if not keeps(verb, done):
             out.append(f"promises: the flow's name or description promises to {verb}, and no step does it")
     return out, warn
 
 
-def checks(stage: dict) -> bool:
-    c = stage.get("acceptance_checks")
-    return isinstance(c, list) and any(isinstance(x, str) and x.strip() for x in c)
+def check_findings(st: dict, sid: str) -> list[str]:
+    """A step's acceptance checks: there, and saying more than one word or the step's own title."""
+    c = st.get("acceptance_checks")
+    real = [x.strip() for x in c if isinstance(x, str) and x.strip()] if isinstance(c, list) else []
+    if not real:
+        return [f"result: {sid}: has no acceptance_checks (what counts as done)"]
+    title = norm(st.get("title"))
+    if all(len(x.split()) < 2 or norm(x) == title for x in real):
+        return [f"result: {sid}: its acceptance_checks say nothing: one word, or the step's title again"]
+    return []
 
 
-def step_promises(st: dict, sid: str, actions: set[str], tools: list, approvals_named: bool, m: Matrix) -> list[str]:
-    """What a step says it does and cannot: an effect of PROMISES none of its actions has, or a change while every
-    tool it has only reads."""
+def norm(text) -> str:
+    return " ".join(re.findall(r"[a-z0-9]+", text.lower())) if isinstance(text, str) else ""
+
+
+def step_promises(st: dict, sid: str, actions: set[str], approvals_named: bool) -> list[str]:
+    """An effect of PROMISES a step says it causes and none of its own actions does. Whether a step changes anything
+    is decided by its actions and tools alone, never by other words of its title: a step whose only output is a
+    document changes nothing."""
     if approvals_named:
         return []  # tools/approvals.py already names this step for its wording
     said_ = dict.fromkeys(promises(st.get("title")) + promises(st.get("brief")))
-    out = [f"promises: {sid}: says it will {verb}, and none of its own actions does it"
-           for verb in said_ if not keeps(verb, actions)]
-    first = clauses(st["title"])[:1] if isinstance(st.get("title"), str) else []
-    change = next((c for c in first if not NEGATED.search(c) and CHANGES.match(c)), None)
-    if not out and change and tools and all(t in HARNESS_READS or reads({"kind": "work", "allowed_tools": [t]}, m)
-                                            for t in tools):
-        out.append(f"promises: {sid}: its title says it will {CHANGES.match(change)[1]}, and every tool it has only reads")
-    return out
+    return [f"promises: {sid}: says it will {verb}, and none of its own actions does it"
+            for verb in said_ if not keeps(verb, actions)]
 
 
 def lite_actions(stage: dict) -> set[str]:
@@ -349,7 +389,8 @@ def lite_produces(stage: dict) -> bool:
 
 def lite_findings(doc: dict, m: Matrix) -> tuple[list[str], list[str]]:
     """(failures, warnings) of a Lite pack. Lite's actions today are git actions on the repository only, so the
-    understand, verify and failure rules have nothing to look at there until a playbook gets an outside action."""
+    understand and failure rules have nothing to look at there until a playbook gets an outside action, and verify
+    leaves Lite out (see the module's notes)."""
     out, warn = [], []
     for w in doc.get("workflows") or []:
         wid = name(w.get("workflow_id"))
@@ -360,23 +401,17 @@ def lite_findings(doc: dict, m: Matrix) -> tuple[list[str], list[str]]:
             acts = {k for k in lite_actions(st) if k in m and outside(k, m)}
             for key in sorted(acts):
                 if not understood(stages[:i], key, m):
-                    out.append(f"understand: {sid}: does {name(key)} with no earlier step that identifies and reads its target")
-                if not sends(key, m) and not verified(stages[i + 1:], key, m):
-                    out.append(f"verify: {sid}: does {name(key)} with no later step that verifies the result")
+                    out.append(f"understand: {sid}: does {name(key)} with no earlier step that reads its target ({target(key, m)})")
                 if prod(key, m) and (why := failure_route(st, ids, i)):
                     out.append(f"failure: {sid}: {why}")
-            if not checks(st):
-                out.append(f"result: {sid}: has no acceptance_checks (what counts as done)")
+            out += check_findings(st, sid)
             if not lite_produces(st):
-                # A warning: a Lite turn's text output is a product too, and its template (which no rule reads) may
-                # name it. Declaring it lets the engine check it.
-                warn.append(f"result: {sid}: names no product the engine checks (requires.documents, tests_pass, "
-                            "lint_pass, a verify gate or a changing git action)")
+                out.append(f"result: {sid}: names no product the engine checks (requires.documents, tests_pass, "
+                           "lint_pass, a verify gate, spawned children or a changing git action)")
             turns = [c for c in st.get("exact_calls") or [] if isinstance(c, dict) and c.get("type") == "provider_turn"]
             if turns or st.get("kind") == "deliver":
-                tools = [t for c in turns for t in c.get("allowed_tools") or []]
                 # Only the title: a template is a prompt, and approvals.py already names an AI turn that starts so.
-                out += step_promises({"title": st.get("title")}, sid, lite_actions(st), tools, m=m,
+                out += step_promises({"title": st.get("title")}, sid, lite_actions(st),
                                      approvals_named=st.get("kind") != "deliver" and bool(turns) and bool(said(st)))
         done = set().union(*(lite_actions(s) for s in stages)) if stages else set()
         for verb in promises(w.get("title")):

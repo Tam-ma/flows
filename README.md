@@ -79,20 +79,25 @@ published version of a flow that breaks these rules is listed as a note.
 The same check holds every new Brain and Lite version to the parts of the detail standard a rule can see
 (`tools/standard.py`; each finding starts with its rule):
 - `understand`: a step that changes something outside the repository (deploy, infra, DNS, databases, access,
-  secrets, releases, publishing, sending) has an earlier step that identifies and reads that target: one with a tool
-  that reads it, one whose id says it identifies or inspects, or a sub-flow `understand-*` or `preflight-*`.
-- `verify`: each such step, other than a send, has a later step that verifies the result.
-- `failure`: each one that changes production, data, access, money or releases has an `on_fail` to an undo stage.
-  Full flows without one are a warning: they retry and escalate until they use the on-fail feature (engine 4). An undo
-  stage (`only_on_fail`) has no `on_fail`, reads no stage of another undo, and with an `action_key` has `proof_kind`
-  `action_done`.
+  secrets, releases, publishing, sending) has an earlier step that reads that same target (the environment, the
+  database, the forge, the tracker or the messages), or a sub-flow `understand-*` or `preflight-*`. A step's name
+  does not count, only what it can read.
+- `verify`: every acting step, merges, pushes and sends included, has a later step that reads the same target: a send
+  is read back. Undo stages neither need nor give one. Lite is left out until it has a tool that reads a remote.
+- `failure`: each step that changes production, data, access, money or releases has an `on_fail` to an undo stage.
+  Full flows without one are a warning: they retry and escalate until they use the on-fail feature (engine 4). Every
+  Full route is held to engine 4's rules (Tam-ma/tamma#792), on every stage: the goto names a later undo stage
+  (`only_on_fail`); an undo stage has no `on_fail`; no undo block is unreachable; no `on_revise_stage` crosses between
+  normal and undo stages; no stage reads a stage of another undo. Our standard, stricter than the engine, also gives
+  an undo stage with an `action_key` `proof_kind` `action_done`.
 - `result`: each step says what it produces and when it is done, in fields the products already read: a Full work step
-  has `proof_kind` and `acceptance_checks`, a review vote `acceptance_checks`, a Lite stage `acceptance_checks`. A Lite
-  stage that names no product the engine checks (`requires.documents`, tests, lint, a verify gate or a git action) is a
-  warning.
+  has `proof_kind` and `acceptance_checks`, a review vote `acceptance_checks`, a Lite stage `acceptance_checks` and a
+  product the engine checks (`requires.documents`, tests, lint, a verify gate, children or a git action that changes
+  something). A check of one word, or one that only repeats the step's title, says nothing.
 - `promises`: what a flow's name or description, or a step's title or brief, says it does (opens a pull request,
-  merges, publishes, sends, files an issue, deploys, rolls back, rotates, pushes, ...) some step can do, and a step
-  whose title says it changes something has a tool that can.
+  merges, publishes, sends, files an issue, deploys, rolls back, rotates, pushes, ...) a step on the success path can
+  do; an undo stage does not count. Whether a step changes anything is read from its actions and tools, never from
+  other words: a step whose only output is a document changes nothing.
 - `approval` (a warning): a Brain bookkeeping step whose action Desktop asks approval for at run time, with no earlier
   gate for it. From Full's engine 4 an action that comes back still needing approval ends the run.
 
