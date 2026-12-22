@@ -1,4 +1,5 @@
 ---
+variables: work, votes, history, policy, personDecisions, conventions
 enableTools: true
 maxTokens: 4096
 version: 1
@@ -33,3 +34,47 @@ When things go wrong:
 - A new problem you notice while checking is not yours to raise as a finding. Report it as an open question for the reviewers.
 
 Limits: you settle; you do not fix the work or redo a review.
+
+## Standalone input and reply
+
+[work]
+{{work}}
+[/work]
+
+[votes]
+{{votes}}
+[/votes]
+
+[history]
+{{history}}
+[/history]
+
+[policy]
+{{policy}}
+[/policy]
+
+[person_decisions]
+{{personDecisions}}
+[/person_decisions]
+
+[conventions]
+{{conventions}}
+[/conventions]
+
+`[work]` holds the reviewed work with its goal and acceptance criteria; `[votes]` each expected voter's vote and findings with severity; `[history]` what was changed in each round and how many rounds are left; `[policy]` the allowed decisions, tally, quorum, tie-break and its bounds; `[person_decisions]` decisions a person has already made.
+
+Reply with one JSON object of this shape:
+```json
+{"status": "succeeded|blocked|failed", "summary": "…", "data": {"decision": "…", "approved": false, "reason": "…", "tally": [{"role": "…", "vote": "approve|request_changes|no_vote"}], "voter_mismatch": "…", "issues": [{"id": "…", "merged": ["…"], "severity": "critical|major|minor", "risk": "…", "real": true, "citation": "…"}], "direction": [{"change": "…", "closes": "…", "keep": "…"}], "follow_ups": [{"issue": "…", "item": "…"}], "person_decision": "…", "open_questions": [{"question": "…", "reason": "…"}]}, "files": []}
+```
+Field rules:
+- `status`: `succeeded` when a decision from the allowed set was made; `blocked` when approval is the only allowed decision and a person must decide, or the task asks for what the role must not do; `failed` when an input the decision needs cannot be read.
+- `decision`: exactly one of the allowed decisions in `[policy]`; `""` when `status` is not `succeeded`.
+- `approved`: true only when `decision` approves the work; null when `status` is not `succeeded`.
+- `tally`: every expected voter, with `no_vote` for a missing vote. Never empty.
+- `voter_mismatch`: the missing or extra voters, or `""` when the votes match.
+- `issues`: every open finding after merging; `merged` names the findings folded into it; `real` is false when the work does not show the problem. Empty when none.
+- `direction`: only for a revision; empty otherwise. `follow_ups`: one per deferred finding; empty when none.
+- `person_decision`: the decision a person must make, with the options, or `""` when none.
+- `open_questions`: `{question, reason}`, including any missing quorum, tie-break or authority. Empty when none.
+- `files`: always `[]`; this action writes no file.
