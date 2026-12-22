@@ -1,23 +1,22 @@
-// Ed25519 for flow indexes and holds documents. Python has no Ed25519 in its standard library; Node does.
+// Ed25519 for flow indexes. Python has no Ed25519 in its standard library; Node does.
 //
-//   node sign.mjs sign [holds]               stdin: payload → stdout: JSON signatures, one per private key in
+//   node sign.mjs sign                       stdin: payload → stdout: JSON signatures, one per private key in
 //                                            FLOWS_SIGNING_KEY ("<key id>:<base64url 32-byte seed>", comma separated)
-//   node sign.mjs verify <keys.json> [holds] stdin: signed document → stdout: the payload, or exit 1
+//   node sign.mjs verify <keys.json>         stdin: signed document → stdout: the payload, or exit 1
 //
-// Each kind signs under its own domain, so an index signature never passes as a holds signature, or the other way.
+// Each kind signs under its own domain, so a signature never passes for another kind of document.
 import { createPrivateKey, createPublicKey, sign, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 const KINDS = {
   index: { domain: "tamma-flow-index.v1\n", schema: "tamma.signed-flow-index.v1" },
-  holds: { domain: "tamma-flow-holds.v1\n", schema: "tamma.signed-flow-holds.v1" },
 };
 const [cmd, ...rest] = process.argv.slice(2);
 const keysFile = cmd === "verify" ? rest.shift() : undefined;
 const kind = rest[0] ?? "index";
 const input = readFileSync(0);
 const fail = (why) => { console.error(`flow ${kind in KINDS ? kind : "index"}: ${why}`); process.exit(1); };
-if (!(kind in KINDS) || rest.length > 1) fail("usage: sign.mjs sign [holds] | verify <keys.json> [holds]");
+if (!(kind in KINDS) || rest.length > 1) fail("usage: sign.mjs sign | verify <keys.json>");
 const DOMAIN = Buffer.from(KINDS[kind].domain);
 
 if (cmd === "sign") {
@@ -42,4 +41,4 @@ if (cmd === "sign") {
     createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: trusted.get(key_id) }, format: "jwk" }), Buffer.from(String(sig), "base64url")));
   if (!ok) fail("no signature by a trusted key");
   process.stdout.write(payload);
-} else fail("usage: sign.mjs sign [holds] | verify <keys.json> [holds]");
+} else fail("usage: sign.mjs sign | verify <keys.json>");
