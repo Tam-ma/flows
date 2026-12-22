@@ -5,9 +5,11 @@
   check.py --structure-only [--base REV] [--branch NAME] [--desktop DIR] [--json]
   check.py --record --tooling brain=DIR
 
-CI runs the product checks in the jobs that --jobs lists, one a tier, each with --only. A tier's
-checks run only when something they read changed (changed_tiers); of the Brain versions, only those
-whose runs could differ (brain_versions). Once a week CI runs everything with --all.
+CI runs the product checks in the jobs that --jobs lists, one a tier, each with --only. Brain's
+are parts side by side (--part: its tests, and shards of its versions, SHARDS), from runners one job
+built first (--build-runners). A tier's checks run only when something they read changed
+(changed_tiers); of the Brain versions, only those whose runs could differ (brain_versions). Once a
+week CI runs everything with --all.
 
 1. Structure: paths, identity, and that nothing published (= on the base, by
    default origin/main) changed or went away.
@@ -51,6 +53,7 @@ product's toolchain (.NET 8 for brain, Rust for lite, shared and local). No Dock
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -356,53 +359,99 @@ ELSA = "apps/tamma-elsa"
 # of each Brain version at each engine (brain_scenarios.run_version's memo).
 CACHE = os.environ.get("FLOWS_BRAIN_CACHE", "")
 
+# How the runner is built, but for the folder it goes to. The same bytes from the same code, wherever it is built:
+# brain_scenarios.engine_id tells engines apart by them.
+RUNNER_BUILD = ["dotnet", "build", "tools/Tamma.FlowRunner", "--nologo", "-v", "quiet", "-c", "Release",
+                "-p:ContinuousIntegrationBuild=true", "-p:Deterministic=true", "-p:EnableSourceLink=false",
+                "-p:IncludeSourceRevisionInInformationalVersion=false"]
+
+
+def runner_name(commit: str) -> str:
+    """The kept runner of a tamma commit: the commit and how it is built (RUNNER_BUILD), so that a change to the build
+    never reuses a runner built the old way."""
+    return f"{commit}-{hashlib.sha256(json.dumps(RUNNER_BUILD).encode()).hexdigest()[:12]}"
+
 
 def build_runner(clone: Path) -> None:
     out = clone / "runner"
-    kept = Path(CACHE) / "runners" / git(clone, "rev-parse", "HEAD").decode().strip() if CACHE else None
+    kept = Path(CACHE) / "runners" / runner_name(git(clone, "rev-parse", "HEAD").decode().strip()) if CACHE else None
     if kept and (kept / "Tamma.FlowRunner.dll").is_file():
         print(f"brain: the runner built earlier at {kept.name[:12]}", file=sys.stderr)
         shutil.copytree(kept, out, dirs_exist_ok=True)
         kept.touch()
         return
-    # The same bytes from the same code, wherever it is built: brain_scenarios.engine_id tells engines apart by them.
-    run(["dotnet", "build", "tools/Tamma.FlowRunner", "--nologo", "-v", "quiet", "-c", "Release", "-o", str(out),
-         "-p:ContinuousIntegrationBuild=true", "-p:Deterministic=true", "-p:EnableSourceLink=false",
-         "-p:IncludeSourceRevisionInInformationalVersion=false"], clone / ELSA)
+    run([*RUNNER_BUILD, "-o", str(out)], clone / ELSA)
     if kept:
         shutil.copytree(out, kept, dirs_exist_ok=True)
 
 
+# CI runs Brain's check in parts side by side (ci_jobs): "tests", the checks of each tamma commit as a whole, and
+# "k/SHARDS", the dry runs and scenarios of the versions in shard k. Together they are the check without --part.
+SHARDS = 6
+
+
+def shard_of(version: str, shards: int = SHARDS) -> int:
+    """The shard a Brain version (id@version) runs in, by its name alone: the same whatever else runs, so that the runs
+    a shard keeps between CI runs are those it runs again."""
+    return int.from_bytes(hashlib.sha256(version.encode()).digest()[:8], "big") % shards
+
+
+def shard(part: str | None) -> tuple[int, int] | None:
+    """(k, shards) of a part "k/shards"; None for "tests" or the whole check."""
+    m = re.fullmatch(r"(\d+)/(\d+)", part or "")
+    return (int(m[1]), int(m[2])) if m else None
+
+
+def shard_versions(definitions: Path, versions: set[str] | None, k: tuple[int, int]) -> set[str]:
+    """The versions shard k runs the scenarios of: of `versions`, or with None of every one placed in `definitions`, as
+    brain_scenarios.check takes none named to mean."""
+    every = versions if versions is not None else {f"{f.parent.name}@{f.stem}" for f in definitions.glob("*/*.json")}
+    return {v for v in every if shard_of(v, k[1]) == k[0]}
+
+
 def check_brain(clone: Path, base: Tree, head: Tree, released: bool, record: bool = False,
-                versions: set[str] | None = None) -> None:
-    """`versions` are the ones to dry run and run the scenarios of (brain_versions()); None is all."""
-    catalog = clone / "apps/tamma-elsa/flows/brain/catalog/activity-catalog.json"
-    wrong = routes.catalog_problems(json.loads(catalog.read_text("utf-8"))) if catalog.exists() else []
-    for w in wrong:
-        print(f"brain: {w}", file=sys.stderr)
-    if wrong:
-        raise subprocess.CalledProcessError(1, "routes")
+                versions: set[str] | None = None, part: str | None = None) -> None:
+    """`versions` are the ones to dry run and run the scenarios of (brain_versions()); None is all. `part` is the part
+    of the check to run (see SHARDS); None is all of it."""
+    k = shard(part)
+    if not k:
+        catalog = clone / "apps/tamma-elsa/flows/brain/catalog/activity-catalog.json"
+        wrong = routes.catalog_problems(json.loads(catalog.read_text("utf-8"))) if catalog.exists() else []
+        for w in wrong:
+            print(f"brain: {w}", file=sys.stderr)
+        if wrong:
+            raise subprocess.CalledProcessError(1, "routes")
     definitions = clone / "apps/tamma-elsa/flows/brain/definitions"
     shutil.rmtree(definitions, ignore_errors=True)
     place(head, "brain", definitions)
-    # The update switch only rewrites files generated from the flows; every rule still runs.
-    run(["dotnet", "--version"], clone / ELSA)  # in the log: the SDK the pin chose
-    run(["dotnet", "test", "tests/Tamma.Activities.Tests", "--nologo", "--filter",
-         "FullyQualifiedName~Tamma.Activities.Tests.BrainCell.BrainFlows"], clone / ELSA,
-        TAMMA_UPDATE_BRAIN_FLOWS="1", TAMMA_FLOW_DEFINITIONS=str(definitions))  # named, the folder has to have flows
+    if not k:
+        # The update switch only rewrites files generated from the flows; every rule still runs.
+        run(["dotnet", "--version"], clone / ELSA)  # in the log: the SDK the pin chose
+        run(["dotnet", "test", "tests/Tamma.Activities.Tests", "--nologo", "--filter",
+             "FullyQualifiedName~Tamma.Activities.Tests.BrainCell.BrainFlows"], clone / ELSA,
+            TAMMA_UPDATE_BRAIN_FLOWS="1", TAMMA_FLOW_DEFINITIONS=str(definitions))  # named, the folder has to have flows
     runner = clone / "apps/tamma-elsa/tools/Tamma.FlowRunner"
     if released and not runner.is_dir():
         print("brain: this release has no flow runner; dry runs at main only", file=sys.stderr)
         return
+    if part == "tests":
+        return
+
+    def ours(name: str) -> bool:
+        return k is None or shard_of(name, k[1]) == k[0]
     build_runner(clone)
     pairs = [(old, new) for old, new in to_run(base, head, "brain")
-             if versions is None or "@".join(FLOW_PATH.fullmatch(new).group(2, 3)) in versions]
+             if (versions is None or "@".join(FLOW_PATH.fullmatch(new).group(2, 3)) in versions)
+             and ours("@".join(FLOW_PATH.fullmatch(new).group(2, 3)))]
     with ThreadPoolExecutor(brain_scenarios.WORKERS) as pool:  # each waits on a runner process
         failed = [f.exception() for f in [pool.submit(dry_run, clone, definitions, *pair) for pair in pairs]]
     if any(failed):
         raise next(e for e in failed if e)
     if not released:  # the expected results are those of main; another commit's engine may word things differently
-        check_brain_results(clone, definitions, record, versions)
+        if k:
+            check_brain_results(clone, definitions, record, shard_versions(definitions, versions, k), whole=k[0] == 0)
+        else:
+            check_brain_results(clone, definitions, record, versions)
 
 
 def held_brain(tree: Tree) -> dict[str, list[str]]:
@@ -427,7 +476,8 @@ def held_brain(tree: Tree) -> dict[str, list[str]]:
     return out
 
 
-def check_brain_results(clone: Path, definitions: Path, record: bool, versions: set[str] | None) -> None:
+def check_brain_results(clone: Path, definitions: Path, record: bool, versions: set[str] | None, whole: bool = True) -> None:
+    """With `whole` false, the files of no one version (pools.json, a file of no version) are left to another part."""
     memo = (Path(CACHE) / "runs", brain_scenarios.engine_id(clone / "runner")) if CACHE else None
     tree = work_tree(ROOT)
     disabled = {f for f, on in enabled.read(tree).get("brain", {}).items() if not on}
@@ -436,7 +486,7 @@ def check_brain_results(clone: Path, definitions: Path, record: bool, versions: 
                                                     readings=step_outputs.load_readings(), memo=memo,
                                                     calls=brain_scenarios.known_calls(load_layout(ROOT)),
                                                     held=disabled, excused=brain_scenarios.EXCUSED,
-                                                    waiting=held_brain(tree))
+                                                    waiting=held_brain(tree), whole=whole)
     for n in notes:
         print(f"note  step outputs: {n}", file=sys.stderr)
     for w in wrong + different:
@@ -760,7 +810,8 @@ def product_check(tier: str, source: Path, commit: str, released: bool, base: Tr
                 # It must still be able to pick an older version. main has to take every version.
                 offer = offer_of(tier, clone)
                 base, head = runnable(base, tier, offer), runnable(head, tier, offer)
-            engine_checks(tier, clone, commit, base, head)
+            if not shard(options.get("part")):  # a shard of Brain's versions leaves these to its tests part
+                engine_checks(tier, clone, commit, base, head)
             CHECKS[tier](clone, base, head, released, **options)
             return {"status": "passed", "only_results_differ": False}
         except subprocess.CalledProcessError as e:
@@ -768,10 +819,28 @@ def product_check(tier: str, source: Path, commit: str, released: bool, base: Tr
             return {"status": "failed", "only_results_differ": isinstance(e, ResultsDiffer)}
 
 
-def ci_jobs(tiers: list[str], mains: dict[str, str]) -> list[dict]:
+def ci_jobs(tiers: list[str], mains: dict[str, str], shards: int = SHARDS) -> list[dict]:
     """One CI job for each tier whose product checks apply: it builds the product once at each commit and runs all
-    that tier's checks from that build. Each names its product's main commit, so that a re-run checks the same one."""
-    return [{"n": n, "tier": tier, "main": mains[tier]} for n, tier in enumerate(tiers)]
+    that tier's checks from that build. Brain's are parts (SHARDS): its tests, and its versions in shards, side by side
+    from one build of the runner. Each names its product's main commit, so that a re-run checks the same one."""
+    jobs: list[dict] = []
+    for tier in tiers:
+        parts = [{}] if tier != "brain" else [{"part": "tests"}, *({"part": f"{k}/{shards}", "shard": k} for k in range(shards))]
+        jobs += [{"n": len(jobs) + i, "tier": tier, "main": mains[tier], **p} for i, p in enumerate(parts)]
+    return jobs
+
+
+def build_runners(source: Path, commits: list[str]) -> None:
+    """Build the runner of each commit into the cache, for the parts of Brain's check to share (CI's first Brain job)."""
+    if not CACHE:
+        raise SystemExit("--build-runners keeps the runners in FLOWS_BRAIN_CACHE: set it")
+    for commit in dict.fromkeys(commits):
+        with tempfile.TemporaryDirectory(prefix="flows-check-", ignore_cleanup_errors=True) as tmp:
+            clone = Path(tmp).resolve() / "product"
+            run(["git", "clone", "-q", "--no-checkout", str(source.resolve()), str(clone)], ROOT)
+            run(["git", "checkout", "-q", "--detach", commit], clone)
+            if (clone / "apps/tamma-elsa/tools/Tamma.FlowRunner").is_dir():
+                build_runner(clone)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -788,6 +857,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--all", action="store_true", help="check every tier and every Brain version, whatever changed (the weekly check)")
     ap.add_argument("--desktop", default="", metavar="DIR", help="a tamma-desktop clone: check approvals against its action matrix")
     ap.add_argument("--jobs", action="store_true", help="print the product checks that apply, as the jobs CI runs side by side")
+    ap.add_argument("--part", default=None, help="with --only brain: run one part of its check, tests or K/N (for CI: ci_jobs)")
+    ap.add_argument("--build-runners", action="store_true", help="with --only brain: only build its runners into the cache (for CI)")
     a = ap.parse_args(argv)
     tooling = dict(t.partition("=")[::2] for t in a.tooling)
     for one, other in (DESKTOP, DESKTOP[::-1]):  # one clone of tamma-desktop checks both
@@ -797,6 +868,10 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("--product needs --only TIER and its --tooling")
     if a.main and not a.only:
         ap.error("--main needs --only TIER")
+    if (a.part is not None or a.build_runners) and a.only != "brain":
+        ap.error("--part and --build-runners go with --only brain")
+    if a.part is not None and a.part != "tests" and not ((k := shard(a.part)) and 0 <= k[0] < k[1]):
+        ap.error("--part takes tests or K/N, with K below N")
     if a.record:
         if a.structure_only or a.only or list(tooling) != ["brain"]:
             ap.error("--record goes with --tooling brain=DIR alone")
@@ -820,6 +895,13 @@ def main(argv: list[str] | None = None) -> int:
     if a.jobs:
         # Listing only: CI's own structure job runs the checks of the files, review/status.yaml's among them.
         print(json.dumps(ci_jobs(applies, {t: remote_main(layout["sources"][t]["tooling"]["repository"]) for t in applies})))
+        return 0
+    if a.build_runners:
+        if "brain" not in tooling:
+            ap.error("--build-runners needs --tooling brain=DIR")
+        source = Path(tooling["brain"])
+        build_runners(source, [layout["sources"]["brain"]["tooling"]["released"],
+                               a.main or git(source, "rev-parse", "refs/remotes/origin/main").decode().strip()])
         return 0
 
     found = problems(base, head, tiers) + beyond_a_publish(a.branch, base, head, changed_modes(ROOT, a.base))
@@ -859,8 +941,8 @@ def main(argv: list[str] | None = None) -> int:
             # No point in running a product's checks on files already known to be wrong.
             if not a.structure_only and tier in tooling and not found:
                 result = product_check(tier, Path(tooling[tier]), commit, product == "released", base, head,
-                                       **({"record": a.record, "versions": None if a.all or a.record else brain_versions(base, head)}
-                                          if tier == "brain" else {}))
+                                       **({"record": a.record, "versions": None if a.all or a.record else brain_versions(base, head),
+                                           "part": a.part} if tier == "brain" else {}))
             checks.append({"source": tier, "repository": tool["repository"], "product": product,
                            "commit": commit, **result})
     ok = not found and (a.structure_only or all(c["status"] == "passed" for c in checks))
