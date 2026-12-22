@@ -498,12 +498,17 @@ def check_brain_results(clone: Path, definitions: Path, record: bool, versions: 
     memo = (Path(CACHE) / "runs", brain_scenarios.engine_id(clone / "runner")) if CACHE else None
     tree = work_tree(ROOT)
     disabled = {f for f, on in enabled.read(tree).get("brain", {}).items() if not on}
+    coded = action_keys.coded_in_tamma(clone)  # the tamma the runner is built from: the two cannot disagree
+    if coded is None:
+        print(f"brain: tamma's coded workflows (RootWorkflows, ChildWorkflows in {action_keys.CODED_IN}"
+              "BrainCellBridgeService.cs) cannot be read, so which versions run alone is unknown", file=sys.stderr)
+        raise subprocess.CalledProcessError(1, "coded workflows")
     wrong, different, notes = brain_scenarios.check(["dotnet", str(clone / "runner/Tamma.FlowRunner.dll")], definitions,
                                                     ROOT / "expected/brain", ROOT / "actual/brain", record, versions,
                                                     readings=step_outputs.load_readings(), memo=memo,
                                                     calls=brain_scenarios.known_calls(load_layout(ROOT)),
                                                     held=disabled, excused=brain_scenarios.EXCUSED,
-                                                    waiting=held_brain(tree), whole=whole)
+                                                    waiting=held_brain(tree), whole=whole, coded=coded)
     for n in notes:
         print(f"note  step outputs: {n}", file=sys.stderr)
     for w in wrong + different:
