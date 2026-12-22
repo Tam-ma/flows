@@ -46,7 +46,7 @@ if flow.get("stuck"):
     say(type="run.finished", status="max_interactions", detail="200")
     sys.exit(4)
 for stage, role, brief in flow.get("steps", []):  # AI turns, each with a brief
-    hand_out("execute", stage, role=role, brief=brief, exact_calls=[{"type": "provider_turn", "role": role}])
+    hand_out("execute", stage, role=role, brief=brief, exact_calls=[{"type": flow.get("call", "provider_turn"), "role": role}])
     say(type="client.reply", root=True, kind="receipt", stage_id=stage, receipt={"status": "succeeded", **answer(stage).get("receipt", {})})
 for _ in range(flow["limit"]):
     hand_out("stage", "build", text=flow["text"])
@@ -134,6 +134,54 @@ class Scenarios(unittest.TestCase):
         # The plan reaches a reviewer on a real Desktop, so a dry run that passes it hides nothing.
         self.put(flow(steps=[["plan", "planner", "Plan it."], ["review", "reviewer", "Review it against the plan."]]))
         self.assertEqual(self.notes({"brain/alpha/1.0.0": {"review": ["plan"]}}), [])
+
+    def test_the_stand_in_refuses_a_call_type_the_released_gateway_or_desktop_does_not_know(self):
+        self.put(flow(steps=[["file", "orchestrator", "File it."]], call="tracker_action"))
+        refusal = "alpha@1.0.0: step file sends tracker_action, which the released gateway or Desktop doesn't know"
+        known = {"provider_turn", "verify_gate", "git_action", "mcp_tool"}
+        wrong, _, notes = b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={}, calls=known)
+        self.assertEqual(wrong, [refusal])
+        wrong, _, notes = b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={}, calls=known,
+                                  held={"alpha"})
+        self.assertEqual((wrong, notes[-1:]), ([], [refusal + " (disabled)"]))  # nobody can start it
+        wrong, _, notes = b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={}, calls=known,
+                                  excused={"alpha": {"tracker_action"}})
+        self.assertEqual((wrong, notes[-1:]), ([], [refusal + " (excepted: being fixed)"]))
+        wrong, _, _ = b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={}, calls=known,
+                              excused={"alpha": {"file_issue"}})
+        self.assertEqual(wrong, [refusal])
+        self.put(flow(steps=[["file", "orchestrator", "File it."]]))
+        self.assertEqual(b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={}, calls=known)[0], [])
+
+    def test_the_known_call_types_come_from_the_published_protocol_files_at_the_released_commits(self):
+        protocol_rs = """pub enum ExactCall { ProviderTurn {}, FileIssue(FileIssueCall) }
+impl ExactCall {
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            ExactCall::ProviderTurn { .. } => "provider_turn",
+            ExactCall::VerifyGate { .. } => "verify_gate",
+            ExactCall::GitAction { .. } => "git_action",
+            ExactCall::McpTool { .. } => "mcp_tool",
+            ExactCall::FileIssue(_) => "file_issue",
+        }
+    }
+}
+"""
+        catalog = json.dumps({"actions": [{"id": "provider_turn"}, {"id": "verify_gate"}, {"id": "git_action"}, {"id": "mcp_tool"}]})
+        self.assertEqual(b.desktop_call_types(protocol_rs), {"provider_turn", "verify_gate", "git_action", "mcp_tool", "file_issue"})
+        layout = json.loads((Path(__file__).resolve().parent.parent / "flows.json").read_text())
+        asked = []
+
+        def read(repository, commit, path):
+            asked.append((repository, commit, path))
+            return protocol_rs if path.endswith(".rs") else catalog
+        # Full passes the gateway too: file_issue counts only once both list it.
+        self.assertEqual(b.known_calls(layout, read), {"provider_turn", "verify_gate", "git_action", "mcp_tool"})
+        self.assertEqual(sorted(asked), sorted([
+            ("Tam-ma/tamma-desktop", layout["sources"]["shared"]["tooling"]["released"], "crates/tamma-brain-client/src/protocol.rs"),
+            ("Tam-ma/tamma-brain", layout["sources"]["lite"]["tooling"]["released"], "schemas/flows/v1/lite-catalog.json")]))
+        with self.assertRaises(ValueError):  # a file that moved lists nothing: the check never quietly passes
+            b.known_calls(layout, lambda *a: "{}" if a[2].endswith(".json") else protocol_rs)
 
     def test_recorded_results_match_the_next_run(self):
         self.assertIn("does not exist", self.check())

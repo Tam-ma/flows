@@ -8,6 +8,11 @@ Each run also passes its steps' outputs on as a real Desktop would, which is non
 lists: the stubbed client has no output to pass, and a step that needs an earlier output Desktop would not pass
 it is a note of the check, not a silent pass.
 
+The stand-in also refuses every call a step sends whose type the real gateway or Desktop doesn't know, by their
+published protocol files at their released commits (flows.json): `known_calls`. A Full run passes both, so a type
+counts only when both list it. A version that sends another type fails the check, unless the flow is disabled
+(enabled.json): then it is a note. So is a call type EXCUSED names for a flow, whose path with it is being fixed.
+
 An expected file lists each directive once under "directives" (texts, limits, options) and each receipt under
 "receipts", and under "runs" what happened in order, by those names. `check.py --record` rewrites the files, and a check that finds a
 difference leaves what it got in actual/brain/ (an artifact of the CI run). Review the difference.
@@ -25,6 +30,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
@@ -46,6 +52,62 @@ WORKERS = (os.cpu_count() or 2) if os.environ.get("CI") else 2
 UNSTABLE = {"bookmark_token", "run_id", "workflow_version", "seq", "event_id", "at_ms", "started_at_ms", "updated_at_ms"}
 INSTANCES = {"elsa_instance_id", "child_instance_ids"}
 REFUSED = ("bridge_error", "422 protocol_v2_required")  # how a flow that needs v2 answers a v1 client
+
+
+# The published protocol files that list the call types, in each product's repository.
+PROTOCOL_FILES = {"desktop": ("shared", "crates/tamma-brain-client/src/protocol.rs"),
+                  "gateway": ("lite", "schemas/flows/v1/lite-catalog.json")}
+
+
+def desktop_call_types(protocol_rs: str) -> set[str]:
+    """The call types Desktop's client reads: ExactCall::kind in tamma-brain-client's protocol.rs."""
+    i = protocol_rs.find("impl ExactCall")
+    body = protocol_rs[i:protocol_rs.find("\n}", i)] if i >= 0 else ""
+    return set(re.findall(r'ExactCall::\w+[^=]*=>\s*"([a-z_]+)"', body))
+
+
+def gateway_call_types(catalog_json: str) -> set[str]:
+    """The call types the gateway relays: the `actions` of its published Lite catalog."""
+    return {a["id"] for a in json.loads(catalog_json).get("actions") or [] if isinstance(a, dict) and isinstance(a.get("id"), str)}
+
+
+def fetch(repository: str, commit: str, path: str) -> str:
+    """A file of a public product repository at a commit. Never a clone: nothing local is changed."""
+    url = f"https://raw.githubusercontent.com/{repository}/{commit}/{path}"
+    with urllib.request.urlopen(url, timeout=60) as r:  # noqa: S310 (a fixed https host)
+        return r.read().decode("utf-8")
+
+
+def known_calls(layout: dict, read=fetch) -> set[str]:
+    """The call types both the released gateway and the released Desktop know, read from their protocol files."""
+    got = {}
+    for who, (source, path) in PROTOCOL_FILES.items():
+        tool = layout["sources"][source]["tooling"]
+        text = read(tool["repository"], tool["released"], path)
+        got[who] = desktop_call_types(text) if who == "desktop" else gateway_call_types(text)
+        if not got[who]:
+            raise ValueError(f"no call types in {tool['repository']} {path} at {tool['released'][:12]}")
+    return got["desktop"] & got["gateway"]
+
+
+def refused(events: list[dict], known: set[str]) -> list[tuple[str, str]]:
+    """(call type, what) for each step of a run that sends a call type the real gateway or Desktop doesn't know."""
+    out = []
+    for e in events:
+        decision = e.get("decision") if e.get("type") == "bridge.directive" else None
+        if isinstance(decision, dict) and decision.get("kind") == "execute":
+            body = decision.get("body") or {}
+            for c in body.get("exact_calls") or []:
+                kind = c.get("type") if isinstance(c, dict) else None
+                if kind not in known:
+                    who = "" if e.get("root", True) else f"{e.get('run_flow_id')}@{e.get('run_flow_version')}: "
+                    out.append((kind, f"{who}step {body.get('stage_id', '')} sends {kind}, which the released gateway or Desktop doesn't know"))
+    return list(dict.fromkeys(out))
+
+
+# Enabled flows whose rare path with this call type breaks, and is being fixed: file_issue on a deferred review
+# finding, which tamma-brain's gateway is adding.
+EXCUSED = {f: {"file_issue"} for f in ("desktop-coding", "desktop-issue-cycle", "desktop-debug")}
 
 
 class Broken(Exception):
@@ -265,10 +327,12 @@ def memo_key(engine: str, definitions: Path, flow: str, version: str, cases: dic
 
 
 def run_version(runner: list[str], definitions: Path, flow: str, version: str, cases: dict, pool: ThreadPoolExecutor,
-                readings: dict | None = None, memo: tuple[Path, str] | None = None) -> tuple[dict, list[str]]:
-    """(what this version does in every scenario, what its steps read that a real Desktop would not pass them).
-    `definitions` has to be a folder of that name. With `memo` (a folder, the engine's id) the runs' events are kept
-    there, and the same inputs at the same engine are not run again: everything after the runs still is."""
+                readings: dict | None = None, memo: tuple[Path, str] | None = None,
+                known: set[str] | None = None) -> tuple[dict, list[str], list[tuple[str, str]]]:
+    """(what this version does in every scenario, what its steps read that a real Desktop would not pass them, the
+    calls the stand-in refuses: `refused`, by `known`, when given). `definitions` has to be a folder of that name. With
+    `memo` (a folder, the engine's id) the runs' events are kept there, and the same inputs at the same engine are not
+    run again: everything after the runs still is."""
     requires = json.loads((definitions / flow / f"{version}.json").read_bytes()).get("requires") or {}
     kept = memo[0] / f"{memo_key(memo[1], definitions, flow, version, cases)}.json" if memo else None
     done: dict[str, list[dict]] = json.loads(kept.read_bytes()) if kept and kept.exists() else {}
@@ -285,7 +349,9 @@ def run_version(runner: list[str], definitions: Path, flow: str, version: str, c
     found = dict.fromkeys(f for events in done.values() for f in step_findings(events, flow, version, readings or {}))
     if f"brain/{flow}/{version}" not in (readings or {}):
         found = {"no reading in review/step-reads.json; its steps are judged by their briefs' wording": None, **found}
-    return {"directives": trace.directives, "receipts": trace.receipts, "runs": runs}, [f"{flow}@{version}: {f}" for f in found]
+    refusals = dict.fromkeys(r for events in done.values() for r in refused(events, known)) if known is not None else {}
+    return ({"directives": trace.directives, "receipts": trace.receipts, "runs": runs}, [f"{flow}@{version}: {f}" for f in found],
+            [(kind, f"{flow}@{version}: {r}") for kind, r in refusals])
 
 
 _BATCHES: dict[tuple[str, ...], bool] = {}
@@ -424,12 +490,15 @@ def flow_list(manifest: dict) -> tuple[dict[str, dict[str, list[str]]], list[str
 
 
 def check(runner: list[str], definitions: Path, expected: Path, actual: Path, record: bool, only=None,
-          readings: dict | None = None, memo: tuple[Path, str] | None = None) -> tuple[list[str], list[str], list[str]]:
+          readings: dict | None = None, memo: tuple[Path, str] | None = None, calls: set[str] | None = None,
+          held: set[str] = frozenset(), excused: dict[str, set[str]] | None = None
+          ) -> tuple[list[str], list[str], list[str]]:
     """(what is wrong, what differs from the expected results or has none yet, notes), as text to show. The new
     results go to `actual`; with `record` the expected ones are rewritten instead. `only` is the versions to run, as
     id@version; without it, every one. The list of pools and the files of expected/ are checked either way. The notes
     are the steps that read an earlier step's output a real Desktop would not pass them, by `readings`
-    (step_outputs.load_readings()). `memo` is run_version's."""
+    (step_outputs.load_readings()). `memo` is run_version's. With `calls` (known_calls()), a call of another type is
+    refused: wrong, or a note for a flow in `held` (disabled), or for a call type `excused` names for its flow."""
     if not os.environ.get("CI") and shutil.which("nice"):
         runner = ["nice", "-n", "15", *runner]
     r = subprocess.run([*runner, "manifest", "--flows", str(definitions)], capture_output=True, timeout=300)
@@ -461,20 +530,28 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
             wrong.append(f"{name}: runs nothing, and the runner does not say that only other flows start it")
     notes: list[str] = []
     with ThreadPoolExecutor(WORKERS) as pool, ThreadPoolExecutor(max(1, len(versions))) as flows:
-        def one(job: tuple[str, str]) -> tuple[dict, list[str]] | str:
+        def one(job: tuple[str, str]) -> tuple[dict, list[str], list[str]] | str:
             flow, version = job
             extra = expected / flow / "cases.json"
             cases = json.loads(extra.read_bytes()) if extra.exists() else {}
             try:
-                return run_version(runner, definitions, flow, version, cases, pool, readings, memo)
+                return run_version(runner, definitions, flow, version, cases, pool, readings=readings, memo=memo,
+                                   known=calls)
             except (Broken, subprocess.TimeoutExpired) as e:
                 return f"{flow}@{version}, {e}"
         for (flow, version), result in zip(versions, flows.map(one, versions)):
             if isinstance(result, str):
                 wrong.append(result)
                 continue
-            result, found = result
+            result, found, refusals = result
             notes += found
+            for kind, r in refusals:
+                if flow in held:
+                    notes.append(f"{r} (disabled)")
+                elif kind in (excused or {}).get(flow, ()):
+                    notes.append(f"{r} (excepted: being fixed)")
+                else:
+                    wrong.append(r)
             results[f"{flow}/{version}.json"] = result
             print(f"{flow}@{version}: {len(result['runs'])} scenarios", file=sys.stderr, flush=True)
     different = []
