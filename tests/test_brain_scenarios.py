@@ -600,5 +600,21 @@ impl ExactCall {
         self.assertEqual([t.directive(ask(*x), {}) for x in (("a", "1"), ("b", "1"), ("a", "2"))], ["s #1", "s #2", "s #1"])
 
 
+
+class StepFindings(unittest.TestCase):
+    """A dry run's steps, read as tools/step_outputs.py reads a flow's stages."""
+
+    @staticmethod
+    def turn(stage, brief, role="po"):
+        return {"type": "bridge.directive", "decision": {"kind": "execute", "body": {
+            "stage_id": stage, "role": role, "brief": brief, "exact_calls": [{"type": "provider_turn"}]}}}
+
+    def test_a_fill_brief_gets_the_stage_it_names(self):
+        events = [self.turn("scan", "Scan it.", "pentester"), self.turn("rank", {"fill": "Rank the findings: {scan.items}"})]
+        self.assertEqual(b.step_findings(events, "x", "1.0.0", {}), [])
+        events[1] = self.turn("rank", {"fill": "Rank the findings."})
+        self.assertEqual(len(b.step_findings(events, "x", "1.0.0", {})), 1, "without the placeholder it gets nothing")
+
+
 if __name__ == "__main__":
     unittest.main()

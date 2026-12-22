@@ -98,18 +98,23 @@ def load_readings(path: Path = READINGS) -> dict[str, dict[str, list[str]]]:
     return json.loads(path.read_text("utf-8"))["versions"] if path.exists() else {}
 
 
-FILL_SOURCE = re.compile(r"\{([a-z][a-z0-9_-]*)\.[A-Za-z0-9_.-]+\}")
 
 
-def fills(value) -> tuple[str, ...]:
-    """The stages the `fill` texts anywhere in `value` (a stage, or part of one) name."""
+def fills(value, ids: Iterable[str] = ()) -> tuple[str, ...]:
+    """The stages the `fill` texts anywhere in `value` (a stage, or part of one) name. A placeholder names the
+    longest of the flow's stage `ids` it starts with; without one, what comes before its first dot."""
+    ids = tuple(ids)
     found: list[str] = []
+
+    def source(body: str) -> str:
+        known = [i for i in ids if body.startswith(i + ".")]
+        return max(known, key=len) if known else body.split(".", 1)[0]
 
     def walk(v) -> None:
         if isinstance(v, dict):
             for k, x in v.items():
                 if k == "fill" and isinstance(x, str):
-                    found.extend(FILL_SOURCE.findall(x))
+                    found.extend(source(m.group(0)[1:-1]) for m in re.finditer(r"\{[A-Za-z0-9._:-]+\.[A-Za-z0-9_]+\}", x))
                 else:
                     walk(x)
         elif isinstance(v, list):
@@ -184,8 +189,9 @@ def brain_steps(doc: dict, reading: dict | None) -> list[Step] | None:
     spec = (doc.get("customProperties") or {}).get("tamma:catalogSpec")
     if not isinstance(spec, dict):
         return None
+    ids = [s.get("stage_id") for s in spec.get("stages", []) if isinstance(s.get("stage_id"), str)]
     return [step(s["stage_id"], s.get("role", ""), s.get("brief"), s.get("kind") in ("work", "review_vote"),
-                 s.get("reads_stages"), reading, filled=fills(s))
+                 s.get("reads_stages"), reading, filled=fills(s, ids))
             for s in spec.get("stages", []) if s.get("kind") != "gate"]
 
 

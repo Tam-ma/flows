@@ -296,9 +296,10 @@ def step_findings(events: list[dict], flow: str, version: str, readings: dict) -
         body = decision.get("body") or {}
         who = (flow, version, "") if e.get("root", True) else (e.get("run_flow_id"), e.get("run_flow_version"), e.get("elsa_instance_id"))
         ai = any(c.get("type") == "provider_turn" for c in body.get("exact_calls") or [])
+        earlier = [s.stage for s in runs.get(who, [])]
         runs.setdefault(who, []).append(step_outputs.step(
             body.get("stage_id", ""), body.get("role", ""), body.get("brief"), ai, body.get("reads_stages"),
-            readings.get(f"brain/{who[0]}/{who[1]}")))
+            readings.get(f"brain/{who[0]}/{who[1]}"), filled=step_outputs.fills(body, earlier)))
     return [("" if who[0] == flow else f"{who[0]}@{who[1]}: ") + step_outputs.text(f)
             for who, steps in runs.items() for f in step_outputs.run_findings(steps)]
 
