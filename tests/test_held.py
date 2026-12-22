@@ -327,6 +327,21 @@ class HoldsDocument(unittest.TestCase):
         got = self.deploy(with_held(), stores={"lite": Race(self.dir / "lite")})
         self.assertEqual((got[0]["status"], got[0]["reason"]), ("failed", "the holds document changed in the store while deploying"))
 
+    def test_production_holds_wait_for_every_targets_staging(self):
+        got = dp.deploy_holds(with_held(), layout(False), self.stores, [], 1, f"{1:040d}", KEYS,
+                              production_stop="staging failed for brain")
+        self.assertEqual([(r["channel"], r["status"]) for r in got], [("staging", "deployed"), ("production", "skipped")])
+        self.assertIn("staging failed for brain", got[1]["reason"])
+        self.assertFalse((self.dir / "lite/production/holds.json").exists())
+
+    def test_a_retried_write_that_had_gone_through_is_done(self):
+        class Retried(dp.FolderStore):
+            def create(self, key, data):
+                super().create(key, data)
+                return False  # the first try landed; the retry met its own object
+        got = self.deploy(with_held(), stores={"lite": Retried(self.dir / "lite")})
+        self.assertEqual([r["status"] for r in got], ["deployed", "deployed"])
+
     def test_a_later_write_racing_another_or_another_channels_document_fails(self):
         self.deploy(with_held())
         (self.dir / "lite/production/holds.json").write_bytes((self.dir / "lite/staging/holds.json").read_bytes())

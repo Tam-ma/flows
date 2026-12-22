@@ -317,7 +317,7 @@ def _ask(runner: list[str], key: tuple[str, ...]) -> bool:
                            capture_output=True, timeout=120)
     err = r.stderr.decode(errors="replace")
     if r.returncode not in (0, 2) or (r.returncode == 2 and "unknown command 'batch'" not in err):
-        raise Broken(f"the runner's batch command: exit {r.returncode}: {redact(err[-1000:])}")
+        raise Broken(redact(f"the runner's batch command: exit {r.returncode}: {err}")[-1500:])
     _BATCHES[key] = r.returncode == 0
     print("brain: " + ("the runs of each round go through the runner's batch command" if _BATCHES[key]
                            else "this runner has no batch command; one process a run"), file=sys.stderr)
@@ -344,7 +344,7 @@ def runs_of(runner: list[str], definitions: Path, flow: str, version: str, cases
             worked = (end.get("status"), code) == ("finished", 0) or (
                 name.startswith("v1") and (end.get("status"), end.get("detail"), code) == (*REFUSED, 4))
             if end.get("type") != "run.finished" or not worked or any(e["type"] == "stub.undeclared" for e in events):
-                raise Broken(f"{name}: exit {code}, {end.get('status')} ({end.get('detail')}): {redact(err[-1000:])}")
+                raise Broken(redact(f"{name}: exit {code}, {end.get('status')} ({end.get('detail')}): {err}")[-1500:])
             return events
 
         def run(job: tuple[int, tuple[str, list[str], dict]]) -> list[dict]:
@@ -361,11 +361,11 @@ def runs_of(runner: list[str], definitions: Path, flow: str, version: str, cases
                 r = subprocess.run([*runner, "batch", "--out", str(out), "--parallel", str(WORKERS)], input=lines.encode(),
                                    cwd=tmp, capture_output=True, timeout=300 + 60 * len(jobs))
             if r.returncode:
-                raise Broken(f"batch: exit {r.returncode}: {redact(r.stderr.decode(errors='replace')[-1000:])}")
+                raise Broken(redact(f"batch: exit {r.returncode}: {r.stderr.decode(errors='replace')}")[-1500:])
             ends: dict[str, dict] = {}
             for e in (json.loads(x) for x in r.stdout.splitlines() if x.startswith(b"{")):
                 if e.get("id") in ends or e.get("id") not in {f"r{n}" for n, _ in jobs}:  # each run ends once
-                    raise Broken(f"batch: a line for {e.get('id')!r}, which is not one run of this batch or has one already")
+                    raise Broken(redact(f"batch: a line for {e.get('id')!r}, which is not one run of this batch or has one already")[:300])
                 ends[e["id"]] = e
             results: list[list[dict] | Broken] = []
             for n, (name, _, _) in jobs:

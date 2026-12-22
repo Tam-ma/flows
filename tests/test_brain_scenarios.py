@@ -259,6 +259,17 @@ class Scenarios(unittest.TestCase):
         with unittest.mock.patch.dict(os.environ, {"SOME_API_TOKEN": "s3cr3t-value-123"}):
             self.assertEqual(b.redact("failed with s3cr3t-value-123"), "failed with <SOME_API_TOKEN>")
 
+    def test_a_long_error_is_redacted_before_it_is_cut(self):
+        tail = Path(self.tmp.name) / "tail.py"
+        tail.write_text("import sys\nif sys.argv[1] == 'batch':\n"
+                        "    sys.stderr.write('x' * 990 + 's3cr3t-value-123' + 'y' * 5); sys.exit(134)\n"
+                        f"exec(open({self.runner[1]!r}).read())\n")
+        self.runner = [sys.executable, str(tail)]
+        with unittest.mock.patch.dict(os.environ, {"SOME_API_TOKEN": "s3cr3t-value-123"}):
+            text = str(self.check())
+        self.assertNotIn("s3cr3t", text)
+        self.assertNotIn("value-123", text)
+
     def test_kept_runs_depend_on_every_flow_a_run_may_reach(self):
         defs = Path(self.tmp.name) / "deep" / "definitions"
         def put(id, v, calls=()):

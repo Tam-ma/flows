@@ -128,7 +128,8 @@ class R2Store:
 
     def _put(self, key: str, data: bytes, **condition: str) -> bool:
         _, code = self._call(f"cannot write {key}", "put_object", Key=key, Body=data, ContentType="application/json",
-                             CacheControl="no-cache" if key.endswith("/index.json") else "public, max-age=31536000, immutable",
+                             # Only a flow version's file never changes; the index and the holds are re-read.
+                             CacheControl="public, max-age=31536000, immutable" if "/flows/" in key else "no-cache",
                              **condition)
         if code in ("PreconditionFailed", "412"):
             return False
@@ -307,7 +308,7 @@ def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, by
     each(write, list(objects.items()), lambda w: w and result["written"].append(w))
     if not unchanged:
         done = store.replace(index_key, sealed, before[1]) if before else store.create(index_key, sealed)
-        if not done:
+        if not done and (store.get(index_key) or (None,))[0] != sealed:  # a retried write that had gone through is done
             raise Failed("the index changed in the store while deploying")
 
     # Read everything back; what the report calls active is what the store says.
@@ -422,7 +423,7 @@ def write_holds(channel: str, holds: dict, store, seq: int, commit: str, keys: P
         unchanged = old["seq"] == seq
     if not unchanged:
         done = store.replace(key, sealed, before[1]) if before else store.create(key, sealed)
-        if not done:
+        if not done and (store.get(key) or (None,))[0] != sealed:  # a retried write that had gone through is done
             raise Failed("the holds document changed in the store while deploying")
     after = store.get(key)
     if not after or after[0] != (before[0] if unchanged else sealed):
@@ -434,11 +435,14 @@ def write_holds(channel: str, holds: dict, store, seq: int, commit: str, keys: P
                   held={tier: sorted(ids) for tier, ids in live["held"].items()})
 
 
-def deploy_holds(tree: Tree, layout: dict, stores: dict, results: list[dict], seq: int, commit: str, keys: Path) -> list[dict]:
-    """The holds document of each channel, after every target: one result per channel, production only after staging."""
+def deploy_holds(tree: Tree, layout: dict, stores: dict, results: list[dict], seq: int, commit: str, keys: Path,
+                 production_stop: str | None = None) -> list[dict]:
+    """The holds document of each channel, after every target: one result per channel, production only after staging,
+    and not at all with `production_stop` (a target's staging failed)."""
     reads = {t for t in hold.TIERS if layout["targets"][t]["read_by_product"] is True}
     out, stop = [], None
     for channel in CHANNELS:
+        stop = stop or (production_stop if channel == CHANNELS[1] else None)
         r = {"channel": channel, "status": "skipped", "at": now(), "reason": stop, "seq": None, "held": None}
         out.append(r)
         if stop:
@@ -513,7 +517,8 @@ def main(argv: list[str] | None = None) -> int:
                             "seq": None, "commit": None, "active": None, "held": [], "written": []})
     order = list(layout["targets"])
     results.sort(key=lambda r: (order.index(r["target"]), CHANNELS.index(r["channel"])))
-    holds = deploy_holds(tree, layout, stores, results, seq, commit, a.keys)
+    holds = deploy_holds(tree, layout, stores, results, seq, commit, a.keys,
+                         production_stop=f"staging failed for {', '.join(failed)}" if failed else None)
     run = os.environ.get("GITHUB_RUN_ID")
     report = {"schema": "tamma.flow-deploy-report.v1", "commit": commit, "seq": seq,
               "run_id": int(run) if run else None, "run_attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", 1)),

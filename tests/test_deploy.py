@@ -204,6 +204,14 @@ class Deploy(unittest.TestCase):
         got = self.deploy({**BASE, "local/chat/1.0.1.json": flow("chat", "1.0.1")}, 2, Race(self.dir))
         self.assertEqual(got[0]["status"], "failed")
 
+    def test_a_retried_index_write_that_had_gone_through_is_done(self):
+        class Retried(dp.FolderStore):
+            def create(self, key, data):
+                super().create(key, data)
+                return False
+        got = self.deploy(store=Retried(self.dir))
+        self.assertEqual([r["status"] for r in got], ["deployed", "deployed"])
+
     def test_a_target_without_flows_is_skipped(self):
         got = self.deploy({"brain/other/1.0.0.json": b"{}"})
         self.assertEqual([r["status"] for r in got], ["skipped", "skipped"])
@@ -252,6 +260,8 @@ class Deploy(unittest.TestCase):
         self.assertEqual((sent[-1][1]["CacheControl"], sent[-1][1]["Body"]), ("no-cache", b"{}"))
         self.assertTrue(s.create("staging/flows/a/1.0.0.json", b""))
         self.assertIn("immutable", sent[-1][1]["CacheControl"])
+        self.assertTrue(s.create("staging/holds.json", b"{}"))
+        self.assertEqual(sent[-1][1]["CacheControl"], "no-cache")
         for fault in (Answer("AccessDenied"), Answer("ConditionalRequestConflict"), Answer("InternalError"), Unreachable("x")):
             s.s3 = Client(fault)
             for call in (lambda: s.get("k"), lambda: s.create("k", b""), s.ensure):
