@@ -12,7 +12,9 @@ catalogs, validators and runners stay in the product repos.
 
 A file is `<folder>/<id>/<major.minor.patch>.json`. An id in `shared/` or `local/` has a dot, like
 `project.repos.discover`; Desktop loads no other. [`flows.json`](flows.json) describes this layout for
-tools. The product repos are public: never copy a definition into their fixtures, pull requests or logs.
+tools. This repository is public, and so are the product repos. Definitions live only here: never copy one into
+a product repo's fixtures, pull requests or logs, which read them from the stores. Anything pushed, written in a
+pull request or printed in a CI log here is public too: no secrets, tenant data or machine paths.
 
 ## Changing a flow
 
@@ -102,13 +104,31 @@ runs that need particular answers, as the runner's stub steps; a case's `"$input
 one, takes its place for that version: a catalog version reports its results in `report`, which a coded version refuses. `expected/brain/pools.json` has the pools each
 version lists.
 
-The run at tamma's `main` compares all of it, for every published version. A difference fails the check, whether
+The run at tamma's `main` compares all of it. A difference fails the check, whether
 a flow or tamma caused it. A new version of a flow that others start also changes what those do. If the change
 is wanted, commit the new results; the difference in the pull request is what to review. The failed CI run has
 them as its artifact `brain-results`, as files to copy over `expected/brain/`. `--record` makes the same files locally, but slowly: outside CI only two
 runs go at a time. The same check makes sure that every flow tamma starts is here.
 
-CI runs each Brain version in a job of its own, and a version only other flows start in the jobs of those. When a product check ran, the artifact `check-report` holds
+### What CI runs, and when
+
+CI bills by the minute, so each run does what the change needs and no more:
+
+- A draft PR gets the structure check alone (paths, publishing rules, tests). The rest runs when it is ready for review.
+- Each tier whose flows or expected results changed gets one product job. It builds the product once at each commit
+  and runs all of that tier's checks from that build. A change to a pin (`flows.json`, `engine-features.json`), to
+  `enabled.json`, or to the checks' own code (`tools/check.py` and what it uses: `CHECKER` there) runs every tier. Docs, review pages, the
+  tests and other tooling run no product build.
+- Of the Brain versions, only those whose runs could differ run (`brain_versions`): the changed versions, those
+  whose expected results changed, and every version that starts one of their flows. The checker's own changes run
+  all of them.
+- The Windows job runs when `tools/` or `tests/` changed.
+- Once a week (and on demand, from the Actions tab, e.g. before a new cell image goes live) everything runs against each product's newest `main`, for a
+  product whose `main` moved since. That run keeps tamma's built runners and each version's run events in the
+  Actions cache, by the runner's bytes and the code that starts the runs, so a version is run again only when one of
+  those or the version changed. A PR checks Brain against the tamma `main` that run last saw, and reuses what it kept.
+
+When a product check ran, the artifact `check-report` holds
 `check-report.json` (`tamma.flow-check-report.v1`): `ok`, each job, and `only_results_differ`, which is true when
 the only thing wrong is that expected results are missing or different. `results` lists the files in
 `brain-results`. Without that artifact, something else
@@ -136,6 +156,9 @@ while there is none):
 | `step-report` | Full engine 8: a step sends the closed values its `output` declares | `output` on a catalog spec's stage (Brain only) |
 | `hash-lock` | Full engine 8: a step reports the hash of what it made; a gate's answer is for that hash | `hash` or `binds` on a catalog spec's stage (Brain only) |
 | `open-wait` | Full engine 8: a gate or an ask waits until the person answers | `timeout` on a catalog spec's stage (Brain only); an ask's `timeout` inside `routes` is not looked for |
+| `seats` | Full engine 10: a review by several roles, who vote (the client declares `seats`) | `seats` on a catalog spec's stage (Brain only) |
+| `for-each-flows` | Full engine 11: a child flow per target (the client declares `for_each_flows`) | `for_each` and `sub_flow` on one catalog spec stage (Brain only) |
+| `file-issue` | Full engine 12: a step files deferred work as an issue (the client declares `file_issue`) | (no field: a `file_issue` call is a value, so declare it) |
 | `calls-and-fill` | Full engine 9: exact calls without a model, texts the client fills, questions the client keeps (the client declares `calls_and_fill`) | `call`, `after`, `questions_from`, or a `fill` brief or question on a catalog spec's stage (Brain only); an ask's `questions_from` inside `routes` is not looked for |
 
 A version declares the ones it uses:
@@ -175,9 +198,9 @@ takes `-1` too), and no `hash_changed`, `depth_limit` or `next_flow` yet. A rout
 and a `retry` may not name a field twice; elsewhere the last of two counts, as in tamma. A spec tamma cannot read
 (a wrong type, an unknown loop field, a number as text) is refused whether or not it uses routes, and so is a
 `tamma:catalogSpec` that is neither an object nor a JSON string. A spec written on the `InitCatalogFlow` activity is
-checked too, an object value as its JSON. A spec that also uses a field of engine 6 to 9 (`sub_flow`, `for_each`, `inputs`, `hashes`, a loop
-without `max`, a stage's `when`, `output`, `hash`, `binds`, `timeout`, `call`, `after` or `questions_from`, a `fill` brief or
-question, or an ask's `timeout` or `questions_from`) is checked only by tamma's own checker,
+checked too, an object value as its JSON. A spec that also uses a field of engine 6 to 11 (`sub_flow`, `for_each`, `inputs`, `hashes`, a loop
+without `max`, a stage's `when`, `output`, `hash`, `binds`, `timeout`, `call`, `after`, `questions_from`, `seats` or `pass`, a `fill` brief or
+question, an ask's `timeout` or `questions_from`, or a route's `next_flow`) is checked only by tamma's own checker,
 in the product check. Such a version declares `requires.engine` `">=5"`, and the `routes`
 feature when a stage sets `routes`, `result` or `choices` to a value.
 
@@ -196,52 +219,38 @@ with no field yet, like `plan-approval`, has only the release rule.
 `tests/fixtures/active-baseline.json` freezes which version was active for every flow when this came in; a test
 makes sure those versions still activate the same way.
 
-## Holding a flow back
+## Turning a flow off
 
-A flow a person must not start until its rewritten version is live goes in [`held.json`](held.json), the only list
-of them, by tier and then by id:
+[`enabled.json`](enabled.json) is the one place that says whether a person may start a flow. It has a section per
+index target, and each maps the id a person starts to `true` or `false`:
 
 ```json
-{"brain": {"db": {"reason": "Being rewritten so it checks what it changes.", "until_version": "1.1.0"},
-           "runbook": {"reason": "Acts on an earlier step's output that the app doesn't pass yet."}},
- "lite": {}}
+{"brain": {"db": false}, "lite": {"lite-coding": false}, "desktop": {}}
 ```
 
-- **Ids:** the id a person starts. That is a Full flow's id, or for Lite a workflow's `workflow_id` in the newest pack
-  (not the pack id).
-- **`reason`:** for the owner, and it stays here. Clients are only told "being rewritten".
-- **`until_version`:** optional. It is the rewritten version that may lift the hold.
+- **Ids:** a Full flow's id under `brain`; a Lite workflow's `workflow_id` in the newest pack under `lite` (not the
+  pack id); a shared or Local flow's id under `desktop`.
+- **A missing section or id is true.** Today the file lists only flows that are off.
+- **Deploy** copies the flag into the signed index entry, next to `active` (see
+  [docs/STORE.md](docs/STORE.md#the-index)). The products refuse new starts of a flow that is off: the cells for
+  Full, the gateway for Lite.
+- **To open a flow,** change `false` to `true` in a pull request, with proof that it runs. Nothing computes the
+  flags, and nothing lifts one by itself.
+- **The check** fails a flag that isn't `true` or `false`, a section that isn't a target, and an id no flow has.
+  For Lite that is a workflow in neither the newest pack version nor the one deploy makes active (a newer one can
+  be held back), so typos are caught. A `flow/*` branch can't change the file.
+- **A flag that moves** is listed by the check (`opens` or `closes`). Any change to `enabled.json` runs every
+  product check, so a Full flow that opens goes through the Brain checks.
 
-Deploy publishes the list as a signed holds document in the Lite store (see [docs/STORE.md](docs/STORE.md#holds)).
-Tamma's gateway reads it and refuses those starts on both the Full and Lite routes with `WORKFLOW.NOT_AVAILABLE`.
-The flow indexes don't change.
+The flows off today are those that need what the released app or cell lacks. Full: a tool the released Desktop's
+Brain executor doesn't take, a bookkeeping step (`tracker_action`), a step `skill`, git action keys Desktop blocks,
+or an earlier step's output Desktop doesn't pass in a flow that acts on production, data, access, money or
+releases. Lite: every playbook that released Desktop runs standalone (all but issue-to-pr, bugfix-fast and
+parallel-feature), where a step edits files, runs commands, or needs an earlier step's output. desktop-coding,
+desktop-issue-cycle and desktop-debug stay on: only their `file_issue` path breaks, and it's being fixed.
 
-**Lifting a hold.** A hold lifts by itself only when all of these are true:
-- its tier's product reads its store (`read_by_product` in `flows.json`);
-- the hold has an `until_version`;
-- the version that the same deploy published and read back from that tier's store, on the same channel, is at
-  `until_version` or above. For Lite, that is the workflow's own `version` in the store's active pack.
-
-If that tier's deploy failed, the hold stays. Brain's servers run a pinned image, so today every Full hold lifts
-only when someone removes it from `held.json`. When a Full flow's rewritten version is active, the check prints
-"rewritten version … is active in the store; remove from held.json once Brain runs it". When a hold lifted by
-itself, the check prints that the entry is stale and can be deleted.
-
-**The check** fails when:
-- a held id isn't in its tier;
-- an id is in both tiers;
-- `reason` is empty, longer than 200 characters, or more than one line;
-- an entry added or changed here has an `until_version` that isn't above the active version, because then it holds
-  nothing.
-
-A `flow/*` branch can't change the list.
-
-**Check ids.** `CHECK_IDS` in [`tools/held.py`](tools/held.py) lists made-up ids, held only to test the refusal
-live. Today that is `hold-check`, held in both tiers with no `until_version`. Check ids are exempt from "is in its
-tier" and "is in both tiers", and from nothing else. The check fails if a check id is ever a real flow, pack or
-workflow id. Remove the entries by hand after the test.
-
-`entries` in `tools/held.py` is the one loader of the list, so computed holds can join it there.
+The Brain dry runs refuse every call type that the released gateway's or Desktop's protocol file doesn't list
+(`known_calls` in `tools/brain_scenarios.py`). A flow that sends one fails the check unless it is off.
 
 ## Calling other flows
 

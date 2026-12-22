@@ -67,5 +67,22 @@ class SharedTestSetup(unittest.TestCase):
         self.assertIn("SKIP_DESKTOP_TESTS:", check["windows"])
 
 
+
+class DeployRunsForWhatItSends(unittest.TestCase):
+    def test_every_file_deploy_reads_starts_it(self):
+        import sys
+        sys.path.insert(0, str(ROOT / "tools"))
+        import features
+        import enabled
+        from layout import SOURCES
+        deploy = (ROOT / ".github/workflows/deploy.yml").read_text()
+        paths = set(re.findall(r'^\s+- "([^"]+)"$', deploy.split("paths:", 1)[1].split("workflow_dispatch", 1)[0], re.M))
+        want = {f"{s}/**" for s in SOURCES} | {"flows.json", "keys.json", features.REGISTRY, features.NEEDS, enabled.FILE}
+        self.assertLessEqual(want, paths)
+        self.assertIn("workflow_dispatch:", deploy)  # to deploy by hand what changed elsewhere
+        for other in ("tools/**", "tests/**", ".github/**", "docs/**", "README.md"):
+            self.assertNotIn(other, paths)
+
+
 if __name__ == "__main__":
     unittest.main()
