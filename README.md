@@ -389,6 +389,11 @@ releases. Lite: every playbook that released Desktop runs standalone (all but is
 parallel-feature), where a step edits files, runs commands, or needs an earlier step's output. desktop-coding,
 desktop-issue-cycle and desktop-debug stay on: only their `file_issue` path breaks, and it's being fixed.
 
+The Brain flows `git-commit-push` and `repo-hygiene` stay off for good: Desktop's local flows of the same names
+replace them, and Brain will call those by id once a call for running a shared local flow exists. Neither gets a
+new Brain version. The Lite playbooks `lite-git-commit-push` and `lite-repo-hygiene` follow when the shared local
+versions are published.
+
 The Brain dry runs refuse every call type that the released gateway's or Desktop's protocol file doesn't list
 (`known_calls` in `tools/brain_scenarios.py`). A flow that sends one fails the check unless it is off.
 
