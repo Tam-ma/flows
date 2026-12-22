@@ -16,11 +16,9 @@ CI splits the checks into the jobs that --jobs lists, each with --only, --produc
    --tooling names one for shared or local): every new flow version's approvals
    are for what its steps do. CI always runs it. The newest published version of
    each flow that breaks the rules is listed, and fails nothing.
-4. held.json (tools/held.py): every held id is in its tier, has a reason, and a
-   new or changed entry's until_version is above the active version. An entry
-   that no longer holds anything is listed as stale, and fails nothing. Full
-   flows held by rule are computed; each hold this change lifts is listed for a
-   person to confirm, and a flow in use (held.IN_USE) the rule would hold fails.
+4. enabled.json (tools/enabled.py): each flag is true or false, under brain,
+   lite or desktop, for an id a person starts there (a Lite workflow id of a
+   newest pack). A flow/* branch can't change it.
 5. Step outputs (tools/step_outputs.py): each step of a new Brain or Lite version that reads an
    earlier step's output a real Desktop would not pass it is a note, and so is a new Brain version
    with no reading in review/step-reads.json; the newest published versions are counted. Brain's
@@ -54,7 +52,7 @@ import step_outputs  # noqa: E402
 import brain_scenarios  # noqa: E402
 import deploy  # noqa: E402
 import features  # noqa: E402
-import held  # noqa: E402
+import enabled  # noqa: E402
 from layout import (  # noqa: E402
     FLOW_PATH, ID, ROOT, SOURCES, VERSION, Tree, commit_tree, git, check_layout, identity, load_layout, meets, minimum, requires, semver, sha256, work_tree,
 )
@@ -216,7 +214,7 @@ def changed_tiers(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
         found = list(tiers)
     else:
         found = [t for t in tiers if any(p.startswith((t + "/", f"expected/{t}/")) for p in changed)]
-        if held.FILE in changed and "lite" in tiers and "lite" not in found:  # the Lite store check deploys the holds too
+        if enabled.FILE in changed and "lite" in tiers and "lite" not in found:  # the Lite store check reads the flags too
             found.append("lite")
     return [t for t in found if not (t == "local" and "shared" in found)]
 
@@ -275,7 +273,8 @@ def check_brain_results(clone: Path, definitions: Path, record: bool, part: str)
     wrong, different, notes = brain_scenarios.check(["dotnet", str(clone / "runner/Tamma.FlowRunner.dll")], definitions,
                                                     ROOT / "expected/brain", ROOT / "actual/brain", record, part,
                                                     step_outputs.load_readings(), brain_scenarios.known_calls(load_layout(ROOT)),
-                                                    {f for tier, f, _ in held.entries(tree) if tier == "brain"}, held.excused())
+                                                    {f for f, on in enabled.read(tree).get("brain", {}).items() if not on},
+                                                    brain_scenarios.EXCUSED)
     for n in notes:
         print(f"note  step outputs: {n}", file=sys.stderr)
     for w in wrong + different:
@@ -533,8 +532,7 @@ def runnable(tree: Tree, tier: str, offer: dict[str, str]) -> Tree:
 
 CATALOGS = {"brain": "apps/tamma-elsa/flows/brain/catalog/activity-catalog.json", "lite": "schemas/flows/v1/lite-catalog.json"}
 DESKTOP_FILES = {"Cargo.toml": "Cargo.toml", "shared_flows.rs": "crates/tamma-workflows/src/shared_flows.rs",
-                 "shared-flow.schema.json": "crates/tamma-workflows/flows/shared-flow.schema.json",
-                 "brain_exec.rs": "crates/tammad/src/brain_exec.rs"}
+                 "shared-flow.schema.json": "crates/tamma-workflows/flows/shared-flow.schema.json"}
 
 
 def engine_checks(tier: str, clone: Path, commit: str, base: Tree, head: Tree) -> None:
@@ -660,9 +658,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     found = problems(base, head, tiers) + beyond_a_publish(a.branch, base, head, changed_modes(ROOT, a.base))
-    found += held.problems(head, base)
-    for n in held.stale(head) + held.lifts(base, head):
-        print(f"note  {n}", file=sys.stderr)
+    found += enabled.problems(head)
     desktop = a.desktop or next((tooling[t] for t in DESKTOP if t in tooling and (Path(tooling[t]) / approvals.MATRIX).exists()), "")
     if desktop:
         failed, notes = approval_problems(base, head, approvals.load_matrix(Path(desktop)))

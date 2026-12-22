@@ -9,9 +9,6 @@ Two kinds of need:
   - brain: customProperties["tamma:needsEngine"], a list of feature ids. tamma's schema allows other keys there.
   - shared and local: engine-needs.json, keyed "<folder>/<id>@<version>". Desktop's schema refuses unknown
     fields, at the top and in `requires`, so the file cannot say it.
-- The Full path's gateway. Full runs reach Desktop through tamma-brain's gateway, which reads each call into its
-  own types. A feature may say `gateway`: the gateway release that relays it (null: none yet). For Full it is
-  supported only when both the pinned Desktop and the pinned gateway (targets.lite.gateway) have it.
 - The product engine, `requires`. Full (tamma) and Lite (tamma-brain) each keep a table in their own
   catalog of the engine that added each field. A version's `requires.engine` has to be at least that of
   every field it uses; check.py reads the tables from the product clones it checks with
@@ -36,10 +33,8 @@ BRAIN_KEY = "tamma:needsEngine"
 SCHEMA = "tamma.engine-features.v1"
 FEATURE = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 PATH = re.compile(r"[a-z_]+(?:\.[a-z_]+)*")
-NEEDS_KEY = re.compile(rf"(shared|local|brain)/({ID})@({VERSION})")
+NEEDS_KEY = re.compile(rf"(shared|local)/({ID})@({VERSION})")
 PINS = {"desktop": {"release", "engine"}, "brain": {"engine"}, "lite": {"engine", "gateway"}}
-# Lists the Desktop pin may also have: what the released Desktop's Brain executor takes (crates/tammad/src/brain_exec.rs).
-DESKTOP_LISTS = {"tools": "allowed_tools names a provider_turn may have", "git_action_keys": "git_action keys it runs"}
 STAGE_ID = re.compile(r"[A-Za-z0-9._:-]{1,64}")
 DESKTOP = ("shared", "local")
 INIT_CATALOG_FLOW = "Tamma.BrainCell.InitCatalogFlow"
@@ -62,11 +57,9 @@ def registry_problems(doc) -> list[str]:
             out.append(f"{REGISTRY}: {f}: {what}")
         if not FEATURE.fullmatch(f):
             bad("a feature id is lowercase words joined by -")
-        if not isinstance(e, dict) or not {"what", "desktop", "detect"} <= set(e) <= {"what", "desktop", "gateway", "detect"}:
-            bad("has what, desktop and detect, may have gateway, and nothing else")
+        if not isinstance(e, dict) or set(e) != {"what", "desktop", "detect"}:
+            bad("has what, desktop and detect, and nothing else")
             continue
-        if "gateway" in e and e["gateway"] is not None and not (isinstance(e["gateway"], str) and re.fullmatch(VERSION, e["gateway"])):
-            bad("gateway is the gateway version that relays it, major.minor.patch, or null")
         if not isinstance(e["what"], str) or not e["what"].strip():
             bad("what says what the feature is")
         if e["desktop"] is not None and not (isinstance(e["desktop"], str) and re.fullmatch(VERSION, e["desktop"])):
@@ -81,12 +74,6 @@ def registry_problems(doc) -> list[str]:
     else:
         for t, keys in PINS.items():
             pin = targets[t]
-            lists = {k: v for k, v in pin.items() if t == "desktop" and k in DESKTOP_LISTS} if isinstance(pin, dict) else {}
-            if any(not isinstance(v, list) or not v or not all(isinstance(x, str) and x for x in v) or len(set(v)) != len(v)
-                   for v in lists.values()):
-                out.append(f"{REGISTRY}: targets.desktop: {', '.join(DESKTOP_LISTS)} are lists of names, each once")
-                continue
-            pin = {k: v for k, v in pin.items() if k not in lists} if isinstance(pin, dict) else pin
             if not isinstance(pin, dict) or set(pin) != keys or not all(isinstance(v, str) for v in pin.values()):
                 out.append(f"{REGISTRY}: targets.{t} has {', '.join(sorted(keys))}, as strings")
             elif any(not re.fullmatch(VERSION if k in ("release", "gateway") else r"[1-9][0-9]*", v) for k, v in pin.items()):
@@ -113,23 +100,11 @@ def side_needs(tree) -> dict:
 
 
 def supported(reg: dict, target: str) -> set[str]:
-    """The Desktop features the pinned Desktop release has, for a target whose steps run on Desktop. For Full
-    (brain), whose calls pass the gateway, a feature that names a gateway needs the pinned gateway to have it too."""
+    """The Desktop features the pinned Desktop release has, for a target whose steps run on Desktop."""
     pin = reg["targets"].get("desktop")
     if target == "lite" or not pin:
         return set()
-    out = {f for f, e in reg["features"].items() if e["desktop"] is not None and semver(pin["release"]) >= semver(e["desktop"])}
-    if target == "brain":
-        gateway = (reg["targets"].get("lite") or {}).get("gateway")
-        out = {f for f in out if "gateway" not in reg["features"][f] or (
-            reg["features"][f]["gateway"] is not None and gateway is not None and semver(gateway) >= semver(reg["features"][f]["gateway"]))}
-    return out
-
-
-def desktop_list(reg: dict, name: str) -> set[str] | None:
-    """A list the Desktop pin has (DESKTOP_LISTS), or None when it has none."""
-    got = (reg["targets"].get("desktop") or {}).get(name)
-    return set(got) if isinstance(got, list) else None
+    return {f for f, e in reg["features"].items() if e["desktop"] is not None and semver(pin["release"]) >= semver(e["desktop"])}
 
 
 # --- what a version uses and declares ------------------------------------------------------
@@ -305,23 +280,12 @@ def problems(base, head, parts) -> list[str]:
             return None
     try:
         before_reg = json.loads(base[REGISTRY]) if REGISTRY in base else EMPTY
-        if registry_problems(before_reg) and REGISTRY in base:
-            before_reg = EMPTY
-        before_sup = supported(before_reg, "desktop")
+        before_sup = set() if registry_problems(before_reg) and REGISTRY in base else supported(before_reg, "desktop")
     except ValueError:
-        before_reg, before_sup = EMPTY, set()
+        before_sup = set()
     if desktop_released(base) == desktop_released(head):
-        # A feature new to the registry may come in supported: the change adds what a released Desktop already has,
-        # and the check at the released commit reads its fields from the schema. One already listed waits for a release.
         out += [f"{REGISTRY}: {f} becomes supported only with a Desktop release: move Desktop's released in flows.json "
-                "in the same change, where the check reads the pins and the schema"
-                for f in sorted((supported(reg, "desktop") - before_sup) & set(before_reg["features"]))]
-        # Lists the registry had move only with a release. The first ones come in checked at the released commit.
-        lists = {k: v for k, v in (reg["targets"].get("desktop") or {}).items() if k in DESKTOP_LISTS}
-        before_lists = {k: v for k, v in (before_reg["targets"].get("desktop") or {}).items() if k in DESKTOP_LISTS}
-        if before_lists and lists != before_lists:
-            out.append(f"{REGISTRY}: targets.desktop {', '.join(sorted(DESKTOP_LISTS))} change only with a Desktop release: move "
-                       "Desktop's released in flows.json in the same change, where the check reads them")
+                "in the same change, where the check reads the pins and the schema" for f in sorted(supported(reg, "desktop") - before_sup)]
 
     def ids_problem(got) -> str | None:
         if not isinstance(got, list) or not got or not all(isinstance(f, str) for f in got) or len(set(got)) != len(got):
@@ -343,20 +307,16 @@ def problems(base, head, parts) -> list[str]:
     for key in sorted(needs.keys() | before.keys()):
         m = NEEDS_KEY.fullmatch(key)
         path = m and f"{m[1]}/{m[2]}/{m[3]}.json"
-        # A coded Full flow's needs come from the cell's code, not from its file: they may change with that code.
-        coded = bool(m) and m[1] == "brain"
         if key not in needs:
-            if path in base and not coded:
+            if path in base:
                 out.append(f"{NEEDS}: {key} was published with these needs; they never change")
             continue
         if not m:
-            out.append(f"{NEEDS}: {key}: a key is <shared|local|brain>/<id>@<major.minor.patch>")
+            out.append(f"{NEEDS}: {key}: a key is <shared|local>/<id>@<major.minor.patch>")
             continue
         if path not in head:
             out.append(f"{NEEDS}: {key}: no such flow version")
-        elif coded and catalog_specs(json.loads(head[path])):
-            out.append(f"{NEEDS}: {key}: a Full flow with a catalog spec says its needs in customProperties.{BRAIN_KEY}")
-        elif path in base and needs[key] != before.get(key) and not coded:
+        elif path in base and needs[key] != before.get(key):
             out.append(f"{NEEDS}: {key} was published; its needs never change")
         why = ids_problem(needs[key])
         if why:
@@ -468,34 +428,6 @@ def desktop_engine(shared_flows_rs: str) -> str | None:
     return m[1] if m else None
 
 
-def _body(source: str, start: str) -> str:
-    """The text of the Rust item that starts at `start`, to its closing brace at the same indent."""
-    i = source.find(start)
-    if i < 0:
-        return ""
-    indent = source[source.rfind("\n", 0, i) + 1:i]
-    end = source.find(f"\n{indent}}}", i)
-    return source[i:end if end > 0 else len(source)]
-
-
-def executor_tools(brain_exec_rs: str) -> set[str]:
-    """The allowed_tools names the Desktop's Brain executor maps to a harness tool (TurnPermissions::for_call); any
-    other name blocks the step."""
-    body = _body(brain_exec_rs, "fn for_call(")
-    arms = re.findall(r'^\s*("[\w]+"(?:\s*\|\s*"[\w]+")*)\s*=>', body[body.find("match name"):], re.M)
-    return {n for arm in arms for n in re.findall(r'"([\w]+)"', arm)}
-
-
-def executor_git_keys(brain_exec_rs: str) -> set[str]:
-    """The git_action keys the Desktop's Brain executor runs (fn git_action); any other key is blocked."""
-    body = _body(brain_exec_rs, "fn git_action(")
-    keys = set(re.findall(r'\bkey == "([\w.-]+)"', body))
-    for group in re.findall(r"matches!\(\s*key,\s*([^)]*)\)", body):
-        keys |= set(re.findall(r'"([\w.-]+)"', group))
-    keys |= set(re.findall(r'^\s*"([\w.-]+)" => &\[', body, re.M))
-    return keys
-
-
 def schema_fields(schema) -> set[str]:
     """Every property name a JSON schema declares, anywhere in it."""
     return {k for o in _walk(schema) if isinstance(o.get("properties"), dict) for k in o["properties"]}
@@ -524,14 +456,6 @@ def pin_problems(tier: str, reg: dict, offer: dict[str, str], files: dict[str, s
         fields = schema_fields(json.loads(files["shared-flow.schema.json"]))
     except ValueError:
         return out + [f"{REGISTRY}: the released Desktop's shared-flow.schema.json is not JSON"]
-    if any(k in pins["desktop"] for k in DESKTOP_LISTS):
-        if "brain_exec.rs" not in files:
-            out.append(f"{REGISTRY}: the released Desktop has no brain_exec.rs to read its tools and git action keys from")
-        else:
-            for name, got in (("tools", executor_tools(files["brain_exec.rs"])), ("git_action_keys", executor_git_keys(files["brain_exec.rs"]))):
-                if name in pins["desktop"] and set(pins["desktop"][name]) != got:
-                    out.append(f"{REGISTRY}: targets.desktop.{name} is {sorted(pins['desktop'][name])}, the released Desktop's "
-                               f"Brain executor takes {sorted(got)}")
     for f in sorted(supported(reg, "desktop")):
         missing = sorted({part for shape in reg["features"][f]["detect"]["desktop"] for path in shape for part in path.split(".")} - fields)
         if missing:

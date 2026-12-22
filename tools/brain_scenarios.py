@@ -10,8 +10,8 @@ it is a note of the check, not a silent pass.
 
 The stand-in also refuses every call a step sends whose type the real gateway or Desktop doesn't know, by their
 published protocol files at their released commits (flows.json): `known_calls`. A Full run passes both, so a type
-counts only when both list it. A version that sends another type fails the check, unless the flow is held, as it
-is by rule (tools/held.py) for exactly that: then it is a note.
+counts only when both list it. A version that sends another type fails the check, unless the flow is disabled
+(enabled.json): then it is a note. So is a call type EXCUSED names for a flow, whose path with it is being fixed.
 
 An expected file lists each directive once under "directives" (texts, limits, options) and each receipt under
 "receipts", and under "runs" what happened in order, by those names. `check.py --record` rewrites the files, and a check that finds a
@@ -100,6 +100,11 @@ def refused(events: list[dict], known: set[str]) -> list[tuple[str, str]]:
                     who = "" if e.get("root", True) else f"{e.get('run_flow_id')}@{e.get('run_flow_version')}: "
                     out.append((kind, f"{who}step {body.get('stage_id', '')} sends {kind}, which the released gateway or Desktop doesn't know"))
     return list(dict.fromkeys(out))
+
+
+# Enabled flows whose rare path with this call type breaks, and is being fixed: file_issue on a deferred review
+# finding, which tamma-brain's gateway is adding.
+EXCUSED = {f: {"file_issue"} for f in ("desktop-coding", "desktop-issue-cycle", "desktop-debug")}
 
 
 class Broken(Exception):
@@ -361,8 +366,8 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
     results go to `actual`; with `record` the expected ones are rewritten instead. `part` is one version to run, as
     id@version, or "checks" for all but the runs; without it, everything. The notes are the steps that read an
     earlier step's output a real Desktop would not pass them, by `readings` (step_outputs.load_readings()). With
-    `calls` (known_calls()), a call of another type is refused: wrong, or a note for a flow in `held`, or for a call
-    type `excused` names for its flow (a flow the rule excepts, whose path with that call is being fixed)."""
+    `calls` (known_calls()), a call of another type is refused: wrong, or a note for a flow in `held` (disabled), or
+    for a call type `excused` names for its flow."""
     if not os.environ.get("CI") and shutil.which("nice"):
         runner = ["nice", "-n", "15", *runner]
     r = subprocess.run([*runner, "manifest", "--flows", str(definitions)], capture_output=True, timeout=300)
@@ -404,7 +409,7 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
             notes += found
             for kind, r in refusals:
                 if flow in held:
-                    notes.append(f"{r} (held)")
+                    notes.append(f"{r} (disabled)")
                 elif kind in (excused or {}).get(flow, ()):
                     notes.append(f"{r} (excepted: being fixed)")
                 else:

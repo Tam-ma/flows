@@ -3,7 +3,6 @@ import copy
 import io
 import json
 import os
-import re
 import sys
 import tempfile
 import unittest
@@ -27,8 +26,7 @@ BASELINE = json.loads((ROOT / "tests/fixtures/active-baseline.json").read_text("
 def reg(desktop="0.1.68", brain="2", lite=("4", "0.4.0"), desktop_engine="1", **since):
     """The registry in this repository, with other pins, and other Desktop versions for features."""
     r = copy.deepcopy(REAL)
-    lists = {k: v for k, v in r["targets"]["desktop"].items() if k in ft.DESKTOP_LISTS}
-    r["targets"] = {"desktop": {"release": desktop, "engine": desktop_engine, **lists}, "brain": {"engine": brain},
+    r["targets"] = {"desktop": {"release": desktop, "engine": desktop_engine}, "brain": {"engine": brain},
                     "lite": {"engine": lite[0], "gateway": lite[1]}}
     for f, v in since.items():
         r["features"][f.replace("_", "-")]["desktop"] = v
@@ -156,16 +154,11 @@ class Activation(unittest.TestCase):
 
     def test_supported(self):
         r = json.loads(reg())
-        # Desktop 0.1.68 has file_issue and step skills, but Full's gateway relays neither yet.
-        self.assertEqual([ft.supported(r, t) for t in ("desktop", "brain", "lite")], [{"file-issue", "step-skill"}, set(), set()])
-        self.assertEqual(ft.supported(json.loads(reg(lite=("4", "9.9.9"))), "brain"), set())  # null: no gateway yet
+        self.assertEqual([ft.supported(r, t) for t in ("desktop", "brain", "lite")], [set(), set(), set()])
         r = json.loads(reg(desktop="0.1.69"))
-        self.assertEqual(sorted(r["features"]), ["file-issue", "for-each-target", "git-action-keys", "on-fail-route", "plan-approval",
-                                                 "step-outputs", "step-skill", "subflow-call", "tracker-action"])
-        self.assertEqual(ft.supported(r, "desktop"), set(r["features"]) - {"git-action-keys", "tracker-action"})
-        self.assertEqual(ft.supported(r, "brain"), set(r["features"]) - {"git-action-keys", "tracker-action", "file-issue", "step-skill"})
-        r["features"]["step-skill"]["gateway"] = "0.4.0"
-        self.assertIn("step-skill", ft.supported(r, "brain"))  # once the pinned gateway relays it
+        self.assertEqual(sorted(r["features"]), ["for-each-target", "on-fail-route", "plan-approval", "step-outputs", "subflow-call"])
+        self.assertEqual(ft.supported(r, "desktop"), set(r["features"]))
+        self.assertEqual(ft.supported(r, "brain"), set(r["features"]))  # Brain's steps run on Desktop
         self.assertEqual(ft.supported(r, "lite"), set())
         self.assertEqual(ft.supported(ft.EMPTY, "desktop"), set())
 
@@ -264,9 +257,7 @@ class Check(unittest.TestCase):
 
     def test_this_repository(self):
         tree = layout.work_tree(ROOT)
-        # Every version, as if it were new. Published Full versions came before the hold features: a new one says them.
-        as_new = [p for p in problems({}, tree) if not re.search(r"uses (tracker-action|step-skill) .* but does not declare it", p)]
-        self.assertEqual(as_new, [])
+        self.assertEqual(problems({}, tree), [])  # every version, as if it were new
         self.assertEqual(problems(tree, tree), [])
 
     def test_unknown_feature_ids_fail(self):
@@ -336,13 +327,7 @@ class Check(unittest.TestCase):
         self.assertEqual(problems(base, {**new, ft.NEEDS: b'{"shared/a.b@1.1.0": ["plan-approval"]}'}), [])
         self.assertFinds(base, {**new, ft.NEEDS: b'{"shared/a.b@1.0.0": ["plan-approval"]}'}, "was published; its needs never change")
         self.assertFinds(base, {**new, ft.NEEDS: b'{"shared/a.b@2.0.0": ["plan-approval"]}'}, "no such flow version")
-        self.assertFinds(base, {**new, ft.NEEDS: b'{"lite/alpha@1.0.0": ["plan-approval"]}'}, "a key is <shared|local|brain>")
-        # A coded Full flow (no catalog spec) says what its cell code sends; that may change with the code.
-        coded = {**base, "brain/alpha/1.0.0.json": brain()}
-        self.assertEqual(problems(coded, {**coded, ft.NEEDS: b'{"brain/alpha@1.0.0": ["git-action-keys"]}'}), [])
-        self.assertEqual(problems({**coded, ft.NEEDS: b'{"brain/alpha@1.0.0": ["git-action-keys"]}'}, coded), [])
-        catalog = {**base, "brain/alpha/1.0.0.json": brain(stages=[stage("a")])}
-        self.assertFinds(catalog, {**catalog, ft.NEEDS: b'{"brain/alpha@1.0.0": ["git-action-keys"]}'}, "says its needs in customProperties")
+        self.assertFinds(base, {**new, ft.NEEDS: b'{"brain/alpha@1.0.0": ["plan-approval"]}'}, "a key is <shared|local>")
         self.assertFinds(base, {**new, ft.NEEDS: b"[]"}, "not a JSON object")
         published = {**base, ft.NEEDS: b'{"shared/a.b@1.0.0": ["plan-approval"]}'}
         self.assertFinds(published, {**published, ft.NEEDS: b"{}"}, "was published with these needs")
@@ -393,20 +378,9 @@ class Check(unittest.TestCase):
         self.assertEqual(problems(base, {**sooner, "flows.json": flows_json("a" * 40)}), [])  # moved released: the pins are checked there
         self.assertEqual(problems(base, {**base, ft.REGISTRY: reg(plan_approval="0.1.70")}), [])  # later is fine
         self.assertFinds(base, {**base, ft.REGISTRY: reg(desktop="0.1.69")}, "becomes supported only with a Desktop release")
-        # A feature new to the registry may come in with a released Desktop version: the released Desktop has it.
-        new = json.loads(reg())
+        new = copy.deepcopy(REAL)
         new["features"]["teleport"] = {"what": "x", "desktop": "0.1.1", "detect": {"brain": [], "desktop": []}}
-        self.assertEqual(problems(base, {**base, ft.REGISTRY: json.dumps(new).encode()}), [])
-        # The executor's lists move only with a release too.
-        fewer = json.loads(reg())
-        fewer["targets"]["desktop"]["tools"] = fewer["targets"]["desktop"]["tools"] + ["tracker_read"]
-        self.assertFinds(base, {**base, ft.REGISTRY: json.dumps(fewer).encode()}, "change only with a Desktop release")
-        self.assertEqual(problems(base, {**base, ft.REGISTRY: json.dumps(fewer).encode(), "flows.json": flows_json("a" * 40)}), [])
-        # The first lists come in checked at the released commit, like a new feature.
-        bare = json.loads(reg())
-        for k in ft.DESKTOP_LISTS:
-            del bare["targets"]["desktop"][k]
-        self.assertEqual(problems({**base, ft.REGISTRY: json.dumps(bare).encode()}, base), [])
+        self.assertFinds(base, {**base, ft.REGISTRY: json.dumps(new).encode()}, "teleport becomes supported only with a Desktop release")
 
     def test_check_py_runs_it(self):
         head = {ft.REGISTRY: reg(), "brain/alpha/1.0.0.json": brain(needs=["teleport"])}
@@ -481,73 +455,8 @@ class Pins(unittest.TestCase):
     ENGINE = "/// The engine API.\npub const ENGINE_API_VERSION: u32 = 1;\n"
     SCHEMA = json.dumps({"properties": {"stages": {"items": {"properties": {"stage_id": {}, "kind": {}}}}}})
 
-    # The shape of tamma-desktop's crates/tammad/src/brain_exec.rs: the tools and git keys its Brain executor takes.
-    EXEC = """impl TurnPermissions {
-    fn for_call(role: Role, names: &[String]) -> Option<Self> {
-        p.require(match role {
-            Role::Implementer | Role::Repairer => Self::IMPLEMENT,
-            Role::Planner => ("agent-action:plan-work", "Plan the requested work?"),
-        });
-        for name in names {
-            let mapped: &[&str] = match name.as_str() {
-                "read_file" | "read" | "Read" => p.read_tools(&["Read"]),
-                "search" => p.read_tools(&["Grep", "Glob"]),
-                "grep" | "Grep" => p.read_tools(&["Grep"]),
-                "glob" | "Glob" => p.read_tools(&["Glob"]),
-                "edit_file" | "edit" | "Edit" => p.write_tools(&["Edit"]),
-                "write" | "Write" => p.write_tools(&["Write"]),
-                "MultiEdit" => p.write_tools(&["MultiEdit"]),
-                "bash" | "Bash" | "run_tests" | "run_lint" => {
-                    &["Bash"]
-                }
-                _ => return None,
-            };
-        }
-        Some(p)
-    }
-}
-impl Exec {
-    fn git_action(&self, ctx: &StepContext<'_>, key: &str, delivery: &mut Delivery) -> CallOutcome {
-        if key == "sync" {
-            return self.sync_branch(ctx, delivery);
-        }
-        if matches!(key, "push" | "merge" | "open_pull_request") {
-            delivery.done_checks = None;
-        }
-        if matches!(
-            key,
-            "commit" | "commit_work_in_progress" | "open_pull_request"
-        ) {
-            return CallOutcome::blocked("git_action.requires_approval");
-        }
-        let argv: &[&str] = match key {
-            "status" => &["git", "status", "--porcelain"],
-            "diff_stat" => &["git", "diff", "--stat"],
-            _ => return CallOutcome::blocked("git_action.requires_approval"),
-        };
-        if !self.allowed(ctx, "tool:git_status", "Inspect the project changes?") {
-            return CallOutcome::blocked("governance.denied");
-        }
-    }
-}
-"""
-
-    def desktop(self, cargo=CARGO, engine=ENGINE, schema=SCHEMA, executor=EXEC):
-        return {"Cargo.toml": cargo, "shared_flows.rs": engine, "shared-flow.schema.json": schema, "brain_exec.rs": executor}
-
-    def test_the_executor_lists_are_read_from_the_released_desktop(self):
-        self.assertEqual(ft.executor_tools(self.EXEC), set(REAL["targets"]["desktop"]["tools"]))
-        self.assertEqual(ft.executor_git_keys(self.EXEC), set(REAL["targets"]["desktop"]["git_action_keys"]))
-        r = json.loads(reg())
-        more = self.EXEC.replace('"MultiEdit" =>', '"MultiEdit" | "tracker_read" =>')
-        self.assertEqual(ft.pin_problems("shared", r, {}, self.desktop(executor=more)),
-                         [f"{ft.REGISTRY}: targets.desktop.tools is {sorted(r['targets']['desktop']['tools'])}, the released "
-                          f"Desktop's Brain executor takes {sorted(set(r['targets']['desktop']['tools']) | {'tracker_read'})}"])
-        fewer = self.EXEC.replace('"status" => &["git", "status", "--porcelain"],', "")
-        self.assertEqual(len(ft.pin_problems("shared", r, {}, self.desktop(executor=fewer))), 1)
-        files = self.desktop()
-        del files["brain_exec.rs"]
-        self.assertIn("no brain_exec.rs", " ".join(ft.pin_problems("shared", r, {}, files)))
+    def desktop(self, cargo=CARGO, engine=ENGINE, schema=SCHEMA):
+        return {"Cargo.toml": cargo, "shared_flows.rs": engine, "shared-flow.schema.json": schema}
 
     def test_pins(self):
         r = json.loads(reg())

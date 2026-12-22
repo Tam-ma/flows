@@ -48,14 +48,26 @@ The signature covers the bytes `tamma-flow-index.v1\n` followed by the decoded p
 ```json
 {"schema": "tamma.flow-index.v1", "target": "desktop", "channel": "production",
  "seq": 12, "commit": "<commit of this repository>",
- "flows": {"<id>": {"source": "shared", "active": "1.1.0", "versions": {
+ "flows": {"<id>": {"source": "shared", "active": "1.1.0", "enabled": true, "versions": {
    "1.0.0": {"path": "flows/<id>/1.0.0.json", "sha256": "<hex>", "size": 1234, "requires": {"engine": ">=1"}},
    "1.1.0": {"path": "flows/<id>/1.1.0.json", "sha256": "<hex>", "size": 1250, "requires": {"engine": ">=2"}}}}}}
+```
+
+In the `lite` index a flow is a pack, so the flag is one level down, per workflow of the active pack version:
+
+```json
+"flows": {"reference": {"source": "lite", "active": "2.0.0", "versions": {…},
+                        "workflows": {"issue-to-pr": {"enabled": true}, "lite-coding": {"enabled": false}}}}
 ```
 
 - `seq` only goes up (it counts the commits on `main`, first parents only, so it can skip; the history of
   `main` is never rewritten). It changes only when the
   flows or the signing keys do.
+- `enabled` (Full and Desktop entries) and `workflows.<workflow_id>.enabled` (Lite pack entries) say whether a
+  person may start that flow or workflow. They are JSON booleans, set per flow, not per version, and always
+  written; a reader takes a missing one as true. A product refuses new starts of one that is false; runs already
+  started go on. A Lite pack entry never has `enabled` of its own. The flags come from
+  [`enabled.json`](../enabled.json) (see the README's "Turning a flow off").
 - `active` is the newest version the target's supported release can run: one that needs no Desktop feature
   or engine that release lacks (see "Engine features" in the README). A newer one is listed but held back.
   A flow none of whose versions can be active yet is not in the index; its versions are stored all the same.
@@ -71,45 +83,12 @@ The signature covers the bytes `tamma-flow-index.v1\n` followed by the decoded p
 - `index.json` is at most 1 MiB and a version at most 4 MiB; the deploy refuses more. Today's indexes are
   a few KiB. Cap what you read before verifying it.
 
-## Holds
+## holds.json, for now
 
-The Lite store also has `<channel>/holds.json`, next to `index.json` (path: `HOLDS_KEY` in
-[`tools/held.py`](../tools/held.py)). It lists the flows a person must not start yet. It is made from
-[`held.json`](../held.json); see the README's "Holding a flow back". Tamma's gateway relays it on a public route, so
-it holds no definitions, hashes, version lists, or anything about what is wrong with a flow.
-
-```json
-{"schema": "tamma.signed-flow-holds.v1", "payload": "<base64url, no padding>",
- "signatures": [{"key_id": "flows-2026-12-a", "sig": "<base64url Ed25519>"}]}
-```
-
-The signature covers the bytes `tamma-flow-holds.v1\n` followed by the decoded payload. The keys are the
-index's, but the domain is different, so an index signature never passes as a holds signature, nor the other way
-round. The payload:
-
-```json
-{"schema": "tamma.flow-holds.v1", "channel": "production", "seq": 12, "commit": "<commit of this repository>",
- "reason": "being rewritten",
- "held": {"brain": {"db": {"until_version": "1.1.0"}, "hold-check": {}}, "lite": {"hold-check": {}}}}
-```
-
-- The keys under `brain` and `lite` are the ids a person starts: Full flow ids, and Lite workflow ids. A missing
-  tier holds nothing there, and empty tiers lift every hold.
-- Deploy writes it after every target, from what each store read back in that run. A hold is left out only when
-  all of these are true: its tier's product reads its store (`read_by_product`); the hold has an `until_version`;
-  and that tier's deploy succeeded on the same channel with that version active. The gateway doesn't know Full
-  versions, so it relies on this.
-- `seq` is this commit's number (the index's counter), on every deploy, even when the holds are the same. A
-  reader refuses a lower `seq`, and the same `seq` with other content. The deploy refuses a commit whose number is
-  below the stored one, and the same number with other content, so a re-run of an older commit can never undo a
-  newer decision. A re-run of the same commit writes nothing.
-- Lifting every hold publishes empty tiers with a higher `seq`. The document is never deleted, because readers
-  keep the last copy they verified.
-- Limits, all checked before signing: ids are 1 to 128 characters of `A-Z a-z 0-9 . _ : -`, at most 256 per
-  tier; `until_version` is optional `major.minor.patch`; `reason` is 1 to 64 printable characters; `channel` is
-  the channel; the payload, and the whole signed document, are at most 64 KiB.
-- Each channel's holds are written, read back and verified; production only after staging. The report says what
-  happened under `holds` (below).
+The Lite store also has `<channel>/holds.json`, a signed `tamma.flow-holds.v1` document that tamma-brain's gateway
+still reads and only logs. It lists the disabled ids of each tier. Deploy keeps writing it, with a `seq` that only
+goes up, until tamma-brain confirms that reader is gone; then it goes. Nothing reads it to refuse a start: the
+index's `enabled` does that.
 
 ## What a reader does
 
@@ -172,8 +151,9 @@ Every run leaves the artifact `flow-deploy-report` with `flow-deploy-report.json
 - `held` lists the versions stored but not active: `waiting_for` the Desktop features the pinned Desktop
   lacks, `requires` what the pinned Desktop, tamma or tamma-brain engine does not meet. Every object written,
   held ones included, is read back.
-- `holds` has one entry per channel: `{"channel", "status", "at", "reason", "seq", "held": {"brain": [ids], "lite": [ids]}}`,
-  with `seq` and `held` read back from the store. A failed holds channel makes `ok` false.
+- `disabled` lists the ids the index read back has off: flow ids, or for Lite workflow ids.
+- `holds` has one entry per channel for holds.json: `{"channel", "status", "at", "reason", "seq"}`. A failed
+  holds channel makes `ok` false.
 - `active`, `seq` and `commit` are read back from the store. They are `null` when that was not reached.
   A product whose engine is older than `active` needs runs the version chosen by the rule above.
 - A re-run has the same `run_id` and a higher `run_attempt`. A rollback is an ordinary new version.

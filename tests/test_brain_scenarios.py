@@ -120,7 +120,7 @@ class Scenarios(unittest.TestCase):
         wrong, _, notes = b.check(self.runner, self.definitions, self.expected, self.actual, True, "", {}, known)
         self.assertEqual(wrong, [refusal])
         wrong, _, notes = b.check(self.runner, self.definitions, self.expected, self.actual, True, "", {}, known, {"alpha"})
-        self.assertEqual((wrong, notes[-1:]), ([], [refusal + " (held)"]))  # held by rule for exactly that
+        self.assertEqual((wrong, notes[-1:]), ([], [refusal + " (disabled)"]))  # nobody can start it
         wrong, _, notes = b.check(self.runner, self.definitions, self.expected, self.actual, True, "", {}, known, set(),
                                   {"alpha": {"tracker_action"}})
         self.assertEqual((wrong, notes[-1:]), ([], [refusal + " (excepted: being fixed)"]))

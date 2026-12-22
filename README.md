@@ -168,84 +168,35 @@ with no field yet, like `plan-approval`, has only the release rule.
 `tests/fixtures/active-baseline.json` freezes which version was active for every flow when this came in; a test
 makes sure those versions still activate the same way.
 
-## Holding a flow back
+## Turning a flow off
 
-A flow a person must not start until its rewritten version is live goes in [`held.json`](held.json), the only list
-of them, by tier and then by id:
+[`enabled.json`](enabled.json) is the one place that says whether a person may start a flow. It has a section per
+index target, and each maps the id a person starts to `true` or `false`:
 
 ```json
-{"brain": {"db": {"reason": "Being rewritten so it checks what it changes.", "until_version": "1.1.0"},
-           "runbook": {"reason": "Acts on an earlier step's output that the app doesn't pass yet."}},
- "lite": {}}
+{"brain": {"db": false}, "lite": {"lite-coding": false}, "desktop": {}}
 ```
 
-- **Ids:** the id a person starts. That is a Full flow's id, or for Lite a workflow's `workflow_id` in the newest pack
-  (not the pack id).
-- **`reason`:** for the owner, and it stays here. Clients are only told "being rewritten".
-- **`until_version`:** optional. It is the rewritten version that may lift the hold.
+- **Ids:** a Full flow's id under `brain`; a Lite workflow's `workflow_id` in the newest pack under `lite` (not the
+  pack id); a shared or Local flow's id under `desktop`.
+- **A missing section or id is true.** Today the file lists only flows that are off.
+- **Deploy** copies the flag into the signed index entry, next to `active` (see
+  [docs/STORE.md](docs/STORE.md#the-index)). The products refuse new starts of a flow that is off: the cells for
+  Full, the gateway for Lite.
+- **To open a flow,** change `false` to `true` in a pull request, with proof that it runs. Nothing computes the
+  flags, and nothing lifts one by itself.
+- **The check** fails a flag that isn't `true` or `false`, a section that isn't a target, and an id no flow has
+  (for Lite: no workflow of a newest pack, so typos are caught). A `flow/*` branch can't change the file.
 
-Deploy publishes the list as a signed holds document in the Lite store (see [docs/STORE.md](docs/STORE.md#holds)).
-Tamma's gateway reads it and refuses those starts on both the Full and Lite routes with `WORKFLOW.NOT_AVAILABLE`.
-The flow indexes don't change.
-
-**Lifting a hold.** A hold lifts by itself only when all of these are true:
-- its tier's product reads its store (`read_by_product` in `flows.json`);
-- the hold has an `until_version`;
-- the version that the same deploy published and read back from that tier's store, on the same channel, is at
-  `until_version` or above. For Lite, that is the workflow's own `version` in the store's active pack.
-
-If that tier's deploy failed, the hold stays. Brain's servers run a pinned image, so today every Full hold lifts
-only when someone removes it from `held.json`. When a Full flow's rewritten version is active, the check prints
-"rewritten version … is active in the store; remove from held.json once Brain runs it". When a hold lifted by
-itself, the check prints that the entry is stale and can be deleted.
-
-**The check** fails when:
-- a held id isn't in its tier;
-- an id is in both tiers;
-- `reason` is empty, longer than 200 characters, or more than one line;
-- an entry added or changed here has an `until_version` that isn't above the active version, because then it holds
-  nothing.
-
-A `flow/*` branch can't change the list.
-
-**Check ids.** `CHECK_IDS` in [`tools/held.py`](tools/held.py) lists made-up ids, held only to test the refusal
-live. Today that is `hold-check`, held in both tiers with no `until_version`. Check ids are exempt from "is in its
-tier" and "is in both tiers", and from nothing else. The check fails if a check id is ever a real flow, pack or
-workflow id. Remove the entries by hand after the test.
-
-`entries` in `tools/held.py` is the one loader of the list. It returns the hand entries and the holds by rule.
-
-### Full holds by rule
-
-Most Full holds aren't typed. `tools/held.py` computes them on every check and deploy. A Full flow is held when its
-active version needs something the released Desktop or the released cell lacks:
-
-- **`tools`:** a step's `allowed_tools` names a tool the released Desktop's Brain executor doesn't take
-  (`targets.desktop.tools` in `engine-features.json`).
-- **`unpassed-outputs`:** a step reads an earlier step's output that Desktop doesn't pass
-  (`tools/step_outputs.py`), and the flow acts on production, data, access, money or releases.
-- **`engine`:** its `requires.engine` is above the cell's pinned engine (`targets.brain.engine`).
-- **A feature id:** it uses or needs a feature in `engine-features.json` that the pinned Desktop or gateway lacks:
-  `tracker-action` (a bookkeeping stage), `step-skill`, `git-action-keys`, `file-issue`, and the engine features
-  before them. A coded Full flow, which has no catalog spec, says what its cell code sends in `engine-needs.json`,
-  keyed `brain/<id>@<version>`.
-
-Exceptions, in `tools/held.py`:
-- `NOT_HELD`: desktop-coding, desktop-issue-cycle and desktop-debug. Only their `file_issue` path breaks, and it's
-  being fixed.
-- `CHILD_ONLY`: desktop-subtask. Only the issue cycle starts it, so it is never held, and `held.json` can't hold it.
-- `IN_USE`: desktop-requirements and desktop-triage are live. If the rule would hold one, the check fails, and a
-  person decides: fix the rule, or hold it by hand in `held.json`.
-
-A hand entry wins over the rule for its reason and `until_version`. Clients see only the ids and "being rewritten".
-
-**Lifting.** A hold by rule lifts only when the rule stops matching: a pin in `engine-features.json` moved with a
-release, or the flow got a version that doesn't need the feature. Brain's servers don't read the store, so the
-check prints each hold that a change lifts, for a person to confirm before it deploys. Deploy reports what each
-holds document lifted.
+The flows off today are those that need what the released app or cell lacks. Full: a tool the released Desktop's
+Brain executor doesn't take, a bookkeeping step (`tracker_action`), a step `skill`, git action keys Desktop blocks,
+or an earlier step's output Desktop doesn't pass in a flow that acts on production, data, access, money or
+releases. Lite: every playbook that released Desktop runs standalone (all but issue-to-pr, bugfix-fast and
+parallel-feature), where a step edits files, runs commands, or needs an earlier step's output. desktop-coding,
+desktop-issue-cycle and desktop-debug stay on: only their `file_issue` path breaks, and it's being fixed.
 
 The Brain dry runs refuse every call type that the released gateway's or Desktop's protocol file doesn't list
-(`known_calls` in `tools/brain_scenarios.py`). A flow that sends one fails the check unless it is held.
+(`known_calls` in `tools/brain_scenarios.py`). A flow that sends one fails the check unless it is off.
 
 ## Calling other flows
 
