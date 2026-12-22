@@ -147,6 +147,11 @@ runs that need particular answers, as the runner's stub steps; a case's `"$input
 one, takes its place for that version: a catalog version reports its results in `report`, which a coded version refuses. `expected/brain/pools.json` has the pools each
 version lists.
 
+Since tamma#817 a version's own `tamma:pools` decide where it may start, and the runner runs it in the desktop
+pool when it lists it, else in saas: a pool refusal is the flow's own mistake and always fails the check. A version
+with `customProperties["tamma:subflow"]` is only for other flows: the runner lists it under `children`, a dry run
+of it alone ends as `not_a_root`, and it has no results of its own; it runs inside the flows that start it.
+
 The run at tamma's `main` compares all of it. A difference fails the check, whether
 a flow or tamma caused it. A new version of a flow that others start also changes what those do. If the change
 is wanted, commit the new results; the difference in the pull request is what to review. The failed CI run has
@@ -220,8 +225,9 @@ written in that shape: `dba/dry-run-database-change`, `orchestrator/settle-revie
 `reviewer/review-tests`, `sre/verify-service-health` and `support/intake-report`. The other actions, copied from
 tamma, still carry their inputs and replies in the method part; splitting them comes next.
 
-A Full cell (tamma engine 13) leaves out every flow version that names a prompt it cannot use, and every version
-that calls one of those through a sub-flow. The structure check and the deploy refuse the same first, naming the
+A Full cell (tamma engine 14) leaves out every flow version that names a prompt it cannot use, and every version
+that calls one of those through a sub-flow. A cell also sets aside the versions that are not for its pool before
+it checks sub-flow calls, so a caller whose pinned child is not for one of its pools is left out in that pool. The structure check and the deploy refuse the same first, naming the
 prompt or stage and each version a cell would leave out. For every prompt in the index: its object's path is exactly
 `prompts/<role>/<action>/<sha256>.md` or `prompts/<role>/_system/<sha256>.md`, with the object's real lowercase
 sha256; the object is 1 byte to 64 KiB and its `size`; its first line is `---`; and some text is left to send. For
