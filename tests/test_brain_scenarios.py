@@ -275,6 +275,26 @@ impl ExactCall {
         (self.expected / "alpha/0.9.0.json").unlink()
         self.assertEqual(self.check(only=["alpha@1.0.0"]), "")
 
+    def test_a_part_that_is_not_the_whole_leaves_the_whole_tier_files_to_another(self):
+        self.put(flow(text="New."), version="1.1.0")
+        self.check(record=True)
+        (self.expected / "alpha/0.9.0.json").write_text("{}")
+        (self.expected / "pools.json").write_text("{}")
+        whole = b.check(self.runner, self.definitions, self.expected, self.actual, False, ["alpha@1.0.0"])
+        part = b.check(self.runner, self.definitions, self.expected, self.actual, False, ["alpha@1.1.0"], whole=False)
+        self.assertTrue(any("belongs to no flow version" in w for w in whole[0]))
+        self.assertTrue(any("pools.json" in d for d in whole[1]))
+        self.assertEqual(part[:2], ([], []))
+        self.assertFalse((self.actual / "pools.json").exists())
+
+    def test_the_order_of_the_scenarios_is_part_of_the_run_cache_key(self):
+        # The runs follow these in order, and so do the names and numbers of their results.
+        key = b.memo_key("e", self.definitions, "alpha", "1.0.0", {})
+        for name in ("PROFILES", "PROTOCOLS", "SUB_FLOWS"):
+            with self.subTest(name), unittest.mock.patch.object(b, name, dict(reversed(getattr(b, name).items()))):
+                self.assertNotEqual(b.memo_key("e", self.definitions, "alpha", "1.0.0", {}), key)
+        self.assertEqual(b.memo_key("e", self.definitions, "alpha", "1.0.0", {}), key)
+
     def test_a_version_that_runs_nothing_says_why(self):
         self.put(flow(child=True, listed_child=True), id="kid")
         self.check(record=True)
