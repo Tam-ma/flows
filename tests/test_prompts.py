@@ -427,8 +427,14 @@ class ThisRepository(unittest.TestCase):
         self.assertIn(pr.SHARED_RULES, work_tree(ROOT))
 
     def test_no_reply_contract_changed(self):
+        # Tamma's reply-field list (tools/reply_fields.py) guards the prompts it covers; this baseline the rest.
+        import reply_fields as rf
+        tree = work_tree(ROOT)
+        covered = rf.covered(rf.load(tree))
         doc = json.loads((ROOT / pr.REPLY_BASELINE).read_text())
-        self.assertEqual(pr.reply_changes(doc["prompts"], work_tree(ROOT)), [])
+        rest = {p: c for p, c in doc["prompts"].items() if p not in covered}
+        self.assertTrue(covered and rest)
+        self.assertEqual(pr.reply_changes(rest, tree), [])
 
     def test_the_prompts_here_pass(self):
         tree = work_tree(ROOT)

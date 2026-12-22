@@ -40,6 +40,8 @@ week CI runs everything with --all.
    _system.md for every role; every prompt a flow version's stage names exists, with its role's
    _system, and both method parts pass; one that a published version names cannot be removed or renamed. A change to
    prompts alone runs no product check: those read flow files and pins, never a prompt.
+9. Reply fields (tools/reply_fields.py): tamma's vendored list of what its server reads from each reply matches
+   its pin, and each prompt it covers differs from it in exactly the known ways (contracts/tamma/).
 
 --record rewrites the expected results of the Brain flows (expected/brain/) from
 runs at tamma's main. Review that difference like code.
@@ -74,6 +76,7 @@ import deploy  # noqa: E402
 import features  # noqa: E402
 import enabled  # noqa: E402
 import prompts  # noqa: E402
+import reply_fields  # noqa: E402
 import review_status  # noqa: E402
 import routes  # noqa: E402
 from layout import (  # noqa: E402
@@ -166,7 +169,8 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
                 minimum(need)
         except (ValueError, TypeError, AttributeError):
             out.append(f"{path}: bad requires: each one is \">=N\"")
-    return out + features.problems(base, head, parts) + prompts.problems(base, head)
+    return (out + features.problems(base, head, parts) + prompts.problems(base, head)
+            + reply_fields.problems(head))
 
 
 def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple[list[str], list[str]]:
@@ -270,7 +274,7 @@ DESKTOP = ("shared", "local")
 CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tools/check.py", "tools/brain_scenarios.py",
            "tools/step_outputs.py", "tools/features.py", "tools/routes.py", "tools/enabled.py", enabled.FILE, "tools/layout.py",
            "tools/approvals.py", "tools/standard.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json", "review/step-reads.json",
-           "tools/review_status.py", "tools/prompts.py")
+           "tools/review_status.py", "tools/prompts.py", "tools/reply_fields.py")
 
 
 def changed(base: Tree, head: Tree) -> set[str]:
