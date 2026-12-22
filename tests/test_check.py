@@ -362,6 +362,24 @@ class CheckRepo(unittest.TestCase):
         for checker in cr.CHECKER:
             self.assertEqual(cr.changed_tiers(base, {**base, checker: b"x"}), ["brain", "lite"], checker)
 
+    def test_a_change_to_prompts_alone_runs_no_product_check(self):
+        # The product checks read flow files and pins, never a prompt; the structure check covers prompts.
+        base = {"brain/alpha/1.0.0.json": brain(), "prompts/security/_system.md": b"---\nversion: 1\n---\nx\n"}
+        head = {**base, "prompts/security/_system.md": b"---\nversion: 2\n---\ny\n", "prompts/security/new.md": b"---\nversion: 1\n---\nz\n"}
+        self.assertEqual(cr.changed_tiers(base, head), [])
+        self.assertEqual(cr.brain_versions(base, head), set())
+        self.assertIn("tools/prompts.py", cr.CHECKER)
+
+    def test_prompts_named_by_active_versions_are_found_in_every_target(self):
+        stage = {"stage_id": "s", "kind": "agent", "prompt": {"role": "security", "action": "scan"}}
+        flow = json.dumps({"id": "team.scan", "version": "1.0.0", "requires": {"engine": ">=1"}, "stages": [stage]}).encode()
+        tree = {**cr.work_tree(cr.ROOT), "shared/team.scan/1.0.0.json": flow,
+                "prompts/security/scan.md": b"---\nversion: 1\n---\nScan.\n"}
+        self.assertIn("shared/team.scan/1.0.0.json", cr.active_versions(tree))
+        gone = {k: v for k, v in tree.items() if k != "prompts/security/scan.md"}
+        found = cr.prompt_problems(tree, gone)
+        self.assertTrue(any("cannot be removed or renamed" in p for p in found), found)
+
     def test_the_checker_list_has_every_file_the_product_checks_use(self):
         tools = cr.ROOT / "tools"
         seen, todo = set(), ["check"]

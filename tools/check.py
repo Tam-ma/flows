@@ -31,6 +31,10 @@ whose runs could differ (brain_versions). Once a week CI runs everything with --
 6. Routes (tools/routes.py): a new Brain version that uses Full's routing fields (engine 5) has to pass
    tamma's routing rules, and declare the engine they need. At the product check, tamma's catalog has
    to put those fields at the engine routes.py expects.
+7. Prompts (tools/prompts.py): names, front matter, variables, size, no secret or machine path, a
+   _system.md for every role; every prompt a new or active flow version's stage names exists and its
+   method part passes, and one that an active version names cannot be removed or renamed. A change to
+   prompts alone runs no product check: those read flow files and pins, never a prompt.
 
 --record rewrites the expected results of the Brain flows (expected/brain/) from
 runs at tamma's main. Review that difference like code.
@@ -61,10 +65,11 @@ import brain_scenarios  # noqa: E402
 import deploy  # noqa: E402
 import features  # noqa: E402
 import enabled  # noqa: E402
+import prompts  # noqa: E402
 import review_status  # noqa: E402
 import routes  # noqa: E402
 from layout import (  # noqa: E402
-    FLOW_PATH, ID, ROOT, SOURCES, VERSION, Tree, commit_tree, git, check_layout, identity, load_layout, meets, minimum, requires, semver, sha256, work_tree,
+    FLOW_PATH, ID, ROOT, SOURCES, TARGETS, VERSION, Tree, commit_tree, git, check_layout, identity, load_layout, meets, minimum, requires, semver, sha256, work_tree,
 )
 
 
@@ -209,6 +214,22 @@ def route_problems(base: Tree, head: Tree) -> list[str]:
     return out
 
 
+def active_versions(tree: Tree) -> set[str]:
+    """The flow versions some store would start new runs on, as paths: each target's `active` (deploy.build_flows)."""
+    out = set()
+    for target, t in TARGETS.items():
+        try:
+            flows, _, _ = deploy.build_flows(tree, t["sources"], target)
+        except (deploy.Failed, ValueError, KeyError, TypeError, AttributeError):
+            continue  # the other checks say what is wrong
+        out |= {f"{e['source']}/{flow}/{e['active']}.json" for flow, e in flows.items()}
+    return out
+
+
+def prompt_problems(base: Tree, head: Tree) -> list[str]:
+    return prompts.problems(base, head, active_versions(head))
+
+
 def beyond_a_publish(branch: str, base: Tree, head: Tree, modes: dict[str, str]) -> list[str]:
     """What a flow/* branch changes besides flow versions and their expected results. The flow editor merges
     those on its own, so everything else has to go through another branch and its review."""
@@ -239,7 +260,7 @@ DESKTOP = ("shared", "local")
 CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tools/check.py", "tools/brain_scenarios.py",
            "tools/step_outputs.py", "tools/features.py", "tools/routes.py", "tools/enabled.py", enabled.FILE, "tools/layout.py",
            "tools/approvals.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json", "review/step-reads.json",
-           "tools/review_status.py")
+           "tools/review_status.py", "tools/prompts.py")
 
 
 def changed(base: Tree, head: Tree) -> set[str]:
@@ -810,6 +831,7 @@ def main(argv: list[str] | None = None) -> int:
         for n in notes:
             print(f"note  {n}", file=sys.stderr)
     found += route_problems(base, head)
+    found += prompt_problems(base, head)
     failed, step_notes = step_output_problems(base, head, step_outputs.load_readings())
     found += failed
     for n in step_notes:
