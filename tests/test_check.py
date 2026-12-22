@@ -609,7 +609,7 @@ class BrainShards(unittest.TestCase):
             "children = [{'workflow_id': f, 'flow_id': f} for (f, _), doc in docs.items() if doc.get('child')]\n"
             "print(json.dumps({'flows': flows, 'roots': roots, 'children': children}))\n")
 
-        def run_version(runner, definitions, flow, version, cases, pool, readings=None, memo=None, known=None, pool_list=None):
+        def run_version(runner, definitions, flow, version, cases, pool, readings=None, memo=None, known=None):
             if flow == "broken":
                 raise b.Broken("it broke")
             name = f"{flow}@{version}"
@@ -775,9 +775,8 @@ class HeldBrainVersions(unittest.TestCase):
         with unittest.mock.patch.object(cr, "work_tree", return_value=self.tree()), \
                 unittest.mock.patch.object(cr.brain_scenarios, "check", check), \
                 unittest.mock.patch.object(cr.brain_scenarios, "known_calls", return_value=set()), \
-                unittest.mock.patch.object(cr.brain_scenarios, "pool_list", return_value={"alpha": "Saas"}), \
                 unittest.mock.patch.object(cr, "CACHE", None):
             cr.check_brain_results(Path("clone"), Path("definitions"), False, None)
         self.assertEqual(got["waiting"], cr.held_brain(self.tree()))
-        self.assertEqual(got["pool_list"], {"alpha": "Saas"}, "tamma's pool list at the pinned commit")
+        self.assertNotIn("pool_list", got, "pools come from each flow's own file (tamma#817): no list of tamma's is read")
         self.assertEqual(got["excused"], cr.brain_scenarios.EXCUSED, "EXCUSED is passed as before")

@@ -486,8 +486,7 @@ def check_brain_results(clone: Path, definitions: Path, record: bool, versions: 
                                                     readings=step_outputs.load_readings(), memo=memo,
                                                     calls=brain_scenarios.known_calls(load_layout(ROOT)),
                                                     held=disabled, excused=brain_scenarios.EXCUSED,
-                                                    waiting=held_brain(tree), whole=whole,
-                                                    pool_list=brain_scenarios.pool_list(load_layout(ROOT)))
+                                                    waiting=held_brain(tree), whole=whole)
     for n in notes:
         print(f"note  step outputs: {n}", file=sys.stderr)
     for w in wrong + different:

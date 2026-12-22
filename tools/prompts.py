@@ -291,11 +291,11 @@ def missing(tree: Tree, flows: dict, index: dict) -> list[str]:
     return list(dict.fromkeys(out))
 
 
-# --- what a Brain cell would refuse (tamma 84addf9, engine 13) -------------------------------------------------
+# --- what a Brain cell would refuse (tamma 69db5bf, engine 14) -------------------------------------------------
 # A cell reads the index's prompts and leaves out every version that names one it cannot use, and every version
 # that calls one of those (BrainFlowStoreReader.cs resolves the prompts before BrainFlowSubflows.Check). The check
 # and the deploy refuse the same here, so that no published flow quietly drops out of a cell. Paths are tamma's,
-# under apps/tamma-elsa/src/Tamma.ElsaServer/ at Tam-ma/tamma 84addf99973a2c7fe46f1025b526e0e78c14de46.
+# under apps/tamma-elsa/src/Tamma.ElsaServer/ at Tam-ma/tamma 69db5bf9a3cf0404ba009fbbc83a052d38668da4.
 # BrainFlows/Store/BrainPrompts.cs:33, MaxStepBytes: the role's text, the action's and the brief, together; Lite's is
 # the same (tamma-brain-protocol v1.rs:185, MAX_PROMPT_TEXT_BYTES).
 PRODUCT_MAX_STEP = 128 << 10
@@ -607,4 +607,19 @@ def cell_problems(tree: Tree, index: dict, objects: dict[str, bytes]) -> list[st
         direct = {u for u in naming.get(k, set()) if (BRAIN if u in brain else LITE) in who}
         out.append(f"prompt {k}: {'; '.join(why for why, _ in f)}; {unavailable(direct, k in whole_lite and bool(lite))}")
     out += [f"{what}; {unavailable({u})}" for u, what in stage_found]
+    # A cell sets aside the versions that are not for its pool before it checks sub-flow calls (BrainFlowStoreReader.cs:153-157),
+    # so a caller whose pinned child is not for one of its pools is left out there.
+    for v, doc in sorted(brain.items()):
+        mine = _pools(doc)
+        for call in sorted(_calls(doc)):
+            missing = sorted(mine - _pools(brain[call])) if call in brain else []
+            if missing:
+                out.append(f"{v} calls {call}, which is not for the {' and '.join(missing)} pool; a cell there would "
+                           f"leave out {v}: {unavailable({v})}")
     return out
+
+
+def _pools(doc: dict) -> set[str]:
+    """The pools a Brain version may run in: its customProperties["tamma:pools"] (BrainFlowFile.RunsIn)."""
+    got = (doc.get("customProperties") or {}).get("tamma:pools")
+    return {x for x in got if isinstance(x, str)} if isinstance(got, list) else set()

@@ -272,14 +272,14 @@ class Stages(unittest.TestCase):
         self.assertEqual(pr.missing(tree, flows, index), ["team.review@1.0.0 names prompt product_owner/write-story"])
 
 
-def cell_flow(id="alpha", v="1.0.0", stages=None, flows=None, rounds=None):
+def cell_flow(id="alpha", v="1.0.0", stages=None, flows=None, rounds=None, pools=None):
     """A Brain version whose catalog spec stages are `stages` (default: one work stage naming REF)."""
     spec = {"stages": stages if stages is not None else [{"stage_id": "s", "kind": "work", "title": "Write", "brief": "Do it.",
                                                          "prompt": REF}]}
     if rounds is not None:
         spec["max_revise_rounds"] = rounds
     doc = {"definitionId": id, "requires": {"engine": ">=13", **({"flows": flows} if flows else {})},
-           "customProperties": {"tamma:flowVersion": v, "tamma:catalogSpec": spec}}
+           "customProperties": {"tamma:flowVersion": v, "tamma:catalogSpec": spec, **({"tamma:pools": pools} if pools else {})}}
     return json.dumps(doc).encode()
 
 
@@ -289,7 +289,7 @@ def body_bytes(n: int) -> bytes:
 
 
 class CellRefuses(unittest.TestCase):
-    """What tamma's cell (84addf9, BrainPrompts.cs) would refuse, refused here first."""
+    """What tamma's cell (69db5bf, BrainPrompts.cs) would refuse, refused here first."""
 
     def tree(self, **more):
         return {**GOOD, "brain/alpha/1.0.0.json": cell_flow(), **more}
@@ -456,6 +456,21 @@ class CellRefuses(unittest.TestCase):
         self.assertIn("unavailable: alpha@1.0.0, and through sub-flow calls beta@1.0.0, gamma@2.0.0", got[0])
         for other in ("delta", "pinned", "ranged", "coded"):
             self.assertNotIn(other, got[0])
+
+    def test_a_caller_goes_where_its_pinned_child_is_not_for_its_pool(self):
+        # tamma#817: a cell sets aside the versions not for its pool before it checks sub-flow calls
+        # (BrainFlowStoreReader.cs:153-157), so the caller is left out in that pool, and its own callers with it.
+        def calls(id, child, pools):
+            return cell_flow(id, stages=[{"stage_id": "s", "kind": "work", "title": "T",
+                                          "sub_flow": {"workflow_id": child, "version": "1.0.0"}}], pools=pools)
+        tree = {**self.tree(), "brain/kid/1.0.0.json": cell_flow("kid", pools=["saas"]),
+                "brain/both/1.0.0.json": calls("both", "kid", ["desktop", "saas"]),
+                "brain/top/1.0.0.json": calls("top", "both", ["desktop"]),
+                "brain/same/1.0.0.json": calls("same", "kid", ["saas"])}
+        got = self.found(tree)
+        self.assertEqual(got, ["both@1.0.0 calls kid@1.0.0, which is not for the desktop pool; a cell there would leave out "
+                               "both@1.0.0: a product would leave these unavailable: both@1.0.0, and through sub-flow calls top@1.0.0"])
+        self.assertEqual(self.found({**tree, "brain/kid/1.0.0.json": cell_flow("kid", pools=["desktop", "saas"])}), [])
 
     def test_only_brain_flows_are_held_to_the_cells_step_limit(self):
         tree = {**self.sized(pr.MAX_PROMPT - 30, pr.MAX_PROMPT - 30, 100), "shared/team.review/1.0.0.json": shared_flow(prompt_ref=REF)}
