@@ -391,7 +391,7 @@ class Promises(unittest.TestCase):
         fail, _ = brain(ai("write"), call("commit", "git_action", "commit"), call("push", "git_action", "push"),
                         call("pr", "git_action", "open_pull_request"), call("merge", "git_action", "merge"),
                         description=text)
-        self.assertEqual(rule(fail, "promises"), [])
+        self.assertEqual(fail, [])  # Desktop runs a call and reports it done: no later step has to verify it
         fail, _ = brain(ai("write"), call("file", "tracker_action", "tracker.issue.create"),
                         description="Scan the logs, and file follow-up issues.")
         self.assertEqual(rule(fail, "promises"), [])

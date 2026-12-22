@@ -156,7 +156,9 @@ def reads(stage: dict, m: Matrix) -> set[str]:
 
 
 # The action a bookkeeping stage's `call` does (engine 9): git_action keys by the matrix action they stand for; a
-# tracker_action key is the action itself. A verify_gate changes nothing.
+# tracker_action key is the action itself. A verify_gate changes nothing. A call keeps the flow's promise of its action;
+# Desktop runs it itself, and it counts only when its receipt says done (tamma's "only done is done"), so it needs no
+# later step to verify it as an action a model says it did does.
 GIT_ACTIONS = {"commit": "git.commit", "push": "git.push", "open_pull_request": "forge.pr.create",
                "merge": "forge.pr.merge.default"}
 
@@ -169,11 +171,16 @@ def call_action(call) -> str | None:
     return call["key"] if call.get("type") == "tracker_action" else None
 
 
+def called(stage: dict, m: Matrix) -> set[str]:
+    """The action a bookkeeping stage's call does, for the flow's promises."""
+    key = call_action(stage.get("call")) if stage.get("kind") == "bookkeeping" else None
+    return {m.canon(key)} if key else set()
+
+
 def all_actions(stage: dict, m: Matrix) -> set[str]:
     """Every action a Brain stage can do, acting on the world or not."""
     if stage.get("kind") == "bookkeeping":
-        key = stage["action_key"] if isinstance(stage.get("action_key"), str) else call_action(stage.get("call"))
-        return {m.canon(key)} if key else set()
+        return {m.canon(stage["action_key"])} if isinstance(stage.get("action_key"), str) else set()
     if stage.get("kind") in AI:
         return {k for k in map(m.tool, stage.get("allowed_tools") or []) if k}
     return set()
@@ -389,7 +396,7 @@ def spec_findings(spec: dict, m: Matrix) -> tuple[list[str], list[str], set[str]
     more, also = undo_findings(stages, m)
     out, warn = out + route_findings(stages) + more, warn + also
     # Only the success path keeps a promise: an undo stage runs only after something failed.
-    done = set().union(set(), *(all_actions(s, m) for j, s in enumerate(stages) if normal[j]))
+    done = set().union(set(), *(all_actions(s, m) | called(s, m) for j, s in enumerate(stages) if normal[j]))
     return out, warn, done
 
 
