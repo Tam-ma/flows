@@ -240,7 +240,20 @@ that is `workflow_id`, `role`, `label` and `version`; `reads_stages` comes with 
 Until then a Lite spawn with either key fails, and a Lite sub-flow declares no inputs. `LITE_ENGINE` and
 `LITE_SPAWN_FIELDS` in `tools/subflows.py` say this; CI's Lite check at the released commit fails when tamma-brain's
 catalog says otherwise, so moving `released` in `flows.json` past engine 6 means raising them in the same pull
-request. A Lite step calls a sub-flow through `spawn` only. A new version fails the check when:
+request. A Lite step calls a sub-flow through `spawn` only.
+
+Brain takes `sub_flow` from engine 6 (Tam-ma/tamma#798), and the check applies its rules as tamma does:
+- A `sub_flow` stage runs no step of its own. It is `work` or `bookkeeping`, and has none of `skill`,
+  `allowed_tools`, `recommended_tier`, `brief`, `acceptance_checks`, `output_schema`, `proof_kind`, `action_key`,
+  `human_approval_action`, `human_approval_question`, `on_revise_stage`, `result` or `choices`. It has no
+  `reads_stages` (use `sub_flow.reads_stages`) and is not `only_on_fail` or `finally`.
+- `version` is `x.y.z`, `^x.y.z` or `~x.y.z`. It has at most 16 inputs, each one line of text, at most 500
+  characters, with no `{` or `}`.
+- A child's first stage (undo and `finally` stages aside) is a step of its own, not a gate, an approval or another
+  `sub_flow`. A child declares no `escalated` or `halted` outcome.
+- There are no cycles, and at most three levels: the flow a person starts, its child, and that child's child.
+
+A new version fails the check when:
 - the flow it calls is not here (in its tier; a Local flow may call a shared one; a Lite child is in the pack);
 - no version of it fits the range, or the version is neither exact nor a range;
 - it passes an input the sub-flow does not declare, leaves out one it requires, or passes one that is not fixed;

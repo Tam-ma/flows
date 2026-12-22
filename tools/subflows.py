@@ -322,6 +322,86 @@ def call_problems(tree: Tree, tier: str, doc: dict, pins: dict[str, str]) -> lis
     return out
 
 
+# --- what tamma's engine 6 refuses in a Brain sub_flow ------------------------------------
+# Tam-ma/tamma#798: CatalogFlowPolicy.SubFlows.cs (the stage) and BrainFlowSubflows.cs (the tree). Same rules,
+# same words, so a flow fails here before it fails tamma's check.
+
+OWN_STEP_FIELDS = ("skill", "allowed_tools", "recommended_tier", "brief", "acceptance_checks", "output_schema", "proof_kind",
+                   "action_key", "human_approval_action", "human_approval_question", "on_revise_stage", "result", "choices")
+BRAIN_RANGE = re.compile(rf"[\^~]?{VERSION}")
+BRAIN_MAX_INPUTS, BRAIN_MAX_INPUT = 16, 500
+BRAIN_MAX_DEPTH = 3  # a run a client started, its child, and the child's child
+NOT_FINISHED = ("escalated", "halted")
+
+
+def brain_stage_problems(doc: dict) -> list[str]:
+    out = []
+    for _, st in stages_of("brain", doc):
+        if "sub_flow" not in st:
+            continue
+        at, sub = f"step {st.get('stage_id')}", st["sub_flow"] if isinstance(st["sub_flow"], dict) else {}
+        if not isinstance(sub.get("version"), str) or not BRAIN_RANGE.fullmatch(sub["version"]):
+            out.append(f"{at}: sub_flow.version is x.y.z, ^x.y.z or ~x.y.z")
+        inputs = sub.get("inputs")
+        if isinstance(inputs, dict):
+            if len(inputs) > BRAIN_MAX_INPUTS:
+                out.append(f"{at}: sub_flow.inputs holds at most {BRAIN_MAX_INPUTS}")
+            for value in inputs.values():
+                if not isinstance(value, str) or len(value) > BRAIN_MAX_INPUT or any(ord(c) < 32 or 127 <= ord(c) < 160 for c in value):
+                    out.append(f"{at}: sub_flow.inputs: a value is fixed text of one line, at most {BRAIN_MAX_INPUT} characters")
+                elif "{" in value or "}" in value:
+                    out.append(f"{at}: sub_flow.inputs: a value may not hold {{ or }}; the cell passes no run-time data to a child")
+        if st.get("only_on_fail"):
+            out.append(f"{at}: an only_on_fail stage cannot run another flow yet")
+        if st.get("finally"):
+            out.append(f"{at}: a finally stage cannot run another flow yet")
+        if st.get("kind") not in ("work", "bookkeeping"):
+            out.append(f"{at}: with sub_flow, kind must be work or bookkeeping")
+        out += [f"{at}: {f} cannot be used with sub_flow: the stage runs no step of its own"
+                for f in OWN_STEP_FIELDS if st.get(f) is not None]
+        if st.get("reads_stages") is not None:
+            out.append(f"{at}: reads_stages cannot be used with sub_flow; use sub_flow.reads_stages")
+    return list(dict.fromkeys(out))
+
+
+def brain_pins(tree: Tree, path: str, doc: dict, lock: dict) -> dict[str, str]:
+    pins = lock.get(path)
+    return pins if isinstance(pins, dict) else resolve(tree, "brain", doc) or {}
+
+
+def brain_tree_problems(tree: Tree, path: str, doc: dict, lock: dict, chain: tuple[str, ...]) -> list[str]:
+    """What the flows below a Brain version break: a cycle, more than three levels, or a child that starts with
+    an approval or another flow, or declares an outcome that already means a flow did not finish."""
+    out, pins = [], brain_pins(tree, path, doc, lock)
+    for _, st in stages_of("brain", doc):
+        sub = st.get("sub_flow")
+        child = sub.get("workflow_id") if isinstance(sub, dict) else None
+        pin = pins.get(child) if isinstance(child, str) else None
+        if not pin:
+            continue  # call_problems says why
+        at = f"step {st.get('stage_id')}" + (f" (in {chain[-1]})" if len(chain) > 1 else "")
+        if child in chain:
+            out.append(f"{at}: a cycle back to {child}")
+            continue
+        if len(chain) >= BRAIN_MAX_DEPTH:
+            out.append(f"{at}: a run has at most {BRAIN_MAX_DEPTH} levels")
+            continue
+        child_path = f"brain/{child}/{pin}.json"
+        child_doc = load(tree.get(child_path, b""))
+        if child_doc is None:
+            continue
+        stages = [s for _, s in stages_of("brain", child_doc)]
+        first = next((s for s in stages if not s.get("only_on_fail") and not s.get("finally")), None)
+        if (first is None or first.get("kind") == "gate" or str(first.get("human_approval_action") or "").strip()
+                or "sub_flow" in first):
+            out.append(f"{at}: {child}@{pin} must start with a step of its own, not with an approval or another flow")
+        outcomes = ((child_doc.get("customProperties") or {}).get("tamma:catalogSpec") or {}).get("outcomes") or {}
+        out += [f"{at}: {child}@{pin} declares the outcome {o}, which already means that a flow did not finish"
+                for o in NOT_FINISHED if isinstance(outcomes, dict) and o in outcomes]
+        out += brain_tree_problems(tree, child_path, child_doc, lock, (*chain, child))
+    return out
+
+
 # --- the lock -------------------------------------------------------------------------
 
 def callers(tree: Tree) -> dict[str, tuple[str, dict]]:
@@ -568,6 +648,9 @@ def problems(base: Tree, head: Tree) -> tuple[list[str], list[str]]:
         if doc is None:
             continue  # check.py says what is wrong with it
         found = [f"{path}: {p}" for p in call_problems(head, tier, doc, pins[path] if isinstance(pins.get(path), dict) else {})]
+        if tier == "brain":
+            found += [f"{path}: {p}" for p in brain_stage_problems(doc)]
+            found += [f"{path}: {p}" for p in brain_tree_problems(head, path, doc, pins, (flow,))]
         if tier == "brain" and BRAIN_KEY in (doc.get("customProperties") or {}):
             found += [f"{path}: {p}" for p in interface_problems(doc["customProperties"][BRAIN_KEY])]
         if path not in base:

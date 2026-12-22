@@ -30,6 +30,11 @@ def stage(sid, role="reviewer", tools=("read", "grep"), brief="Review the diff a
             "recommended_tier": "balanced", "proof_kind": "review_approved", "max_retries": 1, "brief": brief, **more}
 
 
+def call_stage(sid, sub, **more):
+    """A stage that runs another flow: no step of its own, so none of a step's fields (tamma#798)."""
+    return {"stage_id": sid, "title": sid, "role": "orchestrator", "kind": "work", "max_retries": 0, "sub_flow": sub, **more}
+
+
 def brain(id, v="1.0.0", stages=(), flows=None, iface=None):
     props = {"tamma:flowVersion": v, "tamma:pools": ["desktop"],
              "tamma:catalogSpec": {"workflow_id": id, "stages": list(stages) or [stage("work", role="developer")]}}
@@ -46,7 +51,7 @@ def call(child="review-and-fix", version="^1.0.0", **inputs):
 def caller(v="1.0.0", sub=None, flows=None, id="add-logging"):
     sub = sub if sub is not None else call(checklist="Logging")
     return brain(id, v, [stage("instrument", role="developer", brief="Instrument the blind spot"),
-                         {**stage("review"), "sub_flow": sub}],
+                         call_stage("review", sub)],
                  flows if flows is not None else {sub["workflow_id"]: sub["version"]})
 
 
@@ -577,7 +582,7 @@ class Copies(unittest.TestCase):
 
     def test_a_call_is_not_a_copy(self):
         head = {**CHILD, "brain/add-logging/1.0.0.json": caller(), "brain/x/1.0.0.json": flow_with("x", [
-            {**stage("review", brief=self.BRIEF), "sub_flow": call(checklist="x")}])}
+            call_stage("review", call(checklist="x"))])}
         self.assertEqual(sf.copies(head), [])
 
     def test_only_the_newest_versions(self):
@@ -700,7 +705,7 @@ class Activation(unittest.TestCase):
 
     def test_a_held_grandchild_holds_both(self):
         inner = brain("inner-check", iface=IFACE, stages=[stage("check", brief="Check it")])
-        middle = brain("review-and-fix", iface=IFACE, stages=[{**stage("review"), "sub_flow": call("inner-check", "1.0.0", checklist="x")}],
+        middle = brain("review-and-fix", iface=IFACE, stages=[stage("review"), call_stage("check", call("inner-check", "1.0.0", checklist="x"))],
                        flows={"inner-check": "1.0.0"})
         tree = {"brain/inner-check/1.0.0.json": needing(inner, "step-outputs"), "brain/review-and-fix/1.0.0.json": middle,
                 "brain/add-logging/1.0.0.json": caller(sub=call(version="1.0.0", checklist="x"))}
@@ -722,7 +727,8 @@ class Activation(unittest.TestCase):
                                    "sub_flows": ["review-and-fix@1.1.0"]})
 
     def test_a_flow_that_calls_itself(self):
-        tree = {"brain/loop/1.0.0.json": brain("loop", iface=IFACE, stages=[{**stage("again"), "sub_flow": call("loop", "1.0.0", checklist="x")}],
+        # tamma refuses this (a cycle, see BrainRules); the deploy only must not loop on it.
+        tree = {"brain/loop/1.0.0.json": brain("loop", iface=IFACE, stages=[stage("work"), call_stage("again", call("loop", "1.0.0", checklist="x"))],
                                                flows={"loop": "1.0.0"})}
         flows, _, held = self.build(tree)
         self.assertEqual((flows["loop"]["active"], held), ("1.0.0", []))
@@ -766,3 +772,86 @@ class Activation(unittest.TestCase):
         with self.assertRaisesRegex(sf.Problem, "lite/reference/2.0.0.json is published"):
             sf.assemble_paths(["lite/reference/2.0.0.json"], base, tree)
         self.assertFalse(any("lite/reference/2.0.0.json" in p for p in sf.problems(base, tree)[0]))
+
+
+class BrainRules(unittest.TestCase):
+    """What tamma's engine 6 refuses in a Brain sub_flow (Tam-ma/tamma#798: CatalogFlowPolicy.SubFlows.cs and
+    BrainFlowSubflows.cs). The same here, so it fails this repository's check before a product's."""
+
+    def found(self, caller_doc, extra=None, base=None):
+        head = with_lock({**CHILD, **(extra or {}), "brain/add-logging/1.0.0.json": caller_doc})
+        return fails(base or {}, head)
+
+    def bad(self, caller_doc, text, extra=None):
+        found = self.found(caller_doc, extra)
+        self.assertTrue(any(text in p for p in found), (text, found))
+
+    def doc(self, *stages, flows=None):
+        return brain("add-logging", stages=[stage("instrument", role="developer", brief="Instrument it"), *stages],
+                     flows=flows if flows is not None else {"review-and-fix": "^1.0.0"})
+
+    def test_the_fixture_call_is_good(self):
+        self.assertEqual(self.found(caller()), [])
+
+    def test_a_call_stage_runs_no_step_of_its_own(self):
+        for field, value in (("skill", "x"), ("allowed_tools", ["read"]), ("recommended_tier", "fast"), ("brief", "Review"),
+                             ("acceptance_checks", ["a"]), ("output_schema", {}), ("proof_kind", "review_approved"),
+                             ("action_key", "forge.pr.create"), ("human_approval_action", "x"), ("human_approval_question", "Ok?"),
+                             ("on_revise_stage", "instrument"), ("result", "x"), ("choices", ["a"])):
+            with self.subTest(field=field):
+                self.bad(self.doc(call_stage("review", call(checklist="x"), **{field: value})),
+                         f"step review: {field} cannot be used with sub_flow: the stage runs no step of its own")
+        self.bad(self.doc(call_stage("review", call(checklist="x"), reads_stages=["instrument"])),
+                 "reads_stages cannot be used with sub_flow; use sub_flow.reads_stages")
+        self.bad(self.doc(call_stage("review", call(checklist="x"), kind="gate")), "with sub_flow, kind must be work or bookkeeping")
+        self.bad(self.doc(call_stage("review", call(checklist="x"), only_on_fail=True)), "an only_on_fail stage cannot run another flow yet")
+        self.bad(self.doc(call_stage("review", call(checklist="x"), **{"finally": True})), "a finally stage cannot run another flow yet")
+        self.assertEqual(self.found(self.doc(call_stage("review", call(checklist="x"), kind="bookkeeping"))), [])
+
+    def test_versions_are_whole(self):
+        for version in ("^1.0", "^1", "=1.0.0"):
+            with self.subTest(version=version):
+                self.bad(self.doc(call_stage("review", call(version=version, checklist="x")), flows={"review-and-fix": version}),
+                         "sub_flow.version is x.y.z, ^x.y.z or ~x.y.z")
+
+    def test_inputs_are_one_line_of_text(self):
+        for value, text in ((2, "a value is fixed text of one line"), ("a\nb", "a value is fixed text of one line"),
+                            ("x" * 501, "at most 500 characters"), ("{x}", "a value may not hold { or }")):
+            with self.subTest(value=value):
+                self.bad(self.doc(call_stage("review", call(checklist=value))), text)
+        many = {f"in_{n}": "x" for n in range(17)}
+        self.bad(self.doc(call_stage("review", call(checklist="x", **many))), "sub_flow.inputs holds at most 16")
+
+    def test_a_child_starts_with_a_step_of_its_own(self):
+        for first in ({"stage_id": "ask", "title": "Ask", "role": "orchestrator", "kind": "gate", "max_retries": 0,
+                       "human_approval_action": "x", "human_approval_question": "Ok?"},
+                      {**stage("review"), "human_approval_action": "x"},
+                      call_stage("deeper", call("other", "1.0.0"))):
+            child = brain("review-and-fix", "1.2.0", iface=IFACE, stages=[first, stage("review2")],
+                          flows={"other": "1.0.0"} if "sub_flow" in first else None)
+            extra = {"brain/review-and-fix/1.2.0.json": child, "brain/other/1.0.0.json": brain("other", iface=IFACE)}
+            with self.subTest(first=first["stage_id"]):
+                self.bad(caller(), "review-and-fix@1.2.0 must start with a step of its own, not with an approval or another flow", extra)
+        # an undo or finally stage before it does not count
+        child = brain("review-and-fix", "1.2.0", iface=IFACE, stages=[{**stage("undo"), "only_on_fail": True}, stage("review")])
+        self.assertEqual(self.found(caller(), {"brain/review-and-fix/1.2.0.json": child}), [])
+
+    def test_a_child_declares_no_outcome_that_means_it_did_not_finish(self):
+        doc = json.loads(brain("review-and-fix", "1.2.0", iface=IFACE, stages=[stage("review")]))
+        doc["customProperties"]["tamma:catalogSpec"]["outcomes"] = {"escalated": "x"}
+        self.bad(caller(), "review-and-fix@1.2.0 declares the outcome escalated", {"brain/review-and-fix/1.2.0.json": j(doc)})
+
+    def test_no_cycle_and_at_most_three_levels(self):
+        loop = brain("loop", iface=IFACE, stages=[stage("work"), call_stage("again", call("loop", "1.0.0", checklist="x"))],
+                     flows={"loop": "1.0.0"})
+        found = fails({}, with_lock({"brain/loop/1.0.0.json": loop}))
+        self.assertTrue(any("step again: a cycle back to loop" in p for p in found), found)
+
+        def level(id, child=None):
+            stages = [stage("work")] + ([call_stage("next", call(child, "1.0.0", checklist="x"))] if child else [])
+            return brain(id, iface=IFACE, stages=stages, flows={child: "1.0.0"} if child else None)
+        three = {"brain/a/1.0.0.json": level("a", "b"), "brain/b/1.0.0.json": level("b", "c"), "brain/c/1.0.0.json": level("c")}
+        self.assertEqual(fails({}, with_lock(three)), [])
+        four = {**three, "brain/c/1.0.0.json": level("c", "d"), "brain/d/1.0.0.json": level("d")}
+        found = fails({}, with_lock(four))
+        self.assertTrue(any(p.startswith("brain/a/1.0.0.json") and "a run has at most 3 levels" in p for p in found), found)
