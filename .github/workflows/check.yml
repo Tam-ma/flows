@@ -84,7 +84,7 @@ jobs:
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
       FLOWS_BRAIN_CACHE: ${{ github.workspace }}/brain-cache
-      DAILY: ${{ github.event_name == 'schedule' }}
+      SCHEDULED: ${{ github.event_name == 'schedule' }}
     steps:
       # Until this job says otherwise it failed. That also replaces what an earlier attempt of it said.
       - env:
@@ -99,32 +99,32 @@ jobs:
           overwrite: true
           retention-days: 3
       # The weekly check of a tier runs once for each main of its product.
-      - if: env.DAILY == 'true'
-        id: daily
+      - if: env.SCHEDULED == 'true'
+        id: scheduled
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: daily-${{ matrix.tier }}
-          key: daily-${{ matrix.tier }}-${{ matrix.main }}
+          path: weekly-${{ matrix.tier }}
+          key: weekly-${{ matrix.tier }}-${{ matrix.main }}
           lookup-only: true
-      - if: steps.daily.outputs.cache-hit == 'true'
+      - if: steps.scheduled.outputs.cache-hit == 'true'
         env:
           TIER: ${{ matrix.tier }}
           MAIN: ${{ matrix.main }}
         run: |
           echo "$TIER: checked at main $MAIN already"
           echo '{"ok": true, "only_results_differ": false}' > "parts/check-part-${{ matrix.n }}/report.json"
-      - if: steps.daily.outputs.cache-hit != 'true'
+      - if: steps.scheduled.outputs.cache-hit != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
           path: flows
-      - if: steps.daily.outputs.cache-hit != 'true'
+      - if: steps.scheduled.outputs.cache-hit != 'true'
         id: tool
         env:
           TIER: ${{ matrix.tier }}
         run: echo "repository=$(jq -r '.sources[env.TIER].tooling.repository' flows/flows.json)" >> "$GITHUB_OUTPUT"
-      - if: steps.daily.outputs.cache-hit != 'true'
+      - if: steps.scheduled.outputs.cache-hit != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ steps.tool.outputs.repository }}
@@ -133,14 +133,14 @@ jobs:
           persist-credentials: false
           path: product
       # Brain: the runner of each tamma commit and the runs of each version at each engine, from the newest weekly
-      # check. A PR checks against the tamma main that check last saw, so that they are there; the daily check moves it.
-      - if: matrix.tier == 'brain' && steps.daily.outputs.cache-hit != 'true'
+      # check. A PR checks against the tamma main that check last saw, so that they are there; the weekly check moves it.
+      - if: matrix.tier == 'brain' && steps.scheduled.outputs.cache-hit != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: brain-cache
           key: flows-brain-${{ github.run_id }}
           restore-keys: flows-brain-
-      - if: steps.daily.outputs.cache-hit != 'true'
+      - if: steps.scheduled.outputs.cache-hit != 'true'
         id: main
         env:
           TIER: ${{ matrix.tier }}
@@ -153,15 +153,15 @@ jobs:
             echo "brain: tamma main as of the last weekly check, $MAIN"
           fi
           echo "commit=$MAIN" >> "$GITHUB_OUTPUT"
-      - if: matrix.tier == 'brain' && steps.daily.outputs.cache-hit != 'true'
+      - if: matrix.tier == 'brain' && steps.scheduled.outputs.cache-hit != 'true'
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 8.0.x
-      - if: matrix.tier != 'brain' && steps.daily.outputs.cache-hit != 'true'
+      - if: matrix.tier != 'brain' && steps.scheduled.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: product -> ../target
-      - if: steps.daily.outputs.cache-hit != 'true'
+      - if: steps.scheduled.outputs.cache-hit != 'true'
         working-directory: flows
         env:
           TIER: ${{ matrix.tier }}
@@ -184,25 +184,25 @@ jobs:
           overwrite: true
           retention-days: 3
       # Only the weekly check, on main, saves: what every PR then starts from.
-      - if: matrix.tier == 'brain' && env.DAILY == 'true' && steps.daily.outputs.cache-hit != 'true' && !cancelled()
+      - if: matrix.tier == 'brain' && env.SCHEDULED == 'true' && steps.scheduled.outputs.cache-hit != 'true' && !cancelled()
         env:
           MAIN: ${{ matrix.main }}
         run: |
           echo "$MAIN" > brain-cache/main
           find brain-cache/runs -type f -mtime +7 -delete 2>/dev/null || true
           find brain-cache/runners -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} + 2>/dev/null || true
-      - if: matrix.tier == 'brain' && env.DAILY == 'true' && steps.daily.outputs.cache-hit != 'true' && !cancelled()
+      - if: matrix.tier == 'brain' && env.SCHEDULED == 'true' && steps.scheduled.outputs.cache-hit != 'true' && !cancelled()
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: brain-cache
           key: flows-brain-${{ github.run_id }}-${{ github.run_attempt }}
-      - if: env.DAILY == 'true' && steps.daily.outputs.cache-hit != 'true' && success()
-        run: mkdir -p "daily-${{ matrix.tier }}" && echo done > "daily-${{ matrix.tier }}/done"
-      - if: env.DAILY == 'true' && steps.daily.outputs.cache-hit != 'true' && success()
+      - if: env.SCHEDULED == 'true' && steps.scheduled.outputs.cache-hit != 'true' && success()
+        run: mkdir -p "weekly-${{ matrix.tier }}" && echo done > "weekly-${{ matrix.tier }}/done"
+      - if: env.SCHEDULED == 'true' && steps.scheduled.outputs.cache-hit != 'true' && success()
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: daily-${{ matrix.tier }}
-          key: daily-${{ matrix.tier }}-${{ matrix.main }}
+          path: weekly-${{ matrix.tier }}
+          key: weekly-${{ matrix.tier }}-${{ matrix.main }}
 
   # The one required check. It also writes the report: check-report says what failed; brain-results has what the
   # Brain flows did where expected/brain/ says otherwise.
