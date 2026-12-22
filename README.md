@@ -461,7 +461,9 @@ keeps its own refusal too. Switching a flow off is never refused, and flows alre
   - **What it runs:** a call type in the flow's `unsupported_call_types`, or not among its `call_types`, is
     refused. A `git_action` is checked against `git_action_keys`, a `verify_gate` check against
     `verify_gate_checks`, an `mcp_tool` against `mcp_tools` as a server and tool pair, and a `tracker_action`
-    against `tracker_action_keys`. A `file_issue` or `provider_turn` call has no key list.
+    against `tracker_action_keys`. A `file_issue` or `provider_turn` call has no key list. Every call's type is
+    checked, even one with no key; a keyed call with no key, or with malformed checks, runs nowhere. An `mcp_tool`
+    pair is compared as a pair.
   - **What waits for 0.1.71:** a gate whose `human_approval_action` is `handoff.person_done`, and a call on an
     earlier stage's list (`params.items`, Desktop's `data_calls`), are refused outright: they need a later Desktop
     key file that lists them, whose new field this check will refuse until it is taught it. The published-documents

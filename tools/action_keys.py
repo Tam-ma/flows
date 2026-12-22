@@ -22,8 +22,9 @@ action-keys.json:
   releases against) and sha256, with its copy here at action-keys.desktop.json. The product check compares the copy
   with Desktop's file at that commit. It lists the call types Desktop runs and the keys of git_action, verify_gate,
   tracker_action and mcp_tool (desktop_file).
-- Until Desktop exports one (`desktop` is null), a key counts as runnable only if the newest version of a flow that is on
-  in the base already uses it.
+- Until Desktop exports one (`desktop` is null), a key counts as runnable only if a flow that is on in the base already
+  uses it: the newest version of a Brain or Desktop flow and the one deploy makes active, or a Lite workflow in its
+  newest and active packs.
 
 Each key is judged with the flow that sends it (a sub-flow's with the sub-flow): the call types Desktop's file gives
 that flow in call_types_by_flow, or call_types for every other one. This names no flow itself.
@@ -89,13 +90,13 @@ class DesktopKeys:
         return self.by_flow.get(name, {}).get(flow, self.lists[name])
 
     def runs(self, flow: str, key: str) -> bool:
-        """`<type>:<key>` sent by `flow`, or needs:<name> (never: see NEEDS_ACTIONS)."""
-        t, _, k = key.partition(":")
+        """A bare `<type>` or `<type>:<key>` sent by `flow`, or needs:<name> (never: see NEEDS_ACTIONS)."""
+        t, colon, k = key.partition(":")
         if t == "needs":
             return False
         if t in self.list("unsupported_call_types", flow) or t not in self.list("call_types", flow):
             return False
-        return t not in LISTS or k in self.list(LISTS[t], flow)
+        return not colon or t not in LISTS or (bool(k) and k in self.list(LISTS[t], flow))
 
 
 @dataclass
@@ -106,31 +107,40 @@ class Supported:
     desktop: DesktopKeys | None = None
 
     def runs(self, flow: str, key: str) -> bool:
-        if key.startswith("needs:"):
-            return False  # NEEDS_ACTIONS: no key file this reads lists them
+        t, colon, k = key.partition(":")
+        if t == "needs" or (colon and t in LISTS and not k):
+            return False  # NEEDS_ACTIONS: no key file this reads lists them; a keyed call with no key runs nowhere
         return self.desktop.runs(flow, key) if self.desktop else key in self.keys
 
 
+def mcp_key(server, tool) -> str:
+    """An mcp_tool pair as one key that keeps its parts: mcp_tool:["<server>","<tool>"]."""
+    return "mcp_tool:" + json.dumps([server, tool], ensure_ascii=False)
+
+
 def _key(call) -> list[str]:
-    """One call's keys. Brain's (type, key) and Lite's (type, action_key) spellings both."""
+    """One call's keys: its bare type, always, and `<type>:<key>` for each key of a keyed type (an empty key when it
+    has none, or a malformed one, which nothing runs). Brain's (type, key) and Lite's (type, action_key) both."""
     if not isinstance(call, dict) or not isinstance(call.get("type"), str):
         return []
     t = call["type"]
-    if t == "provider_turn":
-        return []
     if t == "verify_gate":
         checks = call.get("checks", call.get("required_checks"))
-        return [f"verify_gate:{c}" for c in checks if isinstance(c, str)] if isinstance(checks, list) else []
+        ok = isinstance(checks, list) and checks and all(isinstance(c, str) and c for c in checks)
+        return [t] + ([f"verify_gate:{c}" for c in checks] if ok else ["verify_gate:"])
     if t == "mcp_tool":
-        return [f"mcp_tool:{call.get('server')}.{call.get('tool')}"]
+        server, tool = call.get("server"), call.get("tool")
+        return [t, mcp_key(server, tool) if isinstance(server, str) and server and isinstance(tool, str) and tool else "mcp_tool:"]
     key = call.get("key", call.get("action_key", call.get("action")))
-    return [f"{t}:{key}"] if isinstance(key, str) else [f"{t}:"]
+    if isinstance(key, str) and key:
+        return [t, f"{t}:{key}"]
+    return [t, f"{t}:"] if t in LISTS else [t]
 
 
 def _brain_stage(s: dict) -> list[str]:
     out = []
     if s.get("kind") == "bookkeeping" and isinstance(s.get("action_key"), str):
-        out.append(f"tracker_action:{s['action_key']}")
+        out += _key({"type": "tracker_action", "key": s["action_key"]})
     if s.get("kind") == "gate" and s.get("human_approval_action") in NEEDS_ACTIONS:
         out.append(f"needs:{s['human_approval_action']}")
     after = s.get("after")
@@ -221,11 +231,11 @@ def _entries(name: str, v, where: str) -> set[str]:
     """One list of Desktop's file: strings, or for mcp_tools {"server", "tool"} pairs, read as <server>.<tool>."""
     if name == "mcp_tools":
         if not (isinstance(v, list) and all(isinstance(m, dict) and set(m) == {"server", "tool"} and isinstance(m["server"], str)
-                                            and isinstance(m["tool"], str) for m in v)):
-            raise Invalid(f"{COPY}: {where} is a list of {{\"server\": ..., \"tool\": ...}}")
-        return {f"{m['server']}.{m['tool']}" for m in v}
-    if not (isinstance(v, list) and all(isinstance(k, str) for k in v)):
-        raise Invalid(f"{COPY}: {where} is a list of strings")
+                                            and isinstance(m["tool"], str) and m["server"] and m["tool"] for m in v)):
+            raise Invalid(f"{COPY}: {where} is a list of {{\"server\": ..., \"tool\": ...}}, neither empty")
+        return {mcp_key(m["server"], m["tool"])[len("mcp_tool:"):] for m in v}
+    if not (isinstance(v, list) and all(isinstance(k, str) and k for k in v)):
+        raise Invalid(f"{COPY}: {where} is a list of strings, none empty")
     return set(v)
 
 
@@ -372,16 +382,16 @@ def problems(base: Tree, head: Tree) -> list[str]:
             found = keys_of(head, path, pin).get(i)
             if found is None:
                 continue
-            if found.coded and not can.desktop:
-                out.append(f"{path}: {target} {i} runs tamma code whose keys no flow file shows ({', '.join(sorted(found.coded))}: "
-                           f"coded_flows in {FILE}); it cannot be switched on until {FILE} pins Desktop's key file")
-                continue
             missing = sorted({k for flow, k in found.keys if not can.runs(flow, k)})
             needs = [k for k in missing if k.startswith("needs:")]
             if needs:
                 out.append(f"{path}: {target} {i} uses {', '.join(n[len('needs:'):] for n in needs)}, which needs a later "
                            f"Desktop key file that lists it; it cannot be switched on")
                 missing = [k for k in missing if k not in needs]
+            if found.coded and not can.desktop:
+                out.append(f"{path}: {target} {i} runs tamma code whose keys no flow file shows ({', '.join(sorted(found.coded))}: "
+                           f"coded_flows in {FILE}); it cannot be switched on until {FILE} pins Desktop's key file")
+                continue
             if missing:
                 out.append(f"{path}: {target} {i} uses {', '.join(missing)}, which {whose}; it cannot be switched on")
     return out
