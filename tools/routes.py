@@ -149,8 +149,9 @@ FILLED = ("brief", "human_approval_question")
 
 
 def later_fields(spec) -> list[str]:
-    """The fields of engine 6 to 11 a spec uses (sub_flow, for_each, engine 8's values, conditions, locks and
-    open waits, engine 9's calls, filled texts and local questions, and engine 10's seats and next_flow). This
+    """The fields of engine 6 to 15 a spec uses (sub_flow, for_each, engine 8's values, conditions, locks and
+    open waits, engine 9's calls, filled texts and local questions, engine 10's seats and next_flow, and engine 15's
+    asks the Orchestrator may answer). This
     module does not check those; tamma's own checker does, in the product check."""
     try:
         spec = loads(spec) if isinstance(spec, (str, bytes)) else spec
@@ -181,7 +182,9 @@ def later_fields(spec) -> list[str]:
             continue
         found |= {f"stages.{k}" for k in LATER_STAGE if st.get(k) is not None}
         found |= {f"stages.{k}.fill" for k in FILLED if isinstance(st.get(k), dict)}
-        for field in ("timeout", "questions_from"):
+        # answers (engine 15): an ask the Orchestrator may answer too. TODO(engine 15): check the field's name and engine
+        # against tamma's activity catalog once the commit lands; tamma's checker applies its rules in the product check.
+        for field in ("timeout", "questions_from", "answers"):
             if isinstance(st.get("routes"), dict) and any(asks(r, field) for r in st["routes"].values()):
                 found.add(f"stages.routes.ask.{field}")
         if isinstance(st.get("routes"), dict) and any(offers(r) for r in st["routes"].values()):
