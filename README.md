@@ -168,6 +168,53 @@ with no field yet, like `plan-approval`, has only the release rule.
 `tests/fixtures/active-baseline.json` freezes which version was active for every flow when this came in; a test
 makes sure those versions still activate the same way.
 
+## Holding a flow back
+
+A flow a person must not start until its rewritten version is live goes in [`held.json`](held.json), the only list
+of them, by tier and then by id:
+
+```json
+{"brain": {"db": {"reason": "Being rewritten so it checks what it changes.", "until_version": "1.1.0"},
+           "runbook": {"reason": "Acts on an earlier step's output that the app doesn't pass yet."}},
+ "lite": {}}
+```
+
+- **Ids:** the id a person starts. That is a Full flow's id, or for Lite a workflow's `workflow_id` in the newest pack
+  (not the pack id).
+- **`reason`:** for the owner, and it stays here. Clients are only told "being rewritten".
+- **`until_version`:** optional. It is the rewritten version that may lift the hold.
+
+Deploy publishes the list as a signed holds document in the Lite store (see [docs/STORE.md](docs/STORE.md#holds)).
+Tamma's gateway reads it and refuses those starts on both the Full and Lite routes with `WORKFLOW.NOT_AVAILABLE`.
+The flow indexes don't change.
+
+**Lifting a hold.** A hold lifts by itself only when all of these are true:
+- its tier's product reads its store (`read_by_product` in `flows.json`);
+- the hold has an `until_version`;
+- the version that the same deploy published and read back from that tier's store, on the same channel, is at
+  `until_version` or above. For Lite, that is the workflow's own `version` in the store's active pack.
+
+If that tier's deploy failed, the hold stays. Brain's servers run a pinned image, so today every Full hold lifts
+only when someone removes it from `held.json`. When a Full flow's rewritten version is active, the check prints
+"rewritten version … is active in the store; remove from held.json once Brain runs it". When a hold lifted by
+itself, the check prints that the entry is stale and can be deleted.
+
+**The check** fails when:
+- a held id isn't in its tier;
+- an id is in both tiers;
+- `reason` is empty, longer than 200 characters, or more than one line;
+- an entry added or changed here has an `until_version` that isn't above the active version, because then it holds
+  nothing.
+
+A `flow/*` branch can't change the list.
+
+**Check ids.** `CHECK_IDS` in [`tools/held.py`](tools/held.py) lists made-up ids, held only to test the refusal
+live. Today that is `hold-check`, held in both tiers with no `until_version`. Check ids are exempt from "is in its
+tier" and "is in both tiers", and from nothing else. The check fails if a check id is ever a real flow, pack or
+workflow id. Remove the entries by hand after the test.
+
+`entries` in `tools/held.py` is the one loader of the list, so computed holds can join it there.
+
 ## Calling other flows
 
 A flow names the flows it starts in `requires.flows`, by id and version range. An id means a flow of the
