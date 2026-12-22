@@ -46,6 +46,13 @@ def bk(sid, key, ask=None):
     return s
 
 
+def call(sid, kind, key, ask=None):
+    s = {"stage_id": sid, "title": "Book", "role": "orchestrator", "kind": "bookkeeping", "call": {"type": kind, "key": key}}
+    if ask:
+        s["human_approval_action"] = ask
+    return s
+
+
 def flow(*stages, fid="made-up", version="1.0.0"):
     return {"definitionId": fid, "customProperties": {"tamma:flowVersion": version,
                                                       "tamma:catalogSpec": {"workflow_id": fid, "stages": list(stages)}}}
@@ -174,6 +181,58 @@ class Rules(unittest.TestCase):
                            gate("Some " + secret, "Any " + secret), ai("y", ask="ask " + secret))
         self.assertTrue(fail)
         self.assertNotIn("SECRET", json.dumps([fail, warn]))
+
+
+class Calls(unittest.TestCase):
+    def test_a_git_action_call_does_its_action(self):
+        self.assertEqual(a.called(call("pr", "git_action", "open_pull_request"), MATRIX), {"forge.pr.create"})
+        self.assertEqual(a.called(call("c", "git_action", "git-commit-push.push"), MATRIX), {"git.push"})
+
+    def test_a_call_that_acts_on_nothing_does_nothing(self):
+        self.assertEqual(a.called(call("v", "verify_gate", "tests"), MATRIX), set())
+        self.assertEqual(a.called(call("s", "git_action", "stage"), MATRIX), set())
+        self.assertEqual(a.called(ai("x"), MATRIX), set())
+        self.assertEqual(a.called({"stage_id": "b", "kind": "bookkeeping", "call": "merge"}, MATRIX), set())
+
+    def test_a_tracker_action_call_does_its_key(self):
+        self.assertEqual(a.called(call("t", "tracker_action", "message.send.team"), MATRIX), {"message.send.team"})
+
+    def test_a_gate_is_kept_by_a_later_call(self):
+        fail, _ = brain(ai("build"), gate("merge_gate", "forge.pr.merge.default"), call("merge", "git_action", "merge"))
+        self.assertEqual(fail, [])
+
+    def test_a_call_needs_the_approval_its_action_needs(self):
+        fail, _ = brain(ai("build"), call("merge", "git_action", "merge"))
+        self.assertEqual(fail, ["merge: does forge.pr.merge.default, which Desktop's matrix keeps from running unasked, "
+                                "with no approval for it"])
+        self.assertEqual(brain(ai("build"), call("merge", "git_action", "merge", ask="forge.pr.merge.default"))[0], [])
+
+    def test_a_call_comes_after_the_step_that_approves_it(self):
+        fail, _ = brain(call("pr", "git_action", "open_pull_request"), gate("pr_gate", "forge.pr.create"))
+        self.assertIn("pr: does forge.pr.create before a later step asks to approve it", fail)
+
+    def test_a_tracker_action_key_is_the_matrix_action_it_does(self):
+        self.assertEqual(a.called(call("m", "tracker_action", "triage.mark"), MATRIX), {"tracker.issue.label"})
+        self.assertEqual(a.called(call("u", "tracker_action", "triage.unmark"), MATRIX), {"tracker.issue.label"})
+        self.assertEqual(a.called(call("l", "tracker_action", "labels.write"), MATRIX), {"tracker.issue.label"})
+        self.assertEqual(a.called(call("s", "tracker_action", "split.create"), MATRIX), {"tracker.issue.create"})
+
+    def test_a_tracker_action_key_the_matrix_lacks_fails(self):
+        fail, _ = brain(ai("build"), call("t", "tracker_action", "made.up"))
+        self.assertEqual(fail, ["t: made.up is not an action in Desktop's action matrix"])
+
+    def test_a_merge_call_is_either_merge(self):
+        self.assertEqual(a.called(call("m", "git_action", "merge"), MATRIX),
+                         {"forge.pr.merge.default", "forge.pr.merge.non_default"})
+        # Desktop picks the merge by the pull request's base: an approval of either covers the call.
+        for key in ("forge.pr.merge.default", "forge.pr.merge.non_default"):
+            with self.subTest(key):
+                self.assertEqual(brain(ai("build"), gate("g", key), call("merge", "git_action", "merge"))[0], [])
+                self.assertEqual(brain(ai("build"), call("merge", "git_action", "merge", ask=key))[0], [])
+        # Unapproved, it is reported once, as the merge to the default branch.
+        fail, _ = brain(ai("build"), call("merge", "git_action", "merge"))
+        self.assertEqual(fail, ["merge: does forge.pr.merge.default, which Desktop's matrix keeps from running unasked, "
+                                "with no approval for it"])
 
 
 class NoLeaks(unittest.TestCase):
