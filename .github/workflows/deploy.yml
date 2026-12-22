@@ -3,6 +3,18 @@ name: Deploy
 on:
   push:
     branches: [main]
+    # Only what goes to the stores, or decides what does. A merge of CI, tools, tests or docs alone deploys nothing:
+    # the next one that does carries it, or start this by hand (tests/test_ci_setup.py keeps the list whole).
+    paths:
+      - "brain/**"
+      - "lite/**"
+      - "shared/**"
+      - "local/**"
+      - "flows.json"
+      - "engine-features.json"
+      - "engine-needs.json"
+      - "keys.json"
+      - "enabled.json"
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,11 +35,16 @@ jobs:
           persist-credentials: false
       # The same test setup the PR check runs.
       - uses: ./.github/actions/tests
+      # The S3 client, every package pinned with its hashes, in a folder of its own (the system Python is the OS's).
+      - name: Install the store client
+        run: |
+          python3 -m venv "$RUNNER_TEMP/deploy"
+          "$RUNNER_TEMP/deploy/bin/pip" install --quiet --disable-pip-version-check --require-hashes --no-deps -r tools/requirements-deploy.txt
       - env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           FLOWS_SIGNING_KEY: ${{ secrets.FLOWS_SIGNING_KEY }}
-        run: python3 tools/deploy.py --report flow-deploy-report.json
+        run: '"$RUNNER_TEMP/deploy/bin/python" tools/deploy.py --report flow-deploy-report.json'
       - if: always() && hashFiles('flow-deploy-report.json') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -43,7 +60,7 @@ jobs:
       - env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: python3 tools/public_address.py
+        run: '"$RUNNER_TEMP/deploy/bin/python" tools/public_address.py'
       # A runner that waits is billed too: three minutes (tools/lite_live.py), then this step stops it.
       - if: always() && hashFiles('flow-deploy-report.json') != ''
         name: Wait for the live Lite gateway

@@ -173,8 +173,14 @@ class Deploy(unittest.TestCase):
         self.assertEqual((code, got["ok"]), (1, False))
         self.assertEqual(len(made), 3)
         by = {(r["target"], r["channel"]): r["status"] for r in got["targets"]}
-        self.assertEqual(by["lite", "production"], "failed")
-        self.assertNotEqual(by["brain", "production"], "failed")
+        self.assertEqual(by["lite", "staging"], "failed")
+        self.assertEqual(by["brain", "staging"], "deployed")  # the other targets' staging still runs
+        # No production store is touched while any staging store did not take this commit.
+        self.assertEqual({s for (t, c), s in by.items() if c == "production"}, {"skipped"})
+        self.assertEqual(list((self.dir / "s").glob("*/production/*")), [])
+        self.assertEqual([(r["target"], r["channel"]) for r in got["targets"]],
+                         [(t, c) for t in ("desktop", "lite", "brain") for c in dp.CHANNELS
+                          if (t, c) in by])  # the report stays in target order
 
     def test_an_index_for_another_target_or_channel_is_refused(self):
         self.deploy()
@@ -198,6 +204,14 @@ class Deploy(unittest.TestCase):
         got = self.deploy({**BASE, "local/chat/1.0.1.json": flow("chat", "1.0.1")}, 2, Race(self.dir))
         self.assertEqual(got[0]["status"], "failed")
 
+    def test_a_retried_index_write_that_had_gone_through_is_done(self):
+        class Retried(dp.FolderStore):
+            def create(self, key, data):
+                super().create(key, data)
+                return False
+        got = self.deploy(store=Retried(self.dir))
+        self.assertEqual([r["status"] for r in got], ["deployed", "deployed"])
+
     def test_a_target_without_flows_is_skipped(self):
         got = self.deploy({"brain/other/1.0.0.json": b"{}"})
         self.assertEqual([r["status"] for r in got], ["skipped", "skipped"])
@@ -206,32 +220,77 @@ class Deploy(unittest.TestCase):
         self.deploy()
         self.assertEqual(self.deploy({}, 2)[0]["status"], "failed")
 
-    def test_aws_answers(self):
-        s = dp.R2Store("b", "acct", {})
+    def test_store_answers(self):
+        class Answer(Exception):
+            def __init__(self, code):
+                self.response = {"Error": {"Code": code}}
 
-        def says(code, err="", out="{}"):
-            s._aws = lambda *a: (code, out, err)
-        says(254, "An error occurred (NoSuchKey) when calling the GetObject operation: The specified key does not exist.")
-        self.assertIsNone(s.get("k"))
-        says(254, "An error occurred (PreconditionFailed) when calling the PutObject operation: At least one of the pre-conditions")
+        class Unreachable(Exception):
+            pass
+
+        class Body:
+            def read(self):
+                return b"x"
+        sent = []
+
+        class Client:
+            def __init__(self, answer=None):
+                self.answer = answer
+
+            def __getattr__(self, op):
+                def call(**args):
+                    sent.append((op, args))
+                    if isinstance(self.answer, Exception):
+                        raise self.answer
+                    return self.answer or {"Body": Body(), "ETag": '"t"'}
+                return call
+        s = dp.R2Store("b", "acct", {}, client=Client(), errors=(Answer, Unreachable))
+        self.assertEqual(s.get("k"), (b"x", '"t"'))
+        self.assertEqual(sent[-1], ("get_object", {"Bucket": "b", "Key": "k"}))
+        for code in ("NoSuchKey", "NoSuchBucket", "404"):
+            s.s3 = Client(Answer(code))
+            self.assertIsNone(s.get("k"))
+        s.s3 = Client(Answer("PreconditionFailed"))
         self.assertFalse(s.create("k", b""))
-        self.assertFalse(s.replace("k", b"", "t"))
-        says(0)
-        self.assertTrue(s.create("k", b""))
-        for err in ("An error occurred (AccessDenied) when calling X: Access Denied", "Could not connect to the endpoint URL", "",
-                    "An error occurred (ConditionalRequestConflict) when calling the PutObject operation: x"):
-            says(254, err)
+        self.assertEqual(sent[-1][1]["IfNoneMatch"], "*")
+        self.assertFalse(s.replace("k", b"", '"t"'))
+        self.assertEqual(sent[-1][1]["IfMatch"], '"t"')
+        s.s3 = Client({})
+        self.assertTrue(s.create("staging/index.json", b"{}"))
+        self.assertEqual((sent[-1][1]["CacheControl"], sent[-1][1]["Body"]), ("no-cache", b"{}"))
+        self.assertTrue(s.create("staging/flows/a/1.0.0.json", b""))
+        self.assertIn("immutable", sent[-1][1]["CacheControl"])
+        self.assertTrue(s.create("staging/holds.json", b"{}"))
+        self.assertEqual(sent[-1][1]["CacheControl"], "no-cache")
+        for fault in (Answer("AccessDenied"), Answer("ConditionalRequestConflict"), Answer("InternalError"), Unreachable("x")):
+            s.s3 = Client(fault)
             for call in (lambda: s.get("k"), lambda: s.create("k", b""), s.ensure):
                 with self.assertRaises(dp.Failed):
                     call()
         calls = []
 
-        def aws(*a):
-            calls.append(a[0])
-            return (254, "", "An error occurred (404) when calling the HeadBucket operation: Not Found") if a[0] == "head-bucket" else (0, "", "")
-        s._aws = aws
+        class NewBucket:
+            def head_bucket(self, **a):
+                calls.append("head")
+                raise Answer("404")
+
+            def create_bucket(self, **a):
+                calls.append("create")
+        s.s3 = NewBucket()
         s.ensure()
-        self.assertEqual(calls, ["head-bucket", "create-bucket"])
+        self.assertEqual(calls, ["head", "create"])
+
+    def test_the_client_is_pinned_with_hashes(self):
+        req = (ROOT / "tools/requirements-deploy.txt").read_text()
+        pins = [l for l in req.splitlines() if l and not l.startswith((" ", "#"))]
+        self.assertTrue(pins)
+        for line in pins:
+            self.assertRegex(line, r"^[a-z0-9-]+==[0-9][0-9.]*( \\)?$")
+        self.assertEqual(req.count("==") , len(pins))
+        self.assertGreaterEqual(req.count("--hash=sha256:"), len(pins))
+        self.assertIn("boto3==", req)
+        deploy = (ROOT / ".github/workflows/deploy.yml").read_text()
+        self.assertIn("--require-hashes --no-deps -r tools/requirements-deploy.txt", deploy)
 
     def test_sizes_readers_rely_on(self):
         big = {**BASE, "local/chat/1.0.1.json": flow("chat", "1.0.1", note="x" * dp.MAX_VERSION)}

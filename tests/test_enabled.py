@@ -216,5 +216,21 @@ class Flags(unittest.TestCase):
         self.assertEqual([r["status"] for r in dp.deploy_holds(tree, {}, 6, "c" * 40, KEYS)], ["failed"] * 2)
 
 
+    def test_production_holds_wait_for_every_targets_staging(self):
+        store = dp.FolderStore(self.dir / "lite")
+        got = dp.deploy_holds(flags({"brain": {"db": False}}), {"lite": store}, 5, "c" * 40, KEYS,
+                              production_stop="staging failed for brain")
+        self.assertEqual([(r["status"], r["reason"]) for r in got], [("deployed", None), ("skipped", "staging failed for brain")])
+        self.assertFalse((self.dir / "lite/production/holds.json").exists())
+
+    def test_a_retried_holds_write_that_had_gone_through_is_done(self):
+        class Retried(dp.FolderStore):
+            def create(self, key, data):
+                super().create(key, data)
+                return False  # the first try landed; the retry met its own object
+        got = dp.deploy_holds(flags({"brain": {"db": False}}), {"lite": Retried(self.dir / "lite")}, 5, "c" * 40, KEYS)
+        self.assertEqual([r["status"] for r in got], ["deployed"] * 2)
+
+
 if __name__ == "__main__":
     unittest.main()
