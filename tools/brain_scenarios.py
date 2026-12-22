@@ -502,6 +502,15 @@ def flow_list(manifest: dict) -> tuple[dict[str, dict[str, list[str]]], list[str
     return pools, [r["flow_id"] for r in manifest["roots"]], missing
 
 
+def sub_flow(definitions: Path, flow: str, version: str) -> bool:
+    """A version only other flows start: customProperties["tamma:subflow"] (tamma#817, BrainFlowFile.OnlyForFlows)."""
+    try:
+        doc = json.loads((definitions / flow / f"{version}.json").read_bytes())
+        return "tamma:subflow" in (doc.get("customProperties") or {})
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def check(runner: list[str], definitions: Path, expected: Path, actual: Path, record: bool, only=None,
           readings: dict | None = None, memo: tuple[Path, str] | None = None, calls: set[str] | None = None,
           held: set[str] = frozenset(), excused: dict[str, set[str]] | None = None,
@@ -528,7 +537,13 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
     started_by_others = {c["flow_id"] for c in manifest["children"]}
     results = {"pools.json": pools} if whole else {}
     shutil.rmtree(actual, ignore_errors=True)  # an earlier check's
-    versions = [(flow, version) for flow in sorted(set(roots) & set(pools)) for version in pools[flow]]
+    # tamma's runner (since #817) sorts a flow into roots or children by its newest version, but runs each version by its
+    # own file: one with tamma:subflow ends alone as not_a_root, any other runs. So each version is judged by its file,
+    # for every flow the runner lists, coded children (desktop-subtask) aside.
+    catalog_children = {f for f in started_by_others for v in pools.get(f, {}) if sub_flow(definitions, f, v)}
+    versions = [(flow, version) for flow in sorted((set(roots) | catalog_children) & set(pools)) for version in pools[flow]
+                if not sub_flow(definitions, flow, version)]
+    runs = set(versions)
     known = {"pools.json"} | {f"{flow}/{version}.json" for flow, version in versions}
     if only is not None:
         only = sorted(set(only))
@@ -539,9 +554,9 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
         flow, _, version = name.partition("@")
         if version not in pools.get(flow, {}):
             wrong.append(f"{name}: the runner does not list it")
-        elif flow in roots:
+        elif (flow, version) in runs:
             continue
-        elif flow in started_by_others:
+        elif flow in started_by_others or sub_flow(definitions, flow, version):
             if only is not None:
                 print(f"{name}: only other flows start it, so it runs in the flows that start it", file=sys.stderr)
         else:
