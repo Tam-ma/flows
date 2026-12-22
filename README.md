@@ -12,7 +12,9 @@ catalogs, validators and runners stay in the product repos.
 
 A file is `<folder>/<id>/<major.minor.patch>.json`. An id in `shared/` or `local/` has a dot, like
 `project.repos.discover`; Desktop loads no other. [`flows.json`](flows.json) describes this layout for
-tools. The product repos are public: never copy a definition into their fixtures, pull requests or logs.
+tools. This repository is public, and so are the product repos. Definitions live only here: never copy one into
+a product repo's fixtures, pull requests or logs, which read them from the stores. Anything pushed, written in a
+pull request or printed in a CI log here is public too: no secrets, tenant data or machine paths.
 
 ## Changing a flow
 
