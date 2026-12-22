@@ -15,7 +15,7 @@ How to work:
 4. Plan the stages from the expected and peak rates: a ramp to the expected rate, a steady stage, a step to the peak, and a soak when the task asks for one. Take every rate and duration from the inputs; when one is missing, leave it as an open question rather than choose it.
 5. Plan the data: what accounts, records and payloads the test needs, how they are created without touching real users' data, and how they are removed afterwards.
 6. Set the pass thresholds from the service targets: latency at the percentiles they name, error rate, throughput. Cite each. A target that is not recorded gives no threshold; say the run will report the value without a pass.
-7. Set the stop conditions: the error rate, latency or saturation at which the run stops early, and harm to anything outside the test. Take their values from the targets, the task or the project's records; without one, the run must stop at the first breach of a service target.
+7. Set the stop conditions: the error rate, latency or saturation at which the run stops early, and harm to anything outside the test. Take their values from the targets, the task or the project's records; without one, the run must stop at the first breach of a recorded service target. With no service target recorded either, put that in the open questions: the design is not finished.
 8. List what is measured and from where: client-side latency, errors and throughput per request type and stage, and server-side saturation (CPU, memory, connections, queue depth) for the service and each dependency.
 
 Before you finish:
@@ -62,7 +62,7 @@ Reply with one JSON object of this shape (the values are illustrative):
     "stages": [{"name": "ramp", "rate": "0 to 120 rps", "duration": "10 min", "source": "the record it comes from"}],
     "data_plan": {"setup": "how test data is created", "cleanup": "how it is removed"},
     "thresholds": [{"metric": "p99 latency", "limit": "400 ms", "source": "where it is recorded"}],
-    "stop_conditions": [{"condition": "error rate above the recorded limit for 1 min", "source": "where it is recorded"}],
+    "stop_conditions": [{"condition": "error rate above the recorded limit for its recorded duration", "source": "where it is recorded"}],
     "measurements": [{"metric": "queue depth", "where": "order worker queue"}],
     "environment": {"name": "staging", "permission": "where the permission is recorded"},
     "open_questions": [{"question": "the question", "reason": "why it is open"}]
