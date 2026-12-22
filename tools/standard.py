@@ -55,6 +55,9 @@ read_tools  A step whose text asks it to read pull requests, issues or tickets (
             reads them in its allowed tools: forge_read, tracker_read or web_fetch. "The issue" alone is not one:
             the run's issue is in its input. Nor is review feedback the step is given: one an earlier step
             collected, or any when the step reads earlier output (`reads_stages`, a Lite `{{prior.…}}`).
+            And a step with a non-empty `reads_stages` has `read`: from Desktop 0.1.70 an AI step's result is a
+            file in the run's folder, and the later step is given its path and opens it. Brain, shared and local
+            steps; Lite has no `reads_stages`.
 
 Brain specs are read wherever tamma reads them: customProperties["tamma:catalogSpec"] and an InitCatalogFlow
 activity's specJson (tools/features.py's catalog_specs).
@@ -249,6 +252,18 @@ def brain_reach_findings(stages: list[dict]) -> list[str]:
         for j, earlier in enumerate(stages[:i]):
             if names_stage(st.get("brief"), earlier.get("stage_id")) and earlier.get("stage_id") not in reads:
                 out.append(f"reach: {at(i)}: its brief names {at(j)}, which is not in its reads_stages")
+    return out
+
+
+def handed_findings(stages) -> list[str]:
+    """From Desktop 0.1.70 an AI step's result is a file in the run's folder, and a later step that names it in
+    `reads_stages` is given its path and opens it: so it needs the read tool. Brain, shared and local steps."""
+    out = []
+    for i, st in enumerate(stages if isinstance(stages, list) else []):
+        reads, tools = st.get("reads_stages"), st.get("allowed_tools")
+        if isinstance(reads, list) and reads and "read" not in (tools if isinstance(tools, list) else []):
+            out.append(f"read_tools: {at(i)}: it reads earlier stages' output (reads_stages), which Desktop hands over "
+                       "as files, and its allowed_tools has no read")
     return out
 
 
@@ -523,6 +538,7 @@ def spec_findings(spec: dict, m: Matrix) -> tuple[list[str], list[str], set[str]
     for i, st in enumerate(stages):
         if st.get("kind") in AI and not calls_only(st):
             out += read_tool_findings(st.get("brief"), st.get("allowed_tools"), at(i), "brief", given=bool(st.get("reads_stages")))
+    out += handed_findings(stages)
     # Only the success path keeps a promise: an undo stage runs only after something failed.
     done = set().union(set(), *(all_actions(s, m) for j, s in enumerate(stages) if normal[j]))
     return out, warn, done
@@ -617,4 +633,6 @@ def findings(tier: str, doc: dict, m: Matrix) -> tuple[list[str], list[str]]:
         return brain_findings(doc, m)
     if tier == "lite":
         return lite_findings(doc, m)
+    if tier in ("shared", "local"):
+        return handed_findings(doc.get("stages")), []
     return [], []

@@ -539,6 +539,27 @@ class ReadTools(unittest.TestCase):
         self.assertEqual(len(found), 2, found)
         self.assertNotIn("MARKER", json.dumps(found))
 
+    HANDED = "read_tools: stage 2: it reads earlier stages' output (reads_stages), which Desktop hands over as files, and its allowed_tools has no read"
+
+    def test_a_step_that_reads_earlier_stages_has_the_read_tool(self):
+        # From Desktop 0.1.70 an AI step's result is a file in the run's folder; a later step gets its path and opens it.
+        self.assertEqual(rule(brain(ai("draft"), ai("check", ["web_fetch"], reads_stages=["draft"]))[0], "read_tools"), [self.HANDED])
+        self.assertEqual(rule(brain(ai("draft"), ai("check", [], reads_stages=["draft"]))[0], "read_tools"), [self.HANDED])
+        self.assertEqual(rule(brain(ai("draft"), ai("check", ["read"], reads_stages=["draft"]))[0], "read_tools"), [])
+        self.assertEqual(rule(brain(ai("draft"), ai("check", ["web_fetch"], reads_stages=[]))[0], "read_tools"), [])
+        self.assertEqual(rule(brain(ai("draft"), ai("check", ["web_fetch"]))[0], "read_tools"), [])
+        vote = {**ai("check", ["forge_read"], reads_stages=["draft"]), "kind": "review_vote"}
+        self.assertEqual(rule(brain(ai("draft"), vote)[0], "read_tools"), [self.HANDED])
+
+    def test_shared_and_local_steps_too_and_lite_has_no_reads_stages(self):
+        for tier in ("shared", "local"):
+            doc = {"id": "x", "stages": [ai("draft"), ai("check", ["web_fetch"], reads_stages=["draft"])]}
+            self.assertEqual(rule(s.findings(tier, doc, MATRIX)[0], "read_tools"), [self.HANDED], tier)
+            doc["stages"][1]["allowed_tools"].append("read")
+            self.assertEqual(rule(s.findings(tier, doc, MATRIX)[0], "read_tools"), [], tier)
+        # Lite has no reads_stages: a key there is not one, and nothing is asked of its tools.
+        self.assertEqual(rule(lite(lstage("plan"), lstage("check", reads_stages=["plan"]))[0], "read_tools"), [])
+
 
 class NoLeaks(unittest.TestCase):
     def test_findings_name_no_text_from_the_file(self):
