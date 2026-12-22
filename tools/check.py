@@ -16,6 +16,9 @@ CI splits the checks into the jobs that --jobs lists, each with --only, --produc
    --tooling names one for shared or local): every new flow version's approvals
    are for what its steps do. CI always runs it. The newest published version of
    each flow that breaks the rules is listed, and fails nothing.
+4. The detail standard (tools/standard.py), with the approvals: understand before
+   acting, verify after, a failure route, a stated result, and promises kept. The
+   same: a new version fails, a published one is listed.
 
 --record rewrites the expected results of the Brain flows (expected/brain/) from
 runs at tamma's main. Review that difference like code.
@@ -41,6 +44,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import approvals  # noqa: E402
 import brain_scenarios  # noqa: E402
+import standard  # noqa: E402
 import deploy  # noqa: E402
 from layout import (  # noqa: E402
     FLOW_PATH, ID, ROOT, SOURCES, VERSION, Tree, commit_tree, git, check_layout, identity, load_layout, meets, minimum, requires, semver, sha256, work_tree,
@@ -133,13 +137,17 @@ def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple
         if path in base and any(q not in base for q in head if parts(q) and parts(q)[:2] == parts(path)[:2]):
             continue  # a new version of it is checked instead
         try:
-            fail, warn = approvals.findings(parts(path)[0], json.loads(head[path]), matrix)
+            doc = json.loads(head[path])
+            fail, warn = approvals.findings(parts(path)[0], doc, matrix)
+            more, also = standard.findings(parts(path)[0], doc, matrix)
+            fail, warn = fail + more, warn + also
         except ValueError:
             continue  # not JSON: problems() says so
         except (AttributeError, TypeError, KeyError):
             fail, warn = ["its shape is not one this check can read"], []
         if path in base:
             notes += [f"{path} (published): {f}" for f in fail]
+            notes += [f"{path} (published): warning: {w}" for w in warn]
         else:
             out += [f"{path}: {f}" for f in fail]
             notes += [f"{path}: warning: {w}" for w in warn]

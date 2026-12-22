@@ -76,6 +76,29 @@ deploys or announces something is a bookkeeping step with that action key, or an
 run as `not_delivered`; nothing runs after it. A key the matrix lacks is a warning, and fails on a gate. The newest
 published version of a flow that breaks these rules is listed as a note.
 
+The same check holds every new Brain and Lite version to the parts of the detail standard a rule can see
+(`tools/standard.py`; each finding starts with its rule):
+- `understand`: a step that changes something outside the repository (deploy, infra, DNS, databases, access,
+  secrets, releases, publishing, sending) has an earlier step that identifies and reads that target: one with a tool
+  that reads it, one whose id says it identifies or inspects, or a sub-flow `understand-*` or `preflight-*`.
+- `verify`: each such step, other than a send, has a later step that verifies the result.
+- `failure`: each one that changes production, data, access, money or releases has an `on_fail` to an undo stage.
+  Full flows without one are a warning: they retry and escalate until they use the on-fail feature (engine 4). An undo
+  stage (`only_on_fail`) has no `on_fail`, reads no stage of another undo, and with an `action_key` has `proof_kind`
+  `action_done`.
+- `result`: each step says what it produces and when it is done, in fields the products already read: a Full work step
+  has `proof_kind` and `acceptance_checks`, a review vote `acceptance_checks`, a Lite stage `acceptance_checks`. A Lite
+  stage that names no product the engine checks (`requires.documents`, tests, lint, a verify gate or a git action) is a
+  warning.
+- `promises`: what a flow's name or description, or a step's title or brief, says it does (opens a pull request,
+  merges, publishes, sends, files an issue, deploys, rolls back, rotates, pushes, ...) some step can do, and a step
+  whose title says it changes something has a tool that can.
+- `approval` (a warning): a Brain bookkeeping step whose action Desktop asks approval for at run time, with no earlier
+  gate for it. From Full's engine 4 an action that comes back still needing approval ends the run.
+
+A new version fails on any of them; warnings, and the findings of the newest published version of each flow, are
+notes.
+
 A tier takes flows once its product checks are wired in `flows.json` and `tools/check.py`.
 
 ### Expected results of the Brain flows

@@ -257,14 +257,23 @@ class InTheCheck(unittest.TestCase):
         fail, notes = check.approval_problems(base, head, MATRIX)
         self.assertEqual(fail, ["brain/new-bad/1.0.0.json: m: does forge.pr.merge.default before a later step asks to approve it",
                                 "brain/new-bad/1.0.0.json: g: approves forge.pr.merge.default, and no later step does it"])
-        self.assertEqual(notes, ["brain/bad/1.0.0.json (published): g: approves forge.pr.merge.default, and no later step does it"])
+        self.assertEqual(notes, ["brain/bad/1.0.0.json (published): g: approves forge.pr.merge.default, and no later step does it",
+                                 # tools/standard.py: the merge comes before the gate that approves it.
+                                 "brain/new-bad/1.0.0.json: warning: approval: m: does forge.pr.merge.default, which Desktop "
+                                 "asks approval for at run time, with no earlier gate for it; an answer still needing approval "
+                                 "now ends the run"])
 
     def test_a_published_version_with_a_fix_is_not_listed(self):
         bad = flow(gate("g", "forge.pr.merge.default"), fid="f")
         fixed = flow(bk("m", "forge.pr.merge.default", ask="forge.pr.merge.default"), fid="f", version="1.1.0")
         base = self.tree(bad)
-        self.assertEqual(check.approval_problems(base, {**base, **self.tree(fixed)}, MATRIX), ([], []))
-        self.assertEqual(check.approval_problems({**base, **self.tree(fixed)}, {**base, **self.tree(fixed)}, MATRIX), ([], []))
+        # Approved on its own step, not by an earlier gate: tools/standard.py's warning, a note.
+        warning = ("warning: approval: m: does forge.pr.merge.default, which Desktop asks approval for at run time, with no "
+                   "earlier gate for it; an answer still needing approval now ends the run")
+        self.assertEqual(check.approval_problems(base, {**base, **self.tree(fixed)}, MATRIX),
+                         ([], [f"brain/f/1.1.0.json: {warning}"]))
+        self.assertEqual(check.approval_problems({**base, **self.tree(fixed)}, {**base, **self.tree(fixed)}, MATRIX),
+                         ([], [f"brain/f/1.1.0.json (published): {warning}"]))
 
     def test_every_new_version_is_checked_not_only_the_newest(self):
         bad = flow(gate("g", "forge.pr.merge.default"), fid="f")
