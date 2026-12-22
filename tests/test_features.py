@@ -850,12 +850,12 @@ class RequiredFeatures(unittest.TestCase):
         self.assertEqual(found(doc(True, False)), must)  # the property's prompt is not the spec tamma runs
         self.assertEqual(found(doc(False, None)), must)
 
-    def test_the_desktop_coding_flows_2_0_0_need_stored_prompts(self):
-        """The 2.0.0 coding flows change the steps Desktop's coding driver runs. Each names stored prompts, so it needs
+    def test_the_desktop_coding_flows_2_1_0_need_stored_prompts(self):
+        """The 2.1.0 coding flows change the steps Desktop's coding driver runs. Each names stored prompts, so it needs
         stage_prompts, which an app before 0.1.70 does not declare: such an app is refused at the start."""
         listed = json.loads((ROOT / ft.REQUIRED).read_text("utf-8"))["versions"]
         for flow in ("desktop-coding", "desktop-debug", "desktop-issue-cycle"):
-            self.assertEqual(listed.get(f"brain/{flow}/2.0.0.json"), ["stage-prompts"], flow)
+            self.assertEqual(listed.get(f"brain/{flow}/2.1.0.json"), ["stage-prompts"], flow)
 
 
 if __name__ == "__main__":
