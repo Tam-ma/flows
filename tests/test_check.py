@@ -49,7 +49,7 @@ class CheckRepo(unittest.TestCase):
     def test_good(self):
         base = {"brain/alpha/1.0.0.json": brain()}
         self.ok({}, {**base, "lite/pack/1.0.0.json": lite(), "README.md": b"x"})
-        self.ok(base, {**base, "brain/alpha/1.0.1.json": brain(v="1.0.1")})
+        self.ok(base, {**base, "brain/alpha/1.0.1.json": brain(v="1.0.1", description="a patch")})
 
     @unittest.mock.patch.object(cr.step_outputs, "READS_STAGES", False)
     def test_steps_that_read_what_desktop_would_not_pass_are_notes(self):

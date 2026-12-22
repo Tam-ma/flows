@@ -12,7 +12,8 @@ built first (--build-runners). A tier's checks run only when something they read
 week CI runs everything with --all.
 
 1. Structure: paths, identity, and that nothing published (= on the base, by
-   default origin/main) changed or went away.
+   default origin/main) changed or went away; each new Brain version has the
+   bump tamma's version rule asks (tools/bump.py).
 2. For each tier with a change, that product's own checks, at its released
    commit (flows.json) and at its main. --tooling names a local clone of the
    product, fetched; it is cloned to a temp folder, never modified.
@@ -71,6 +72,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import approvals  # noqa: E402
+import bump  # noqa: E402
 import step_outputs  # noqa: E402
 import brain_scenarios  # noqa: E402
 import standard  # noqa: E402
@@ -171,7 +173,7 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
                 minimum(need)
         except (ValueError, TypeError, AttributeError):
             out.append(f"{path}: bad requires: each one is \">=N\"")
-    return out + features.problems(base, head, parts) + prompts.problems(base, head)
+    return out + features.problems(base, head, parts) + prompts.problems(base, head) + bump.problems(base, head)
 
 
 def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple[list[str], list[str]]:
@@ -277,7 +279,8 @@ DESKTOP = ("shared", "local")
 CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tools/check.py", "tools/brain_scenarios.py",
            "tools/step_outputs.py", "tools/features.py", "tools/routes.py", "tools/enabled.py", enabled.FILE, "tools/layout.py",
            "tools/approvals.py", "tools/standard.py", "tools/subflows.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json",
-           "review/step-reads.json", "tools/review_status.py", "tools/prompts.py")
+           "review/step-reads.json", "tools/review_status.py", "tools/prompts.py",
+           "tools/bump.py")
 
 
 def changed(base: Tree, head: Tree) -> set[str]:
