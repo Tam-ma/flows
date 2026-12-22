@@ -194,6 +194,24 @@ a product may fall back to an older listed version. Today the 11 `_system` texts
 actions still carry their inputs and replies, and `developer/implement-tdd` sets the format of its final summary.
 Splitting them comes next.
 
+A Full cell (tamma engine 13) leaves out every flow version that names a prompt it cannot use, and every version
+that calls one of those through a sub-flow. The structure check and the deploy refuse the same first, naming the
+prompt or stage and each version a cell would leave out. For every prompt in the index: its object's path is exactly
+`prompts/<role>/<action>/<sha256>.md` or `prompts/<role>/_system/<sha256>.md`, with the object's real lowercase
+sha256; the object is 1 byte to 64 KiB and its `size`; its first line is `---`; and some text is left to send. For
+every Brain stage that names a prompt, the role's `_system`, the action and the longest brief the stage can be sent
+with come to at most 127 KiB, and that brief alone to at most 64 KiB. The products allow 128 KiB; the gateway adds a
+watermark of a few hundred bytes to the step text, so the check keeps 1 KiB spare. A text counts as the cell sends it:
+no front matter, nothing from the standalone line on, no space around it. The longest brief is the brief (or the title, when the
+brief is blank or a fill), plus " (Revision round N.)", at most 21 bytes, where a revise round can come back to it.
+
+Lite's gateway (tamma-brain engine 6) has the same bounds for a Lite stage, held to 127 KiB here too, but reads otherwise, and the check follows
+it for Lite packs: a text keeps its leading space and line ends, front matter is optional, and the step's own part is
+the stage's compiled brief with the working agreements block. A workflow is offered only when each stage it can reach,
+its spawned children's included, fits with the least brief it can have, so the check counts that: the brief for an
+issue titled `x` on a first attempt, and the shortest block. An index entry Lite may not list (a bad name, path, hash
+or size) makes the gateway refuse the whole index, which the message says.
+
 A change to prompts alone runs the structure check and the tests, no product build: the products' checks read flow
 files and pins, never a prompt.
 
@@ -226,6 +244,7 @@ shared and Local flows may use has to be in the released Desktop's flow schema.
 | `seats` | Full engine 10: a review by several roles, who vote (the client declares `seats`) | `seats` on a catalog spec's stage (Brain only) |
 | `for-each-flows` | Full engine 11: a child flow per target (the client declares `for_each_flows`) | `for_each` and `sub_flow` on one catalog spec stage (Brain only) |
 | `file-issue` | Full engine 12: a step files deferred work as an issue (the client declares `file_issue`) | (no field: a `file_issue` call is a value, so declare it) |
+| `stage-prompts` | Full engine 13 and Lite engine 6: a stage names a stored prompt, `prompt` {role, action} (the client declares `stage_prompts`) | `prompt` on a catalog spec's stage (Brain), or a `prompt` field anywhere (shared and Local). Lite's own engine table (`field:StageDef.prompt`, engine 6) covers Lite |
 | `calls-and-fill` | Full engine 9: exact calls without a model, texts the client fills, questions the client keeps (the client declares `calls_and_fill`) | `call`, `after`, `questions_from`, or a `fill` brief or question on a catalog spec's stage (Brain only); an ask's `questions_from` inside `routes` is not looked for |
 
 A version declares the ones it uses:
