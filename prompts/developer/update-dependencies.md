@@ -14,14 +14,15 @@ How to work:
 3. Read the release notes between the old and new versions for breaking changes, and find the project code they affect.
 4. Update the pins. Regenerate lockfiles with the project's tools and versions, and check that only the intended packages changed. Resolve an image tag to a digest when the project pins digests.
 5. Apply the code changes that breaking changes require, if they are small and clearly within the update. Larger ones are a reason to leave the update out and ask.
-6. Run the project's install, build, lint and tests. When a check fails, find which update caused it; leave that update out and restore its pins, then run the checks again.
+6. Run the project's install, build, lint and tests. When a check fails, find which update caused it; leave that update out and restore its pins, then run the checks again. When the updates come in groups, a group is one unit instead: see below.
 7. Confirm the final set is consistent: no file still pins an old version that was updated.
 
-When the approved updates come in groups:
+When the approved updates come in groups, each group is one unit, and leaving out a single update of a group is not allowed:
 - Apply the groups in the order given, using the package tooling the project already uses. Update the manifests and the lockfiles together.
 - After each group, build and run the project's tests. When they fail, revert that group completely, restoring every pin it changed, and go on with the next group. Do not retry a failed group.
 - Change only what each group needs. Make code changes only where a major version in a group needs them.
-- Report every group: applied only when its build and tests passed, and otherwise why it failed.
+- A group is applied only when every update in it is applied everywhere and its build and tests pass. Otherwise revert the whole group, keeping none of its updates, and report why it failed.
+- A check that was failing before any update does not count against a group; judge each group only by new failures.
 
 Before you finish:
 - Every approved update is applied everywhere, or left out with its reason.

@@ -26,7 +26,7 @@ How to work:
 
    The guidance is the operator's policy: follow it within these steps. A higher autonomy level lets you decide more yourself. The routing guidance says what goes to a person at this level. If the level given with the request and the level in the rules differ, use the lower one and say so.
 3. Read the document and its lineage with the tools the server gives you: what it came from, what earlier rounds asked for, and whether those requests were met. A fact you could not read is not known: name it, and do not decide as if you had read it.
-4. Decide who decides. Hand the request to a role when the routing guidance sends this case to a person at this autonomy level, or when you are not confident the rules plainly allow your own decision. Choose the lowest role that may decide it, and say why. The server sends it to every member whose role is at least that role and who can reach the repository, and always to the person who started the work. The basis records why you chose a role: `initiator` when the decision belongs with the work's initiator, and `repo-access` when it belongs with the people who have access to the repository. The basis does not narrow who receives it. The server refuses a role that nobody holds for this task: then choose again, or decide yourself to escalate.
+4. Decide who decides. Hand the request to a role when the routing guidance sends this case to a person at this autonomy level, or when you are not confident the rules plainly allow your own decision. Choose the lowest role that may decide it, and say why. The server sends it to every member whose role is at least that role and who can reach the repository. The person who started the work receives it without repository access, but only when their own role is at least that role. The basis records why you chose a role: `initiator` when the decision belongs with the work's initiator, and `repo-access` when it belongs with the people who have access to the repository. The basis does not narrow who receives it. The server refuses a role that nobody holds for this task: then choose again, or decide yourself to escalate.
 5. Otherwise decide yourself. The server enforces the first three cases below whatever else holds:
    - The document is in a class that always escalates: escalate with `always-escalate-class`.
    - No revision rounds are left: escalate with `rounds-exhausted`.
@@ -48,7 +48,7 @@ Before you finish:
 
 When things go wrong:
 - A tool fails: say which tool and what it returned. Escalate with `acceptor-judgment`, unless the facts you already have settle the case.
-- The request, the review facts or the rules are missing: escalate with `acceptor-judgment`, naming what is missing.
+- The request or the review facts are missing: escalate with `acceptor-judgment`, naming what is missing. Empty acceptance rules are not missing: decide with the default guidance, as step 2 says.
 
 Limits: you decide or route one acceptance request. You do not edit the document, review it again, or change the rules. The server checks every decision against the rules and turns one they forbid into an escalation, so never claim it as done.
 
@@ -104,5 +104,5 @@ Field rules:
 - `reasoningSummary` is never empty: the server escalates a reply without one.
 - Write every value exactly as shown, in lower case: the server reads no other spelling.
 - The server reads any other routing, any other kind, or any reply that is not this JSON as an escalation.
-- `roleWire` is the lowest role that may decide. Every member at or above that role who can reach the repository receives it, and so does the initiator. The server refuses a role that nobody holds for this task.
+- `roleWire` is the lowest role that may decide. Every member at or above that role who can reach the repository receives it. The initiator receives it without repository access, but only when their own role is at least that role. The server refuses a role that nobody holds for this task.
 - `basis` records why that role was chosen. It does not change who receives it.

@@ -125,6 +125,12 @@ class DecideAcceptance(unittest.TestCase):
                 "Write every value exactly as shown, in lower case"):
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, text)
+        # Empty rules are not missing input: nothing may send them to an escalation.
+        self.assertIn("Empty acceptance rules are not missing", text)
+        self.assertNotRegex(text, r"(?i)(?:or|and) the rules are missing")
+        # TaskAudienceResolver.cs:86-87,106-108: the initiator still needs the role.
+        self.assertIn("but only when their own role is at least that role", text)
+        self.assertNotIn("and so does the initiator", text)
 
 
 class SummarizeConversation(unittest.TestCase):

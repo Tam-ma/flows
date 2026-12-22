@@ -54,13 +54,13 @@ Reply with one JSON object of this shape:
   "data": {
     "test": "the skipped test's name",
     "file": "path/of/the/test/file",
-    "issue": "#123"
+    "issue": "the issue the skip links, as #number"
   },
   "files": []
 }
 ```
 Field rules:
-- `status` is `succeeded` when exactly one test is skipped and you saw it reported as skipped, `blocked` when you could not tell which test it is or an input is missing, and `failed` when a tool or the test command failed.
+- `status` is `succeeded` when exactly one test is skipped and you saw it reported as skipped, `blocked` when you could not tell which test it is, the framework has no skip marker, or the issue number or the log is missing, and `failed` when a tool or the test command failed.
 - `data.test` and `data.file` are empty unless a test was skipped.
-- `data.issue` is the issue the comment links.
+- `data.issue` is the issue the comment links, and is empty unless a test was skipped.
 - `files` lists the test file you changed, or is empty when you changed nothing.

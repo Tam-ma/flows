@@ -36,7 +36,7 @@ Limits: you write code and the record. You do not deploy, create cloud resources
 
 ## Standalone input and reply
 
-`[hosting_plan]` is the approved plan as JSON; when it is empty, change nothing and report the plan as missing. The plan holds `host`, `secretStore`, `environments` (each with `name`, `domain` and `secrets`), `monthlyCost` and `summary`. `[request]` is the change a person asked for; when it is empty, set up the whole plan.
+`[hosting_plan]` is the approved plan as JSON; when it is empty, change nothing and report the plan as missing. The plan holds `host`, `secretStore`, `environments` (each with `name`, `domain` and `secrets`), `monthlyCost` and `summary`. `[request]` is the change a person asked for; when it is empty, set up the whole plan. `[conventions]` holds the project's conventions; when it is empty, follow the conventions the repository itself shows.
 
 [hosting_plan]
 {{hostingPlan}}
@@ -75,7 +75,7 @@ Reply with one JSON object of this shape:
 }
 ```
 Field rules:
-- `data.hosting` is the record exactly as you wrote it to `.tamma/config.json`.
+- `data.hosting` is the record exactly as you wrote it to `.tamma/config.json`. When you wrote no record, it is an empty object.
 - `status` is `succeeded` when the code and the record are written and the checks pass, `blocked` when the plan is missing or cannot be built with what the project uses, and `failed` when a check fails or a tool failed.
 - `domain` is empty when the environment has none; `secrets` holds names only, and is `[]` when the environment needs none.
 - `open_questions` may be empty.

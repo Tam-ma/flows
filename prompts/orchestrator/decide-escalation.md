@@ -71,7 +71,8 @@ or a handover to a role:
 ```
 Field rules:
 - `note` is recorded with the disposition: what settled the escalation and where you read it. Without one, the server records `reasoningSummary` in its place.
-- `roleWire` is the lowest role that may decide. Every member at or above that role who can reach the repository receives it, and so does the initiator.
+- `roleWire` is the lowest role that may decide. Every member at or above that role who can reach the repository receives it. The initiator receives it without repository access, but only when their own role is at least that role.
 - `basis` records why that role was chosen. It does not change who receives it.
 - `reasoningSummary` says what you read and why you chose this routing.
-- The server reads any other reply, or one that is not this JSON, as a handover to `admin` on `repo-access`.
+- Give one shape only: a disposition carries no `roleWire` or `basis`, and a handover carries no `disposition` or `note`. The server closes the escalation whenever a reply carries a known `disposition`, whatever its `routing`.
+- The server reads a reply it cannot interpret, with no known `disposition` and no known role, as a handover to `admin` on `repo-access`.

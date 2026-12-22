@@ -54,6 +54,6 @@ Write the result to `.tamma/report.json` as JSON and nothing else:
   ]
 }
 ```
-An empty `candidates` list means every dependency is current. Every candidate needs `package`, `to` and a `kind`: a report with one that lacks them is thrown away whole.
+An empty `candidates` list means you found no update to report within the scope `[plan]` gives, after leaving out what the project's ignore list names. Every candidate needs `package`, `to` and a `kind`: a report with one that lacks them is thrown away whole.
 
-You are done when `.tamma/report.json` lists every update your tools reported, and every major version in it has a `verdict` and a `reason`.
+You are done when `.tamma/report.json` lists every update your tools reported within that scope, and every major version in it has a `verdict` and a `reason`.
