@@ -154,7 +154,7 @@
     "stage_id": "push",
     "role": "orchestrator",
     "recommended_tier": "fast",
-    "brief": "Push the commit if the run asked for it. Recheck the pushed paths against the secret-path list first. Needs: the commit to push. Produces: the pushed commit on its remote branch, and the outcome pushed, not-requested or blocked-secret with the secret count. Done when the call reports the outcome.",
+    "brief": "Push the commit if the run asked for it. Recheck the pushed paths against the secret-path list first. Needs: the commit to push. Produces: the pushed commit on its remote branch, and the outcome pushed, not-requested, blocked-secret or no-remote with the secret count. If the repository has no remote, nothing is pushed: the call still reports done with the note git_action.no_remote. Then report no-remote, never pushed. If the push is refused, push nothing and merge nothing locally. Done when the call reports the outcome.",
     "acceptance_checks": [],
     "exact_calls": [
      {
@@ -169,7 +169,8 @@
        "enum": [
         "pushed",
         "not-requested",
-        "blocked-secret"
+        "blocked-secret",
+        "no-remote"
        ]
       },
       "secret": {
@@ -281,7 +282,7 @@
     "stage_id": "push-only",
     "role": "orchestrator",
     "recommended_tier": "fast",
-    "brief": "Push the current branch: the run was started to push only. Recheck the pushed paths against the secret-path list first. Needs: the branch to push, already committed. Produces: the pushed commits on the remote branch, and the outcome pushed, not-requested or blocked-secret with the secret count. Done when the call reports the outcome.",
+    "brief": "Push the current branch: the run was started to push only. Recheck the pushed paths against the secret-path list first. Needs: the branch to push, already committed. Produces: the pushed commits on the remote branch, and the outcome pushed, not-requested, blocked-secret or no-remote with the secret count. If the repository has no remote, nothing is pushed: the call still reports done with the note git_action.no_remote. Then report no-remote, never pushed. If the push is refused, push nothing and merge nothing locally. Done when the call reports the outcome.",
     "acceptance_checks": [],
     "exact_calls": [
      {
@@ -296,7 +297,8 @@
        "enum": [
         "pushed",
         "not-requested",
-        "blocked-secret"
+        "blocked-secret",
+        "no-remote"
        ]
       },
       "secret": {
@@ -332,6 +334,14 @@
     "stage_id": "push-only",
     "reason_code": "blocked-secret",
     "message": "The run ended as 'blocked-secret'."
+   }
+  },
+  "push-only #4": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "push-only",
+    "reason_code": "no-remote",
+    "message": "The run ended as 'no-remote'."
    }
   },
   "hygiene-check #3": {
@@ -623,6 +633,24 @@
    "action_outcome": "denied",
    "report": {
     "outcome": "pushed",
+    "secret": 0
+   }
+  },
+  "push succeeded #4": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "no-remote",
+    "secret": 0
+   }
+  },
+  "push-only succeeded #4": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "no-remote",
     "secret": 0
    }
   },
@@ -1473,6 +1501,28 @@
    "not_delivered #1",
    "finished: not_delivered"
   ],
+  "v3, no remote": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> approve",
+   "commit #1",
+   "  -> commit succeeded #1",
+   "push #1",
+   "  -> push succeeded #4",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, push only, no remote": [
+   "started as v3",
+   "push-only #1",
+   "  -> push-only succeeded #4",
+   "push-only #4",
+   "finished: escalate:no-remote"
+  ],
   "v3, stage fails": [
    "started as v3",
    "stage #1",
@@ -1726,6 +1776,28 @@
    "  -> expired",
    "halt #1",
    "finished: halt:wait_expired"
+  ],
+  "v3, no remote, approve answered decline": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, no remote, approve expired": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> expired",
+   "approve #2",
+   "finished: escalate:declined"
   ],
   "v3, commit fails, approve answered decline": [
    "started as v3",
