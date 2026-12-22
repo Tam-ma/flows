@@ -545,6 +545,8 @@ class ReadTools(unittest.TestCase):
         for brief in ("Don\u2019t read the PR", "Don't read the PR", "Never read or fetch the URL"):
             self.assertEqual(ask(brief), [], brief)
         self.assertEqual(len(ask("Do not edit files and read the open PRs")), 1)
+        self.assertEqual(len(ask("Do not read files, then fetch PRs")), 1)
+        self.assertEqual(ask("Read files, don\u2019t fetch PRs"), [])
 
     def test_codex_64_another_action_ends_the_ask(self):
         ask = lambda brief: rule(brain(ai("x", ["read"], brief=brief))[0], "read_tools")

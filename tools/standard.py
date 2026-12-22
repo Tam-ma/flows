@@ -216,7 +216,9 @@ WEB_VERB = r"\b(?:" + _READ_VERBS + r"|open|opens|visit|visits)\s+"
 _ACTION = (r"open|opens|create|creates|write|writes|make|makes|post|posts|update|updates|edit|edits|add|adds|run|runs"
            r"|merge|merges|push|pushes|commit|commits|file|files|submit|submits|send|sends|close|closes|comment|draft"
            r"|drafts|fix|fixes|plan|plans|review|reviews|list|lists|link|links|label|labels")
+# Nor does it run on past another read verb: that one is its own ask, with its own "not" in front of it.
 FILLER = (r"((?:(?!(?:and|or|then)\s+(?:" + _ACTION + r")\b)(?!(?<=,\s)(?:" + _ACTION + r")\b)"
+          r"(?!(?:read|reads|fetch|fetches|inspect|inspects|collect|collects|gather|gathers|pull|pulls|visit|visits)\b)"
           r"[\w'#-]+(?:,?\s+|/)){0,4}?)")
 NOT = re.compile(r"\b(?:never|not|cannot|can't|don't|do not|no)\b", re.I)
 # Ends before punctuation that closes a sentence, so the sentence split still sees it.
