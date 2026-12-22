@@ -397,7 +397,7 @@
     {
       "workflow_id": "bugfix-fast",
       "version": "2.0.0",
-      "changelog": "Delivery is push, then a pull request; a denied push or pull request ends the run as not_delivered with the fix on its branch, and nothing merges locally (merge_local is gone). reproduce finds where the bug shows and names a suspected cause; fix states the cause at file:line before changing code and may not mask the bug; check also fails a catch-all, a special case for the test or a skipped or weakened test; a new review stage, by the reviewer, re-checks that the fix is at the stated cause before anything is pushed.",
+      "changelog": "Delivery is push, then a pull request; a denied push or pull request ends the run as not_delivered with the fix on its branch (merge_local is gone). A new diagnose stage (planner) states the cause at file:line, which Desktop hands to the fixer and the reviewer. check commits the fix, so the reviewer gets its diff, and runs tests and lint, which Desktop needs before any delivery. A new review stage (reviewer) re-checks the fix against the stated cause and requests changes for any masking; its verdict routes the run back to fix.",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -438,10 +438,9 @@
           "role": "tester",
           "tier": "fast",
           "kind": "work",
-          "template": "Reproduce this bug with a failing test: {{issue.title}}\n\n{{issue.summary}}\n\n1. Find where it shows: the behaviour reported, the inputs and environment that trigger it, and the code path that runs (file:line). Read the error output, logs and stack traces the issue or the repository gives.\n2. Write one test that fails on the current code for the reported reason, not for a missing fixture or a typo. Run it and keep its failure output.\n3. Report a test_report with: the test's name and file, the failure output, and the suspected cause (file:line and why it produces this failure). If it cannot be reproduced, report the step as blocked and say what is missing.",
+          "template": "Reproduce this bug with a failing test: {{issue.title}}\n\n{{issue.summary}}\n\n1. Find where it shows: the behaviour reported, the inputs and environment that trigger it, and the code path that runs (file:line). Read the error output, logs and stack traces the issue or the repository gives.\n2. Write one test that fails on the current code for the reported reason, not for a missing fixture or a typo, and run it.\n3. Report the test's name and file and its failure output. If it cannot be reproduced, report the step as blocked and say what is missing.",
           "acceptance_checks": [
-            "A test fails for the reported reason, with its failure output",
-            "Where the bug shows and a suspected cause (file:line) are stated"
+            "A test fails for the reported reason, with its failure output"
           ],
           "max_retries": 1,
           "requires": {
@@ -450,7 +449,7 @@
             ]
           },
           "on_pass": {
-            "goto": "fix"
+            "goto": "diagnose"
           },
           "on_fail": "retry",
           "on_exhausted": "escalate",
@@ -469,14 +468,47 @@
           ]
         },
         {
+          "stage_id": "diagnose",
+          "title": "State the cause",
+          "role": "planner",
+          "tier": "balanced",
+          "kind": "work",
+          "template": "State the cause of this bug before anything is fixed: {{issue.title}}\n\n{{issue.summary}}\n\nRead the code the failing reproduction test runs. Write a short plan with: Cause (the file:line of the defect and why it produces the reported failure), the change that removes it, and the tests next to it that must still pass. Change no file. The fixer and the reviewer both get this plan.",
+          "acceptance_checks": [
+            "The cause is named at file:line with why it produces the failure",
+            "The fix is aimed at that cause"
+          ],
+          "max_retries": 1,
+          "requires": {
+            "documents": [
+              "plan"
+            ]
+          },
+          "on_pass": {
+            "goto": "fix"
+          },
+          "on_fail": "retry",
+          "on_exhausted": "escalate",
+          "exact_calls": [
+            {
+              "type": "provider_turn",
+              "role": "planner",
+              "tier": "balanced",
+              "allowed_tools": [
+                "read_file",
+                "search"
+              ]
+            }
+          ]
+        },
+        {
           "stage_id": "fix",
-          "title": "Fix the bug at its cause",
+          "title": "Fix the bug at its stated cause",
           "role": "implementer",
           "tier": "balanced",
           "kind": "work",
-          "template": "Fix the bug: {{issue.title}}\n\nPrevious step ({{prior.status}}): {{prior.summary}}\n\n1. State the cause first: the file:line of the defect and why it makes the reproduction test fail. If the previous step is a failed check, start from what it reports.\n2. Change the code at that cause, and nothing unrelated.\n3. Do not mask the bug: no catch-all handler, no swallowed or silenced error, no special case for the test's input, and no skipped, deleted, loosened or rewritten test or assertion. The reproduction test stays as written.\n4. Run the reproduction test and the tests next to the change.\n\nReport a patch with three parts: Cause (file:line, why), Fix (what changed and why it removes the cause), Files changed.",
+          "template": "Fix the bug: {{issue.title}}\n\nYou get the plan that states the cause, the newest test report (the reproduction, or the checks that failed) and any review this change answers.\n\n1. Change the code at the stated cause, and nothing unrelated. If the cause is wrong, report the step as failed and say why.\n2. Do not mask the bug: no catch-all handler, no swallowed or silenced error, no special case for the test's input, and no skipped, deleted, loosened or rewritten test or assertion. The reproduction test stays as written.\n3. Run the reproduction test and the tests next to the change.",
           "acceptance_checks": [
-            "The cause is stated at file:line before the fix",
             "The change is at the stated cause; the reproduction test passes unchanged",
             "No catch-all, swallowed error, test special case, or skipped or weakened test"
           ],
@@ -515,19 +547,19 @@
         },
         {
           "stage_id": "check",
-          "title": "Check the fix and that it masks nothing",
+          "title": "Commit the fix and run the checks",
           "role": "tester",
           "tier": "fast",
           "kind": "verify",
-          "template": "Check the fix for: {{issue.title}}\n\nThe fix step's report:\n{{prior.summary}}\n\n1. Run the full test suite.\n2. Read the change (the changed files and the diff stat). Fail the check if it adds a catch-all handler, swallows or silences an error, special-cases the test's input, or skips, deletes, loosens or rewrites a test or assertion, the reproduction test included.\nDo not modify code in this step.\n\nReport a test_report that starts with the Cause and Fix lines from the fix step's report, unchanged, then the suite result and each masking finding with file:line (or none).",
+          "template": "Check the fix for: {{issue.title}}\n\nThe change is committed on this run's branch first, so the reviewer gets its diff. Then run the full test suite and the linters and report each failure with the test's name and output. Do not modify code in this step. Tamma runs the confirmed test and lint commands itself after this turn; its result decides the step.",
           "acceptance_checks": [
-            "Full suite passes",
-            "No masking found in the change: catch-all, swallowed error, test special case, skipped or weakened test",
-            "The fix step's stated cause is carried in the report"
+            "Full suite and linters pass",
+            "Failures are reported with their test names"
           ],
           "max_retries": 0,
           "requires": {
             "tests_pass": true,
+            "lint_pass": true,
             "documents": [
               "test_report"
             ]
@@ -540,39 +572,40 @@
           },
           "exact_calls": [
             {
+              "type": "git_action",
+              "action_key": "commit"
+            },
+            {
               "type": "provider_turn",
               "role": "tester",
               "tier": "fast",
               "allowed_tools": [
                 "read_file",
                 "search",
-                "run_tests"
+                "run_tests",
+                "run_lint"
               ]
-            },
-            {
-              "type": "git_action",
-              "action_key": "diff_stat"
             },
             {
               "type": "verify_gate",
               "gate_id": "bugfix-fast-check",
               "required_checks": [
-                "tests"
+                "tests",
+                "lint"
               ]
             }
           ]
         },
         {
           "stage_id": "review",
-          "title": "Review the fix against its stated cause",
+          "title": "Review the bug fix against its stated cause",
           "role": "reviewer",
           "tier": "balanced",
           "kind": "review",
-          "template": "Review a bug fix you did not write: {{issue.title}}\n\n{{issue.summary}}\n\nCheck report (it carries the stated cause and fix):\n{{prior.summary}}\n\n1. Re-check the cause: read the code at the stated file:line and confirm it explains the reported bug and the reproduction test's failure.\n2. Confirm the change is at that cause, and that the reproduction test passes because the cause is gone, not because of a catch-all, a swallowed error, a special case for the test, or a skipped or weakened test.\n3. Look for regressions next to the change.\n\nExplicitly set review_approved to true or false (omitting it pauses for the person). Request changes with file:line for each problem.",
+          "template": "Review the bug fix against its stated cause for: {{issue.title}}\n\n{{issue.summary}}\n\nYou did not write this change. Read it in the diff Tamma gives you (and the files around it), with the check output Tamma measured.\n\n1. The cause in the plan is real: the code at that file:line explains the reported bug and the reproduction test's failure.\n2. The diff changes the code at that cause.\n3. The fix masks nothing: request changes for any catch-all handler, swallowed or silenced error, special case for the test's input, or skipped, deleted, loosened or rewritten test or assertion, the reproduction test included.\n4. The checks Tamma ran passed, and nothing next to the change regresses.\n\nApprove only when every point holds. Otherwise request changes, naming each problem with file:line.",
           "acceptance_checks": [
-            "The stated cause is re-checked against the code and the bug",
-            "The fix is at the stated cause and masks nothing",
-            "review_approved is explicitly reported"
+            "Every point above is checked against the diff and the files",
+            "The verdict is explicit"
           ],
           "max_retries": 1,
           "requires": {
@@ -597,10 +630,6 @@
                 "read_file",
                 "search"
               ]
-            },
-            {
-              "type": "git_action",
-              "action_key": "diff_stat"
             }
           ]
         },
@@ -610,7 +639,7 @@
           "role": "implementer",
           "tier": "fast",
           "kind": "deliver",
-          "template": "Delivery for: {{issue.title}}\n\nPrior result: {{prior.summary}}\n\nRequest exactly one action: push the reviewed fix's branch to its remote (action_key `push`). The Desktop decides whether it is allowed at the user's automation level. Report action_key and action_outcome: done (with what landed), needs_approval, or denied. If the push is denied, nothing is delivered: the run ends as not_delivered and the fix stays on its local branch. Nothing is merged into the target branch by this run, locally or otherwise. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run the same way as a denial.\n\nHuman decisions so far:\n{{user.decisions}}",
+          "template": "Delivery for: {{issue.title}}\n\nRequest exactly one action: push this run's branch with the reviewed fix to the project's remote (action_key `push`). Desktop runs it only for a change whose checks passed and whose review approved it, at the user's automation level. Report action_key and action_outcome: done, needs_approval, or denied. If the push is denied, nothing is delivered: the run ends as not_delivered and the fix stays on this run's branch. A push never merges anything. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run as not_delivered too.\n\nHuman decisions so far:\n{{user.decisions}}",
           "acceptance_checks": [
             "action_key and action_outcome are reported for push"
           ],
@@ -621,13 +650,13 @@
           },
           "on_fail": "retry",
           "on_exhausted": "escalate",
-          "on_denied": "complete",
           "exact_calls": [
             {
               "type": "git_action",
               "action_key": "push"
             }
-          ]
+          ],
+          "on_denied": "complete"
         },
         {
           "stage_id": "open_pr",
@@ -635,7 +664,7 @@
           "role": "implementer",
           "tier": "fast",
           "kind": "deliver",
-          "template": "Delivery for: {{issue.title}}\n\nPrior result: {{prior.summary}}\n\nRequest exactly one action: open a pull request for the pushed branch (action_key `open_pull_request`). The Desktop decides whether it is allowed at the user's automation level. Report action_key and action_outcome: done (with what landed), needs_approval, or denied. If the pull request is denied, nothing is delivered: the run ends as not_delivered and the pushed branch stays on the remote without a pull request. Nothing is merged into the target branch by this run, locally or otherwise. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run the same way as a denial.\n\nHuman decisions so far:\n{{user.decisions}}",
+          "template": "Delivery for: {{issue.title}}\n\nRequest exactly one action: open a pull request for this run's pushed branch into the branch the run started from (action_key `open_pull_request`). Desktop runs it only for a change whose checks passed and whose review approved it, at the user's automation level. Report action_key and action_outcome: done, needs_approval, or denied. If the pull request is denied, nothing is delivered: the run ends as not_delivered and the pushed branch stays on the remote without a pull request. In a project whose remote is not a GitHub repository bound to an account, Desktop records the pull request locally and then asks, at its own merge gate, before merging it into that branch; this playbook requests no merge. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run as not_delivered too.\n\nHuman decisions so far:\n{{user.decisions}}",
           "acceptance_checks": [
             "action_key and action_outcome are reported for open_pull_request"
           ],
@@ -644,13 +673,13 @@
           "on_pass": "complete",
           "on_fail": "retry",
           "on_exhausted": "escalate",
-          "on_denied": "complete",
           "exact_calls": [
             {
               "type": "git_action",
               "action_key": "open_pull_request"
             }
-          ]
+          ],
+          "on_denied": "complete"
         }
       ]
     },
@@ -916,8 +945,8 @@
     },
     {
       "workflow_id": "lite-requirements",
-      "version": "1.0.0",
-      "changelog": "Add lite-requirements playbook (D15-12): assess -> ask -> wait -> incorporate -> write (AC, Scope in/out/later, NFRs) -> approve.",
+      "version": "2.0.0",
+      "changelog": "Each stage requires the document its role's turn reports on Desktop, which it could never pass before: approve (review -> summary).",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -1161,7 +1190,7 @@
           "max_retries": 1,
           "requires": {
             "documents": [
-              "review"
+              "summary"
             ]
           },
           "on_pass": "complete",
@@ -1667,7 +1696,7 @@
     {
       "workflow_id": "lite-spec",
       "version": "2.0.0",
-      "changelog": "A denied push or pull request ends the run as not_delivered, with the specification on its branch; nothing is merged locally (merge_local is gone).",
+      "changelog": "polish_spec requires the summary its tech_writer turn reports (it required a patch and could never pass). Tamma runs the project's tests and lint before review_spec, which Desktop needs before any push. A denied push or pull request ends the run as not_delivered (merge_local is gone).",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -1780,7 +1809,7 @@
           "role": "tech_writer",
           "tier": "balanced",
           "kind": "work",
-          "template": "Write and polish the epic and story markdown files in the repository for: {{issue.title}}\n\nDraft spec:\n{{prior.summary}}\n\nVerify terminology consistency, cross-links between epic and stories, and 100% AC traceability from epic goals to individual stories. Report the patch digest when done.",
+          "template": "Write and polish the epic and story markdown files in the repository for: {{issue.title}}\n\nDraft spec:\n{{prior.summary}}\n\nVerify terminology consistency, cross-links between epic and stories, and 100% AC traceability from epic goals to individual stories.",
           "acceptance_checks": [
             "Epic and story files written cleanly to the repository",
             "AC traceability between epic and all stories verified"
@@ -1788,11 +1817,11 @@
           "max_retries": 2,
           "requires": {
             "documents": [
-              "patch"
+              "summary"
             ]
           },
           "on_pass": {
-            "goto": "review_spec"
+            "goto": "verify"
           },
           "on_fail": "retry",
           "on_exhausted": "escalate",
@@ -1814,6 +1843,43 @@
             {
               "type": "git_action",
               "action_key": "diff_stat"
+            }
+          ]
+        },
+        {
+          "stage_id": "verify",
+          "title": "Run the project's tests and linters",
+          "role": "tester",
+          "tier": "fast",
+          "kind": "verify",
+          "template": "Tamma runs the project's confirmed test and lint commands on the specification files for: {{issue.title}}\n\nNo model turn and no edit: the result is what the commands report.",
+          "acceptance_checks": [
+            "Tests pass",
+            "Lint passes when the project has a lint command"
+          ],
+          "max_retries": 0,
+          "requires": {
+            "tests_pass": true,
+            "lint_pass": true,
+            "documents": [
+              "test_report"
+            ]
+          },
+          "on_pass": {
+            "goto": "review_spec"
+          },
+          "on_fail": {
+            "goto": "polish_spec"
+          },
+          "on_exhausted": "escalate",
+          "exact_calls": [
+            {
+              "type": "verify_gate",
+              "gate_id": "lite-spec-verify",
+              "required_checks": [
+                "tests",
+                "lint"
+              ]
             }
           ]
         },
@@ -1864,7 +1930,7 @@
           "role": "orchestrator",
           "tier": "fast",
           "kind": "deliver",
-          "template": "Delivery for: {{issue.title}}\n\nPrior result: {{prior.summary}}\n\nRequest exactly one action: push the branch carrying the reviewed epic and story specification to its remote (action_key `push`). The Desktop decides whether it is allowed at the user's automation level. Report action_key and action_outcome: done (with what landed), needs_approval, or denied. If the push is denied, nothing is delivered: the run ends as not_delivered and the specification stays on its local branch. Nothing is merged into the target branch by this run, locally or otherwise. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run the same way as a denial.\n\nHuman decisions so far:\n{{user.decisions}}",
+          "template": "Delivery for: {{issue.title}}\n\nRequest exactly one action: push this run's branch with the reviewed specification to the project's remote (action_key `push`). Desktop runs it only for a change whose checks passed and whose review approved it, at the user's automation level. Report action_key and action_outcome: done, needs_approval, or denied. If the push is denied, nothing is delivered: the run ends as not_delivered and the specification stays on this run's branch. A push never merges anything. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run as not_delivered too.\n\nHuman decisions so far:\n{{user.decisions}}",
           "acceptance_checks": [
             "action_key and action_outcome are reported for push"
           ],
@@ -1875,13 +1941,13 @@
           },
           "on_fail": "retry",
           "on_exhausted": "escalate",
-          "on_denied": "complete",
           "exact_calls": [
             {
               "type": "git_action",
               "action_key": "push"
             }
-          ]
+          ],
+          "on_denied": "complete"
         },
         {
           "stage_id": "open_pr",
@@ -1889,7 +1955,7 @@
           "role": "orchestrator",
           "tier": "fast",
           "kind": "deliver",
-          "template": "Delivery for: {{issue.title}}\n\nPrior result: {{prior.summary}}\n\nRequest exactly one action: open a pull request for the pushed branch (action_key `open_pull_request`). The Desktop decides whether it is allowed at the user's automation level. Report action_key and action_outcome: done (with what landed), needs_approval, or denied. If the pull request is denied, nothing is delivered: the run ends as not_delivered and the pushed branch stays on the remote without a pull request. Nothing is merged into the target branch by this run, locally or otherwise. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run the same way as a denial.\n\nHuman decisions so far:\n{{user.decisions}}",
+          "template": "Delivery for: {{issue.title}}\n\nRequest exactly one action: open a pull request for this run's pushed branch into the branch the run started from (action_key `open_pull_request`). Desktop runs it only for a change whose checks passed and whose review approved it, at the user's automation level. Report action_key and action_outcome: done, needs_approval, or denied. If the pull request is denied, nothing is delivered: the run ends as not_delivered and the pushed branch stays on the remote without a pull request. In a project whose remote is not a GitHub repository bound to an account, Desktop records the pull request locally and then asks, at its own merge gate, before merging it into that branch; this playbook requests no merge. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run as not_delivered too.\n\nHuman decisions so far:\n{{user.decisions}}",
           "acceptance_checks": [
             "action_key and action_outcome are reported for open_pull_request"
           ],
@@ -1898,13 +1964,13 @@
           "on_pass": "complete",
           "on_fail": "retry",
           "on_exhausted": "escalate",
-          "on_denied": "complete",
           "exact_calls": [
             {
               "type": "git_action",
               "action_key": "open_pull_request"
             }
-          ]
+          ],
+          "on_denied": "complete"
         }
       ]
     },
@@ -2105,8 +2171,8 @@
     },
     {
       "workflow_id": "lite-split-work",
-      "version": "1.1.0",
-      "changelog": "Desktop has no tracker call: create_children drafts the linked child issues and says none was created.",
+      "version": "2.0.0",
+      "changelog": "Each stage requires the document its role's turn reports on Desktop, which it could never pass before: draft_split (plan -> patch), vote_product_owner (review -> summary), vote_tester (review -> test_report), decide_tie (review -> summary).",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -2155,13 +2221,8 @@
           "max_retries": 2,
           "requires": {
             "documents": [
-              "plan"
-            ],
-            "document_aliases": {
-              "plan": [
-                "summary"
-              ]
-            }
+              "patch"
+            ]
           },
           "on_pass": {
             "goto": "vote_product_owner"
@@ -2194,7 +2255,7 @@
           "max_retries": 1,
           "requires": {
             "documents": [
-              "review"
+              "summary"
             ]
           },
           "on_pass": {
@@ -2233,7 +2294,7 @@
           "max_retries": 1,
           "requires": {
             "documents": [
-              "review"
+              "test_report"
             ]
           },
           "on_pass": {
@@ -2272,7 +2333,7 @@
           "max_retries": 1,
           "requires": {
             "documents": [
-              "review"
+              "summary"
             ]
           },
           "on_pass": {
@@ -3024,8 +3085,8 @@
     },
     {
       "workflow_id": "lite-coding",
-      "version": "1.0.0",
-      "changelog": "Add lite-coding playbook (D15-8): design -> red (tester) -> green (developer) -> red_review (reviewer) -> refactor -> verify (tester, tests+lint+coverage) -> self_review (developer).",
+      "version": "2.0.0",
+      "changelog": "Each stage requires the document its role's turn reports on Desktop, which it could never pass before: design (plan -> patch), self_review (review -> patch).",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -3073,13 +3134,8 @@
           "max_retries": 1,
           "requires": {
             "documents": [
-              "plan"
-            ],
-            "document_aliases": {
-              "plan": [
-                "summary"
-              ]
-            }
+              "patch"
+            ]
           },
           "on_pass": {
             "goto": "red"
@@ -3330,7 +3386,7 @@
           "max_retries": 1,
           "requires": {
             "documents": [
-              "review"
+              "patch"
             ]
           },
           "on_pass": "complete",
@@ -3359,8 +3415,8 @@
     },
     {
       "workflow_id": "lite-test-authoring",
-      "version": "1.0.0",
-      "changelog": "Add lite-test-authoring playbook (D15-9): pick_targets -> characterization -> write_tests -> mutation_proof -> coverage_verify (tester) -> review (reviewer).",
+      "version": "2.0.0",
+      "changelog": "Each stage requires the document its role's turn reports on Desktop, which it could never pass before: pick_targets (plan -> test_report).",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -3408,13 +3464,8 @@
           "max_retries": 1,
           "requires": {
             "documents": [
-              "plan"
-            ],
-            "document_aliases": {
-              "plan": [
-                "summary"
-              ]
-            }
+              "test_report"
+            ]
           },
           "on_pass": {
             "goto": "characterization"
@@ -3896,8 +3947,8 @@
     },
     {
       "workflow_id": "lite-test-plan",
-      "version": "1.0.0",
-      "changelog": "Add lite-test-plan playbook (D15-13): read_ac_risks -> draft_plan (tester) -> trace_check (orchestrator bookkeeping) -> dev_feasibility (developer) -> review_plan (reviewer).",
+      "version": "2.0.0",
+      "changelog": "Each stage requires the document its role's turn reports on Desktop, which it could never pass before: read_ac_risks (summary -> test_report), dev_feasibility (summary -> patch).",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -3945,7 +3996,7 @@
           "max_retries": 1,
           "requires": {
             "documents": [
-              "summary"
+              "test_report"
             ]
           },
           "on_pass": {
@@ -4039,7 +4090,7 @@
           "max_retries": 1,
           "requires": {
             "documents": [
-              "summary"
+              "patch"
             ]
           },
           "on_pass": {
@@ -4293,8 +4344,8 @@
     },
     {
       "workflow_id": "lite-api-migration",
-      "version": "1.0.0",
-      "changelog": "Add lite-api-migration playbook (D15-13): inventory (researcher) -> codemod_plan (developer) -> batch_apply (developer) -> zero_old_refs (tester) -> review (reviewer).",
+      "version": "2.0.0",
+      "changelog": "Each stage requires the document its role's turn reports on Desktop, which it could never pass before: codemod_plan (plan -> patch).",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -4376,7 +4427,7 @@
           "max_retries": 1,
           "requires": {
             "documents": [
-              "plan"
+              "patch"
             ]
           },
           "on_pass": {
@@ -4528,7 +4579,7 @@
     {
       "workflow_id": "lite-feature-flag",
       "version": "2.0.0",
-      "changelog": "A new entry stage, read_flag_state, finds where the project keeps its flags and, before a removal, reads the flag's rollout state there; the run stops (halt) when the flag is not fully rolled out or its state cannot be read, before any change. implement_flag keeps the rolled-out path; verify_paths searches code, tests, config and docs for every reference and needs tests and lint to pass.",
+      "changelog": "read_flag_state (planner, new entry) finds where the project keeps its flags and reads the flag's rollout state. rollout_gate (reviewer) reads that state itself and approves a removal only when the flag is fully on; Desktop turns its verdict into review_approved, and a rejection halts the run before any change. implement_flag is an implementer, so Desktop hands it the plan; the review searches for every remaining reference and requests changes if one is left.",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -4566,34 +4617,65 @@
         {
           "stage_id": "read_flag_state",
           "title": "Find the flag store and read the flag's rollout state",
-          "role": "developer",
+          "role": "planner",
           "tier": "balanced",
           "kind": "work",
-          "template": "Prepare the feature-flag operation for: {{issue.title}}\n\n{{issue.summary}}\n\n1. Name the operation (`add` or `remove`) and the flag (its name and key) from the request. If either is missing, report the step as blocked.\n2. Find where this project keeps its flags: the flag definitions or config files in the repository, or the flag service its code calls. Quote the file:line.\n3. For `remove`: read the flag's rollout state from that place and quote it with file:line. It is fully rolled out only when it is on for every environment and every user, with no percentage, segment or override that turns it off. If it is not fully rolled out, or its state is kept where this step cannot read it (such as a flag service with no copy in the repository), report the step as failed: the run stops here and nothing is changed.\n4. For `add`: note how existing flags are defined and default to off.\n\nChange no file in this step. Report a plan with: operation, flag name and key, where flags are kept (file:line), the rollout state as read (remove), and every file that references the flag.",
+          "template": "Prepare the feature-flag operation for: {{issue.title}}\n\n{{issue.summary}}\n\n1. Name the operation (`add` or `remove`) and the flag (its name and key) from the request. If either is missing, report the step as blocked.\n2. Find where this project keeps its flags (flag definitions or config in the repository, or the flag service its code calls) and quote the file:line.\n3. For `remove`: read the flag's rollout state there and quote it with file:line. Fully rolled out means on for every environment and every user, with no percentage, segment or override that turns it off. Say plainly whether it is fully rolled out, not fully rolled out, or cannot be read here (such as a flag service with no copy in the repository).\n4. For `add`: note how existing flags are defined and default to off.\n\nChange no file. Report a plan with the operation, the flag, where flags are kept, the rollout state as read, and every file that refers to the flag.",
           "acceptance_checks": [
             "Operation and flag named",
-            "Where the project keeps flags is quoted with file:line",
-            "For remove: the rollout state is quoted from the flag store and is fully on; otherwise the step failed"
+            "Where flags are kept is quoted with file:line",
+            "For remove: the rollout state is quoted, or it is said that it cannot be read"
           ],
-          "max_retries": 0,
+          "max_retries": 1,
           "requires": {
             "documents": [
               "plan"
-            ],
-            "document_aliases": {
-              "plan": [
-                "summary"
+            ]
+          },
+          "on_pass": {
+            "goto": "rollout_gate"
+          },
+          "on_fail": "retry",
+          "on_exhausted": "escalate",
+          "exact_calls": [
+            {
+              "type": "provider_turn",
+              "role": "planner",
+              "tier": "balanced",
+              "allowed_tools": [
+                "read_file",
+                "search"
               ]
             }
+          ]
+        },
+        {
+          "stage_id": "rollout_gate",
+          "title": "Approve the removal only for a fully rolled-out flag",
+          "role": "reviewer",
+          "tier": "balanced",
+          "kind": "review",
+          "template": "Decide whether this feature-flag operation may go on: {{issue.title}}\n\n{{issue.summary}}\n\nYou get the plan that names the flag and its rollout state. Check it yourself: read the place where the project keeps its flags.\n\n- `add`: approve.\n- `remove`: approve only when you read the flag's rollout state there and it is on for every environment and every user, with no percentage, segment or override that turns it off. Reject when it is not fully rolled out, when the state is kept where you cannot read it, or when the plan and the flag store disagree.\n\nA rejection stops the run before any change.",
+          "acceptance_checks": [
+            "The rollout state is read from the flag store by this step",
+            "The verdict is explicit"
+          ],
+          "max_retries": 1,
+          "requires": {
+            "documents": [
+              "review"
+            ]
           },
           "on_pass": {
             "goto": "implement_flag"
           },
-          "on_fail": "halt",
+          "on_fail": "retry",
+          "on_revise": "halt",
+          "on_exhausted": "escalate",
           "exact_calls": [
             {
               "type": "provider_turn",
-              "role": "developer",
+              "role": "reviewer",
               "tier": "balanced",
               "allowed_tools": [
                 "read_file",
@@ -4605,13 +4687,12 @@
         {
           "stage_id": "implement_flag",
           "title": "Add a default-off flag or remove a fully rolled-out flag",
-          "role": "developer",
+          "role": "implementer",
           "tier": "balanced",
           "kind": "work",
-          "template": "Do the feature-flag operation for: {{issue.title}}\n\n{{issue.summary}}\n\nPrevious step ({{prior.status}}): the flag, where flags are kept and its rollout state, or a failed check to fix:\n{{prior.summary}}\n\n- For `add`: define the flag where the project keeps its flags, defaulting to OFF, and guard the new code path with it so the old path runs unchanged while it is off. Add tests for both paths.\n- For `remove`: keep the path the rollout turned on, and delete the flag's definition from where flags are kept, every conditional on it, the code path it turned off, and tests that only covered the off path.\n\nReport a patch with the flag's name and key, and every file changed.",
+          "template": "Do the feature-flag operation for: {{issue.title}}\n\n{{issue.summary}}\n\nYou get the plan that names the flag, where the project keeps its flags and, for a removal, its rollout state, and any review this change answers.\n\n- For `add`: define the flag where the project keeps its flags, defaulting to OFF, and guard the new code path with it so the old path runs unchanged while it is off. Add tests for both paths.\n- For `remove`: keep the path the rollout turned on, and delete the flag's definition from where flags are kept, every conditional on it, the code path it turned off, and tests that only covered the off path.",
           "acceptance_checks": [
-            "Flag defaults to OFF with both paths tested (add), or the definition, every conditional and the off path removed while the on path is kept (remove)",
-            "The flag's name and key and every changed file are reported"
+            "Flag defaults to OFF with both paths tested (add), or the definition, every conditional and the off path removed while the on path is kept (remove)"
           ],
           "max_retries": 2,
           "requires": {
@@ -4627,7 +4708,7 @@
           "exact_calls": [
             {
               "type": "provider_turn",
-              "role": "developer",
+              "role": "implementer",
               "tier": "balanced",
               "allowed_tools": [
                 "read_file",
@@ -4644,14 +4725,14 @@
         },
         {
           "stage_id": "verify_paths",
-          "title": "Verify both flag paths or no reference left; tests and lint pass",
+          "title": "Run the tests and linters",
           "role": "tester",
           "tier": "fast",
           "kind": "verify",
-          "template": "Verify the feature-flag change for: {{issue.title}}\n\nThe change, with the flag's name and key:\n{{prior.summary}}\n\n- For `add`: confirm tests exercise both the flag-off (default) and flag-on paths.\n- For `remove`: search the whole repository (code, tests, config, flag definitions, docs and scripts) for the flag's name and its key, and list each search with its hit count. Any hit fails the check.\nRun the full test suite and the linters. Do not modify code in this step.",
+          "template": "Verify the feature-flag change for: {{issue.title}}\n\nYou get the plan that names the flag.\n\n- For `add`: confirm tests exercise both the flag-off (default) and flag-on paths.\n- For `remove`: search the repository for the flag's name and key and list each search with its hit count.\nRun the full test suite and the linters. Do not modify code. Tamma runs the confirmed test and lint commands itself after this turn; its result decides the step.",
           "acceptance_checks": [
-            "Both flag paths tested (add), or every search for the flag's name and key finds nothing (remove)",
-            "Full test suite and linters pass"
+            "Full test suite and linters pass",
+            "Both flag paths tested (add), or every search for the flag listed (remove)"
           ],
           "max_retries": 0,
           "requires": {
@@ -4692,14 +4773,14 @@
         },
         {
           "stage_id": "review",
-          "title": "Review feature-flag lifecycle change",
+          "title": "Review the feature-flag change",
           "role": "reviewer",
           "tier": "frontier",
           "kind": "review",
-          "template": "Review the feature-flag change for safety, clean separation, and dead-code removal for: {{issue.title}}\n\nVerification:\n{{prior.summary}}\n\nExplicitly set review_approved to true or false.",
+          "template": "Review the feature-flag change for: {{issue.title}}\n\n{{issue.summary}}\n\nYou did not write this change. Read it in the diff Tamma gives you (and the files around it), with the check output Tamma measured.\n\n- For `add`: the flag is defined where the project keeps flags, defaults to OFF, and tests cover both paths.\n- For `remove`: search the repository yourself for the flag's name and its key (code, tests, config, flag definitions, docs and scripts) and request changes if anything still refers to it; the path the rollout turned on is kept and the off path is gone.\n\nApprove only when every point holds. Otherwise request changes, naming each problem with file:line.",
           "acceptance_checks": [
-            "Default-off safety (add) or dead-branch removal (remove) confirmed",
-            "review_approved is explicitly reported"
+            "Every point above is checked against the diff and the files",
+            "The verdict is explicit"
           ],
           "max_retries": 1,
           "requires": {
@@ -4722,10 +4803,6 @@
                 "read_file",
                 "search"
               ]
-            },
-            {
-              "type": "git_action",
-              "action_key": "diff_stat"
             }
           ]
         }
@@ -4733,8 +4810,8 @@
     },
     {
       "workflow_id": "lite-ui-test",
-      "version": "1.0.0",
-      "changelog": "Add lite-ui-test playbook (D15-13): visual_and_responsive (tester) -> a11y_scan (ux_designer) -> a11y_fix (developer) -> browser_e2e (tester).",
+      "version": "2.0.0",
+      "changelog": "Each stage requires the document its role's turn reports on Desktop, which it could never pass before: a11y_scan (review -> summary).",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -4818,7 +4895,7 @@
           "max_retries": 1,
           "requires": {
             "documents": [
-              "review"
+              "summary"
             ]
           },
           "on_pass": {
@@ -5320,8 +5397,8 @@
     },
     {
       "workflow_id": "lite-coverage-audit",
-      "version": "1.0.0",
-      "changelog": "Add lite-coverage-audit playbook (D15-9): measure_coverage (tester) -> rank_gaps (developer) -> close_gaps_and_mutate (tester) -> review_and_prune (reviewer) -> verify_audit (tester).",
+      "version": "2.0.0",
+      "changelog": "Each stage requires the document its role's turn reports on Desktop, which it could never pass before: rank_gaps (plan -> patch).",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -5403,13 +5480,8 @@
           "max_retries": 1,
           "requires": {
             "documents": [
-              "plan"
-            ],
-            "document_aliases": {
-              "plan": [
-                "summary"
-              ]
-            }
+              "patch"
+            ]
           },
           "on_pass": {
             "goto": "close_gaps_and_mutate"
@@ -5564,8 +5636,8 @@
     },
     {
       "workflow_id": "lite-bisect",
-      "version": "1.0.0",
-      "changelog": "Add lite-bisect playbook (D15-8): verify_bounds (tester) -> git_bisect_run (developer) -> record_culprit (orchestrator bookkeeping).",
+      "version": "2.0.0",
+      "changelog": "Each stage requires the document its role's turn reports on Desktop, which it could never pass before: git_bisect_run (summary -> patch).",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -5649,13 +5721,8 @@
           "max_retries": 2,
           "requires": {
             "documents": [
-              "summary"
-            ],
-            "document_aliases": {
-              "summary": [
-                "test_report"
-              ]
-            }
+              "patch"
+            ]
           },
           "on_pass": {
             "goto": "record_culprit"
@@ -5940,8 +6007,8 @@
     },
     {
       "workflow_id": "lite-perf-investigation",
-      "version": "1.0.0",
-      "changelog": "Add lite-perf-investigation playbook (D15-14): set_budget (architect) -> baseline_profile (developer) -> optimise (developer) -> prove_delta beyond noise (tester) -> review (reviewer).",
+      "version": "2.0.0",
+      "changelog": "Each stage requires the document its role's turn reports on Desktop, which it could never pass before: baseline_profile (summary -> patch).",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -6024,13 +6091,8 @@
           "max_retries": 2,
           "requires": {
             "documents": [
-              "summary"
-            ],
-            "document_aliases": {
-              "summary": [
-                "test_report"
-              ]
-            }
+              "patch"
+            ]
           },
           "on_pass": {
             "goto": "optimise"
@@ -6181,8 +6243,8 @@
     },
     {
       "workflow_id": "lite-data-model-design",
-      "version": "1.0.0",
-      "changelog": "Add lite-data-model-design playbook (D15-15): design_schema (dba) -> migration_strategy (architect) -> app_impact_check (developer) -> schema_review (reviewer).",
+      "version": "2.0.0",
+      "changelog": "Each stage requires the document its role's turn reports on Desktop, which it could never pass before: app_impact_check (summary -> patch).",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -6303,7 +6365,7 @@
           "max_retries": 1,
           "requires": {
             "documents": [
-              "summary"
+              "patch"
             ]
           },
           "on_pass": {
@@ -6363,7 +6425,7 @@
     {
       "workflow_id": "lite-git-commit-push",
       "version": "2.0.0",
-      "changelog": "A denied push or pull request ends the run as not_delivered, with the commit on its branch; a commit-and-push job never merges into the target branch (merge_local is gone).",
+      "changelog": "After the commit, Tamma runs the project's tests and lint and a reviewer approves the commit: Desktop pushes only a verified, approved change, so before this the push could never run. A failing check or a rejected review goes to the person. A denied push or pull request ends the run as not_delivered (merge_local is gone).",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -6458,7 +6520,7 @@
           "max_retries": 1,
           "requires": {},
           "on_pass": {
-            "goto": "push"
+            "goto": "verify"
           },
           "on_fail": "retry",
           "on_exhausted": "escalate",
@@ -6470,12 +6532,82 @@
           ]
         },
         {
+          "stage_id": "verify",
+          "title": "Run the project's tests and linters",
+          "role": "tester",
+          "tier": "fast",
+          "kind": "verify",
+          "template": "Tamma runs the project's confirmed test and lint commands on the commit for: {{issue.title}}\n\nNo model turn and no edit: the result is what the commands report.",
+          "acceptance_checks": [
+            "Tests pass",
+            "Lint passes when the project has a lint command"
+          ],
+          "max_retries": 0,
+          "requires": {
+            "tests_pass": true,
+            "lint_pass": true,
+            "documents": [
+              "test_report"
+            ]
+          },
+          "on_pass": {
+            "goto": "review"
+          },
+          "on_fail": "escalate",
+          "on_exhausted": "escalate",
+          "exact_calls": [
+            {
+              "type": "verify_gate",
+              "gate_id": "lite-git-commit-push-verify",
+              "required_checks": [
+                "tests",
+                "lint"
+              ]
+            }
+          ]
+        },
+        {
+          "stage_id": "review",
+          "title": "Review the commit",
+          "role": "reviewer",
+          "tier": "balanced",
+          "kind": "review",
+          "template": "Review the commit for: {{issue.title}}\n\n{{issue.summary}}\n\nYou did not write this change. Read it in the diff Tamma gives you (and the files around it), with the check output Tamma measured.\n\n1. The diff is what the commit message says, and nothing else.\n2. No secret, credential, private key or stray debug file is committed.\n3. The checks Tamma ran passed.\n\nApprove only when every point holds. Otherwise request changes, naming each problem with file:line.",
+          "acceptance_checks": [
+            "Every point above is checked against the diff and the files",
+            "The verdict is explicit"
+          ],
+          "max_retries": 1,
+          "requires": {
+            "documents": [
+              "review"
+            ]
+          },
+          "on_pass": {
+            "goto": "push"
+          },
+          "on_fail": "retry",
+          "on_revise": "escalate",
+          "on_exhausted": "escalate",
+          "exact_calls": [
+            {
+              "type": "provider_turn",
+              "role": "reviewer",
+              "tier": "balanced",
+              "allowed_tools": [
+                "read_file",
+                "search"
+              ]
+            }
+          ]
+        },
+        {
           "stage_id": "push",
           "title": "Push the branch",
           "role": "orchestrator",
           "tier": "fast",
           "kind": "deliver",
-          "template": "Delivery for: {{issue.title}}\n\nPrior result: {{prior.summary}}\n\nRequest exactly one action: push the branch carrying the secret-checked commit to its remote (action_key `push`). The Desktop decides whether it is allowed at the user's automation level. Report action_key and action_outcome: done (with what landed), needs_approval, or denied. If the push is denied, nothing is delivered: the run ends as not_delivered and the commit stays on its local branch. Nothing is merged into the target branch by this run, locally or otherwise. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run the same way as a denial.\n\nHuman decisions so far:\n{{user.decisions}}",
+          "template": "Delivery for: {{issue.title}}\n\nRequest exactly one action: push this run's branch with the reviewed commit to the project's remote (action_key `push`). Desktop runs it only for a change whose checks passed and whose review approved it, at the user's automation level. Report action_key and action_outcome: done, needs_approval, or denied. If the push is denied, nothing is delivered: the run ends as not_delivered and the commit stays on this run's branch. A push never merges anything. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run as not_delivered too.\n\nHuman decisions so far:\n{{user.decisions}}",
           "acceptance_checks": [
             "action_key and action_outcome are reported for push"
           ],
@@ -6486,13 +6618,13 @@
           },
           "on_fail": "retry",
           "on_exhausted": "escalate",
-          "on_denied": "complete",
           "exact_calls": [
             {
               "type": "git_action",
               "action_key": "push"
             }
-          ]
+          ],
+          "on_denied": "complete"
         },
         {
           "stage_id": "open_pr",
@@ -6500,7 +6632,7 @@
           "role": "orchestrator",
           "tier": "fast",
           "kind": "deliver",
-          "template": "Delivery for: {{issue.title}}\n\nPrior result: {{prior.summary}}\n\nRequest exactly one action: open a pull request for the pushed branch (action_key `open_pull_request`). The Desktop decides whether it is allowed at the user's automation level. Report action_key and action_outcome: done (with what landed), needs_approval, or denied. If the pull request is denied, nothing is delivered: the run ends as not_delivered and the pushed branch stays on the remote without a pull request. Nothing is merged into the target branch by this run, locally or otherwise. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run the same way as a denial.\n\nHuman decisions so far:\n{{user.decisions}}",
+          "template": "Delivery for: {{issue.title}}\n\nRequest exactly one action: open a pull request for this run's pushed branch into the branch the run started from (action_key `open_pull_request`). Desktop runs it only for a change whose checks passed and whose review approved it, at the user's automation level. Report action_key and action_outcome: done, needs_approval, or denied. If the pull request is denied, nothing is delivered: the run ends as not_delivered and the pushed branch stays on the remote without a pull request. In a project whose remote is not a GitHub repository bound to an account, Desktop records the pull request locally and then asks, at its own merge gate, before merging it into that branch; this playbook requests no merge. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run as not_delivered too.\n\nHuman decisions so far:\n{{user.decisions}}",
           "acceptance_checks": [
             "action_key and action_outcome are reported for open_pull_request"
           ],
@@ -6509,20 +6641,20 @@
           "on_pass": "complete",
           "on_fail": "retry",
           "on_exhausted": "escalate",
-          "on_denied": "complete",
           "exact_calls": [
             {
               "type": "git_action",
               "action_key": "open_pull_request"
             }
-          ]
+          ],
+          "on_denied": "complete"
         }
       ]
     },
     {
       "workflow_id": "lite-repo-hygiene",
-      "version": "1.0.0",
-      "changelog": "Add lite-repo-hygiene playbook (D15-16): scan_repo -> propose_cleanup (developer, insist-never-force on tracked secrets) -> apply_hygiene (developer) -> verify_clean.",
+      "version": "2.0.0",
+      "changelog": "Each stage requires the document its role's turn reports on Desktop, which it could never pass before: propose_cleanup (plan -> patch).",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -6595,13 +6727,8 @@
           "max_retries": 1,
           "requires": {
             "documents": [
-              "plan"
-            ],
-            "document_aliases": {
-              "plan": [
-                "summary"
-              ]
-            }
+              "patch"
+            ]
           },
           "on_pass": {
             "goto": "apply_hygiene"
@@ -6692,7 +6819,7 @@
     {
       "workflow_id": "lite-branch-sync",
       "version": "2.0.0",
-      "changelog": "A denied push or pull request ends the run as not_delivered, with the synced branch local; the feature branch is never merged into its target (merge_local is gone).",
+      "changelog": "A reviewer approves the synced branch after its checks: Desktop pushes only a verified, approved change, so before this the push could never run. A denied push or pull request ends the run as not_delivered; the feature branch is never merged into its target (merge_local is gone).",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -6816,7 +6943,7 @@
             ]
           },
           "on_pass": {
-            "goto": "push"
+            "goto": "review"
           },
           "on_fail": {
             "goto": "resolve_conflicts"
@@ -6845,12 +6972,49 @@
           ]
         },
         {
+          "stage_id": "review",
+          "title": "Review the synced branch",
+          "role": "reviewer",
+          "tier": "balanced",
+          "kind": "review",
+          "template": "Review the synced branch for: {{issue.title}}\n\n{{issue.summary}}\n\nYou did not write this change. Read it in the diff Tamma gives you (and the files around it), with the check output Tamma measured.\n\n1. Every conflict resolution in the diff keeps both sides' intent and drops no fix.\n2. No conflict marker is left.\n3. The checks Tamma ran passed.\n\nApprove only when every point holds. Otherwise request changes, naming each problem with file:line.",
+          "acceptance_checks": [
+            "Every point above is checked against the diff and the files",
+            "The verdict is explicit"
+          ],
+          "max_retries": 1,
+          "requires": {
+            "documents": [
+              "review"
+            ]
+          },
+          "on_pass": {
+            "goto": "push"
+          },
+          "on_fail": "retry",
+          "on_revise": {
+            "goto": "resolve_conflicts"
+          },
+          "on_exhausted": "escalate",
+          "exact_calls": [
+            {
+              "type": "provider_turn",
+              "role": "reviewer",
+              "tier": "balanced",
+              "allowed_tools": [
+                "read_file",
+                "search"
+              ]
+            }
+          ]
+        },
+        {
           "stage_id": "push",
           "title": "Push the branch",
           "role": "orchestrator",
           "tier": "fast",
           "kind": "deliver",
-          "template": "Delivery for: {{issue.title}}\n\nPrior result: {{prior.summary}}\n\nRequest exactly one action: push the synced and verified branch to its remote (action_key `push`). The Desktop decides whether it is allowed at the user's automation level. Report action_key and action_outcome: done (with what landed), needs_approval, or denied. If the push is denied, nothing is delivered: the run ends as not_delivered and the synced branch stays on its local branch. Nothing is merged into the target branch by this run, locally or otherwise. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run the same way as a denial.\n\nHuman decisions so far:\n{{user.decisions}}",
+          "template": "Delivery for: {{issue.title}}\n\nRequest exactly one action: push this run's branch with the reviewed synced branch to the project's remote (action_key `push`). Desktop runs it only for a change whose checks passed and whose review approved it, at the user's automation level. Report action_key and action_outcome: done, needs_approval, or denied. If the push is denied, nothing is delivered: the run ends as not_delivered and the synced branch stays on this run's branch. A push never merges anything. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run as not_delivered too.\n\nHuman decisions so far:\n{{user.decisions}}",
           "acceptance_checks": [
             "action_key and action_outcome are reported for push"
           ],
@@ -6861,13 +7025,13 @@
           },
           "on_fail": "retry",
           "on_exhausted": "escalate",
-          "on_denied": "complete",
           "exact_calls": [
             {
               "type": "git_action",
               "action_key": "push"
             }
-          ]
+          ],
+          "on_denied": "complete"
         },
         {
           "stage_id": "open_pr",
@@ -6875,7 +7039,7 @@
           "role": "orchestrator",
           "tier": "fast",
           "kind": "deliver",
-          "template": "Delivery for: {{issue.title}}\n\nPrior result: {{prior.summary}}\n\nRequest exactly one action: open a pull request for the pushed branch (action_key `open_pull_request`). The Desktop decides whether it is allowed at the user's automation level. Report action_key and action_outcome: done (with what landed), needs_approval, or denied. If the pull request is denied, nothing is delivered: the run ends as not_delivered and the pushed branch stays on the remote without a pull request. Nothing is merged into the target branch by this run, locally or otherwise. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run the same way as a denial.\n\nHuman decisions so far:\n{{user.decisions}}",
+          "template": "Delivery for: {{issue.title}}\n\nRequest exactly one action: open a pull request for this run's pushed branch into the branch the run started from (action_key `open_pull_request`). Desktop runs it only for a change whose checks passed and whose review approved it, at the user's automation level. Report action_key and action_outcome: done, needs_approval, or denied. If the pull request is denied, nothing is delivered: the run ends as not_delivered and the pushed branch stays on the remote without a pull request. In a project whose remote is not a GitHub repository bound to an account, Desktop records the pull request locally and then asks, at its own merge gate, before merging it into that branch; this playbook requests no merge. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run as not_delivered too.\n\nHuman decisions so far:\n{{user.decisions}}",
           "acceptance_checks": [
             "action_key and action_outcome are reported for open_pull_request"
           ],
@@ -6884,13 +7048,13 @@
           "on_pass": "complete",
           "on_fail": "retry",
           "on_exhausted": "escalate",
-          "on_denied": "complete",
           "exact_calls": [
             {
               "type": "git_action",
               "action_key": "open_pull_request"
             }
-          ]
+          ],
+          "on_denied": "complete"
         }
       ]
     },
@@ -7027,14 +7191,14 @@
     {
       "workflow_id": "lite-pr-review-feedback",
       "version": "2.0.0",
-      "changelog": "A denied push or pull request ends the run as not_delivered, with the fixes on their branch; nothing is merged locally (merge_local is gone). apply_fixes drafts the replies for the person to post: this flow posts none and resolves no thread.",
+      "changelog": "Desktop pushes this run's own branch and opens its pull request into the branch the run started from; it cannot push to another pull request's branch. So a new entry stage, confirm_base, stops for the person to confirm the run was started on that pull request's branch, and the fixes reach it as a pull request into it. collect_feedback (planner) lists and classifies every thread as the plan Desktop hands to the fixer and the reviewer (classify_threads is gone: a reviewer turn there reported a review, never the plan it required). The reviewer drafts a reply per thread and requests changes while any thread lacks a fix or a reply. A denied push or pull request ends the run as not_delivered (merge_local is gone).",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
       },
       "title": "Lite PR review feedback resolution",
       "min_protocol": 2,
-      "entry": "collect_feedback",
+      "entry": "confirm_base",
       "limits": {
         "max_total_steps": 40,
         "max_loops": 4,
@@ -7063,45 +7227,53 @@
       },
       "stages": [
         {
-          "stage_id": "collect_feedback",
-          "title": "List the unresolved PR review threads given",
+          "stage_id": "confirm_base",
+          "title": "The person confirms the branch this run started from",
           "role": "orchestrator",
           "tier": "fast",
-          "kind": "work",
-          "template": "List the unresolved pull request review comments, requested changes and CI check statuses given in the request, for: {{issue.title}}\n\n{{issue.summary}}\n\nThis step cannot read the pull request; say which threads or statuses the request did not include.",
+          "kind": "review",
+          "template": "Before any change, for: {{issue.title}}\n\n{{issue.summary}}\n\nThis run works on a branch made from the branch it was started on, and its pull request goes into that branch: Tamma cannot choose another. To add the fixes to a pull request, the run has to start on that pull request's branch: its own pull request then goes into it.\n\nWrite one short question for the person: name the branch the request needs and ask them to approve only if this run was started on it. Change nothing. The person decides: approve to go on, request changes to stop the run here.",
           "acceptance_checks": [
-            "Unresolved threads and CI statuses from the request listed",
-            "Missing information stated"
+            "The branch the request needs is named",
+            "The question for the person is plain"
           ],
           "max_retries": 1,
-          "requires": {},
+          "requires": {
+            "documents": [
+              "summary"
+            ]
+          },
           "on_pass": {
-            "goto": "classify_threads"
+            "goto": "collect_feedback"
           },
           "on_fail": "retry",
+          "on_revise": "halt",
           "on_exhausted": "escalate",
-          "exact_calls": []
+          "exact_calls": [
+            {
+              "type": "provider_turn",
+              "role": "orchestrator",
+              "tier": "fast",
+              "allowed_tools": []
+            }
+          ]
         },
         {
-          "stage_id": "classify_threads",
-          "title": "Classify review feedback threads",
-          "role": "reviewer",
+          "stage_id": "collect_feedback",
+          "title": "List and classify the review threads",
+          "role": "planner",
           "tier": "balanced",
           "kind": "work",
-          "template": "Read the collected PR review comments and codebase context for: {{issue.title}}\n\nFeedback:\n{{prior.summary}}\n\nClassify every thread as `must_fix`, `clarification_reply`, or `out_of_scope_followup` with exact `file:line` references.",
+          "template": "List every unresolved review thread, requested change and CI status the request gives for: {{issue.title}}\n\n{{issue.summary}}\n\nThis step cannot read the pull request: say which threads or statuses the request does not include. Classify each thread as `must_fix`, `clarification_reply` or `out_of_scope_followup`, with its file:line. Report it as a plan: the fixer and the reviewer both get it.",
           "acceptance_checks": [
-            "Every unresolved review thread classified with actionable plan"
+            "Every thread and CI status from the request is listed and classified",
+            "Missing information is stated"
           ],
           "max_retries": 1,
           "requires": {
             "documents": [
               "plan"
-            ],
-            "document_aliases": {
-              "plan": [
-                "summary"
-              ]
-            }
+            ]
           },
           "on_pass": {
             "goto": "apply_fixes"
@@ -7111,7 +7283,7 @@
           "exact_calls": [
             {
               "type": "provider_turn",
-              "role": "reviewer",
+              "role": "planner",
               "tier": "balanced",
               "allowed_tools": [
                 "read_file",
@@ -7122,14 +7294,13 @@
         },
         {
           "stage_id": "apply_fixes",
-          "title": "Implement review fixes and draft replies",
-          "role": "developer",
+          "title": "Fix the must_fix threads",
+          "role": "implementer",
           "tier": "balanced",
           "kind": "work",
-          "template": "Implement code and test fixes for every `must_fix` review thread and draft concise, factual replies for every thread for: {{issue.title}}\n\nClassified threads / prior feedback:\n{{prior.summary}}\n\nThis flow posts no reply and resolves no thread: hand each drafted reply to the person, with its thread, to post once the fixes are pushed.",
+          "template": "Fix every `must_fix` thread in the plan for: {{issue.title}}\n\nYou get the plan and any review this change answers. Change code and tests for each must_fix thread and nothing else.",
           "acceptance_checks": [
-            "All must_fix threads addressed with code and test updates",
-            "Draft reply prepared for every thread"
+            "Every must_fix thread is addressed with code and test changes"
           ],
           "max_retries": 2,
           "requires": {
@@ -7145,7 +7316,7 @@
           "exact_calls": [
             {
               "type": "provider_turn",
-              "role": "developer",
+              "role": "implementer",
               "tier": "balanced",
               "allowed_tools": [
                 "read_file",
@@ -7209,14 +7380,14 @@
         },
         {
           "stage_id": "review_resolution",
-          "title": "Review thread resolution completeness",
+          "title": "Review the review-feedback fixes",
           "role": "reviewer",
-          "tier": "frontier",
+          "tier": "balanced",
           "kind": "review",
-          "template": "Confirm every unresolved review thread has a verified fix or clear reply and no new regressions were introduced for: {{issue.title}}\n\nVerification:\n{{prior.summary}}\n\nExplicitly set review_approved to true or false.",
+          "template": "Review the review-feedback fixes for: {{issue.title}}\n\n{{issue.summary}}\n\nYou did not write this change. Read it in the diff Tamma gives you (and the files around it), with the check output Tamma measured.\n\n1. Every `must_fix` thread in the plan is fixed in the diff.\n2. The checks Tamma ran passed.\n3. In your review, draft a reply for every thread in the plan, each under its thread: what changed with file:line, or the answer to the question. Request changes if any thread is left without a fix or a reply.\n\nYour review is what the person posts: this playbook posts no reply and resolves no thread.\n\nApprove only when every point holds. Otherwise request changes, naming each problem with file:line.",
           "acceptance_checks": [
-            "Every review thread accounted for with verified fixes",
-            "review_approved is explicitly reported"
+            "Every point above is checked against the diff and the files",
+            "The verdict is explicit"
           ],
           "max_retries": 1,
           "requires": {
@@ -7236,15 +7407,11 @@
             {
               "type": "provider_turn",
               "role": "reviewer",
-              "tier": "frontier",
+              "tier": "balanced",
               "allowed_tools": [
                 "read_file",
                 "search"
               ]
-            },
-            {
-              "type": "git_action",
-              "action_key": "diff_stat"
             }
           ]
         },
@@ -7254,7 +7421,7 @@
           "role": "orchestrator",
           "tier": "fast",
           "kind": "deliver",
-          "template": "Delivery for: {{issue.title}}\n\nPrior result: {{prior.summary}}\n\nRequest exactly one action: push the branch carrying the review-feedback fixes to its remote (action_key `push`). The Desktop decides whether it is allowed at the user's automation level. Report action_key and action_outcome: done (with what landed), needs_approval, or denied. If the push is denied, nothing is delivered: the run ends as not_delivered and the fixes stays on its local branch. Nothing is merged into the target branch by this run, locally or otherwise. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run the same way as a denial.\n\nHuman decisions so far:\n{{user.decisions}}",
+          "template": "Delivery for: {{issue.title}}\n\nRequest exactly one action: push this run's branch with the reviewed fixes to the project's remote (action_key `push`). Desktop runs it only for a change whose checks passed and whose review approved it, at the user's automation level. Report action_key and action_outcome: done, needs_approval, or denied. If the push is denied, nothing is delivered: the run ends as not_delivered and the fixes stays on this run's branch. A push never merges anything. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run as not_delivered too.\n\nHuman decisions so far:\n{{user.decisions}}",
           "acceptance_checks": [
             "action_key and action_outcome are reported for push"
           ],
@@ -7265,13 +7432,13 @@
           },
           "on_fail": "retry",
           "on_exhausted": "escalate",
-          "on_denied": "complete",
           "exact_calls": [
             {
               "type": "git_action",
               "action_key": "push"
             }
-          ]
+          ],
+          "on_denied": "complete"
         },
         {
           "stage_id": "open_pr",
@@ -7279,7 +7446,7 @@
           "role": "orchestrator",
           "tier": "fast",
           "kind": "deliver",
-          "template": "Delivery for: {{issue.title}}\n\nPrior result: {{prior.summary}}\n\nRequest exactly one action: open a pull request for the pushed branch (action_key `open_pull_request`). The Desktop decides whether it is allowed at the user's automation level. Report action_key and action_outcome: done (with what landed), needs_approval, or denied. If the pull request is denied, nothing is delivered: the run ends as not_delivered and the pushed branch stays on the remote without a pull request. Nothing is merged into the target branch by this run, locally or otherwise. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run the same way as a denial.\n\nHuman decisions so far:\n{{user.decisions}}",
+          "template": "Delivery for: {{issue.title}}\n\nRequest exactly one action: open a pull request for this run's pushed branch into the branch the run started from (action_key `open_pull_request`). Desktop runs it only for a change whose checks passed and whose review approved it, at the user's automation level. Report action_key and action_outcome: done, needs_approval, or denied. If the pull request is denied, nothing is delivered: the run ends as not_delivered and the pushed branch stays on the remote without a pull request. In a project whose remote is not a GitHub repository bound to an account, Desktop records the pull request locally and then asks, at its own merge gate, before merging it into that branch; this playbook requests no merge. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run as not_delivered too.\n\nHuman decisions so far:\n{{user.decisions}}",
           "acceptance_checks": [
             "action_key and action_outcome are reported for open_pull_request"
           ],
@@ -7288,20 +7455,20 @@
           "on_pass": "complete",
           "on_fail": "retry",
           "on_exhausted": "escalate",
-          "on_denied": "complete",
           "exact_calls": [
             {
               "type": "git_action",
               "action_key": "open_pull_request"
             }
-          ]
+          ],
+          "on_denied": "complete"
         }
       ]
     },
     {
       "workflow_id": "lite-revert",
       "version": "2.0.0",
-      "changelog": "A denied push or pull request ends the run as not_delivered, with the revert on its branch; the revert is never merged locally into the target (merge_local is gone).",
+      "changelog": "identify_culprit is a planner, so it reports the plan its stage requires (it reported a patch before and could never pass) and Desktop hands it to the reverting step and the reviewer. A reviewer approves the revert after its checks, which Desktop needs before any push. A denied push or pull request ends the run as not_delivered (merge_local is gone).",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -7339,10 +7506,10 @@
         {
           "stage_id": "identify_culprit",
           "title": "Confirm culprit commit and revert scope",
-          "role": "developer",
+          "role": "planner",
           "tier": "balanced",
           "kind": "work",
-          "template": "Inspect the target culprit commit SHA (and any dependent follow-up commits) to confirm clean revertability for: {{issue.title}}\n\n{{issue.summary}}\n\nNote any database migration or state side-effects that require human attention.",
+          "template": "Inspect the target culprit commit SHA (and any dependent follow-up commits) to confirm clean revertability for: {{issue.title}}\n\n{{issue.summary}}\n\nNote any database migration or state side-effects that require human attention.\n\nThis step cannot read git history: work from the commit the request names and the code as it is now. Write a plan with the commit, what it changed and what reverting it removes; the reverting step and the reviewer get it.",
           "acceptance_checks": [
             "Exact culprit commit SHA and revert impact confirmed"
           ],
@@ -7350,12 +7517,7 @@
           "requires": {
             "documents": [
               "plan"
-            ],
-            "document_aliases": {
-              "plan": [
-                "summary"
-              ]
-            }
+            ]
           },
           "on_pass": {
             "goto": "apply_revert"
@@ -7365,7 +7527,7 @@
           "exact_calls": [
             {
               "type": "provider_turn",
-              "role": "developer",
+              "role": "planner",
               "tier": "balanced",
               "allowed_tools": [
                 "read_file",
@@ -7377,10 +7539,10 @@
         {
           "stage_id": "apply_revert",
           "title": "Apply clean revert and resolve conflicts",
-          "role": "developer",
+          "role": "implementer",
           "tier": "balanced",
           "kind": "work",
-          "template": "Apply a clean revert of the identified culprit commit and resolve any revert conflicts without dropping unrelated fixes for: {{issue.title}}\n\nCulprit details:\n{{prior.summary}}",
+          "template": "Revert the change the plan names for: {{issue.title}}\n\nYou get the plan. Desktop has no revert action: undo that change by editing the files, keep every unrelated fix, and leave no conflict marker.",
           "acceptance_checks": [
             "Clean revert applied with zero conflict markers or unrelated deletions"
           ],
@@ -7398,7 +7560,7 @@
           "exact_calls": [
             {
               "type": "provider_turn",
-              "role": "developer",
+              "role": "implementer",
               "tier": "balanced",
               "allowed_tools": [
                 "read_file",
@@ -7432,7 +7594,7 @@
             ]
           },
           "on_pass": {
-            "goto": "push"
+            "goto": "review"
           },
           "on_fail": {
             "goto": "apply_revert"
@@ -7461,12 +7623,49 @@
           ]
         },
         {
+          "stage_id": "review",
+          "title": "Review the revert",
+          "role": "reviewer",
+          "tier": "balanced",
+          "kind": "review",
+          "template": "Review the revert for: {{issue.title}}\n\n{{issue.summary}}\n\nYou did not write this change. Read it in the diff Tamma gives you (and the files around it), with the check output Tamma measured.\n\n1. The diff undoes exactly the change the plan names.\n2. No unrelated fix is dropped and no conflict marker is left.\n3. The checks Tamma ran passed.\n\nApprove only when every point holds. Otherwise request changes, naming each problem with file:line.",
+          "acceptance_checks": [
+            "Every point above is checked against the diff and the files",
+            "The verdict is explicit"
+          ],
+          "max_retries": 1,
+          "requires": {
+            "documents": [
+              "review"
+            ]
+          },
+          "on_pass": {
+            "goto": "push"
+          },
+          "on_fail": "retry",
+          "on_revise": {
+            "goto": "apply_revert"
+          },
+          "on_exhausted": "escalate",
+          "exact_calls": [
+            {
+              "type": "provider_turn",
+              "role": "reviewer",
+              "tier": "balanced",
+              "allowed_tools": [
+                "read_file",
+                "search"
+              ]
+            }
+          ]
+        },
+        {
           "stage_id": "push",
           "title": "Push the branch",
           "role": "orchestrator",
           "tier": "fast",
           "kind": "deliver",
-          "template": "Delivery for: {{issue.title}}\n\nPrior result: {{prior.summary}}\n\nRequest exactly one action: push the branch carrying the verified revert to its remote (action_key `push`). The Desktop decides whether it is allowed at the user's automation level. Report action_key and action_outcome: done (with what landed), needs_approval, or denied. If the push is denied, nothing is delivered: the run ends as not_delivered and the revert stays on its local branch. Nothing is merged into the target branch by this run, locally or otherwise. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run the same way as a denial.\n\nHuman decisions so far:\n{{user.decisions}}",
+          "template": "Delivery for: {{issue.title}}\n\nRequest exactly one action: push this run's branch with the reviewed revert to the project's remote (action_key `push`). Desktop runs it only for a change whose checks passed and whose review approved it, at the user's automation level. Report action_key and action_outcome: done, needs_approval, or denied. If the push is denied, nothing is delivered: the run ends as not_delivered and the revert stays on this run's branch. A push never merges anything. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run as not_delivered too.\n\nHuman decisions so far:\n{{user.decisions}}",
           "acceptance_checks": [
             "action_key and action_outcome are reported for push"
           ],
@@ -7477,13 +7676,13 @@
           },
           "on_fail": "retry",
           "on_exhausted": "escalate",
-          "on_denied": "complete",
           "exact_calls": [
             {
               "type": "git_action",
               "action_key": "push"
             }
-          ]
+          ],
+          "on_denied": "complete"
         },
         {
           "stage_id": "open_pr",
@@ -7491,7 +7690,7 @@
           "role": "orchestrator",
           "tier": "fast",
           "kind": "deliver",
-          "template": "Delivery for: {{issue.title}}\n\nPrior result: {{prior.summary}}\n\nRequest exactly one action: open a pull request for the pushed branch (action_key `open_pull_request`). The Desktop decides whether it is allowed at the user's automation level. Report action_key and action_outcome: done (with what landed), needs_approval, or denied. If the pull request is denied, nothing is delivered: the run ends as not_delivered and the pushed branch stays on the remote without a pull request. Nothing is merged into the target branch by this run, locally or otherwise. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run the same way as a denial.\n\nHuman decisions so far:\n{{user.decisions}}",
+          "template": "Delivery for: {{issue.title}}\n\nRequest exactly one action: open a pull request for this run's pushed branch into the branch the run started from (action_key `open_pull_request`). Desktop runs it only for a change whose checks passed and whose review approved it, at the user's automation level. Report action_key and action_outcome: done, needs_approval, or denied. If the pull request is denied, nothing is delivered: the run ends as not_delivered and the pushed branch stays on the remote without a pull request. In a project whose remote is not a GitHub repository bound to an account, Desktop records the pull request locally and then asks, at its own merge gate, before merging it into that branch; this playbook requests no merge. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run as not_delivered too.\n\nHuman decisions so far:\n{{user.decisions}}",
           "acceptance_checks": [
             "action_key and action_outcome are reported for open_pull_request"
           ],
@@ -7500,27 +7699,27 @@
           "on_pass": "complete",
           "on_fail": "retry",
           "on_exhausted": "escalate",
-          "on_denied": "complete",
           "exact_calls": [
             {
               "type": "git_action",
               "action_key": "open_pull_request"
             }
-          ]
+          ],
+          "on_denied": "complete"
         }
       ]
     },
     {
       "workflow_id": "lite-backport",
       "version": "2.0.0",
-      "changelog": "A denied push or pull request ends the run as not_delivered, with the backport on its branch; nothing is merged locally into the release branch (merge_local is gone). cherry_pick_resolve needs the target release branch named in the request and works on a branch of its own, and the pull request targets that release branch.",
+      "changelog": "Desktop opens a pull request into the branch the run started from and no pack field can change it, so a new entry stage, confirm_base, stops for the person to confirm the run was started on the release branch the request names; requesting changes halts the run before any change. The fix is applied by editing files (Desktop has no cherry-pick action), a reviewer approves it after its checks, and a denied push or pull request ends the run as not_delivered (merge_local is gone).",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
       },
       "title": "Lite release branch backport",
       "min_protocol": 2,
-      "entry": "cherry_pick_resolve",
+      "entry": "confirm_base",
       "limits": {
         "max_total_steps": 24,
         "max_loops": 3,
@@ -7549,12 +7748,44 @@
       },
       "stages": [
         {
+          "stage_id": "confirm_base",
+          "title": "The person confirms the branch this run started from",
+          "role": "orchestrator",
+          "tier": "fast",
+          "kind": "review",
+          "template": "Before any change, for: {{issue.title}}\n\n{{issue.summary}}\n\nThis run works on a branch made from the branch it was started on, and its pull request goes into that branch: Tamma cannot choose another. A backport has to start on the release branch the request names.\n\nWrite one short question for the person: name the branch the request needs and ask them to approve only if this run was started on it. Change nothing. The person decides: approve to go on, request changes to stop the run here.",
+          "acceptance_checks": [
+            "The branch the request needs is named",
+            "The question for the person is plain"
+          ],
+          "max_retries": 1,
+          "requires": {
+            "documents": [
+              "summary"
+            ]
+          },
+          "on_pass": {
+            "goto": "cherry_pick_resolve"
+          },
+          "on_fail": "retry",
+          "on_revise": "halt",
+          "on_exhausted": "escalate",
+          "exact_calls": [
+            {
+              "type": "provider_turn",
+              "role": "orchestrator",
+              "tier": "fast",
+              "allowed_tools": []
+            }
+          ]
+        },
+        {
           "stage_id": "cherry_pick_resolve",
-          "title": "Cherry-pick fix and resolve target-branch conflicts",
-          "role": "developer",
+          "title": "Apply the fix to the release branch",
+          "role": "implementer",
           "tier": "balanced",
           "kind": "work",
-          "template": "Cherry-pick the merged fix commit(s) onto a new branch from the target release branch the request names (if it names none, report the step as blocked) and resolve any contextual conflicts cleanly for: {{issue.title}}\n\n{{issue.summary}}\n\nPrior feedback (if retrying):\n{{prior.summary}}\n\nKeep the backport strictly scoped to the fix without pulling in unrelated main-branch changes.",
+          "template": "Backport a fix onto this run's branch, which the person confirmed was made from the release branch the request names, for: {{issue.title}}\n\n{{issue.summary}}\n\nDesktop has no cherry-pick or branch action and this step cannot read git history: apply the fix the request gives (its diff, or its files and description) by editing the files. If the request does not give the fix, report the step as blocked. Keep the backport to the fix and pull in nothing else from the main branch.",
           "acceptance_checks": [
             "Fix cleanly backported onto target release branch",
             "No unrelated changes pulled into release branch"
@@ -7573,7 +7804,7 @@
           "exact_calls": [
             {
               "type": "provider_turn",
-              "role": "developer",
+              "role": "implementer",
               "tier": "balanced",
               "allowed_tools": [
                 "read_file",
@@ -7607,7 +7838,7 @@
             ]
           },
           "on_pass": {
-            "goto": "push"
+            "goto": "review"
           },
           "on_fail": {
             "goto": "cherry_pick_resolve"
@@ -7636,12 +7867,49 @@
           ]
         },
         {
+          "stage_id": "review",
+          "title": "Review the backport",
+          "role": "reviewer",
+          "tier": "balanced",
+          "kind": "review",
+          "template": "Review the backport for: {{issue.title}}\n\n{{issue.summary}}\n\nYou did not write this change. Read it in the diff Tamma gives you (and the files around it), with the check output Tamma measured.\n\n1. The diff applies the fix the request gives and nothing else from the main branch.\n2. No conflict marker is left.\n3. The checks Tamma ran passed.\n\nApprove only when every point holds. Otherwise request changes, naming each problem with file:line.",
+          "acceptance_checks": [
+            "Every point above is checked against the diff and the files",
+            "The verdict is explicit"
+          ],
+          "max_retries": 1,
+          "requires": {
+            "documents": [
+              "review"
+            ]
+          },
+          "on_pass": {
+            "goto": "push"
+          },
+          "on_fail": "retry",
+          "on_revise": {
+            "goto": "cherry_pick_resolve"
+          },
+          "on_exhausted": "escalate",
+          "exact_calls": [
+            {
+              "type": "provider_turn",
+              "role": "reviewer",
+              "tier": "balanced",
+              "allowed_tools": [
+                "read_file",
+                "search"
+              ]
+            }
+          ]
+        },
+        {
           "stage_id": "push",
           "title": "Push the branch",
           "role": "orchestrator",
           "tier": "fast",
           "kind": "deliver",
-          "template": "Delivery for: {{issue.title}}\n\nPrior result: {{prior.summary}}\n\nRequest exactly one action: push the branch carrying the verified backport to its remote (action_key `push`). The Desktop decides whether it is allowed at the user's automation level. Report action_key and action_outcome: done (with what landed), needs_approval, or denied. If the push is denied, nothing is delivered: the run ends as not_delivered and the backport stays on its local branch. Nothing is merged into the target branch by this run, locally or otherwise. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run the same way as a denial.\n\nHuman decisions so far:\n{{user.decisions}}",
+          "template": "Delivery for: {{issue.title}}\n\nRequest exactly one action: push this run's branch with the reviewed backport to the project's remote (action_key `push`). Desktop runs it only for a change whose checks passed and whose review approved it, at the user's automation level. Report action_key and action_outcome: done, needs_approval, or denied. If the push is denied, nothing is delivered: the run ends as not_delivered and the backport stays on this run's branch. A push never merges anything. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run as not_delivered too.\n\nHuman decisions so far:\n{{user.decisions}}",
           "acceptance_checks": [
             "action_key and action_outcome are reported for push"
           ],
@@ -7652,13 +7920,13 @@
           },
           "on_fail": "retry",
           "on_exhausted": "escalate",
-          "on_denied": "complete",
           "exact_calls": [
             {
               "type": "git_action",
               "action_key": "push"
             }
-          ]
+          ],
+          "on_denied": "complete"
         },
         {
           "stage_id": "open_pr",
@@ -7666,7 +7934,7 @@
           "role": "orchestrator",
           "tier": "fast",
           "kind": "deliver",
-          "template": "Delivery for: {{issue.title}}\n\nPrior result: {{prior.summary}}\n\nRequest exactly one action: open a pull request for the pushed branch (action_key `open_pull_request`). Its base is the release branch the request names, never the default branch. The Desktop decides whether it is allowed at the user's automation level. Report action_key and action_outcome: done (with what landed), needs_approval, or denied. If the pull request is denied, nothing is delivered: the run ends as not_delivered and the pushed branch stays on the remote without a pull request. Nothing is merged into the target branch by this run, locally or otherwise. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run the same way as a denial.\n\nHuman decisions so far:\n{{user.decisions}}",
+          "template": "Delivery for: {{issue.title}}\n\nRequest exactly one action: open a pull request for this run's pushed branch into the branch the run started from (action_key `open_pull_request`). Desktop runs it only for a change whose checks passed and whose review approved it, at the user's automation level. Report action_key and action_outcome: done, needs_approval, or denied. If the pull request is denied, nothing is delivered: the run ends as not_delivered and the pushed branch stays on the remote without a pull request. In a project whose remote is not a GitHub repository bound to an account, Desktop records the pull request locally and then asks, at its own merge gate, before merging it into that branch; this playbook requests no merge. If the action fails, it is tried once more and then handed to the person; skipping it there ends the run as not_delivered too.\n\nHuman decisions so far:\n{{user.decisions}}",
           "acceptance_checks": [
             "action_key and action_outcome are reported for open_pull_request"
           ],
@@ -7675,20 +7943,20 @@
           "on_pass": "complete",
           "on_fail": "retry",
           "on_exhausted": "escalate",
-          "on_denied": "complete",
           "exact_calls": [
             {
               "type": "git_action",
               "action_key": "open_pull_request"
             }
-          ]
+          ],
+          "on_denied": "complete"
         }
       ]
     },
     {
       "workflow_id": "lite-new-project",
-      "version": "1.0.0",
-      "changelog": "Add lite-new-project playbook (D15-19): probe_repo -> check_discovery (developer) -> author_instructions (tech_writer, starter AGENTS.md, zero cron) -> relay_summary.",
+      "version": "2.0.0",
+      "changelog": "Each stage requires the document its role's turn reports on Desktop, which it could never pass before: check_discovery (summary -> patch).",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -7761,13 +8029,8 @@
           "max_retries": 2,
           "requires": {
             "documents": [
-              "summary"
-            ],
-            "document_aliases": {
-              "summary": [
-                "test_report"
-              ]
-            }
+              "patch"
+            ]
           },
           "on_pass": {
             "goto": "author_instructions"
@@ -7852,8 +8115,8 @@
     },
     {
       "workflow_id": "lite-docs-task",
-      "version": "1.0.0",
-      "changelog": "Add lite-docs-task playbook (D15-23): supports task & impact modes and all 8 docTypes (user/user-guide, api, runbook, readme, contributing, migration-guide, architecture, code-comments).",
+      "version": "2.0.0",
+      "changelog": "Each stage requires the document its role's turn reports on Desktop, which it could never pass before: code_verify (summary -> patch).",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -7939,7 +8202,7 @@
           "max_retries": 1,
           "requires": {
             "documents": [
-              "summary"
+              "patch"
             ]
           },
           "on_pass": {
@@ -8236,8 +8499,8 @@
     },
     {
       "workflow_id": "lite-meeting-actions",
-      "version": "1.1.0",
-      "changelog": "Desktop has no tracker call: create_issues drafts the issues and says none was created.",
+      "version": "2.0.0",
+      "changelog": "Each stage requires the document its role's turn reports on Desktop, which it could never pass before: prioritize_and_confirm (review -> summary).",
       "requires": {
         "engine": ">=4",
         "gateway": ">=0.4.0"
@@ -8320,7 +8583,7 @@
           "max_retries": 1,
           "requires": {
             "documents": [
-              "review"
+              "summary"
             ]
           },
           "on_pass": {
