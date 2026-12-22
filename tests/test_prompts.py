@@ -466,10 +466,11 @@ class CellRefuses(unittest.TestCase):
         tree = {**self.tree(), "brain/kid/1.0.0.json": cell_flow("kid", pools=["saas"]),
                 "brain/both/1.0.0.json": calls("both", "kid", ["desktop", "saas"]),
                 "brain/top/1.0.0.json": calls("top", "both", ["desktop"]),
+                "brain/low/1.0.0.json": calls("low", "both", ["saas"]),  # the saas cell keeps both, so low too
                 "brain/same/1.0.0.json": calls("same", "kid", ["saas"])}
         got = self.found(tree)
-        self.assertEqual(got, ["both@1.0.0 calls kid@1.0.0, which is not for the desktop pool; a cell there would leave out "
-                               "both@1.0.0: a product would leave these unavailable: both@1.0.0, and through sub-flow calls top@1.0.0"])
+        self.assertEqual(got, ["both@1.0.0 calls kid@1.0.0, which is not for the desktop pool; a desktop cell would leave out "
+                               "both@1.0.0, and through sub-flow calls top@1.0.0"])
         self.assertEqual(self.found({**tree, "brain/kid/1.0.0.json": cell_flow("kid", pools=["desktop", "saas"])}), [])
 
     def test_only_brain_flows_are_held_to_the_cells_step_limit(self):

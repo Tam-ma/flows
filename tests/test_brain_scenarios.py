@@ -18,12 +18,16 @@ def say(**e): print(json.dumps(e))
 if sys.argv[1] == "manifest":
     files = sorted(pathlib.Path(option("--flows")).glob("*/*.json"))
     flows = [{"flow_id": f.parent.name, "version": f.stem, "pools": json.loads(f.read_text())["pools"]} for f in files]
-    # Like tamma's runner since #817: every flow is a root but the coded children (listed_child here) and a flow with
-    # customProperties["tamma:subflow"], which are `children`.
+    # Like tamma's runner since #817 (Program.cs ManifestText): every flow is a root but the coded children (listed_child
+    # here) and a flow whose newest version has customProperties["tamma:subflow"], which are `children`.
     def sub(f): return "tamma:subflow" in (json.loads(f.read_text()).get("customProperties") or {})
-    others = sorted({f.parent.name for f in files if f.parent.name != "alpha" and not json.loads(f.read_text()).get("child") and not sub(f)})
+    newest = {}
+    for f in files:
+        if f.parent.name not in newest or tuple(map(int, f.stem.split("."))) > tuple(map(int, newest[f.parent.name].stem.split("."))):
+            newest[f.parent.name] = f
+    others = sorted(n for n, f in newest.items() if n != "alpha" and not json.loads(f.read_text()).get("child") and not sub(f))
     roots = [{"workflow_id": "w", "flow_id": "alpha"}] + [{"workflow_id": n, "flow_id": n} for n in others]
-    children = [{"workflow_id": n, "flow_id": n} for n in sorted({f.parent.name for f in files if json.loads(f.read_text()).get("listed_child") or sub(f)})]
+    children = [{"workflow_id": n, "flow_id": n} for n, f in sorted(newest.items()) if json.loads(f.read_text()).get("listed_child") or sub(f)]
     say(flows=flows, roots=roots, children=children)
     sys.exit()
 if sys.argv[1] != "dry-run":
@@ -466,6 +470,19 @@ impl ExactCall {
         (self.expected / "part").mkdir()
         (self.expected / "part/1.0.0.json").write_text("{}")
         self.assertIn("part/1.0.0.json belongs to no flow version", self.check())
+
+    def test_a_flow_with_root_and_sub_flow_versions_runs_each_version_by_its_own_file(self):
+        """tamma lists a flow by its newest version, and runs each version by its own file."""
+        sub = {"customProperties": {"tamma:subflow": {"inputs": [], "outputs": []}}}
+        self.put(flow(**sub), id="part")
+        self.put(flow(), id="part", version="1.1.0")  # a root now
+        self.assertEqual(self.check(record=True), "")
+        self.assertEqual(sorted(f.name for f in (self.expected / "part").glob("*.json")), ["1.1.0.json"])
+        self.assertEqual(self.check(only=["part@1.0.0", "part@1.1.0"]), "")
+        self.put(flow(), id="turn")
+        self.put(flow(**sub), id="turn", version="1.1.0")  # a sub-flow now: its older root still runs
+        self.assertEqual(self.check(record=True), "")
+        self.assertEqual(sorted(f.name for f in (self.expected / "turn").glob("*.json")), ["1.0.0.json"])
 
     def test_a_run_without_an_end_is_never_recorded(self):
         self.put(flow(hangs=True))
