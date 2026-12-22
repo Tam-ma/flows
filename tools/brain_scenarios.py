@@ -8,6 +8,11 @@ Each run also passes its steps' outputs on as a real Desktop would, which is non
 lists: the stubbed client has no output to pass, and a step that needs an earlier output Desktop would not pass
 it is a note of the check, not a silent pass.
 
+The stand-in also refuses every call a step sends whose type the real gateway or Desktop doesn't know, by their
+published protocol files at their released commits (flows.json): `known_calls`. A Full run passes both, so a type
+counts only when both list it. A version that sends another type fails the check, unless the flow is disabled
+(enabled.json): then it is a note. So is a call type EXCUSED names for a flow, whose path with it is being fixed.
+
 An expected file lists each directive once under "directives" (texts, limits, options) and each receipt under
 "receipts", and under "runs" what happened in order, by those names. `check.py --record` rewrites the files, and a check that finds a
 difference leaves what it got in actual/brain/ (an artifact of the CI run). Review the difference.
@@ -15,6 +20,8 @@ difference leaves what it got in actual/brain/ (an artifact of the CI run). Revi
 from __future__ import annotations
 
 import difflib
+import hashlib
+import inspect
 import json
 import os
 import re
@@ -22,6 +29,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
@@ -43,6 +52,62 @@ WORKERS = (os.cpu_count() or 2) if os.environ.get("CI") else 2
 UNSTABLE = {"bookmark_token", "run_id", "workflow_version", "seq", "event_id", "at_ms", "started_at_ms", "updated_at_ms"}
 INSTANCES = {"elsa_instance_id", "child_instance_ids"}
 REFUSED = ("bridge_error", "422 protocol_v2_required")  # how a flow that needs v2 answers a v1 client
+
+
+# The published protocol files that list the call types, in each product's repository.
+PROTOCOL_FILES = {"desktop": ("shared", "crates/tamma-brain-client/src/protocol.rs"),
+                  "gateway": ("lite", "schemas/flows/v1/lite-catalog.json")}
+
+
+def desktop_call_types(protocol_rs: str) -> set[str]:
+    """The call types Desktop's client reads: ExactCall::kind in tamma-brain-client's protocol.rs."""
+    i = protocol_rs.find("impl ExactCall")
+    body = protocol_rs[i:protocol_rs.find("\n}", i)] if i >= 0 else ""
+    return set(re.findall(r'ExactCall::\w+[^=]*=>\s*"([a-z_]+)"', body))
+
+
+def gateway_call_types(catalog_json: str) -> set[str]:
+    """The call types the gateway relays: the `actions` of its published Lite catalog."""
+    return {a["id"] for a in json.loads(catalog_json).get("actions") or [] if isinstance(a, dict) and isinstance(a.get("id"), str)}
+
+
+def fetch(repository: str, commit: str, path: str) -> str:
+    """A file of a public product repository at a commit. Never a clone: nothing local is changed."""
+    url = f"https://raw.githubusercontent.com/{repository}/{commit}/{path}"
+    with urllib.request.urlopen(url, timeout=60) as r:  # noqa: S310 (a fixed https host)
+        return r.read().decode("utf-8")
+
+
+def known_calls(layout: dict, read=fetch) -> set[str]:
+    """The call types both the released gateway and the released Desktop know, read from their protocol files."""
+    got = {}
+    for who, (source, path) in PROTOCOL_FILES.items():
+        tool = layout["sources"][source]["tooling"]
+        text = read(tool["repository"], tool["released"], path)
+        got[who] = desktop_call_types(text) if who == "desktop" else gateway_call_types(text)
+        if not got[who]:
+            raise ValueError(f"no call types in {tool['repository']} {path} at {tool['released'][:12]}")
+    return got["desktop"] & got["gateway"]
+
+
+def refused(events: list[dict], known: set[str]) -> list[tuple[str, str]]:
+    """(call type, what) for each step of a run that sends a call type the real gateway or Desktop doesn't know."""
+    out = []
+    for e in events:
+        decision = e.get("decision") if e.get("type") == "bridge.directive" else None
+        if isinstance(decision, dict) and decision.get("kind") == "execute":
+            body = decision.get("body") or {}
+            for c in body.get("exact_calls") or []:
+                kind = c.get("type") if isinstance(c, dict) else None
+                if kind not in known:
+                    who = "" if e.get("root", True) else f"{e.get('run_flow_id')}@{e.get('run_flow_version')}: "
+                    out.append((kind, f"{who}step {body.get('stage_id', '')} sends {kind}, which the released gateway or Desktop doesn't know"))
+    return list(dict.fromkeys(out))
+
+
+# Enabled flows whose rare path with this call type breaks, and is being fixed: file_issue on a deferred review
+# finding, which tamma-brain's gateway is adding.
+EXCUSED = {f: {"file_issue"} for f in ("desktop-coding", "desktop-issue-cycle", "desktop-debug")}
 
 
 class Broken(Exception):
@@ -227,37 +292,172 @@ def step_findings(events: list[dict], flow: str, version: str, readings: dict) -
             for who, steps in runs.items() for f in step_outputs.run_findings(steps)]
 
 
+def run_code() -> str:
+    """The code that decides which runs a version gets and how they are started; not what is made of their events."""
+    code = [inspect.getsource(f) for f in (scenarios, one_bad_step, questions, follow_ups, with_answer, with_deadlines, runs_of)]
+    return json.dumps([code, TROUBLE, PROFILES, PROTOCOLS, SUB_FLOWS, REFUSED], sort_keys=True)
+
+
+def engine_id(runner: Path) -> str:
+    """What a built runner is, by its files. tamma's runner builds to the same bytes from the same code wherever it is
+    built (check.build_runner), except two files that name the folder."""
+    h = hashlib.sha256()
+    for f in sorted(f for f in runner.rglob("*") if f.is_file() and ".staticwebassets." not in f.name):
+        h.update(f"{f.relative_to(runner).as_posix()}\0".encode() + hashlib.sha256(f.read_bytes()).digest())
+    return h.hexdigest()
+
+
+def memo_key(engine: str, definitions: Path, flow: str, version: str, cases: dict) -> str:
+    """What decides the events of a version's runs: the engine (engine_id), the code that starts the runs, the
+    version, its cases, and every version of the flows it may start, and of those they may start, and so on."""
+    h = hashlib.sha256(json.dumps([engine, flow, version, cases, run_code()]).encode())
+    seen, todo, files = set(), [definitions / flow / f"{version}.json"], set()
+    while todo:
+        f = todo.pop()
+        if f in files:
+            continue
+        files.add(f)
+        for child in (json.loads(f.read_bytes()).get("requires") or {}).get("flows") or {}:
+            if child not in seen:
+                seen.add(child)
+                todo += sorted((definitions / child).glob("*.json"))
+    for f in sorted(files, key=lambda f: (f.parent.name, f.name)):
+        h.update(f"{f.parent.name}/{f.name}\0".encode() + hashlib.sha256(f.read_bytes()).digest())
+    return h.hexdigest()
+
+
 def run_version(runner: list[str], definitions: Path, flow: str, version: str, cases: dict, pool: ThreadPoolExecutor,
-                readings: dict | None = None) -> tuple[dict, list[str]]:
-    """(what this version does in every scenario, what its steps read that a real Desktop would not pass them).
-    `definitions` has to be a folder of that name."""
+                readings: dict | None = None, memo: tuple[Path, str] | None = None,
+                known: set[str] | None = None) -> tuple[dict, list[str], list[tuple[str, str]]]:
+    """(what this version does in every scenario, what its steps read that a real Desktop would not pass them, the
+    calls the stand-in refuses: `refused`, by `known`, when given). `definitions` has to be a folder of that name. With
+    `memo` (a folder, the engine's id) the runs' events are kept there, and the same inputs at the same engine are not
+    run again: everything after the runs still is."""
     requires = json.loads((definitions / flow / f"{version}.json").read_bytes()).get("requires") or {}
+    kept = memo[0] / f"{memo_key(memo[1], definitions, flow, version, cases)}.json" if memo else None
+    done: dict[str, list[dict]] = json.loads(kept.read_bytes()) if kept and kept.exists() else {}
+    if done:
+        kept.touch()  # CI drops what no run used for a week
+    else:
+        done = runs_of(runner, definitions, flow, version, cases, pool, requires)
+        if kept:
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            kept.write_text(json.dumps(done), "utf-8")
+    trace = Trace()
+    runs = {name: trace.lines(events, views=re.fullmatch(r"v[123], pass(, sub-flows)?", name) is not None)
+            for name, events in done.items()}
+    found = dict.fromkeys(f for events in done.values() for f in step_findings(events, flow, version, readings or {}))
+    if f"brain/{flow}/{version}" not in (readings or {}):
+        found = {"no reading in review/step-reads.json; its steps are judged by their briefs' wording": None, **found}
+    refusals = dict.fromkeys(r for events in done.values() for r in refused(events, known)) if known is not None else {}
+    return ({"directives": trace.directives, "receipts": trace.receipts, "runs": runs}, [f"{flow}@{version}: {f}" for f in found],
+            [(kind, f"{flow}@{version}: {r}") for kind, r in refusals])
+
+
+_BATCHES: dict[tuple[str, ...], bool] = {}
+_ASKING = threading.Lock()  # each version's thread asks; the runner is asked once
+# One batch at a time, each running WORKERS side by side: as many runs at once as one process a run had.
+_ONE_BATCH = threading.Lock()
+
+
+def redact(text: str) -> str:
+    """Runner output for a message, without the value of any secret-looking variable this process has."""
+    for name, value in os.environ.items():
+        if len(value) >= 8 and re.search(r"TOKEN|SECRET|KEY|PASSWORD|CREDENTIAL", name, re.I):
+            text = text.replace(value, f"<{name}>")
+    return text
+
+
+def batches(runner: list[str]) -> bool:
+    """Whether this runner has the batch command (tamma#801): many runs in one process, each with its own output."""
+    key = tuple(runner)
+    with _ASKING:
+        return _BATCHES[key] if key in _BATCHES else _ask(runner, key)
+
+
+def _ask(runner: list[str], key: tuple[str, ...]) -> bool:
+    """An empty batch: exit 0 with the command, and the runner's usage error naming it without. Anything else is a
+    runner that does not work, never a reason to run another way."""
+    with tempfile.TemporaryDirectory() as tmp:
+        r = subprocess.run([*runner, "batch", "--out", str(Path(tmp) / "out")], input=b"", cwd=tmp,
+                           capture_output=True, timeout=120)
+    err = r.stderr.decode(errors="replace")
+    if r.returncode not in (0, 2) or (r.returncode == 2 and "unknown command 'batch'" not in err):
+        raise Broken(redact(f"the runner's batch command: exit {r.returncode}: {err}")[-1500:])
+    _BATCHES[key] = r.returncode == 0
+    print("brain: " + ("the runs of each round go through the runner's batch command" if _BATCHES[key]
+                           else "this runner has no batch command; one process a run"), file=sys.stderr)
+    return _BATCHES[key]
+
+
+def runs_of(runner: list[str], definitions: Path, flow: str, version: str, cases: dict, pool: ThreadPoolExecutor,
+            requires: dict) -> dict[str, list[dict]]:
+    """The events of every scenario of a version, by scenario."""
     done: dict[str, list[dict]] = {}
     with tempfile.TemporaryDirectory() as tmp:
         expiring = Path(tmp) / "definitions"
         with_deadlines(definitions, expiring)
 
-        def run(job: tuple[int, tuple[str, list[str], dict]]) -> list[dict]:
-            n, (name, args, steps) = job
+        def args_of(n: int, name: str, args: list[str], steps: dict) -> list[str]:
             f = Path(tmp) / f"stubs-{n}.json"
             f.write_text(json.dumps({"steps": steps}), "utf-8")
             folder = expiring if name.endswith(" expired") else definitions
-            r = subprocess.run([*runner, "dry-run", "--definition", str(folder / flow / f"{version}.json"), "--views",
-                                "--stubs", str(f), *args],
-                               cwd=tmp, capture_output=True, timeout=300)  # it leaves lock files where it runs
-            events = [json.loads(x) for x in r.stdout.splitlines() if x.startswith(b"{")]
+            return ["dry-run", "--definition", str(folder / flow / f"{version}.json"), "--views", "--stubs", str(f), *args]
+
+        def judge(name: str, code: int, out: bytes, err: str) -> list[dict]:
+            events = [json.loads(x) for x in out.splitlines() if x.startswith(b"{")]
             end = events[-1] if events else {}
-            worked = (end.get("status"), r.returncode) == ("finished", 0) or (
-                name.startswith("v1") and (end.get("status"), end.get("detail"), r.returncode) == (*REFUSED, 4))
+            worked = (end.get("status"), code) == ("finished", 0) or (
+                name.startswith("v1") and (end.get("status"), end.get("detail"), code) == (*REFUSED, 4))
             if end.get("type") != "run.finished" or not worked or any(e["type"] == "stub.undeclared" for e in events):
-                raise Broken(f"{name}: exit {r.returncode}, {end.get('status')} ({end.get('detail')}): "
-                             f"{r.stderr.decode(errors='replace')[-1000:]}")
+                raise Broken(redact(f"{name}: exit {code}, {end.get('status')} ({end.get('detail')}): {err}")[-1500:])
             return events
 
+        def run(job: tuple[int, tuple[str, list[str], dict]]) -> list[dict]:
+            n, (name, args, steps) = job
+            r = subprocess.run([*runner, *args_of(n, name, args, steps)],
+                               cwd=tmp, capture_output=True, timeout=300)  # it leaves lock files where it runs
+            return judge(name, r.returncode, r.stdout, r.stderr.decode(errors="replace"))
+
+        def run_batch(jobs: list[tuple[int, tuple[str, list[str], dict]]]) -> list[list[dict] | Broken]:
+            """The runs in one runner process (its batch command), which starts the engine once for all of them."""
+            out = Path(tmp) / f"batch-{jobs[0][0]}"
+            lines = "".join(json.dumps({"id": f"r{n}", "args": args_of(n, *job)}) + "\n" for n, job in jobs)
+            with _ONE_BATCH:
+                r = subprocess.run([*runner, "batch", "--out", str(out), "--parallel", str(WORKERS)], input=lines.encode(),
+                                   cwd=tmp, capture_output=True, timeout=300 + 60 * len(jobs))
+            if r.returncode:
+                raise Broken(redact(f"batch: exit {r.returncode}: {r.stderr.decode(errors='replace')}")[-1500:])
+            ends: dict[str, dict] = {}
+            for e in (json.loads(x) for x in r.stdout.splitlines() if x.startswith(b"{")):
+                if e.get("id") in ends or e.get("id") not in {f"r{n}" for n, _ in jobs}:  # each run ends once
+                    raise Broken(redact(f"batch: a line for {e.get('id')!r}, which is not one run of this batch or has one already")[:300])
+                ends[e["id"]] = e
+            results: list[list[dict] | Broken] = []
+            for n, (name, _, _) in jobs:
+                end, f = ends.get(f"r{n}"), out / f"r{n}.jsonl"
+                try:
+                    if end is None or not f.is_file():
+                        raise Broken(f"{name}: the batch says nothing of this run")
+                    results.append(judge(name, end["exit"], f.read_bytes(), end.get("stderr") or ""))
+                except Broken as e:
+                    results.append(e)
+            return results
+
         def run_all(jobs: list) -> None:
-            running = [pool.submit(run, job) for job in enumerate(jobs, len(done))]
-            wait(running)  # all of them, also when one fails: they use the temp folder
-            done.update((job[0], f.result()) for job, f in zip(jobs, running))
+            if not jobs:
+                return
+            numbered = list(enumerate(jobs, len(done)))
+            if batches(runner):
+                results = pool.submit(run_batch, numbered).result()
+            else:
+                running = [pool.submit(run, job) for job in numbered]
+                wait(running)  # all of them, also when one fails: they use the temp folder
+                results = [f.exception() or f.result() for f in running]
+            for (_, (name, _, _)), result in zip(numbered, results):
+                if isinstance(result, BaseException):
+                    raise result
+                done[name] = result
 
         sub_flows = bool(requires.get("flows"))
         jobs = scenarios(sub_flows)
@@ -272,13 +472,7 @@ def run_version(runner: list[str], definitions: Path, flow: str, version: str, c
         run_all(more)
         run_all([again for name, args, steps in jobs + more if name.startswith("v3")
                  for again in follow_ups(name, args, steps, done[name])])
-    trace = Trace()
-    runs = {name: trace.lines(events, views=re.fullmatch(r"v[123], pass(, sub-flows)?", name) is not None)
-            for name, events in done.items()}
-    found = dict.fromkeys(f for events in done.values() for f in step_findings(events, flow, version, readings or {}))
-    if f"brain/{flow}/{version}" not in (readings or {}):
-        found = {"no reading in review/step-reads.json; its steps are judged by their briefs' wording": None, **found}
-    return {"directives": trace.directives, "receipts": trace.receipts, "runs": runs}, [f"{flow}@{version}: {f}" for f in found]
+    return done
 
 
 def text(result: dict) -> str:
@@ -295,12 +489,16 @@ def flow_list(manifest: dict) -> tuple[dict[str, dict[str, list[str]]], list[str
     return pools, [r["flow_id"] for r in manifest["roots"]], missing
 
 
-def check(runner: list[str], definitions: Path, expected: Path, actual: Path, record: bool, part: str = "",
-          readings: dict | None = None) -> tuple[list[str], list[str], list[str]]:
+def check(runner: list[str], definitions: Path, expected: Path, actual: Path, record: bool, only=None,
+          readings: dict | None = None, memo: tuple[Path, str] | None = None, calls: set[str] | None = None,
+          held: set[str] = frozenset(), excused: dict[str, set[str]] | None = None
+          ) -> tuple[list[str], list[str], list[str]]:
     """(what is wrong, what differs from the expected results or has none yet, notes), as text to show. The new
-    results go to `actual`; with `record` the expected ones are rewritten instead. `part` is one version to run, as
-    id@version, or "checks" for all but the runs; without it, everything. The notes are the steps that read an
-    earlier step's output a real Desktop would not pass them, by `readings` (step_outputs.load_readings())."""
+    results go to `actual`; with `record` the expected ones are rewritten instead. `only` is the versions to run, as
+    id@version; without it, every one. The list of pools and the files of expected/ are checked either way. The notes
+    are the steps that read an earlier step's output a real Desktop would not pass them, by `readings`
+    (step_outputs.load_readings()). `memo` is run_version's. With `calls` (known_calls()), a call of another type is
+    refused: wrong, or a note for a flow in `held` (disabled), or for a call type `excused` names for its flow."""
     if not os.environ.get("CI") and shutil.which("nice"):
         runner = ["nice", "-n", "15", *runner]
     r = subprocess.run([*runner, "manifest", "--flows", str(definitions)], capture_output=True, timeout=300)
@@ -310,36 +508,50 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
     pools, roots, wrong = flow_list(manifest)
     # What the runner itself says only another flow starts. A part that runs nothing has to be one of these.
     started_by_others = {c["flow_id"] for c in manifest["children"]}
-    whole = part in ("", "checks")
-    results = {"pools.json": pools} if whole else {}
+    results = {"pools.json": pools}
     shutil.rmtree(actual, ignore_errors=True)  # an earlier check's
     versions = [(flow, version) for flow in sorted(set(roots) & set(pools)) for version in pools[flow]]
     known = {"pools.json"} | {f"{flow}/{version}.json" for flow, version in versions}
-    if part:
-        versions = [v for v in versions if "@".join(v) == part]
-        flow, _, version = part.partition("@")
-        if not whole and version not in pools.get(flow, {}):
-            wrong.append(f"{part}: the runner does not list it")
-        elif not whole and not versions and flow in started_by_others:
-            print(f"{part}: only other flows start it, so it runs in their jobs", file=sys.stderr)
-        elif not whole and not versions:
-            wrong.append(f"{part}: runs nothing, and the runner does not say that only other flows start it")
+    if only is not None:
+        only = sorted(set(only))
+        versions = [v for v in versions if "@".join(v) in only]
+    # Every version named, or with none named every one here, is one the runner lists, and runs or is only started by
+    # other flows.
+    for name in only if only is not None else sorted(f"{f.parent.name}@{f.stem}" for f in definitions.glob("*/*.json")):
+        flow, _, version = name.partition("@")
+        if version not in pools.get(flow, {}):
+            wrong.append(f"{name}: the runner does not list it")
+        elif flow in roots:
+            continue
+        elif flow in started_by_others:
+            if only is not None:
+                print(f"{name}: only other flows start it, so it runs in the flows that start it", file=sys.stderr)
+        else:
+            wrong.append(f"{name}: runs nothing, and the runner does not say that only other flows start it")
     notes: list[str] = []
     with ThreadPoolExecutor(WORKERS) as pool, ThreadPoolExecutor(max(1, len(versions))) as flows:
-        def one(job: tuple[str, str]) -> tuple[dict, list[str]] | str:
+        def one(job: tuple[str, str]) -> tuple[dict, list[str], list[str]] | str:
             flow, version = job
             extra = expected / flow / "cases.json"
             cases = json.loads(extra.read_bytes()) if extra.exists() else {}
             try:
-                return run_version(runner, definitions, flow, version, cases, pool, readings)
+                return run_version(runner, definitions, flow, version, cases, pool, readings=readings, memo=memo,
+                                   known=calls)
             except (Broken, subprocess.TimeoutExpired) as e:
                 return f"{flow}@{version}, {e}"
         for (flow, version), result in zip(versions, flows.map(one, versions)):
             if isinstance(result, str):
                 wrong.append(result)
                 continue
-            result, found = result
+            result, found, refusals = result
             notes += found
+            for kind, r in refusals:
+                if flow in held:
+                    notes.append(f"{r} (disabled)")
+                elif kind in (excused or {}).get(flow, ()):
+                    notes.append(f"{r} (excepted: being fixed)")
+                else:
+                    wrong.append(r)
             results[f"{flow}/{version}.json"] = result
             print(f"{flow}@{version}: {len(result['runs'])} scenarios", file=sys.stderr, flush=True)
     different = []
@@ -358,7 +570,6 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
         else:
             lines = difflib.unified_diff(want.splitlines(), got.splitlines(), f"{f} (expected)", "this run", lineterm="", n=2)
             different.append("\n".join(list(lines)[:80]))
-    if whole:
-        kept = {expected / name for name in known} | set(expected.glob("*/cases.json"))
-        wrong += [f"{f} belongs to no flow version" for f in sorted(set(expected.rglob("*.json")) - kept)]
+    kept = {expected / name for name in known} | set(expected.glob("*/cases.json"))
+    wrong += [f"{f} belongs to no flow version" for f in sorted(set(expected.rglob("*.json")) - kept)]
     return wrong, different, notes
