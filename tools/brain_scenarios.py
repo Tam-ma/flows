@@ -290,6 +290,16 @@ def run_version(runner: list[str], definitions: Path, flow: str, version: str, c
 
 _BATCHES: dict[tuple[str, ...], bool] = {}
 _ASKING = threading.Lock()  # each version's thread asks; the runner is asked once
+# One batch at a time, each running WORKERS side by side: as many runs at once as one process a run had.
+_ONE_BATCH = threading.Lock()
+
+
+def redact(text: str) -> str:
+    """Runner output for a message, without the value of any secret-looking variable this process has."""
+    for name, value in os.environ.items():
+        if len(value) >= 8 and re.search(r"TOKEN|SECRET|KEY|PASSWORD|CREDENTIAL", name, re.I):
+            text = text.replace(value, f"<{name}>")
+    return text
 
 
 def batches(runner: list[str]) -> bool:
@@ -300,10 +310,15 @@ def batches(runner: list[str]) -> bool:
 
 
 def _ask(runner: list[str], key: tuple[str, ...]) -> bool:
+    """An empty batch: exit 0 with the command, and the runner's usage error naming it without. Anything else is a
+    runner that does not work, never a reason to run another way."""
     with tempfile.TemporaryDirectory() as tmp:
         r = subprocess.run([*runner, "batch", "--out", str(Path(tmp) / "out")], input=b"", cwd=tmp,
                            capture_output=True, timeout=120)
-        _BATCHES[key] = r.returncode == 0
+    err = r.stderr.decode(errors="replace")
+    if r.returncode not in (0, 2) or (r.returncode == 2 and "unknown command 'batch'" not in err):
+        raise Broken(f"the runner's batch command: exit {r.returncode}: {redact(err[-1000:])}")
+    _BATCHES[key] = r.returncode == 0
     print("brain: " + ("the runs of each round go through the runner's batch command" if _BATCHES[key]
                            else "this runner has no batch command; one process a run"), file=sys.stderr)
     return _BATCHES[key]
@@ -329,7 +344,7 @@ def runs_of(runner: list[str], definitions: Path, flow: str, version: str, cases
             worked = (end.get("status"), code) == ("finished", 0) or (
                 name.startswith("v1") and (end.get("status"), end.get("detail"), code) == (*REFUSED, 4))
             if end.get("type") != "run.finished" or not worked or any(e["type"] == "stub.undeclared" for e in events):
-                raise Broken(f"{name}: exit {code}, {end.get('status')} ({end.get('detail')}): {err[-1000:]}")
+                raise Broken(f"{name}: exit {code}, {end.get('status')} ({end.get('detail')}): {redact(err[-1000:])}")
             return events
 
         def run(job: tuple[int, tuple[str, list[str], dict]]) -> list[dict]:
@@ -342,11 +357,16 @@ def runs_of(runner: list[str], definitions: Path, flow: str, version: str, cases
             """The runs in one runner process (its batch command), which starts the engine once for all of them."""
             out = Path(tmp) / f"batch-{jobs[0][0]}"
             lines = "".join(json.dumps({"id": f"r{n}", "args": args_of(n, *job)}) + "\n" for n, job in jobs)
-            r = subprocess.run([*runner, "batch", "--out", str(out), "--parallel", str(WORKERS)], input=lines.encode(),
-                               cwd=tmp, capture_output=True, timeout=300 + 60 * len(jobs))
+            with _ONE_BATCH:
+                r = subprocess.run([*runner, "batch", "--out", str(out), "--parallel", str(WORKERS)], input=lines.encode(),
+                                   cwd=tmp, capture_output=True, timeout=300 + 60 * len(jobs))
             if r.returncode:
-                raise Broken(f"batch: exit {r.returncode}: {r.stderr.decode(errors='replace')[-1000:]}")
-            ends = {e.get("id"): e for e in (json.loads(x) for x in r.stdout.splitlines() if x.startswith(b"{"))}
+                raise Broken(f"batch: exit {r.returncode}: {redact(r.stderr.decode(errors='replace')[-1000:])}")
+            ends: dict[str, dict] = {}
+            for e in (json.loads(x) for x in r.stdout.splitlines() if x.startswith(b"{")):
+                if e.get("id") in ends or e.get("id") not in {f"r{n}" for n, _ in jobs}:  # each run ends once
+                    raise Broken(f"batch: a line for {e.get('id')!r}, which is not one run of this batch or has one already")
+                ends[e["id"]] = e
             results: list[list[dict] | Broken] = []
             for n, (name, _, _) in jobs:
                 end, f = ends.get(f"r{n}"), out / f"r{n}.jsonl"

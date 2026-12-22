@@ -1,7 +1,9 @@
 import json
+import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
@@ -22,6 +24,8 @@ if sys.argv[1] == "manifest":
     children = [{"workflow_id": f.parent.name, "flow_id": f.parent.name} for f in files if json.loads(f.read_text()).get("listed_child")]
     say(flows=flows, roots=roots, children=children)
     sys.exit()
+if sys.argv[1] != "dry-run":
+    sys.exit(print(f"unknown command '{sys.argv[1]}'", file=sys.stderr) or 2)  # as tamma's runner says it
 flow = json.loads(pathlib.Path(option("--definition")).read_text())
 if flow.get("child"):
     say(type="run.finished", status="not_a_root", detail="only started by another flow")
@@ -225,6 +229,35 @@ class Scenarios(unittest.TestCase):
                             f"exec(open({str(Path(self.tmp.name) / 'batch.py')!r}).read())\n")
         self.runner = [sys.executable, str(refusing), self.runner[2]]
         self.assertIn("batch: exit 2", self.check())
+
+    def fake_batch(self, body: str) -> None:
+        """A runner whose batch command does `body` (Python, with the batch's lines in `lines` and `out`)."""
+        f = Path(self.tmp.name) / "fake_batch.py"
+        f.write_text("import json, pathlib, sys\nif sys.argv[2:3] == ['batch']:\n"
+                     "    out = pathlib.Path(sys.argv[sys.argv.index('--out') + 1]); out.mkdir()\n"
+                     "    lines = [json.loads(l) for l in sys.stdin.read().splitlines() if l.strip()]\n"
+                     + "".join(f"    {x}\n" for x in body.splitlines()) + "    sys.exit(0)\n"
+                     f"exec(open({str(Path(self.tmp.name) / 'batch.py')!r}).read())\n")
+        (Path(self.tmp.name) / "batch.py").write_text(BATCH)
+        self.runner = [sys.executable, str(f), self.runner[1] if len(self.runner) == 2 else self.runner[2]]
+
+    def test_a_batch_that_ends_a_run_twice_or_a_run_it_was_not_given_is_wrong(self):
+        self.fake_batch("for l in lines: print(json.dumps({'id': l['id'], 'exit': 1}))\n"
+                        "for l in lines: (out / (l['id'] + '.jsonl')).write_text(''); print(json.dumps({'id': l['id'], 'exit': 0}))")
+        self.assertIn("has one already", self.check())
+        self.fake_batch("print(json.dumps({'id': 'r999', 'exit': 0}))")
+        self.assertIn("not one run of this batch", self.check())
+
+    def test_a_runner_whose_batch_command_breaks_is_wrong_not_run_another_way(self):
+        crash = Path(self.tmp.name) / "crash.py"
+        crash.write_text("import sys\nif sys.argv[1] == 'batch': sys.exit(134)\n"
+                         f"exec(open({self.runner[1]!r}).read())\n")
+        self.runner = [sys.executable, str(crash)]
+        self.assertIn("the runner's batch command: exit 134", self.check())
+
+    def test_messages_never_carry_a_secret(self):
+        with unittest.mock.patch.dict(os.environ, {"SOME_API_TOKEN": "s3cr3t-value-123"}):
+            self.assertEqual(b.redact("failed with s3cr3t-value-123"), "failed with <SOME_API_TOKEN>")
 
     def test_kept_runs_depend_on_every_flow_a_run_may_reach(self):
         defs = Path(self.tmp.name) / "deep" / "definitions"

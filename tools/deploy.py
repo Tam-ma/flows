@@ -15,15 +15,12 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
-import hmac
 import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
 import urllib.error
-import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -79,85 +76,71 @@ class FolderStore:
         return True
 
 
-def sigv4(method: str, host: str, path: str, headers: dict[str, str], payload_hash: str, key_id: str, secret: str,
-          region: str, when: datetime) -> str:
-    """The Authorization header of an S3 request (AWS Signature Version 4), for a path already encoded and no query.
-    Every header given is signed; it has to be sent as given."""
-    stamp, day = when.strftime("%Y%m%dT%H%M%SZ"), when.strftime("%Y%m%d")
-    signed = {k.lower(): " ".join(str(v).split()) for k, v in {**headers, "host": host}.items()}
-    names = ";".join(sorted(signed))
-    canonical = "\n".join([method, path, "", *(f"{k}:{signed[k]}" for k in sorted(signed)), "", names, payload_hash])
-    scope = f"{day}/{region}/s3/aws4_request"
-    to_sign = "\n".join(["AWS4-HMAC-SHA256", stamp, scope, hashlib.sha256(canonical.encode()).hexdigest()])
-    key = ("AWS4" + secret).encode()
-    for part in (day, region, "s3", "aws4_request"):
-        key = hmac.new(key, part.encode(), hashlib.sha256).digest()
-    signature = hmac.new(key, to_sign.encode(), hashlib.sha256).hexdigest()
-    return f"AWS4-HMAC-SHA256 Credential={key_id}/{scope}, SignedHeaders={names}, Signature={signature}"
-
-
 class R2Store:
-    """An R2 bucket through its S3 API, which has conditional writes. One HTTPS request a call, signed here: no process
-    and no library a call, so that many go side by side (each())."""
+    """An R2 bucket through its S3 API, which has conditional writes. One boto3 client (tools/requirements-deploy.txt),
+    which every call shares: it signs, retries and keeps connections, so that many calls go side by side (each())."""
 
-    def __init__(self, bucket: str, account: str, env: dict[str, str]):
-        self.bucket, self.env = bucket, env
-        self.host = f"{account}.r2.cloudflarestorage.com"
+    def __init__(self, bucket: str, account: str, env: dict[str, str], client=None, errors=None):
+        self.bucket = bucket
+        if errors is None:
+            from botocore.exceptions import BotoCoreError, ClientError
+            errors = (ClientError, BotoCoreError)
+        self.errors = errors  # (an S3 error answer, not reaching S3)
+        if client is None:
+            import boto3  # only a deploy needs it; the tests and checks never load it
+            from botocore.config import Config
+            client = boto3.client(
+                "s3", endpoint_url=f"https://{account}.r2.cloudflarestorage.com", region_name="auto",
+                aws_access_key_id=env.get("AWS_ACCESS_KEY_ID"), aws_secret_access_key=env.get("AWS_SECRET_ACCESS_KEY"),
+                config=Config(max_pool_connections=STORE_CALLS, retries={"mode": "standard", "max_attempts": 4},
+                              connect_timeout=10, read_timeout=30, request_checksum_calculation="when_required",
+                              response_checksum_validation="when_required"))
+        self.s3 = client
 
-    def _request(self, method: str, key: str = "", body: bytes = b"", headers: dict[str, str] | None = None):
-        """(status, response headers, body). Anything but an HTTP answer is Failed."""
-        path = "/" + urllib.parse.quote(self.bucket, safe="") + ("/" + urllib.parse.quote(key, safe="/-_.~") if key else "")
-        payload = hashlib.sha256(body).hexdigest()
-        when = datetime.now(timezone.utc)
-        sent = {**(headers or {}), "x-amz-content-sha256": payload, "x-amz-date": when.strftime("%Y%m%dT%H%M%SZ")}
-        sent["Authorization"] = sigv4(method, self.host, path, sent, payload, self.env.get("AWS_ACCESS_KEY_ID", ""),
-                                      self.env.get("AWS_SECRET_ACCESS_KEY", ""), "auto", when)
-        req = urllib.request.Request(f"https://{self.host}{path}", data=body if method == "PUT" else None,
-                                     method=method, headers=sent)
+    def _call(self, what: str, op: str, **args):
+        """(the answer, None), or (None, the S3 error code). Not reaching the store at all is Failed."""
+        answer, unreachable = self.errors
         try:
-            with urllib.request.urlopen(req, timeout=30) as r:
-                return r.status, r.headers, r.read()
-        except urllib.error.HTTPError as e:
-            return e.code, e.headers, e.read()
-        except (urllib.error.URLError, OSError) as e:
-            raise Failed(f"cannot reach the store for {self.bucket}: {type(e).__name__}") from None
+            return getattr(self.s3, op)(Bucket=self.bucket, **args), None
+        except answer as e:
+            return None, str(e.response.get("Error", {}).get("Code") or e.response.get("ResponseMetadata", {}).get("HTTPStatusCode"))
+        except unreachable as e:  # its text names the endpoint and the error, never the keys
+            raise Failed(f"{what} in {self.bucket}: {type(e).__name__}") from None
 
-    def _fail(self, what: str, status: int, body: bytes):
-        # S3's error names the error, not the object's content.
-        code = re.search(rb"<Code>([A-Za-z]+)</Code>", body or b"")
-        raise Failed(f"{what} in {self.bucket}: HTTP {status}" + (f" ({code[1].decode()})" if code else ""))
+    def _fail(self, what: str, code: str):
+        # S3's error code names the error, not the object's content.
+        raise Failed(f"{what} in {self.bucket}: {code}")
 
     def ensure(self) -> None:
-        status, _, body = self._request("HEAD")
-        if status == 404:
-            status, _, body = self._request("PUT")
-        if status != 200:
-            self._fail("cannot open the bucket", status, body)
+        _, code = self._call("cannot open the bucket", "head_bucket")
+        if code in ("404", "NoSuchBucket", "NotFound"):
+            _, code = self._call("cannot create the bucket", "create_bucket")
+        if code:
+            self._fail("cannot open the bucket", code)
 
     def get(self, key: str):
-        status, headers, body = self._request("GET", key)
-        if status == 404:
+        got, code = self._call(f"cannot read {key}", "get_object", Key=key)
+        if code in ("NoSuchKey", "NoSuchBucket", "404"):
             return None
-        if status != 200:
-            self._fail(f"cannot read {key}", status, body)
-        return body, headers["ETag"]
+        if code:
+            self._fail(f"cannot read {key}", code)
+        return got["Body"].read(), got["ETag"]
 
-    def _put(self, key: str, data: bytes, condition: dict[str, str]) -> bool:
-        status, _, body = self._request("PUT", key, data, {
-            "Content-Type": "application/json",
-            "Cache-Control": "no-cache" if key.endswith("/index.json") else "public, max-age=31536000, immutable",
-            **condition})
-        if status == 412:
+    def _put(self, key: str, data: bytes, **condition: str) -> bool:
+        _, code = self._call(f"cannot write {key}", "put_object", Key=key, Body=data, ContentType="application/json",
+                             CacheControl="no-cache" if key.endswith("/index.json") else "public, max-age=31536000, immutable",
+                             **condition)
+        if code in ("PreconditionFailed", "412"):
             return False
-        if status != 200:
-            self._fail(f"cannot write {key}", status, body)
+        if code:
+            self._fail(f"cannot write {key}", code)
         return True
 
     def create(self, key: str, data: bytes) -> bool:
-        return self._put(key, data, {"If-None-Match": "*"})
+        return self._put(key, data, IfNoneMatch="*")
 
     def replace(self, key: str, data: bytes, tag: str) -> bool:
-        return self._put(key, data, {"If-Match": tag})
+        return self._put(key, data, IfMatch=tag)
 
 
 def r2_env() -> tuple[str, dict[str, str]]:
@@ -352,10 +335,11 @@ def now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def deploy_target(target: str, sources, tree: Tree, store, seq: int, commit: str, keys: Path) -> list[dict]:
-    """One result per channel. A channel is tried only after the one before it passed."""
-    results, stop = [], None
-    for channel in CHANNELS:
+def deploy_target(target: str, sources, tree: Tree, store, seq: int, commit: str, keys: Path, channels=CHANNELS,
+                  stop: str | None = None) -> list[dict]:
+    """One result per channel. A channel is tried only after the one before it passed; with `stop`, none is."""
+    results = []
+    for channel in channels:
         r = {"target": target, "channel": channel, "status": "skipped", "at": now(), "reason": stop,
              "seq": None, "commit": None, "active": None, "held": [], "written": []}
         results.append(r)
@@ -508,11 +492,27 @@ def main(argv: list[str] | None = None) -> int:
                 if any(p.startswith(tuple(s + "/" for s in t["sources"])) for p in tree):
                     store.ensure()
             stores[target] = store
-            results += deploy_target(target, t["sources"], tree, store, seq, commit, a.keys)
+            # Every staging store first, written and read back (deploy_channel), each index last.
+            results += deploy_target(target, t["sources"], tree, store, seq, commit, a.keys, channels=CHANNELS[:1])
         except Exception as e:  # one target never hides or stops another
             reason = str(e) if isinstance(e, Failed) else f"unexpected {type(e).__name__}"
-            results += [{"target": target, "channel": c, "status": "failed", "at": now(), "reason": reason,
-                         "seq": None, "commit": None, "active": None, "held": [], "written": []} for c in CHANNELS]
+            results.append({"target": target, "channel": CHANNELS[0], "status": "failed", "at": now(), "reason": reason,
+                            "seq": None, "commit": None, "active": None, "held": [], "written": []})
+    # Production only once every staging store took this commit: a deploy that stops halfway leaves production as it was.
+    staged = {r["target"]: r for r in results}
+    failed = sorted(target for target, r in staged.items() if r["status"] == "failed")
+    for target, t in layout["targets"].items():
+        stop = (f"staging failed for {', '.join(failed)}" if failed else None) \
+            or (staged[target]["reason"] if staged[target]["status"] == "skipped" else None)
+        try:
+            results += deploy_target(target, t["sources"], tree, stores.get(target), seq, commit, a.keys,
+                                     channels=CHANNELS[1:], stop=stop)
+        except Exception as e:
+            reason = str(e) if isinstance(e, Failed) else f"unexpected {type(e).__name__}"
+            results.append({"target": target, "channel": CHANNELS[1], "status": "failed", "at": now(), "reason": reason,
+                            "seq": None, "commit": None, "active": None, "held": [], "written": []})
+    order = list(layout["targets"])
+    results.sort(key=lambda r: (order.index(r["target"]), CHANNELS.index(r["channel"])))
     holds = deploy_holds(tree, layout, stores, results, seq, commit, a.keys)
     run = os.environ.get("GITHUB_RUN_ID")
     report = {"schema": "tamma.flow-deploy-report.v1", "commit": commit, "seq": seq,
