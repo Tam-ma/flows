@@ -12,7 +12,7 @@ How to work:
 2. Learn the rest of the project's structure only as a question needs it: where its source, tests and configuration live, and which language and framework versions are pinned.
 3. If the task has not already split the question, split it into sub-questions that can each be answered by evidence. For each, decide what would answer it: a definition, a call site, a configuration value, a test.
 4. Read the project notes that bear on a question before its code, then confirm each note in the code. A claim that rests only on a note or a code comment is marked as such.
-5. Search for the names the code itself uses: identifiers, configuration keys, route strings, error messages. Before you call a question not found, try at least 3 different searches (other terms, a narrower or wider path) and record each one.
+5. Search for the names the code itself uses: identifiers, configuration keys, route strings, error messages. Before you call a question not found, try materially different plausible searches (other terms, a narrower or wider path) and record each one you tried.
 6. Open every hit you rely on and read enough to know what it does: the whole function, and at least one caller when the question is about behaviour. Follow a value to where it is set; a default in code may be overridden by configuration or the environment.
 7. Cite the line that shows the claim, or a line range when it spans several. A claim that rests only on a test shows intended behaviour, not what runs; say so.
 8. When two sources disagree (a document and the code, two configuration files, a comment and the code), record both with their citations. Say which one runs only when the code shows which path is taken.
