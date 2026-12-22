@@ -78,7 +78,8 @@ In the `lite` index a flow is a pack, so the flag is one level down, per workflo
   workflows of its active version. The flags come from
   [`enabled.json`](../enabled.json) (see the README's "Turning a flow off").
 - `active` is the newest version the target's supported release can run: one that needs no Desktop feature
-  or engine that release lacks (see "Engine features" in the README). A newer one is listed but held back.
+  or engine that release lacks (see "Engine features" in the README), and whose every pinned sub-flow version
+  (`calls`), and theirs, can be active too. A newer one is listed but held back.
   A flow none of whose versions can be active yet is not in the index; its versions are stored all the same.
   Going back to an older flow is a new version with the old content.
 - Every version ever published stays listed. There is no draining or retired state.
@@ -86,6 +87,10 @@ In the `lite` index a flow is a pack, so the flag is one level down, per workflo
 - `requires` is copied from the file: `engine`, and for Lite also `gateway`. `{}` means the file
   declares none. `requires.flows`, the flows a Desktop or Brain flow starts, is not copied: read it
   from the file. A Lite pack has none; the check refuses it.
+- `calls`, only on a version that starts other flows: `{"<id>": "<exact version>"}`, the version of each it
+  runs, pinned when it was published ([`subflows/lock.json`](../subflows/lock.json)). The file itself may name
+  a range; run the version `calls` gives. A published version's `calls` never change. In the `lite` store these
+  are the children inside the pack.
 - In the `lite` store a flow is a whole pack, and its version the pack's.
 - Unknown fields are allowed and ignored. Any change that would break a reader gets a new `schema`; a
   reader refuses a `schema` it doesn't know. The same goes for the report and for `layout_version`.
@@ -98,8 +103,8 @@ the index's `enabled` is the only switch.
 
 ## Prompts
 
-The source is `prompts/<role>/_system.md` and `prompts/<role>/<action>.md` in this repository (see the README). Each
-goes to every store, `desktop`, `lite` and `brain`, as it is: the object's bytes are the file's, front matter
+The source is `prompts/<role>/_system.md` and `prompts/<role>/<action>.md` in this repository (see the README);
+`prompts/_shared/` is a source folder that no store or index holds. Each goes to every store, `desktop`, `lite` and `brain`, as it is: the object's bytes are the file's, front matter
 included, and `sha256` and `size` are of those bytes.
 
 In the index, `prompts` maps `"<role>/<action>"`, or `"<role>/_system"` for the system text, to the current text:
@@ -170,6 +175,11 @@ never makes the whole index unusable. Bytes that don't match the index are a bad
 to skip: retry, and don't start that run meanwhile. If none is left,
 the flow is unavailable. `choose` in [`tools/deploy.py`](../tools/deploy.py) is the reference.
 
+**Sub-flows**: a run that a flow starts runs on exactly the version the caller's `calls` names, never another.
+If the product cannot run that one (its `requires`, its `features`, or it cannot load it), it refuses the
+sub-flow run; it does not fall back to an older version. `sub_flow_version` in `tools/deploy.py` is the reference.
+Every active version's pinned sub-flows are active and runnable wherever that version is. A reader that finds otherwise refuses the start.
+
 **Getting a version**: fetch `path` when first needed, check `size` and `sha256`, then keep it. It never
 changes, so a cached copy whose hash matches is always good.
 
@@ -202,7 +212,8 @@ Every run leaves the artifact `flow-deploy-report` with `flow-deploy-report.json
 - `status` is `deployed`, `unchanged`, `failed` or `skipped` (no flows yet, or the channel before it
   failed); `reason` says why for the last two. `deployed` means it is in the store, which is not always live (above).
 - `held` lists the versions stored but not active: `waiting_for` the Desktop features the pinned Desktop
-  lacks, `requires` what the pinned Desktop, tamma or tamma-brain engine does not meet. Every object written,
+  lacks, `requires` what the pinned Desktop, tamma or tamma-brain engine does not meet, and `sub_flows` (only when
+  there are any) the pinned sub-flow versions, `<id>@<version>`, that are held back themselves or by one they pin. Every object written,
   held ones included, is read back.
 - `disabled` lists the ids the index read back has off: flow ids, or for Lite workflow ids.
 - `active`, `seq` and `commit` are read back from the store. They are `null` when that was not reached.

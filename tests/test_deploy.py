@@ -312,10 +312,17 @@ class Deploy(unittest.TestCase):
             self.assertEqual(dp.choose(f, {"gateway": have}), "1.0.0" if ok else None, (have, need))
         self.assertIsNone(dp.choose(f, {"engine": "1"}))
 
-    def test_the_flows_a_flow_starts_are_not_in_the_index(self):
+    def test_the_flows_a_flow_starts_are_pinned_exactly_in_the_index(self):
+        """requires.flows keeps its ranges in the file; the index has the exact versions subflows/lock.json pinned."""
         doc = {"id": "a.b", "version": "1.0.0", "requires": {"engine": ">=2", "flows": {"repo.find": "^1.2"}}}
-        flows, _, _ = dp.build_flows({"shared/a.b/1.0.0.json": json.dumps(doc).encode()}, ("shared",))
+        tree = {**BASE, "shared/a.b/1.0.0.json": json.dumps(doc).encode()}
+        with self.assertRaisesRegex(dp.Failed, "a.b@1.0.0 calls flows that subflows/lock.json does not pin"):
+            dp.build_flows(tree, ("shared",))
+        tree["subflows/lock.json"] = json.dumps({"calls": {"shared/a.b/1.0.0.json": {"repo.find": "1.9.0"}}}).encode()
+        flows, _, _ = dp.build_flows(tree, ("shared",))
         self.assertEqual(flows["a.b"]["versions"]["1.0.0"]["requires"], {"engine": ">=2"})
+        self.assertEqual(flows["a.b"]["versions"]["1.0.0"]["calls"], {"repo.find": "1.9.0"})
+        self.assertNotIn("calls", flows["repo.find"]["versions"]["1.9.0"])
         self.assertEqual(dp.choose(flows["a.b"], {"engine": "2"}), "1.0.0")
 
     def test_the_published_example_is_current(self):
@@ -426,6 +433,46 @@ class Prompts(unittest.TestCase):
         doc["stages"][0]["prompt"]["action"] = "threat-model"
         got = self.deploy({**BASE, **PROMPTS, "shared/team.review/1.0.0.json": json.dumps(doc).encode()})
         self.assertEqual(got[1]["status"], "deployed")
+
+    def brain_naming(self, action="threat-model", brief="Model it."):
+        spec = {"stages": [{"stage_id": "s", "kind": "work", "title": "Model", "brief": brief,
+                            "prompt": {"role": "security", "action": action}}]}
+        return json.dumps({"definitionId": "alpha", "requires": {"engine": ">=13"},
+                           "customProperties": {"tamma:flowVersion": "1.0.0", "tamma:catalogSpec": spec}}).encode()
+
+    def test_a_step_a_cell_would_refuse_stops_the_deploy(self):
+        spec = {"stages": [{"stage_id": "s", "kind": "work", "title": "T", "sub_flow": {"workflow_id": "alpha", "version": "1.0.0"}}]}
+        caller = json.dumps({"definitionId": "beta", "requires": {"engine": ">=1", "flows": {"alpha": "1.0.0"}},
+                             "customProperties": {"tamma:flowVersion": "1.0.0", "tamma:catalogSpec": spec}}).encode()
+        big = {**BASE, "prompts/security/_system.md": md("s" * (60 << 10) + "\n"),
+               "prompts/security/threat-model.md": md("a" * (60 << 10) + "\n"), "brain/beta/1.0.0.json": caller,
+               "subflows/lock.json": json.dumps({"calls": {"brain/beta/1.0.0.json": {"alpha": "1.0.0"}}}).encode()}
+        for target in (("brain", ("brain",)), ("desktop", ("shared", "local"))):
+            with self.subTest(target=target[0]):
+                got = self.deploy({**big, "brain/alpha/1.0.0.json": self.brain_naming(brief="b" * ((7 << 10) + 1))}, target=target)
+                self.assertEqual((got[0]["status"], got[1]["status"]), ("failed", "skipped"))
+                self.assertIn("alpha@1.0.0 stage 1: security/_system, security/threat-model and its longest brief", got[0]["reason"])
+                self.assertIn("unavailable: alpha@1.0.0, and through sub-flow calls beta@1.0.0", got[0]["reason"])
+                self.assertNotIn("aaaa", got[0]["reason"])
+                self.assertFalse((self.dir / target[0] / "staging/index.json").exists())
+        # 60 + 60 + 7 KiB: exactly the 127 KiB a stage may have.
+        got = self.deploy({**big, "brain/alpha/1.0.0.json": self.brain_naming(brief="b" * (7 << 10))}, target=("brain", ("brain",)))
+        self.assertEqual([r["status"] for r in got], ["deployed", "deployed"], got)
+
+    def test_an_index_entry_a_cell_would_not_read_stops_the_deploy(self):
+        real = dp.build_prompts
+        self.addCleanup(setattr, dp, "build_prompts", real)
+
+        def wrong_size(tree):
+            index, objects = real(tree)
+            index["security/threat-model"] = {**index["security/threat-model"], "size": 1}
+            return index, objects
+        dp.build_prompts = wrong_size
+        got = self.deploy({**BASE, **PROMPTS, "brain/alpha/1.0.0.json": self.brain_naming()}, target=("brain", ("brain",)))
+        self.assertEqual((got[0]["status"], got[1]["status"]), ("failed", "skipped"))
+        self.assertIn("prompt security/threat-model: its size is not its object's size", got[0]["reason"])
+        self.assertIn("unavailable: alpha@1.0.0", got[0]["reason"])
+        self.assertFalse((self.dir / "brain/staging/index.json").exists())
 
     def test_a_prompt_object_with_other_bytes_fails(self):
         sha = dp.sha256(PROMPTS["prompts/security/threat-model.md"])

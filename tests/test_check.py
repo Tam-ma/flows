@@ -778,4 +778,5 @@ class HeldBrainVersions(unittest.TestCase):
                 unittest.mock.patch.object(cr, "CACHE", None):
             cr.check_brain_results(Path("clone"), Path("definitions"), False, None)
         self.assertEqual(got["waiting"], cr.held_brain(self.tree()))
+        self.assertNotIn("pool_list", got, "pools come from each flow's own file (tamma#817): no list of tamma's is read")
         self.assertEqual(got["excused"], cr.brain_scenarios.EXCUSED, "EXCUSED is passed as before")
