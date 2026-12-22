@@ -204,8 +204,8 @@ the cell's shapes: required fields missing, field types, values the prompt allow
 refuses, and what the cell's `askFor` names among the matched shape's fields. A field required only `when` another
 has some value counts where the prompt allows that value, item by item through a list; one with `orElse` is met by
 the other field. Tamma's readers ignore fields a shape lacks, so a prompt may state more. A cell with no shapes reads
-no fields; one with shapes needs a JSON reply even when its text is also used. Any difference fails the check. The prompts
-the list covers leave the baseline above; the rest stay guarded by it. To move the pin, copy the file from the new
+no fields; one with shapes needs a JSON reply even when its text is also used. Any difference fails the check. Both checks
+apply to every prompt: the baseline above keeps each copied prompt's reply, including those the list covers. To move the pin, copy the file from the new
 tamma commit and update the commit and sha256 in the pin.
 
 A file may hold the line `## Standalone input and reply` once. Above it is the method part, which is all the engines
