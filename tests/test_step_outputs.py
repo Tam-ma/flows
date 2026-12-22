@@ -162,6 +162,29 @@ class Flows(unittest.TestCase):
                          ["step file (orchestrator) reads the output of scan; a real Desktop passes it nothing"])
         self.assertEqual(so.findings("brain", {"customProperties": {}}), [])
 
+    def test_a_brief_given_as_a_fill_is_read_by_its_text(self):
+        doc = {"customProperties": {"tamma:catalogSpec": {"stages": [
+            {"stage_id": "scan", "role": "pentester", "kind": "work", "brief": "Scan it."},
+            {"stage_id": "rank", "role": "po", "kind": "work", "brief": {"fill": "Rank the findings, pass {input.pass}."}}]}}}
+        self.assertEqual(so.findings("brain", doc), ["step rank (po) reads the output of an earlier step; "
+                                                      "a real Desktop passes it nothing"])
+
+    def test_a_call_gets_what_its_fill_names_from_the_client(self):
+        """A fill is filled by the client itself (calls-and-fill), not passed as a turn's input."""
+        def flow(params, reads=("settle",)):
+            return {"customProperties": {"tamma:catalogSpec": {"stages": [
+                {"stage_id": "settle", "role": "orchestrator", "kind": "work", "brief": "Decide."},
+                {"stage_id": "file", "role": "orchestrator", "kind": "bookkeeping", "brief": "File one issue.",
+                 "call": {"type": "tracker_action", "key": "file_issue", "params": params},
+                 "reads_stages": list(reads)}]}}}
+        filled = {"title": {"fill": "Tech debt: {settle.issue_title}"}, "labels": ["x", {"fill": "tamma:{settle.priority}"}]}
+        self.assertEqual(so.findings("brain", flow(filled)), [])
+        self.assertEqual(so.findings("brain", flow({"title": "Tech debt"})),
+                         ["step file (orchestrator) reads the output of settle; a real Desktop passes it nothing"],
+                         "declaring a stage the call never fills from gets it nothing")
+        self.assertEqual(so.step("file", "orchestrator", None, False, ["settle"], None, filled=("settle",)).filled,
+                         ("settle",))
+
     def test_a_lite_playbook_is_walked_along_its_transitions(self):
         def stage(sid, role, nxt=None, template="{{prior.summary}}", **more):
             return {"stage_id": sid, "role": role, "template": template, "exact_calls": [{"type": "provider_turn"}],
