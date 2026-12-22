@@ -100,7 +100,8 @@ stubbed client: on protocols v1, v2 and full v3; with every step passing, failin
 step at a time failing or rejecting; with sub-flows; and with each other answer to, and the expiry of, every
 question it asks on v3. It lists each directive once, with its texts, limits and options, and each receipt, and
 then each run up to the way it ended. Normal runs also have their run events and active-run view. `expected/brain/<id>/cases.json` adds
-runs that need particular answers, as the runner's stub steps. `expected/brain/pools.json` has the pools each
+runs that need particular answers, as the runner's stub steps; a case's `"$inputs"` are the flow inputs it starts with. `expected/brain/<id>/cases/<version>.json`, when there is
+one, takes its place for that version: a catalog version reports its results in `report`, which a coded version refuses. `expected/brain/pools.json` has the pools each
 version lists.
 
 The run at tamma's `main` compares all of it. A difference fails the check, whether
@@ -151,6 +152,14 @@ while there is none):
 | `subflow-call` | a step calls a sub-flow by id and exact version | `workflow_id` with `version` (Brain: also `sub_flow`, or a shared flow in `requires.flows`) |
 | `for-each-target` | a step repeats per target | `for_each` |
 | `on-fail-route` | a failed step goes to another; undo stages | `on_fail`, `only_on_fail` |
+| `routes` | Full's routing: a step reports a declared result, a person picks a named choice | `routes`, `result`, `choices` on a catalog spec's stage (Brain only; Local and shared take no routes yet) |
+| `step-report` | Full engine 8: a step sends the closed values its `output` declares | `output` on a catalog spec's stage (Brain only) |
+| `hash-lock` | Full engine 8: a step reports the hash of what it made; a gate's answer is for that hash | `hash` or `binds` on a catalog spec's stage (Brain only) |
+| `open-wait` | Full engine 8: a gate or an ask waits until the person answers | `timeout` on a catalog spec's stage (Brain only); an ask's `timeout` inside `routes` is not looked for |
+| `seats` | Full engine 10: a review by several roles, who vote (the client declares `seats`) | `seats` on a catalog spec's stage (Brain only) |
+| `for-each-flows` | Full engine 11: a child flow per target (the client declares `for_each_flows`) | `for_each` and `sub_flow` on one catalog spec stage (Brain only) |
+| `file-issue` | Full engine 12: a step files deferred work as an issue (the client declares `file_issue`) | (no field: a `file_issue` call is a value, so declare it) |
+| `calls-and-fill` | Full engine 9: exact calls without a model, texts the client fills, questions the client keeps (the client declares `calls_and_fill`) | `call`, `after`, `questions_from`, or a `fill` brief or question on a catalog spec's stage (Brain only); an ask's `questions_from` inside `routes` is not looked for |
 
 A version declares the ones it uses:
 - **Brain**: `customProperties["tamma:needsEngine"]`, a list of feature ids. tamma's schema allows other keys
@@ -161,7 +170,8 @@ A version declares the ones it uses:
 - **Lite** needs none: its steps don't run on Desktop.
 
 The check fails on an unknown feature id, and on a new version that uses a feature (by the fields in the
-table, `detect` in the registry) without declaring it. A new feature is a new entry in the registry, with its
+table, `detect` in the registry; a field set to `null` or `false` does not count, and a `stages.` path is looked
+for on a catalog spec's stages only) without declaring it. A new feature is a new entry in the registry, with its
 fields once the products have agreed them.
 
 **Engine versions.** Full and Lite say in their own catalogs which engine added each field: tamma's activity
@@ -172,6 +182,27 @@ field without a word. A Brain or Lite version whose `requires` the released tamm
 is held back the same way. `reads_stages` in a Brain catalog spec also has to follow Full's rules: only on
 `work` and `review_vote` stages; ids of letters, digits and `. _ - :`, at most 64 characters; no gate, itself or
 repeats; at most 8; and a later stage only when revise steps (not a gate's) lead back within `max_revise_rounds`.
+A version that uses routes follows the routing rules below instead. A field set to `null` or `false` counts as
+not used, as in tamma.
+
+**Routes (Full engine 5).** A Brain catalog spec that has `loops`, `outcomes`, or a stage with `routes`, `result`,
+`choices` or `finally: true` routes its run itself. tamma's author docs are in its `flows/brain/README.md`
+("Routing"). `tools/routes.py` applies tamma's checker to every new such version, word for word, so a mistake
+shows before the product check, without .NET: closed route keys, a route for every result and choice, targets
+that exist, a `loop` on every way back (a person's choice too), `reset` and `retry` only on a person's choice, undo
+stages reached only by `failed`, `denied` or `timed_out`, every stage reachable and able to end the run, no
+`failed`, `blocked` or the like completing the run unless a person picks it, no stage that changes something
+reading a stage the run can skip or whose approval can be refused (undo and `finally` stages too), no named
+choices on an undo gate, no `max_retries` above 0 next to `on_fail` (leaving it out means 2, so write `0`; tamma
+takes `-1` too), and no `hash_changed`, `depth_limit` or `next_flow` yet. A route object, an `ask`, its `choices`
+and a `retry` may not name a field twice; elsewhere the last of two counts, as in tamma. A spec tamma cannot read
+(a wrong type, an unknown loop field, a number as text) is refused whether or not it uses routes, and so is a
+`tamma:catalogSpec` that is neither an object nor a JSON string. A spec written on the `InitCatalogFlow` activity is
+checked too, an object value as its JSON. A spec that also uses a field of engine 6 to 11 (`sub_flow`, `for_each`, `inputs`, `hashes`, a loop
+without `max`, a stage's `when`, `output`, `hash`, `binds`, `timeout`, `call`, `after`, `questions_from`, `seats` or `pass`, a `fill` brief or
+question, an ask's `timeout` or `questions_from`, or a route's `next_flow`) is checked only by tamma's own checker,
+in the product check. Such a version declares `requires.engine` `">=5"`, and the `routes`
+feature when a stage sets `routes`, `result` or `choices` to a value.
 
 **What the targets have.** `targets` in `engine-features.json` pins what each target's released commit offers:
 Desktop's version and engine API version, tamma's engine, and tamma-brain's engine and gateway. A version whose

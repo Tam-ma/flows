@@ -48,8 +48,9 @@ if flow.get("stuck"):
 for stage, role, brief in flow.get("steps", []):  # AI turns, each with a brief
     hand_out("execute", stage, role=role, brief=brief, exact_calls=[{"type": flow.get("call", "provider_turn"), "role": role}])
     say(type="client.reply", root=True, kind="receipt", stage_id=stage, receipt={"status": "succeeded", **answer(stage).get("receipt", {})})
+given = [sys.argv[i + 1] for i, a in enumerate(sys.argv) if a == "--input"]
 for _ in range(flow["limit"]):
-    hand_out("stage", "build", text=flow["text"])
+    hand_out("stage", "build", text=" ".join([flow["text"], *given]))
     receipt = {"status": "succeeded", "tests_passed": True, **flow.get("receipt", {}), **answer("build").get("receipt", {})}
     say(type="client.reply", root=True, kind="receipt", stage_id="build", receipt=receipt)
     if receipt["status"] == "succeeded":
@@ -402,10 +403,73 @@ impl ExactCall {
         self.assertEqual(self.check(), "")
         self.assertFalse(self.actual.exists())
 
+    def test_a_version_with_cases_of_its_own_runs_those_instead(self):
+        self.put(flow(text="New."), version="1.1.0")
+        (self.expected / "alpha/cases").mkdir(parents=True)
+        (self.expected / "alpha/cases.json").write_text(json.dumps({"build is stuck": {"build": {"receipt": {"status": "blocked"}}}}))
+        (self.expected / "alpha/cases/1.1.0.json").write_text(json.dumps({"build is late": {"build": [{"receipt": {"status": "failed"}}, {}]}}))
+        self.check(record=True)
+        old = json.loads((self.expected / "alpha/1.0.0.json").read_text())["runs"]
+        new = json.loads((self.expected / "alpha/1.1.0.json").read_text())["runs"]
+        self.assertIn("v3, build is stuck", old)
+        self.assertNotIn("v3, build is late", old)
+        self.assertIn("v3, build is late", new)
+        self.assertNotIn("v3, build is stuck", new)
+        self.assertEqual(self.check(), "")
+        self.assertEqual(self.check(only=["alpha@1.0.0"]), "", "the cases of a version belong to it, also when it does not run")
+        (self.expected / "alpha/cases/0.9.0.json").write_text("{}")
+        self.assertIn("alpha/cases/0.9.0.json belongs to no flow version", self.check(only=["alpha@1.0.0"]))
+
+    def test_a_case_can_start_with_inputs(self):
+        (self.expected / "alpha").mkdir(parents=True)
+        (self.expected / "alpha/cases.json").write_text(json.dumps({"push only": {"$inputs": {"trigger": "agent-push"},
+                                                                                  "build": {"receipt": {"status": "blocked"}}}}))
+        self.assertEqual(self.check(record=True), "")
+        got = json.loads((self.expected / "alpha/1.0.0.json").read_text())
+
+        def built(run: str) -> list[str]:
+            """The text of each build step the runner handed out in `run`: what it was started with shows in it."""
+            return [got["directives"][line]["body"]["text"] for line in got["runs"][run] if str(line).startswith("build #")]
+        for run in ("v1, push only", "v3, push only", "v3, push only, approve answered no"):  # a follow-up starts the same way
+            with self.subTest(run=run):
+                self.assertEqual(built(run), ["Build it. trigger=agent-push"] * 2)
+                self.assertIn("  -> build blocked #2", got["runs"][run])
+        self.assertEqual(built("v3, pass"), ["Build it."], "a run without the case gets no inputs")
+
+    def test_messages_name_files_from_expected_without_any_absolute_path(self):
+        out = self.check()
+        self.assertIn("alpha/1.0.0.json does not exist; record it", out.splitlines())
+        self.check(record=True)
+        self.put(flow(text="Other."))
+        out = self.check()
+        self.assertIn("--- alpha/1.0.0.json (expected)", out.splitlines())
+        self.assertNotIn(str(self.expected), out)
+
+    def test_cases_that_are_not_json_are_wrong_without_their_text(self):
+        (self.expected / "alpha/cases").mkdir(parents=True)
+        (self.expected / "alpha/cases/1.0.0.json").write_text('{"SECRET-MARKER": ')
+        out = self.check()
+        self.assertIn("alpha@1.0.0: its cases are not JSON", out)
+        self.assertNotIn("SECRET-MARKER", out)
+
+    def test_how_inputs_become_runner_options_is_part_of_the_run_cache_key(self):
+        before = b.run_code()
+
+        def started(case):  # another way to turn a case's inputs into options
+            return [], case
+        with unittest.mock.patch.object(b, "started", started):
+            self.assertNotEqual(b.run_code(), before)
+        with unittest.mock.patch.object(b, "INPUTS", "$start"):
+            self.assertNotEqual(b.run_code(), before)
+        self.assertEqual(b.run_code(), before)
+
     def test_results_of_no_version(self):
         self.check(record=True)
         (self.expected / "alpha/0.9.0.json").write_text("{}")
-        self.assertIn("belongs to no flow version", self.check())
+        out = self.check()
+        # Named from expected/, with forward slashes on every OS: the logs are public, so no absolute or temporary path.
+        self.assertIn("alpha/0.9.0.json belongs to no flow version", out.splitlines())
+        self.assertNotIn(str(self.expected), out)
 
     def test_an_answer_goes_to_the_question_that_offers_it(self):
         steps = b.with_answer({"*": b.FAILED}, "ask", 1, {"choice": "later"})
@@ -413,12 +477,23 @@ impl ExactCall {
         self.assertEqual(steps["ask"][1], {**b.FAILED, "choice": "later"})
         self.assertEqual(steps["ask"][2], b.FAILED)
 
+    def test_an_answer_takes_the_place_of_the_one_a_case_gave(self):
+        steps = {"ask": [{**b.FAILED, "choice": "again"}, {"receipt": {}}]}
+        self.assertEqual(b.with_answer(steps, "ask", 0, {"expired": True})["ask"][0], {**b.FAILED, "expired": True})
+        self.assertEqual(b.with_answer(steps, "ask", 0, {"choice": "stop"})["ask"][0], {**b.FAILED, "choice": "stop"})
+        self.assertEqual(steps["ask"][0]["choice"], "again", "the case itself is left as it was")
+
     def test_generated_ids_of_any_length_are_left_out(self):
         for wait in ("wait-e54720fb14b", "wait-e54720fb1"):
             self.assertEqual(b.clean({"wait_id": wait, "elsa_instance_id": "4f5a1bbaffab11"}, {}, {}),
                              {"wait_id": "<generated>", "elsa_instance_id": "<id 1>"})
         for wait in ("wait-design-1", "wait-triage.mark-2"):
             self.assertEqual(b.clean({"wait_id": wait}, {}, {}), {"wait_id": wait})
+
+    def test_a_child_run_keeps_one_name_for_its_ids(self):
+        # The engine gives a child run a new instance id each time; the parent's step and the fan-in both name it.
+        got = b.clean({"child_instance_ids": ["a1", "b2"], "children": [{"child_run_id": "b2"}, {"child_run_id": "a1"}]}, {}, {})
+        self.assertEqual(got, {"child_instance_ids": ["<id 1>", "<id 2>"], "children": [{"child_run_id": "<id 2>"}, {"child_run_id": "<id 1>"}]})
 
     def test_the_same_directive_keeps_its_name(self):
         t = b.Trace()

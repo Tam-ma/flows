@@ -113,7 +113,7 @@ class Flags(unittest.TestCase):
         head = flags({"brain": {"db": True}})
         self.assertEqual(cr.beyond_a_publish("flow/db-1.1.0", base, head, {}),
                          [f"{enabled.FILE}: a flow/* branch changes only flow versions, their sub-flow sources and pins, their expected results "
-                          "and engine-needs.json, as plain files"])
+                          "and own cases, and engine-needs.json, as plain files"])
         self.assertEqual(cr.beyond_a_publish("t3/open-db", base, head, {}), [])
 
     def test_a_change_to_the_flags_runs_the_lite_store_check(self):
