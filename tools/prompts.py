@@ -158,12 +158,13 @@ def shared_method(data: bytes) -> str:
     return method_part(text)
 
 
-def shared_problems(head: Tree) -> list[str]:
-    """prompts/_shared/ holds the shared rules and nothing else, and every _system.md's method part holds theirs."""
+def shared_problems(base: Tree, head: Tree) -> list[str]:
+    """prompts/_shared/ holds the shared rules and nothing else, and every _system.md's method part holds theirs. Once
+    the rules are here they cannot be removed: without them nothing would compare the copies."""
     out = [f"{path}: only {SHARED_RULES} belongs in {SHARED}" for path in sorted(head)
            if path.startswith(SHARED) and path != SHARED_RULES]
     if SHARED_RULES not in head:
-        return out
+        return out + ([f"{SHARED_RULES}: cannot be removed: every _system.md holds its rules"] if SHARED_RULES in base else [])
     data = head[SHARED_RULES]
     if len(data) > MAX_PROMPT:
         return out + [f"{SHARED_RULES}: over {MAX_PROMPT} bytes"]
@@ -266,7 +267,7 @@ def problems(base: Tree, head: Tree) -> list[str]:
         roles.add(m[1])
         out += file_problems(path, head[path])
     out += [f"prompts/{r} has no _system.md" for r in sorted(roles) if prompt_file(r, SYSTEM) not in head]
-    out += shared_problems(head)
+    out += shared_problems(base, head)
     for path in sorted(p for p in head if FLOW_PATH.fullmatch(p)):
         new = path not in base
         try:
@@ -292,40 +293,99 @@ def problems(base: Tree, head: Tree) -> list[str]:
 
 
 # --- reply contracts --------------------------------------------------------------------------------------------
-# Tamma's server parses many prompts' replies, so a prompt that already exists keeps every reply field name and every
-# allowed value. tests/fixtures/prompt-replies.json records them, from the prompts as they were before any rewrite.
+# Tamma's server parses many prompts' replies, so a prompt that already exists keeps its reply: every field, by its
+# full path, and every allowed value. tests/fixtures/prompt-replies.json records them, from the prompts as they were
+# before any rewrite. A contract holds:
+#   fields  every JSON path in the prompt's reply samples ("issues[].severity", "summary.decision"), fenced or inline,
+#           outside input blocks;
+#   enums   each path whose sample value lists its allowed values ("major|minor"), with those values;
+#   values  the `values` that prose names on a line about a reply field ("`labels` holds one of `flaky`, …"), which
+#           no sample lists.
 
 REPLY_BASELINE = "tests/fixtures/prompt-replies.json"
-FIELD = re.compile(r'"([A-Za-z_][A-Za-z0-9_]*)"[ \t]*:')
-ENUM = re.compile(r'"([A-Za-z_][A-Za-z0-9_]*)"[ \t]*:[ \t]*"([^"\n]*\|[^"\n]*)"')
 TICKED = re.compile(r"`([A-Za-z][A-Za-z0-9_.-]*)`")
+LITERALS = {"true", "false", "null"}
 
 
-def reply_part(body: str) -> str:
-    """From the line `## Standalone input and reply` or the first line that says how to reply, whichever comes first,
-    to the end. Empty when there is neither."""
-    lines = body.split("\n")
-    starts = [len("\n".join(lines[:lines.index(STANDALONE)]))] if STANDALONE in lines else []
-    m = REPLY.search(body)
-    if m:
-        starts.append(body.rfind("\n", 0, m.start()) + 1)
-    return body[min(starts):] if starts else ""
+def json_samples(body: str) -> list:
+    """Every JSON object written in `body` outside input blocks, outermost only, that parses."""
+    text, out, i = BLOCK.sub("", body), [], 0
+    while (i := text.find("{", i)) >= 0:
+        j = i + 1
+        while j < len(text) and text[j] in " \t\n":
+            j += 1
+        if j == len(text) or text[j] not in '"}':
+            i += 1
+            continue
+        depth, k, in_string, escaped = 0, i, False, False
+        while k < len(text):
+            c = text[k]
+            if in_string:
+                if escaped:
+                    escaped = False
+                elif c == "\\":
+                    escaped = True
+                elif c == '"':
+                    in_string = False
+                elif c == "\n":
+                    break
+            elif c == '"':
+                in_string = True
+            elif c in "{[":
+                depth += 1
+            elif c in "}]":
+                depth -= 1
+                if depth == 0:
+                    break
+            k += 1
+        try:
+            out.append(json.loads(text[i:k + 1]))
+            i = k + 1
+        except ValueError:
+            i += 1
+    return out
+
+
+def allowed(value: str) -> list[str]:
+    """"a|b (only when x)|c or null" -> a, b, c, null."""
+    out = []
+    for part in value.split("|"):
+        part = re.sub(r"\s*\([^)]*\)\s*$", "", part.strip())
+        out += [v.strip() for v in re.split(r"\s+or\s+", part) if v.strip()]
+    return out
+
+
+def walk(node, path: str, fields: set[str], enums: dict[str, set[str]]) -> None:
+    if isinstance(node, dict):
+        for key, value in node.items():
+            sub = f"{path}.{key}" if path else key
+            fields.add(sub)
+            walk(value, sub, fields, enums)
+    elif isinstance(node, list):
+        for value in node:
+            walk(value, f"{path}[]", fields, enums)
+    elif isinstance(node, str) and "|" in node and path:
+        enums.setdefault(path, set()).update(allowed(node))
 
 
 def reply_contract(body: str) -> dict:
-    """The reply's field names, each field's allowed values ("a|b|c" in a sample), and every `value` it names."""
-    part = reply_part(body)
+    fields: set[str] = set()
     enums: dict[str, set[str]] = {}
-    for key, values in ENUM.findall(part):
-        enums.setdefault(key, set()).update(v.strip() for v in values.split("|") if v.strip())
-    ticked = set(TICKED.findall(part)).union(*enums.values())
-    return {"fields": sorted(set(FIELD.findall(part))), "enums": {k: sorted(v) for k, v in sorted(enums.items())},
-            "values": sorted(ticked)}
+    for sample in json_samples(body):
+        walk(sample, "", fields, enums)
+    names = {f.replace("[]", "") for f in fields} | {f.replace("[]", "").rsplit(".", 1)[-1] for f in fields}
+    values = set()
+    for line in BLOCK.sub("", body).split("\n"):
+        ticked = TICKED.findall(line)
+        if any(t in names for t in ticked):
+            values.update(t for t in ticked if t not in names and t not in LITERALS)
+    return {"fields": sorted(fields), "enums": {k: sorted(v) for k, v in sorted(enums.items())}, "values": sorted(values)}
 
 
 def reply_changes(baseline: dict, tree: Tree) -> list[str]:
-    """What a prompt in `baseline` ({path: contract}) lost or changed of its reply. A new field beside the old ones is
-    allowed; a field or value gone, or a field's allowed values changed, is not."""
+    """What a prompt in `baseline` ({path: contract}) changed of its reply. A new field beside the old ones, with its
+    own allowed values, is allowed; a field gone, a field's allowed values changed, or a value its prose names gone or
+    added, is not."""
     out = []
     for path, was in sorted(baseline.items()):
         if path not in tree:
@@ -337,8 +397,11 @@ def reply_changes(baseline: dict, tree: Tree) -> list[str]:
             out.append(f"{path}: {e}")
             continue
         out += [f"{path}: reply field {f} is gone" for f in was["fields"] if f not in now["fields"]]
-        out += [f"{path}: the allowed values of {k} changed" for k, v in was["enums"].items() if now["enums"].get(k) != v]
-        out += [f"{path}: reply value {v} is gone" for v in was["values"] if v not in now["values"]]
+        out += [f"{path}: the allowed values of {k} changed" for k, v in was["enums"].items()
+                if k in now["enums"] and now["enums"][k] != v or k not in now["enums"] and k in now["fields"]]
+        out += [f"{path}: reply value {v} is no longer named" for v in was["values"] if v not in now["values"]]
+        known = set(was["values"]).union(*now["enums"].values())
+        out += [f"{path}: names a new reply value {v}" for v in now["values"] if v not in known]
     return out
 
 

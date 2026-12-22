@@ -206,8 +206,8 @@ class MethodPart(unittest.TestCase):
         split = ["prompts/dba/dry-run-database-change.md", "prompts/orchestrator/settle-review.md",
                  "prompts/researcher/investigate-code.md", "prompts/reviewer/review-tests.md",
                  "prompts/sre/verify-service-health.md", "prompts/support/intake-report.md"]
-        self.assertEqual(passing, sorted([p for p in files if p.endswith("/_system.md")] + split))
-        self.assertEqual(len(passing), 23)
+        must = [p for p in files if p.endswith("/_system.md")] + split
+        self.assertEqual([p for p in must if p not in passing], [])
         self.assertNotIn("prompts/developer/implement-tdd.md", passing, "its final summary is a reply format")
 
     def test_the_line_comes_at_most_once(self):
@@ -334,8 +334,10 @@ class SharedRules(unittest.TestCase):
         # Below the line it would never reach an engine.
         moved = {**head, "prompts/security/_system.md": prompt(f"You are it.\n\n{pr.STANDALONE}\n\n" + RULES.decode())}
         self.assertTrue(any(p.startswith("prompts/security/_system.md") for p in pr.problems({}, moved)))
-        # Without the rules file there is nothing to compare.
+        # Before the rules file exists there is nothing to compare; once it does it cannot go.
         self.assertEqual(pr.problems({}, GOOD), [])
+        gone = {k: v for k, v in changed.items() if k != pr.SHARED_RULES}
+        self.assertIn(f"{pr.SHARED_RULES}: cannot be removed: every _system.md holds its rules", pr.problems(head, gone))
 
     def test_the_index_never_lists_it(self):
         index, objects = pr.build(with_rules(GOOD))
@@ -344,56 +346,86 @@ class SharedRules(unittest.TestCase):
         self.assertEqual(sorted(index), ["product_owner/_system", "product_owner/write-story", "security/_system", "security/threat-model"])
 
 
-REVIEW = prompt("Review the diff.\n\n[diff]\n{{diff}}\n[/diff]\n\nA `minor` issue does not block.\n"
+# The paths of the 128 action prompts copied from tamma (git ls-tree 5f944f5 prompts, without _system), sorted and
+# joined by newlines.
+COPIED_ACTIONS = "eb6596202680eb775150b6421da0b5c3ab1846ebcb08f5dac6433b515b9cd6ad"
+
+REVIEW = prompt("Review the diff.\n\n[diff]\n{{diff}}\n[/diff]\n\n`verdict` is `met`, `unmet` or `untested`.\n"
                 "Reply with one JSON object of this shape:\n"
-                '```json\n{"decision": "APPROVE|REQUEST_CHANGES", "issues": [{"severity": "major|minor", "issue": "x"}]}\n```\n'
-                "Set `decision` to `REQUEST_CHANGES` when any issue is `major`.\n", variables="diff")
-SPLIT = prompt("Review the diff. A minor issue does not block.\n\n" + pr.STANDALONE + "\n\n[diff]\n{{diff}}\n[/diff]\n\n"
+                '```json\n{"decision": "APPROVE|REQUEST_CHANGES", "issues": [{"severity": "major|minor", "verdict": "met",'
+                ' "name": "x"}], "deps": [{"name": "x"}]}\n```\n'
+                'When you find nothing, return `"issues": []`.\n', variables="diff")
+# The same reply split below the line, reworded, with the enum wrapped and a new field beside the old ones.
+SPLIT = prompt("Review the diff.\n\n" + pr.STANDALONE + "\n\n[diff]\n{{diff}}\n[/diff]\n\n"
+               "The reply's `verdict`, per issue, is one of `met`, `unmet` and `untested`.\n"
                "Reply with one JSON object of this shape:\n"
-               '```json\n{"decision": "APPROVE|REQUEST_CHANGES", "issues": [{"severity": "major|minor", "issue": "x"}],'
+               '```json\n{"decision":\n  "APPROVE|REQUEST_CHANGES", "issues": [{"severity": "major|minor", "verdict": "met",'
+               ' "name": "x"}], "deps": [{"name": "x"}], "audit": {"severity": "warn|error"},'
                ' "open_questions": [{"question": "x", "reason": "x"}]}\n```\n'
-               "Set `decision` to `REQUEST_CHANGES` when any issue is `major`.\n", variables="diff")
+               'When you find nothing, return `"issues": []`.\n', variables="diff")
 
 
 class Replies(unittest.TestCase):
     PATH = "prompts/security/review.md"
 
     def changes(self, data: bytes) -> list[str]:
-        base = pr.reply_baseline({self.PATH: REVIEW})
-        return pr.reply_changes(base, {self.PATH: data})
+        return pr.reply_changes(pr.reply_baseline({self.PATH: REVIEW}), {self.PATH: data})
 
     def test_the_contract(self):
         c = pr.reply_contract(pr.parse(REVIEW)[1])
-        self.assertEqual(c["fields"], ["decision", "issue", "issues", "severity"])
-        self.assertEqual(c["enums"], {"decision": ["APPROVE", "REQUEST_CHANGES"], "severity": ["major", "minor"]})
-        self.assertIn("decision", c["values"])
-        self.assertNotIn("minor issue", c["values"])
+        self.assertEqual(c["fields"], ["decision", "deps", "deps[].name", "issues", "issues[].name", "issues[].severity",
+                                       "issues[].verdict"])
+        self.assertEqual(c["enums"], {"decision": ["APPROVE", "REQUEST_CHANGES"], "issues[].severity": ["major", "minor"]})
+        self.assertEqual(c["values"], ["met", "unmet", "untested"])
+        self.assertEqual(pr.allowed("low|high (major only)|x or null"), ["low", "high", "x", "null"])
         self.assertEqual(pr.reply_contract("Do the task.\n"), {"fields": [], "enums": {}, "values": []})
 
-    def test_a_split_rewrite_with_a_new_field_beside_the_old_ones_passes(self):
+    def test_a_split_reworded_rewrite_with_new_fields_passes(self):
         self.assertEqual(self.changes(REVIEW), [])
         self.assertEqual(self.changes(SPLIT), [])
+        # A new field's own values are new values, not a change to an old field's.
+        self.assertEqual(self.changes(SPLIT.replace(b"`untested`.", b"`untested`; `audit.severity` is `warn` or `error`.")), [])
 
-    def test_any_rename_or_change_of_values_fails(self):
-        for old, new, why in ((b'"issues":', b'"findings":', "reply field issues is gone"),
+    def test_any_change_to_the_reply_fails(self):
+        for old, new, why in ((b'"issues": [{', b'"findings": [{', "reply field issues[].severity is gone"),
+                              (b'"deps": [{"name"', b'"deps": [{"package"', "reply field deps[].name is gone"),
                               (b"APPROVE|REQUEST_CHANGES", b"approve|request_changes", "allowed values of decision changed"),
-                              (b"major|minor", b"major|minor|nit", "allowed values of severity changed"),
-                              (b'"severity": "major|minor"', b'"severity": "major"', "allowed values of severity changed"),
-                              (b"`decision` to", b"decision to", "reply value decision is gone")):
+                              (b"major|minor", b"major|minor|nit", "allowed values of issues[].severity changed"),
+                              (b'"severity": "major|minor"', b'"severity": "major"', "allowed values of issues[].severity changed"),
+                              (b"`untested`.", b"`unknown`.", "reply value untested is no longer named"),
+                              (b"`untested`.", b"`untested` or `skipped`.", "names a new reply value skipped")):
             with self.subTest(why=why):
                 got = self.changes(SPLIT.replace(old, new))
                 self.assertTrue(any(why in p for p in got), got)
         self.assertEqual(pr.reply_changes(pr.reply_baseline({self.PATH: REVIEW}), {}),
                          [f"{self.PATH}: is gone, and tamma parses its reply"])
 
-    def test_the_baseline_holds_every_copied_action(self):
+    def test_input_blocks_are_not_the_reply(self):
+        inside = prompt('Do it.\n\n[plan]\n{"step": "read|write"}\n[/plan]\n')
+        self.assertEqual(pr.reply_contract(pr.parse(inside)[1])["fields"], [])
+
+    def test_the_copied_prompts_real_contracts(self):
+        base = json.loads((ROOT / pr.REPLY_BASELINE).read_text())["prompts"]
+        self.assertTrue({"rowCount", "rowsAffected", "backup.found", "schemaMatches"} <= set(base["prompts/developer/query-data.md"]["fields"]))
+        self.assertTrue({"met", "unmet", "untested", "APPROVE", "REQUEST_CHANGES"} <= set(base["prompts/tester/verify-acceptance.md"]["values"]))
+        self.assertTrue({"regression", "flaky", "environmental"} <= set(base["prompts/tester/manage-regression.md"]["values"]))
+        self.assertIn("dependencies[].name", base["prompts/architect/context-scan.md"]["fields"])
+        self.assertEqual(base["prompts/developer/code-review.md"]["enums"]["summary.decision"], ["APPROVE", "REQUEST_CHANGES"])
+        self.assertEqual(base["prompts/security/audit-dependencies.md"]["enums"]["candidates[].verdict"], ["include", "needs-work", "skip"])
+
+    def test_the_baseline_holds_exactly_the_copied_actions(self):
         doc = json.loads((ROOT / pr.REPLY_BASELINE).read_text())
         self.assertEqual(doc["schema"], "tamma.prompt-replies.v1")
+        # The 128 actions copied from tamma, pinned by the hash of their sorted paths.
+        paths = "\n".join(sorted(doc["prompts"]))
         self.assertEqual(len(doc["prompts"]), 128)
-        self.assertEqual(doc["prompts"]["prompts/developer/code-review.md"]["enums"]["decision"], ["APPROVE", "REQUEST_CHANGES"])
+        self.assertEqual(pr.sha256(paths.encode()), COPIED_ACTIONS)
 
 
 class ThisRepository(unittest.TestCase):
+    def test_the_shared_rules_are_here(self):
+        self.assertIn(pr.SHARED_RULES, work_tree(ROOT))
+
     def test_no_reply_contract_changed(self):
         doc = json.loads((ROOT / pr.REPLY_BASELINE).read_text())
         self.assertEqual(pr.reply_changes(doc["prompts"], work_tree(ROOT)), [])

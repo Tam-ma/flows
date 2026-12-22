@@ -187,11 +187,14 @@ identity line into each `_system.md`. That file has no front matter and is never
 `prompts/_shared/`. To change a rule, edit the rules file, copy it into every `_system.md`, and raise each one's
 `version`.
 
-Tamma's server parses the replies of many of the copied prompts. A prompt that already exists keeps every reply
-field name and every allowed value: a rewrite may reword its method, move its reply below the standalone line, or add
-a field beside the old ones, but never rename or drop a field or change its allowed values. The tests compare each
-copied prompt with [tests/fixtures/prompt-replies.json](tests/fixtures/prompt-replies.json), taken from the prompts as
-they were copied, and fail on any such change.
+Tamma's server parses the replies of many of the copied prompts, so a copied prompt keeps its reply. A rewrite may
+reword its method, move its inputs and reply below the standalone line, or add a field beside the old ones with its own
+values. [tests/fixtures/prompt-replies.json](tests/fixtures/prompt-replies.json), taken from the 128 copied actions,
+records for each: every field path in its JSON samples, fenced or inline and outside input blocks
+(`issues[].severity`); each path's allowed values where a sample lists them (`"major|minor"`); and the backticked
+values that prose names on a line about a reply field (`` `labels` holds one of `flaky`, … ``). The tests fail when a
+recorded path is gone, a path's allowed values change, or such a prose value is dropped or a new one added. A value
+named only in prose is checked for the prompt as a whole, not per field.
 
 A file may hold the line `## Standalone input and reply` once. Above it is the method part, which is all the engines
 send to a step; from it on are the input blocks and the reply format, for callers that are not flows. A file
