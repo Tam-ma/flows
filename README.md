@@ -300,8 +300,8 @@ table or Desktop file they read is gone. When a product releases, move `released
 request. That is what makes a held-back version active.
 
 **The Desktop floor.** `targets.desktop.floor` is the oldest Desktop the `desktop` store serves, at most the pinned
-release; no product commit is checked for it. That store's `active` is for the floor, so an app that reads only
-`active` stays on what it can run. Each of its versions has `min_desktop`, the oldest Desktop that runs it: the
+release, and `floor_engine` its engine API version; no product commit is checked for them. That store's `active` is
+for the floor (its features and its engine), so an app that reads only `active` stays on what it can run. Each of its versions has `min_desktop`, the oldest Desktop that runs it: the
 newest `desktop_local` among the features it uses or declares, at least the floor, or a higher one it declares.
 Desktop 0.1.70 and later pick the newest version whose `min_desktop` they meet (docs/STORE.md, "Choosing a
 version"). Moving the floor up is what makes such a version active for every app. Brain and Lite have no floor:

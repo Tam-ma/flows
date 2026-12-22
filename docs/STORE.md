@@ -79,7 +79,7 @@ In the `lite` index a flow is a pack, so the flag is one level down, per workflo
   [`enabled.json`](../enabled.json) (see the README's "Turning a flow off").
 - `active` is the newest version the target's supported release can run: one that needs no Desktop feature
   or engine that release lacks (see "Engine features" in the README). In the `desktop` store that release is
-  the floor (`targets.desktop.floor`), the oldest Desktop the store serves, so an app that reads only `active`
+  the floor (`targets.desktop.floor` and `floor_engine`), the oldest Desktop the store serves, so an app that reads only `active`
   never gets a version it cannot run. A newer one is listed but held back.
   A flow none of whose versions can be active yet is not in the index; its versions are stored all the same.
   Going back to an older flow is a new version with the old content.
@@ -89,6 +89,8 @@ In the `lite` index a flow is a pack, so the flag is one level down, per workflo
   `major.minor.patch`. It is the newest release that brings a feature the version uses to Desktop's own flows,
   at least the floor, or the higher one the version declares (README, "Engine features"). Not in `requires`:
   Desktop 0.1.69 counts a `requires` key it doesn't know as not met.
+  Desktop 0.1.69 reads neither `min_desktop` nor `features`: it checks `requires` only. When it cannot load
+  `active` and falls back, it can reach a held-back version below `active`; keep that in mind before listing one.
 - `requires` is copied from the file: `engine`, and for Lite also `gateway`. `{}` means the file
   declares none. `requires.flows`, the flows a Desktop or Brain flow starts, is not copied: read it
   from the file. A Lite pack has none; the check refuses it.

@@ -26,8 +26,8 @@ Two kinds of need:
 
 engine-features.json `targets` pins what the release each target is checked against (`released` in
 flows.json) offers: Desktop's version and engine API version, and the engine (and Lite's gateway) of tamma
-and tamma-brain. `targets.desktop.floor` is not checked against a product: it is the oldest Desktop the
-Desktop index serves. A Desktop feature becomes supported only in a change that also moves Desktop's `released`,
+and tamma-brain. `targets.desktop.floor` and `floor_engine` are not checked against a product: they are the oldest
+Desktop the Desktop index serves and its engine API version. A Desktop feature becomes supported only in a change that also moves Desktop's `released`,
 and then only when the released Desktop's flow schema has the feature's fields. A
 deploy has no product clone, so it reads the pins; CI makes sure they match those commits (pin_problems).
 """
@@ -46,7 +46,7 @@ SCHEMA = "tamma.engine-features.v1"
 FEATURE = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 PATH = re.compile(r"[a-z_]+(?:\.[a-z_]+)*")
 NEEDS_KEY = re.compile(rf"(shared|local)/({ID})@({VERSION})")
-PINS = {"desktop": {"release", "engine", "floor"}, "brain": {"engine"}, "lite": {"engine", "gateway"}}
+PINS = {"desktop": {"release", "engine", "floor", "floor_engine"}, "brain": {"engine"}, "lite": {"engine", "gateway"}}
 STAGE_ID = re.compile(r"[A-Za-z0-9._:-]{1,64}")
 DESKTOP = ("shared", "local")
 INIT_CATALOG_FLOW = "Tamma.BrainCell.InitCatalogFlow"
@@ -92,9 +92,9 @@ def registry_problems(doc) -> list[str]:
             if not isinstance(pin, dict) or set(pin) != keys or not all(isinstance(v, str) for v in pin.values()):
                 out.append(f"{REGISTRY}: targets.{t} has {', '.join(sorted(keys))}, as strings")
             elif any(not re.fullmatch(VERSION if k in ("release", "gateway", "floor") else r"[1-9][0-9]*", v) for k, v in pin.items()):
-                out.append(f"{REGISTRY}: targets.{t}: release, floor and gateway are major.minor.patch, engine a number")
-            elif t == "desktop" and semver(pin["floor"]) > semver(pin["release"]):
-                out.append(f"{REGISTRY}: targets.desktop: the floor is at most the pinned release")
+                out.append(f"{REGISTRY}: targets.{t}: release, floor and gateway are major.minor.patch, engine and floor_engine a number")
+            elif t == "desktop" and (semver(pin["floor"]) > semver(pin["release"]) or int(pin["floor_engine"]) > int(pin["engine"])):
+                out.append(f"{REGISTRY}: targets.desktop: the floor is at most the pinned release, and its engine at most the pinned engine")
     return out
 
 
@@ -260,7 +260,7 @@ def held(target: str, tier: str, flow: str, version: str, doc: dict, reg: dict, 
     low = floor(reg) if target == "desktop" else None
     waiting = sorted(set(declared(tier, flow, version, doc, needs)) - supported(reg, target, low))
     pin = reg["targets"].get(target)
-    offer = pin and ({"engine": pin["engine"]} if target == "desktop" else pin)
+    offer = pin and ({"engine": pin["floor_engine"]} if target == "desktop" else pin)  # the floor's engine API
     unmet = {k: v for k, v in requires(tier, doc).items() if not meets(offer, {k: v})} if offer else {}
     says = low and tier in DESKTOP and side_entry(needs.get(f"{tier}/{flow}@{version}"))[1]
     above = says if says and semver(says) > semver(low) else None
@@ -363,6 +363,7 @@ def problems(base, head, parts) -> list[str]:
         pin = before_reg.get("targets", {}).get("desktop") if isinstance(before_reg.get("targets"), dict) else None
         if isinstance(pin, dict) and "release" in pin:
             pin.setdefault("floor", pin["release"])  # a registry from before the floor pin
+            pin.setdefault("floor_engine", pin.get("engine"))
         before_sup = set() if registry_problems(before_reg) and REGISTRY in base else \
             {(t, f) for t in ("brain", "desktop") for f in supported(before_reg, t)}
     except ValueError:
@@ -401,15 +402,14 @@ def problems(base, head, parts) -> list[str]:
             continue
         if path not in head:
             out.append(f"{NEEDS}: {key}: no such flow version")
-        elif path in base and needs[key] != before.get(key):
+        elif path in base and (key not in before or needs[key] != before[key]):
             out.append(f"{NEEDS}: {key} was published; its needs never change")
         got = needs[key]
         if isinstance(got, dict):
             if set(got) - {"features", "min_desktop"} or side_entry(got)[1] is None:
                 out.append(f"{NEEDS}: {key}: an object has min_desktop (major.minor.patch) and maybe features, and nothing else")
                 continue
-            got = got.get("features")  # a line may declare only min_desktop
-        why = got is not None and ids_problem(got)
+        why = ids_problem(got["features"] if isinstance(got, dict) else got) if not isinstance(got, dict) or "features" in got else None
         if why:
             out.append(f"{NEEDS}: {key}: {why}")
             continue

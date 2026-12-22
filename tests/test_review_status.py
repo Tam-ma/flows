@@ -49,7 +49,7 @@ def registry(engine: str) -> bytes:
     """engine-features.json pinning every product at this engine number."""
     return json.dumps({"schema": rs.features.SCHEMA, "features": {},
                        "targets": {"brain": {"engine": engine}, "lite": {"engine": engine, "gateway": "1.0.0"},
-                                   "desktop": {"engine": engine, "release": "1.0.0", "floor": "1.0.0"}}}).encode()
+                                   "desktop": {"engine": engine, "release": "1.0.0", "floor": "1.0.0", "floor_engine": engine}}}).encode()
 
 
 class Schema(unittest.TestCase):
