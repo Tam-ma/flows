@@ -336,6 +336,14 @@ NOT_FINISHED = ("escalated", "halted")
 
 def brain_stage_problems(doc: dict) -> list[str]:
     out = []
+    stages = [st for _, st in stages_of("brain", doc)]
+    ids = [st.get("stage_id") for st in stages]
+    for i, st in enumerate(stages):
+        target = st.get("on_revise_stage")
+        back = ids.index(target) if isinstance(target, str) and target in ids else -1
+        # Going back over it would run the child a second time without anyone asking for it.
+        if back >= 0 and any("sub_flow" in s for s in stages[back:i]):
+            out.append(f"stage '{st.get('stage_id')}': on_revise_stage cannot go back over a stage with sub_flow")
     for _, st in stages_of("brain", doc):
         if "sub_flow" not in st:
             continue
@@ -362,6 +370,45 @@ def brain_stage_problems(doc: dict) -> list[str]:
         if st.get("reads_stages") is not None:
             out.append(f"{at}: reads_stages cannot be used with sub_flow; use sub_flow.reads_stages")
     return list(dict.fromkeys(out))
+
+
+def uses_routes(spec: dict) -> bool:
+    """CatalogFlowSpec.UsesRoutes."""
+    return (spec.get("loops") is not None or spec.get("outcomes") is not None
+            or any(isinstance(s, dict) and (s.get("routes") is not None or s.get("result") is not None
+                                           or s.get("choices") is not None or s.get("finally")) for s in spec.get("stages") or []))
+
+
+def answer_rule(routes: bool, depth: int, choices: bool) -> str:
+    """CatalogFlowPolicy.PendingApprovalOf: whose answer an approval takes. Only a run a client started itself
+    (depth 1) without routes keeps the old rule; a child's approval needs an explicit person."""
+    return "unrouted" if not routes and depth <= 1 else "plain_approval" if not choices else "person_only"
+
+
+def answer_allowed(rule: str, by: str | None, choice: str) -> bool:
+    """CatalogAnswerRules.Allows: by is "user", "auto" or None (no one said who, which is not a person)."""
+    if by == "user":
+        return True
+    if rule == "plain_approval":
+        return by == "auto" and choice == "decline"
+    if rule == "unrouted":
+        return by != "auto" or choice != "approve"
+    return False
+
+
+def child_approval_notes(tree: Tree, path: str, doc: dict, lock: dict) -> list[str]:
+    """Each approval in a child a version pins: only a person's explicit answer approves it there."""
+    out, pins = [], brain_pins(tree, path, doc, lock)
+    for _, st in stages_of("brain", doc):
+        sub = st.get("sub_flow")
+        child = sub.get("workflow_id") if isinstance(sub, dict) else None
+        pin = pins.get(child) if isinstance(child, str) else None
+        child_doc = load(tree.get(f"brain/{child}/{pin}.json", b"")) if pin else None
+        for _, c in stages_of("brain", child_doc or {}):
+            if c.get("kind") == "gate" or str(c.get("human_approval_action") or "").strip():
+                out.append(f"step {st.get('stage_id')}: {child}@{pin} asks for approval at stage {c.get('stage_id')}; as a sub-flow "
+                           "only a person's explicit answer approves it (an automatic answer may only decline)")
+    return out
 
 
 def brain_pins(tree: Tree, path: str, doc: dict, lock: dict) -> dict[str, str]:
@@ -651,6 +698,7 @@ def problems(base: Tree, head: Tree) -> tuple[list[str], list[str]]:
         if tier == "brain":
             found += [f"{path}: {p}" for p in brain_stage_problems(doc)]
             found += [f"{path}: {p}" for p in brain_tree_problems(head, path, doc, pins, (flow,))]
+            notes += [f"{path}: {n}" for n in child_approval_notes(head, path, doc, pins)]
         if tier == "brain" and BRAIN_KEY in (doc.get("customProperties") or {}):
             found += [f"{path}: {p}" for p in interface_problems(doc["customProperties"][BRAIN_KEY])]
         if path not in base:

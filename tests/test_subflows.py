@@ -855,3 +855,46 @@ class BrainRules(unittest.TestCase):
         four = {**three, "brain/c/1.0.0.json": level("c", "d"), "brain/d/1.0.0.json": level("d")}
         found = fails({}, with_lock(four))
         self.assertTrue(any(p.startswith("brain/a/1.0.0.json") and "a run has at most 3 levels" in p for p in found), found)
+
+
+class RevisionsAndChildApprovals(unittest.TestCase):
+    """Two more rules of tamma#798 (e38aeca8)."""
+
+    def flow(self, *stages):
+        return brain("add-logging", stages=list(stages), flows={"review-and-fix": "^1.0.0"})
+
+    def found(self, doc):
+        return fails({}, with_lock({**CHILD, "brain/add-logging/1.0.0.json": doc}))
+
+    def test_a_revision_never_goes_back_over_a_child(self):
+        run = call_stage("run", call(checklist="x"))
+        text = "stage 'check': on_revise_stage cannot go back over a stage with sub_flow"
+        for doc in (self.flow(stage("a", role="developer"), run, stage("check", on_revise_stage="a")),
+                    self.flow(run, stage("check", on_revise_stage="run"))):
+            found = self.found(doc)
+            self.assertTrue(any(f"brain/add-logging/1.0.0.json: {text}" in p for p in found), found)
+        self.assertEqual(self.found(self.flow(run, stage("a", role="developer"), stage("check", on_revise_stage="a"))), [])
+
+    def test_who_may_answer_an_approval(self):
+        """CatalogAnswerRules: in a child, only a person approves; an automatic answer may only decline."""
+        self.assertEqual(sf.answer_rule(routes=False, depth=1, choices=False), "unrouted")
+        self.assertEqual(sf.answer_rule(routes=False, depth=2, choices=False), "plain_approval")
+        self.assertEqual(sf.answer_rule(routes=False, depth=2, choices=True), "person_only")
+        self.assertEqual(sf.answer_rule(routes=True, depth=1, choices=False), "plain_approval")
+        for rule, by, choice, ok in (("unrouted", "auto", "approve", False), ("unrouted", "auto", "decline", True),
+                                     ("unrouted", None, "approve", True), ("plain_approval", "auto", "approve", False),
+                                     ("plain_approval", "auto", "decline", True), ("plain_approval", None, "approve", False),
+                                     ("plain_approval", "user", "approve", True), ("person_only", "auto", "decline", False),
+                                     ("person_only", "user", "x", True)):
+            self.assertEqual(sf.answer_allowed(rule, by, choice), ok, (rule, by, choice))
+
+    def test_an_approval_in_a_child_is_a_note(self):
+        gate = {"stage_id": "approve_fix", "title": "Approve", "role": "orchestrator", "kind": "gate", "max_retries": 0,
+                "human_approval_action": "forge.pr.merge", "human_approval_question": "Merge?"}
+        child = brain("review-and-fix", "1.2.0", iface=IFACE, stages=[stage("review"), gate])
+        head = with_lock({**CHILD, "brain/review-and-fix/1.2.0.json": child, "brain/add-logging/1.0.0.json": caller()})
+        fail, notes = sf.problems({}, head)
+        self.assertEqual(fail, [])
+        self.assertIn("brain/add-logging/1.0.0.json: step review: review-and-fix@1.2.0 asks for approval at stage approve_fix; "
+                      "as a sub-flow only a person's explicit answer approves it (an automatic answer may only decline)", notes)
+        self.assertFalse(any("approve_fix" in n for n in sf.problems({}, with_lock({**CHILD, "brain/add-logging/1.0.0.json": caller()}))[1]))

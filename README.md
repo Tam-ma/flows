@@ -252,6 +252,11 @@ Brain takes `sub_flow` from engine 6 (Tam-ma/tamma#798), and the check applies i
 - A child's first stage (undo and `finally` stages aside) is a step of its own, not a gate, an approval or another
   `sub_flow`. A child declares no `escalated` or `halted` outcome.
 - There are no cycles, and at most three levels: the flow a person starts, its child, and that child's child.
+- No `on_revise_stage` goes back over a `sub_flow` stage (`stage 'X': on_revise_stage cannot go back over a stage
+  with sub_flow`): that would run the child again without anyone asking. A flow that needs this uses routes.
+- An approval inside a child takes only a person's explicit answer; an automatic answer may only decline
+  (tamma's `CatalogAnswerRules`, ported as `answer_rule` and `answer_allowed`). tamma doesn't refuse such a child,
+  so the check lists each approval in a pinned child as a note.
 
 A new version fails the check when:
 - the flow it calls is not here (in its tier; a Local flow may call a shared one; a Lite child is in the pack);
