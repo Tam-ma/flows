@@ -26,7 +26,7 @@ SHAPES = {
         "stage": {"type": "string", "required": False}}},
     "list": {"reader": "L", "fields": {"[]": {"type": "string", "required": False}}},
 }
-DOC = {"schema": rf.SCHEMA, "shapes": SHAPES, "cells": {
+DOC = {"schema": rf.SCHEMA, "extraFields": "ignored", "shapes": SHAPES, "cells": {
     "security/review": {"shapes": ["review"], "text": False, "askFor": []},
     "security/deploy": {"shapes": ["status"], "text": False, "askFor": ["status", "stage"]},
     "security/scan": {"shapes": [], "text": True, "askFor": []},
@@ -67,11 +67,14 @@ class Load(unittest.TestCase):
                 rf.load({**t, **change})
         with self.assertRaisesRegex(rf.Invalid, "go together"):
             rf.load({k: v for k, v in t.items() if k != rf.PIN})
-        bad = dict(DOC, cells={"a/b": {"shapes": ["nope"]}})
-        data = json.dumps(bad).encode()
-        pin = json.dumps({"repository": "r", "commit": "a" * 40, "path": "p", "sha256": sha256(data)}).encode()
-        with self.assertRaisesRegex(rf.Invalid, "names shapes it does not define: nope"):
-            rf.load({rf.FIELDS: data, rf.PIN: pin})
+        dangling = {"x": {"type": "string", "required": True, "when": {"y": ["1"]}}}
+        for bad, why in ((dict(DOC, cells={"a/b": {"shapes": ["nope"]}}), "names shapes it does not define: nope"),
+                         ({k: v for k, v in DOC.items() if k != "extraFields"}, "extraFields"),
+                         (dict(DOC, shapes={**SHAPES, "d": {"reader": "D", "fields": dangling}}), "d x: when or orElse")):
+            data = json.dumps(bad).encode()
+            pin = json.dumps({"repository": "r", "commit": "a" * 40, "path": "p", "sha256": sha256(data)}).encode()
+            with self.subTest(why=why), self.assertRaisesRegex(rf.Invalid, why):
+                rf.load({rf.FIELDS: data, rf.PIN: pin})
 
 
 class Differences(unittest.TestCase):
@@ -114,6 +117,52 @@ class Differences(unittest.TestCase):
         t = tree(GOOD, **{"prompts/security/deploy.md": prompt("Say how it went.\n")})
         self.assertIn("security/deploy: states no JSON reply; tamma expects one of status", rf.differences(t, DOC))
         self.assertEqual(rf.uncovered(tree(GOOD), DOC), ["prompts/security/other.md"])
+
+
+class Conditional(unittest.TestCase):
+    """`when` and `orElse`, as tamma's contracts/README.md defines them: a field is missing when it is required, its
+    `when` holds, and neither it nor a field in `orElse` is there."""
+    SHAPE = {"reader": "C", "fields": {
+        "split": {"type": "boolean", "required": False},
+        "splitReason": {"type": "string", "required": True, "when": {"split": ["true"]}},
+        "kind": {"type": "string", "required": True, "orElse": ["type"]},
+        "type": {"type": "string", "required": False},
+        "items": {"type": "array", "required": False},
+        "items[]": {"type": "object", "required": False},
+        "items[].risk": {"type": "string", "required": False},
+        "items[].fix": {"type": "string", "required": False},
+        "escalation": {"type": "string", "required": True, "when": {"items[].risk": ["HIGH", "critical"]}},
+        "files": {"type": "array", "required": True, "when": {"items[].fix": ["*"]}}}}
+
+    def found(self, reply: str, prose: str = "") -> list[str]:
+        body = "Reply with:\n```json\n" + reply + "\n```\n" + prose
+        sample = rf.stated(body)[0]
+        names = {p.replace("[]", ""): p for p in sample} | {p.replace("[]", "").rsplit(".", 1)[-1]: p for p in sample}
+        return [f"{p}: {kind}: {expects}" for p, kind, _, expects in
+                rf.compare(sample, rf.prose_values(body, names), self.SHAPE)]
+
+    def test_when(self):
+        self.assertEqual(self.found('{"kind": "a"}'), [], "a field the prompt never states cannot meet a when")
+        self.assertEqual(self.found('{"kind": "a", "split": true}'),
+                         ["splitReason: missing: required string when split is true"])
+        # A sample that shows false still allows true: the prompt covers every reply it allows.
+        self.assertEqual(self.found('{"kind": "a", "split": false}'),
+                         ["splitReason: missing: required string when split is true"])
+        self.assertEqual(self.found('{"kind": "a", "split": false, "splitReason": ""}'), [])
+        # Through a list, one item can be enough; values compare without case, from samples and prose.
+        self.assertEqual(self.found('{"kind": "a", "items": [{"risk": "low|medium"}]}'), [])
+        self.assertIn("escalation: missing: required string when items[].risk is HIGH|critical",
+                      self.found('{"kind": "a", "items": [{"risk": "low|high"}]}'))
+        self.assertIn("escalation: missing: required string when items[].risk is HIGH|critical",
+                      self.found('{"kind": "a", "items": [{"risk": "low"}]}', "`risk` is `low` or `critical`.\n"))
+        # "*" is any content.
+        self.assertEqual(self.found('{"kind": "a", "items": [{"fix": "how"}]}'),
+                         ["files: missing: required array when items[].fix is *"])
+        self.assertEqual(self.found('{"kind": "a", "items": [{"risk": "low"}]}'), [])
+
+    def test_or_else(self):
+        self.assertEqual(self.found('{"type": "a"}'), [])
+        self.assertEqual(self.found('{"other": "a"}'), ["kind: missing: required string, unless type is there"])
 
 
 class Problems(unittest.TestCase):
