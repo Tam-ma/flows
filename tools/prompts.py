@@ -10,6 +10,11 @@ matter between two `---` lines: `version` (a whole number from 1), and optionall
 A file may hold the line `## Standalone input and reply` once. Above it is the method part, the only part the
 engines send; from it on is the standalone part, for callers that are not flows. A file without it is all method.
 
+  prompts/_shared/system-rules.md   the rules every role's system text holds
+
+A source file, never published: it has no front matter, and every _system.md holds its method part byte for byte in
+its own method part, so that one edit here and a copy into each changes them all alike. Nothing else goes in _shared/.
+
 Messages name paths, keys and variable names, never the text of a prompt.
 """
 from __future__ import annotations
@@ -18,6 +23,7 @@ import json
 import re
 
 import features
+import subflows
 from layout import FLOW_PATH, VERSION, Tree, sha256
 
 ROLE = r"[a-z]+(?:_[a-z]+)*"
@@ -26,6 +32,8 @@ SYSTEM = "_system"
 PROMPT_PATH = re.compile(rf"prompts/({ROLE})/({SYSTEM}|{ACTION})\.md")
 MAX_PROMPT = 64 << 10
 STANDALONE = "## Standalone input and reply"
+SHARED = "prompts/_shared/"
+SHARED_RULES = SHARED + "system-rules.md"
 METHOD_VARIABLES = ("role", "conventions")  # filled by the engine itself, the same for every step
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 NUMBER = re.compile(r"[1-9][0-9]*")
@@ -140,6 +148,44 @@ def method_part(body: str) -> str:
     return "\n".join(lines[:lines.index(STANDALONE)]) + "\n" if STANDALONE in lines else body
 
 
+def shared_method(data: bytes) -> str:
+    """The method part of the shared rules. Raises Invalid when the file is not UTF-8 text with LF line endings."""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise Invalid("not UTF-8") from None
+    if "\r" in text:
+        raise Invalid("line endings must be LF")
+    return method_part(text)
+
+
+def shared_problems(base: Tree, head: Tree) -> list[str]:
+    """prompts/_shared/ holds the shared rules and nothing else, and every _system.md's method part holds theirs. Once
+    the rules are here they cannot be removed: without them nothing would compare the copies."""
+    out = [f"{path}: only {SHARED_RULES} belongs in {SHARED}" for path in sorted(head)
+           if path.startswith(SHARED) and path != SHARED_RULES]
+    if SHARED_RULES not in head:
+        return out + ([f"{SHARED_RULES}: cannot be removed: every _system.md holds its rules"] if SHARED_RULES in base else [])
+    data = head[SHARED_RULES]
+    if len(data) > MAX_PROMPT:
+        return out + [f"{SHARED_RULES}: over {MAX_PROMPT} bytes"]
+    try:
+        rules = shared_method(data)
+    except Invalid as e:
+        return out + [f"{SHARED_RULES}: {e}"]
+    out += [f"{SHARED_RULES}: holds what looks like {what}" for what in scan(data.decode("utf-8"))]
+    if not rules.strip():
+        return out + [f"{SHARED_RULES}: its method part is empty"]
+    for path in sorted(p for p in head if p.endswith(f"/{SYSTEM}.md") and PROMPT_PATH.fullmatch(p)):
+        try:
+            body = parse(head[path])[1]
+        except Invalid:
+            continue  # file_problems says what is wrong with it
+        if rules not in method_part(body):
+            out.append(f"{path}: does not hold the method part of {SHARED_RULES} byte for byte")
+    return out
+
+
 def method_problems(body: str, system: bool = False) -> list[str]:
     """What keeps a prompt's method part from being sent as a step's method. Empty when it passes. `system`: it is a
     role's _system text, which the engines send before every action's."""
@@ -213,7 +259,7 @@ def problems(base: Tree, head: Tree) -> list[str]:
     or renamed, whether that version is active or not: a product may fall back to any listed version (deploy.choose)."""
     out = []
     roles: set[str] = set()
-    for path in sorted(p for p in head if p.startswith("prompts/")):
+    for path in sorted(p for p in head if p.startswith("prompts/") and not p.startswith(SHARED)):
         m = PROMPT_PATH.fullmatch(path)
         if not m:
             out.append(f"{path}: only prompts/<role>/_system.md and prompts/<role>/<action>.md belong in prompts/ "
@@ -222,6 +268,7 @@ def problems(base: Tree, head: Tree) -> list[str]:
         roles.add(m[1])
         out += file_problems(path, head[path])
     out += [f"prompts/{r} has no _system.md" for r in sorted(roles) if prompt_file(r, SYSTEM) not in head]
+    out += shared_problems(base, head)
     for path in sorted(p for p in head if FLOW_PATH.fullmatch(p)):
         new = path not in base
         try:
@@ -250,12 +297,131 @@ def problems(base: Tree, head: Tree) -> list[str]:
     return out + cell_problems(head, index, objects)
 
 
+# --- reply contracts --------------------------------------------------------------------------------------------
+# Tamma's server parses many prompts' replies, so a prompt that already exists keeps its reply: every field, by its
+# full path, and every allowed value. tests/fixtures/prompt-replies.json records them, from the prompts as they were
+# before any rewrite. A contract holds:
+#   fields  every JSON path in the prompt's reply samples ("issues[].severity", "summary.decision"), fenced or inline,
+#           outside input blocks;
+#   enums   each path whose sample value lists its allowed values ("major|minor"), with those values;
+#   values  the `values` that prose names on a line about a reply field ("`labels` holds one of `flaky`, …"), which
+#           no sample lists.
+
+REPLY_BASELINE = "tests/fixtures/prompt-replies.json"
+TICKED = re.compile(r"`([A-Za-z][A-Za-z0-9_.-]*)`")
+LITERALS = {"true", "false", "null"}
+
+
+def json_samples(body: str) -> list:
+    """Every JSON object written in `body` outside input blocks, outermost only, that parses."""
+    text, out, i = BLOCK.sub("", body), [], 0
+    while (i := text.find("{", i)) >= 0:
+        j = i + 1
+        while j < len(text) and text[j] in " \t\n":
+            j += 1
+        if j == len(text) or text[j] not in '"}':
+            i += 1
+            continue
+        depth, k, in_string, escaped = 0, i, False, False
+        while k < len(text):
+            c = text[k]
+            if in_string:
+                if escaped:
+                    escaped = False
+                elif c == "\\":
+                    escaped = True
+                elif c == '"':
+                    in_string = False
+                elif c == "\n":
+                    break
+            elif c == '"':
+                in_string = True
+            elif c in "{[":
+                depth += 1
+            elif c in "}]":
+                depth -= 1
+                if depth == 0:
+                    break
+            k += 1
+        try:
+            out.append(json.loads(text[i:k + 1]))
+            i = k + 1
+        except ValueError:
+            i += 1
+    return out
+
+
+def allowed(value: str) -> list[str]:
+    """"a|b (only when x)|c or null" -> a, b, c, null."""
+    out = []
+    for part in value.split("|"):
+        part = re.sub(r"\s*\([^)]*\)\s*$", "", part.strip())
+        out += [v.strip() for v in re.split(r"\s+or\s+", part) if v.strip()]
+    return out
+
+
+def walk(node, path: str, fields: set[str], enums: dict[str, set[str]]) -> None:
+    if isinstance(node, dict):
+        for key, value in node.items():
+            sub = f"{path}.{key}" if path else key
+            fields.add(sub)
+            walk(value, sub, fields, enums)
+    elif isinstance(node, list):
+        for value in node:
+            walk(value, f"{path}[]", fields, enums)
+    elif isinstance(node, str) and "|" in node and path:
+        enums.setdefault(path, set()).update(allowed(node))
+
+
+def reply_contract(body: str) -> dict:
+    fields: set[str] = set()
+    enums: dict[str, set[str]] = {}
+    for sample in json_samples(body):
+        walk(sample, "", fields, enums)
+    names = {f.replace("[]", "") for f in fields} | {f.replace("[]", "").rsplit(".", 1)[-1] for f in fields}
+    values = set()
+    for line in BLOCK.sub("", body).split("\n"):
+        ticked = TICKED.findall(line)
+        if any(t in names for t in ticked):
+            values.update(t for t in ticked if t not in names and t not in LITERALS)
+    return {"fields": sorted(fields), "enums": {k: sorted(v) for k, v in sorted(enums.items())}, "values": sorted(values)}
+
+
+def reply_changes(baseline: dict, tree: Tree) -> list[str]:
+    """What a prompt in `baseline` ({path: contract}) changed of its reply. A new field beside the old ones, with its
+    own allowed values, is allowed; a field gone, a field's allowed values changed, or a value its prose names gone or
+    added, is not."""
+    out = []
+    for path, was in sorted(baseline.items()):
+        if path not in tree:
+            out.append(f"{path}: is gone, and tamma parses its reply")
+            continue
+        try:
+            now = reply_contract(parse(tree[path])[1])
+        except Invalid as e:
+            out.append(f"{path}: {e}")
+            continue
+        out += [f"{path}: reply field {f} is gone" for f in was["fields"] if f not in now["fields"]]
+        out += [f"{path}: the allowed values of {k} changed" for k, v in was["enums"].items()
+                if k in now["enums"] and now["enums"][k] != v or k not in now["enums"] and k in now["fields"]]
+        out += [f"{path}: reply value {v} is no longer named" for v in was["values"] if v not in now["values"]]
+        known = set(was["values"]).union(*now["enums"].values())
+        out += [f"{path}: names a new reply value {v}" for v in now["values"] if v not in known]
+    return out
+
+
+def reply_baseline(tree: Tree) -> dict:
+    """Every action prompt's reply contract, for REPLY_BASELINE."""
+    return {p: reply_contract(parse(d)[1]) for p, d in sorted(tree.items())
+            if PROMPT_PATH.fullmatch(p) and not p.endswith(f"/{SYSTEM}.md")}
+
+
 def build(tree: Tree) -> tuple[dict, dict[str, bytes]]:
     """The index's `prompts`, and each object to store by its path. Raises Invalid for a file that is not valid."""
     index, objects = {}, {}
     for path in sorted(tree):
         m = PROMPT_PATH.fullmatch(path)
-        if not m:
+        if not m or path.startswith(SHARED):  # a source folder, never published
             continue
         data = tree[path]
         if len(data) > MAX_PROMPT:
@@ -291,11 +457,11 @@ def missing(tree: Tree, flows: dict, index: dict) -> list[str]:
     return list(dict.fromkeys(out))
 
 
-# --- what a Brain cell would refuse (tamma 84addf9, engine 13) -------------------------------------------------
+# --- what a Brain cell would refuse (tamma 69db5bf, engine 14) -------------------------------------------------
 # A cell reads the index's prompts and leaves out every version that names one it cannot use, and every version
 # that calls one of those (BrainFlowStoreReader.cs resolves the prompts before BrainFlowSubflows.Check). The check
 # and the deploy refuse the same here, so that no published flow quietly drops out of a cell. Paths are tamma's,
-# under apps/tamma-elsa/src/Tamma.ElsaServer/ at Tam-ma/tamma 84addf99973a2c7fe46f1025b526e0e78c14de46.
+# under apps/tamma-elsa/src/Tamma.ElsaServer/ at Tam-ma/tamma 69db5bf9a3cf0404ba009fbbc83a052d38668da4.
 # BrainFlows/Store/BrainPrompts.cs:33, MaxStepBytes: the role's text, the action's and the brief, together; Lite's is
 # the same (tamma-brain-protocol v1.rs:185, MAX_PROMPT_TEXT_BYTES).
 PRODUCT_MAX_STEP = 128 << 10
@@ -485,18 +651,22 @@ def _spawns(workflow: dict) -> set[str]:
     return out
 
 
-def _calls(doc: dict) -> set[str]:
+def _calls(doc: dict, pins: dict[str, str] | None = None) -> set[str]:
     """The exact versions a Brain version starts, as <id>@<version>, as tamma's BrainFlowSubflows.Check reads them
     (BrainFlows/BrainFlowSubflows.cs:33-38, 102): each catalog spec stage's sub_flow, at the version it pins. A bare
-    x.y.z pins it (FlowSemVer.cs:63-72); ^ and ~ pin one only through the index's calls, which no deploy here writes.
-    A flow an end only offers (next_flow) is looked up when the run ends, so it never takes its caller with it."""
+    x.y.z pins it (FlowSemVer.cs:63-72); ^ and ~ pin one only through the index's calls, which the deploy writes
+    from subflows/lock.json (`pins`, this version's entry there). A flow an end only offers (next_flow) is looked up
+    when the run ends, so it never takes its caller with it."""
     out = set()
     for spec in features.catalog_specs(doc):
         for s in spec.get("stages") if isinstance(spec.get("stages"), list) else []:
             sub = s.get("sub_flow") if isinstance(s, dict) else None
-            if (isinstance(sub, dict) and isinstance(sub.get("workflow_id"), str) and isinstance(sub.get("version"), str)
-                    and re.fullmatch(VERSION, sub["version"].strip())):
+            if not (isinstance(sub, dict) and isinstance(sub.get("workflow_id"), str) and isinstance(sub.get("version"), str)):
+                continue
+            if re.fullmatch(VERSION, sub["version"].strip()):
                 out.add(f"{sub['workflow_id']}@{sub['version'].strip()}")
+            elif sub["workflow_id"] in (pins or {}):
+                out.add(f"{sub['workflow_id']}@{pins[sub['workflow_id']]}")
     return out
 
 
@@ -521,6 +691,8 @@ def cell_problems(tree: Tree, index: dict, objects: dict[str, bytes]) -> list[st
     refused = {p: {k for k, f in faults.items() if any(p in who for _, who in f)} for p in (BRAIN, LITE)}
 
     brain: dict[str, dict] = {}
+    lock = subflows.read_lock(tree.get(subflows.LOCK))
+    pins = {f"{p.split('/')[1]}@{p.split('/')[2].removesuffix('.json')}": c for p, c in lock.items() if p.startswith(f"{BRAIN}/")}
     lite: dict[str, tuple[str, dict]] = {}  # "<pack>@<version> workflow <id>": (its pack version, the workflow)
     for path in sorted(tree):
         m = FLOW_PATH.fullmatch(path)
@@ -541,7 +713,7 @@ def cell_problems(tree: Tree, index: dict, objects: dict[str, bytes]) -> list[st
 
     def callers(unit: str) -> set[str]:
         if unit in brain:
-            return {v for v, doc in brain.items() if unit in _calls(doc)}
+            return {v for v, doc in brain.items() if unit in _calls(doc, pins.get(v))}
         pack, w = lite[unit]
         return {u for u, (p, other) in lite.items() if p == pack and w["workflow_id"] in _spawns(other)}
 
@@ -607,4 +779,25 @@ def cell_problems(tree: Tree, index: dict, objects: dict[str, bytes]) -> list[st
         direct = {u for u in naming.get(k, set()) if (BRAIN if u in brain else LITE) in who}
         out.append(f"prompt {k}: {'; '.join(why for why, _ in f)}; {unavailable(direct, k in whole_lite and bool(lite))}")
     out += [f"{what}; {unavailable({u})}" for u, what in stage_found]
+    # A cell sets aside the versions that are not for its pool before it checks sub-flow calls (BrainFlowStoreReader.cs:153-157),
+    # so a caller whose pinned child is not for one of its pools is left out there.
+    # Only that pool's cell leaves them out: a caller goes with them there when it runs in that pool too.
+    for v, doc in sorted(brain.items()):
+        for call in sorted(_calls(doc, pins.get(v))):
+            for pool in sorted(_pools(doc) - _pools(brain[call])) if call in brain else []:
+                gone, todo = {v}, [v]
+                while todo:
+                    for c in callers(todo.pop()) - gone:
+                        if pool in _pools(brain[c]):
+                            gone.add(c)
+                            todo.append(c)
+                later = sorted(gone - {v})
+                out.append(f"{v} calls {call}, which is not for the {pool} pool; a {pool} cell would leave out {v}"
+                           + (", and through sub-flow calls " + ", ".join(later) if later else ""))
     return out
+
+
+def _pools(doc: dict) -> set[str]:
+    """The pools a Brain version may run in: its customProperties["tamma:pools"] (BrainFlowFile.RunsIn)."""
+    got = (doc.get("customProperties") or {}).get("tamma:pools")
+    return {x for x in got if isinstance(x, str)} if isinstance(got, list) else set()
