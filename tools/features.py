@@ -5,6 +5,7 @@ Two kinds of need:
   uses a feature Desktop has not released yet must declare it, and stays inactive until the pinned Desktop
   release has it. engine-features.json `features` is the registry: each feature id, the Desktop version
   that brings it (null: none yet), and `detect`, the shapes in a definition that mean it is used.
+  A field set to null or false is not used; a shape of `stages.` paths is looked for on catalog spec stages only.
   A version declares its features:
   - brain: customProperties["tamma:needsEngine"], a list of feature ids. tamma's schema allows other keys there.
   - shared and local: engine-needs.json, keyed "<folder>/<id>@<version>". Desktop's schema refuses unknown
@@ -148,11 +149,24 @@ def objects(doc: dict):
 
 
 def has(obj: dict, path: str) -> bool:
+    """`obj` sets the field at `path` to a value: a field left null or false is not used, as tamma reads it."""
     for part in path.split("."):
         if not isinstance(obj, dict) or part not in obj:
             return False
         obj = obj[part]
-    return True
+    return obj is not None and obj is not False
+
+
+STAGES = "stages."
+
+
+def seen(shape: list[str], doc: dict) -> bool:
+    """One object in `doc` has every path of `shape`. A shape of `stages.` paths is looked for only on the
+    stages of the catalog specs."""
+    if all(p.startswith(STAGES) for p in shape):
+        stages = (s for spec in catalog_specs(doc) if isinstance(spec.get("stages"), list) for s in spec["stages"])
+        return any(all(has(s, p[len(STAGES):]) for p in shape) for s in stages)
+    return any(all(has(o, p) for p in shape) for o in objects(doc))
 
 
 def used(tier: str, doc: dict, reg: dict, shared_ids=frozenset()) -> dict[str, str]:
@@ -163,7 +177,7 @@ def used(tier: str, doc: dict, reg: dict, shared_ids=frozenset()) -> dict[str, s
     out = {}
     for f, e in reg["features"].items():
         for shape in e["detect"][group]:
-            if any(all(has(o, p) for p in shape) for o in objects(doc)):
+            if seen(shape, doc):
                 out[f] = " and ".join(shape)
                 break
     if tier == "brain" and "subflow-call" in reg["features"]:

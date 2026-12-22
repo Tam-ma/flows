@@ -100,11 +100,27 @@ SPEC_SHAPE = {
 }
 
 
+class _Fields(dict):
+    """An object read from JSON text. `twice`: it had two fields with one name, and the last one was kept."""
+    twice = False
+
+
+def _keep_last(pairs) -> _Fields:
+    out = _Fields(pairs)
+    out.twice = len(out) < len(pairs)
+    return out
+
+
+def loads(text):
+    """json.loads, keeping the last of two fields with one name as System.Text.Json does, and marking the object."""
+    return json.loads(text, object_pairs_hook=_keep_last)
+
+
 def read(spec) -> dict:
     """The spec as a dict, after the shape checks deserializing it in tamma makes. Raises Invalid."""
     if isinstance(spec, (str, bytes)):
         try:
-            spec = json.loads(spec)
+            spec = loads(spec)
         except ValueError as e:
             raise Invalid(str(e)) from None
     if not isinstance(spec, dict):
@@ -164,8 +180,11 @@ def parse(e) -> Route:
 
 
 def _fields(e) -> dict:
+    """CatalogRouteConverter.Fields: an object, each field once."""
     if not isinstance(e, dict):
         raise ValueError("an object is expected here")
+    if getattr(e, "twice", False):
+        raise ValueError("a field is written twice")
     return e
 
 
@@ -204,6 +223,7 @@ def _parse_object(e: dict) -> Route:
         ask = fields["ask"]
         if not isinstance(ask, dict):
             raise ValueError("ask is an object with choices and reason")
+        _fields(ask)
         _only(ask, "choices", "reason")
         choices = {k: parse(v) for k, v in _fields(ask["choices"]).items()} if "choices" in ask else None
         reason = _text(ask, "reason") if "reason" in ask else None
@@ -248,7 +268,8 @@ class Stage:
         self.result = raw.get("result")
         self.choices = raw.get("choices")
         self.routes = {k: parse(v) for k, v in raw["routes"].items()} if raw.get("routes") is not None else None
-        self.on_fail = raw["on_fail"]["goto"] if isinstance(raw.get("on_fail"), dict) else None
+        self.has_on_fail = isinstance(raw.get("on_fail"), dict)
+        self.on_fail = raw["on_fail"]["goto"] if self.has_on_fail else None
         self.max_retries = raw.get("max_retries", DEFAULT_MAX_RETRIES)
         self.reads = raw.get("reads_stages")
         self.requires_approval = self.gate or not _blank(raw.get("human_approval_action"))
@@ -258,7 +279,7 @@ class Stage:
     def route_for(self, key: str) -> Route | None:
         """RouteFor: on_fail is another spelling of routes.failed."""
         r = (self.routes or {}).get(key)
-        if r is None and key == FAILED and self.on_fail is not None:
+        if r is None and key == FAILED and self.has_on_fail:
             r = Route("goto", target=self.on_fail)
         return r
 
@@ -383,7 +404,7 @@ def _validate_routes(raw: dict, errors: list[str]) -> None:
         errors.append(f"at most {MAX_FINALLY} stages may be finally")
     if next_normal(stages, -1) == END:
         errors.append("catalog spec needs at least one stage without only_on_fail or finally")
-    if any(s.on_fail is not None for s in stages) and any(FAILED in (s.routes or {}) for s in stages):
+    if any(s.has_on_fail for s in stages) and any(FAILED in (s.routes or {}) for s in stages):
         errors.append("a version uses either on_fail or routes.failed, not both")
     for i in range(len(stages)):
         _validate_stage(raw, stages, i, errors)
@@ -432,9 +453,9 @@ def _validate_stage(raw: dict, stages: list[Stage], index: int, errors: list[str
             error("a finally stage cannot be a gate")
         if stage.only_on_fail:
             error("a stage is either finally or only_on_fail")
-        if stage.on_fail is not None:
+        if stage.has_on_fail:
             error("a finally stage cannot have on_fail")
-    if stage.on_fail is not None:
+    if stage.has_on_fail:
         if stage.max_retries > 0:
             error("on_fail goes to the undo at once, so max_retries must be 0; use routes.failed to retry first")
         target = _index(stages, stage.on_fail)
@@ -767,8 +788,12 @@ def catalog_specs(doc: dict) -> list:
     for o in _objects(doc.get("root")):
         if o.get("type") == INIT_CATALOG_FLOW and isinstance(o.get("specJson"), dict):
             e = o["specJson"].get("expression")
-            if isinstance(e, dict) and e.get("type") == "Literal" and isinstance(e.get("value"), str) and e["value"].strip():
-                found.append(e["value"])
+            if isinstance(e, dict) and e.get("type") == "Literal" and e.get("value") is not None:
+                # LiteralSpec: expression["value"]?.ToString(), so an object or a number is read as its JSON.
+                v = e["value"]
+                v = v if isinstance(v, str) else json.dumps(v)
+                if v.strip():
+                    found.append(v)
     return [s for s in found if s is not None]
 
 
@@ -778,15 +803,21 @@ def declared_engine(doc: dict) -> int | None:
 
 
 def findings(doc: dict, table: dict[str, int] | None = None) -> list[str]:
-    """What tamma's checker refuses in a Brain flow version that uses routes; [] for one that does not use them.
-    With `table` (engine_fields of tamma's catalog), also a `requires.engine` below what its fields need."""
+    """What tamma's checker refuses in a Brain flow version that uses routes, and a catalog spec it cannot read at
+    all; [] for a readable one without routes (the older rules are checked elsewhere). With `table` (engine_fields of tamma's catalog), also a `requires.engine` below what its fields need."""
     out = []
+    if not isinstance((doc.get("customProperties") or {}).get("tamma:catalogSpec"), (dict, str, type(None))):
+        # BrainFlowCatalog does not load such a file.
+        out.append("routes: customProperties.tamma:catalogSpec must be an object or JSON string")
     for spec in catalog_specs(doc):
+        if not isinstance(spec, (dict, str)):
+            continue
         try:
             parsed = read(spec)
-        except Invalid:
-            parsed = None
-        if parsed is None or not uses_routes(parsed):
+        except Invalid as e:
+            out.append(f"routes: catalog spec JSON is invalid: {e}")  # tamma's first error, with or without routes
+            continue
+        if not uses_routes(parsed):
             continue
         out += [f"routes: {e}" for e in validate(parsed)]
         need = required_engine(parsed, table or {f: R1_ENGINE for f in R1_FIELDS})
