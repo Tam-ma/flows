@@ -1,0 +1,508 @@
+import json
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+import approvals as a  # noqa: E402
+import check  # noqa: E402
+import features  # noqa: E402
+import standard as s  # noqa: E402
+
+# A made-up slice of Desktop's action matrix: id -> (level, group).
+MATRIX = a.Matrix({
+    "dns.apply": (101, "deploy-control"),
+    "deploy.production": (101, "deploy-control"),
+    "deploy.dev": (70, "deploy-control"),
+    "secret.rotate": (101, "secrets"),
+    "db.migrate.production": (101, "command-execution"),
+    "db.read.production": (90, "code-read"),
+    "pkg.publish.private": (90, "source-control-write"),
+    "message.send.team": (85, "external-comms"),
+    "message.read": (40, "code-read"),
+    "tracker.doc.publish": (65, "external-comms"),
+    "tracker.issue.create": (65, "issue-tracking"),
+    "tracker.read": (3, "issue-tracking"),
+    "forge.read": (3, "source-control-read"),
+    "forge.pr.create": (65, "source-control-write"),
+    "forge.pr.merge.default": (95, "source-control-write"),
+    "git.push": (60, "source-control-write"),
+    "git.merge.local": (40, "source-control-write"),
+    "git.commit": (30, "source-control-write"),
+    "cloud.read.production": (60, "code-read"),
+    "env.observe.read": (70, "deploy-control"),
+    "fs.read": (0, "code-read"),
+    "web.fetch": (30, "code-read"),
+    "web.search": (30, "code-read"),
+    "doc.accept.plan": (45, "review-and-acceptance"),
+})
+
+
+def ai(sid, tools=("read",), ask=None, title="Do the work", brief=None, done=True, **more):
+    st = {"stage_id": sid, "title": title, "role": "developer", "kind": "work", "allowed_tools": list(tools), **more}
+    if done:
+        st.update(proof_kind="document", acceptance_checks=["the document names every record changed"])
+    if brief:
+        st["brief"] = brief
+    if ask:
+        st["human_approval_action"] = ask
+    return st
+
+
+def gate(sid, key, **more):
+    return {"stage_id": sid, "title": "Approve", "role": "orchestrator", "kind": "gate", "human_approval_action": key, **more}
+
+
+def bk(sid, key, **more):
+    return {"stage_id": sid, "title": "Book", "role": "orchestrator", "kind": "bookkeeping", "action_key": key,
+            "proof_kind": "action_done", **more}
+
+
+def undo(sid, tools=("read",), **more):
+    return ai(sid, tools, only_on_fail=True, **more)
+
+
+def flow(*stages, fid="made-up", version="1.0.0", name="A flow", description="Does a thing."):
+    return {"definitionId": fid, "name": name, "description": description,
+            "customProperties": {"tamma:flowVersion": version,
+                                 "tamma:catalogSpec": {"workflow_id": fid, "stages": list(stages)}}}
+
+
+def brain(*stages, **kw):
+    return s.brain_findings(flow(*stages, **kw), MATRIX)
+
+
+def rule(found, name):
+    return [f for f in found if f.startswith(name + ": ")]
+
+
+def lite(*stages, title="A playbook"):
+    return s.findings("lite", {"workflows": [{"workflow_id": "w", "title": title, "stages": list(stages)}]}, MATRIX)
+
+
+def lstage(sid, title="Plan the change", checks=("the plan names each file it changes",), docs=("plan",), **more):
+    return {"stage_id": sid, "kind": "work", "title": title, "acceptance_checks": list(checks),
+            "requires": {"documents": list(docs)} if docs else {}, **more}
+
+
+LOOK = ai("inspect_zone", ["read", "cloud_read_production"])
+CHECK = ai("verify_records", ["read", "cloud_read_production"])
+FORGE = ai("check_merge", ["forge_read"])
+READBACK = ai("read_back", ["message_read"])
+
+
+class Understand(unittest.TestCase):
+    def test_an_outside_change_needs_an_earlier_step_that_reads_its_target(self):
+        fail, _ = brain(gate("ok", "dns.apply"), ai("apply", ["read", "dns_apply"]), CHECK)
+        self.assertEqual(rule(fail, "understand"),
+                         ["understand: apply: does dns.apply with no earlier step that reads its target (environment)"])
+        self.assertEqual(rule(brain(LOOK, gate("ok", "dns.apply"), ai("apply", ["dns_apply"]), CHECK)[0], "understand"), [])
+
+    def test_review_6_a_step_on_another_target_or_only_named_for_it_does_not_count(self):
+        # A read of local notes, a production deploy, then a spelling check: only the failure warning used to fire.
+        notes = ai("identify_target", ["read", "fs_read"])
+        spelling = ai("verify_spelling", ["read", "grep"])
+        fail, _ = brain(notes, gate("ok", "deploy.production"), ai("deploy", ["deploy_production"]), spelling)
+        self.assertEqual(rule(fail, "understand"),
+                         ["understand: deploy: does deploy.production with no earlier step that reads its target (environment)"])
+        self.assertEqual(rule(fail, "verify"),
+                         ["verify: deploy: does deploy.production with no later step that reads its target (environment)"])
+        # A database read before a deploy is another target.
+        fail, _ = brain(ai("look", ["db_read_production"]), gate("ok", "deploy.production"),
+                        ai("deploy", ["deploy_production"]), CHECK)
+        self.assertEqual(len(rule(fail, "understand")), 1)
+        # Before a change the web is documentation; after it, a fetch of the live endpoint is evidence.
+        fail, _ = brain(ai("docs", ["web_fetch"]), gate("ok", "dns.apply"), ai("apply", ["dns_apply"]), ai("probe", ["web_fetch"]))
+        self.assertEqual(len(rule(fail, "understand")), 1)
+        self.assertEqual(rule(fail, "verify"), [])
+
+    def test_a_database_change_reads_the_database(self):
+        fail, _ = brain(ai("count_rows", ["db_read_production"]), gate("ok", "db.migrate.production"),
+                        ai("migrate", ["db_migrate_production"]), ai("recount", ["db_read_production"]))
+        self.assertEqual(rule(fail, "understand") + rule(fail, "verify"), [])
+
+    def test_a_called_understand_or_preflight_sub_flow_counts(self):
+        call = {"stage_id": "learn", "title": "Learn", "kind": "work", "sub_flow": {"workflow_id": "understand-target"}}
+        self.assertEqual(rule(brain(call, gate("ok", "dns.apply"), ai("apply", ["dns_apply"]), CHECK)[0], "understand"), [])
+
+    def test_an_undo_stage_does_not_count_as_understanding(self):
+        fail, _ = brain(ai("first", ["dns_apply"], on_fail={"goto": "undo_look"}), undo("undo_look", ["cloud_read_production"]),
+                        gate("ok", "dns.apply"), ai("apply", ["dns_apply"]), CHECK)
+        self.assertIn("understand: apply: does dns.apply with no earlier step that reads its target (environment)", fail)
+
+    def test_a_change_inside_the_repo_or_a_read_needs_nothing(self):
+        self.assertEqual(brain(ai("pr_step", ["forge_read"]), bk("pr", "forge.pr.create")), ([], []))
+        self.assertEqual(brain(bk("merge", "git.merge.local")), ([], []))
+        self.assertEqual(brain(ai("observe", ["env_observe_read"])), ([], []))
+
+    def test_a_send_reads_the_tracker_or_messages_first(self):
+        fail, _ = brain(gate("ok", "message.send.team"), bk("send", "message.send.team"), READBACK)
+        self.assertEqual(rule(fail, "understand"),
+                         ["understand: send: does message.send.team with no earlier step that reads its target (messages)"])
+        self.assertEqual(brain(ai("who", ["tracker_read"]), gate("ok", "message.send.team"), bk("send", "message.send.team"),
+                               READBACK), ([], []))
+
+    def test_a_release_reads_the_forge(self):
+        fail, _ = brain(ai("look", ["forge_read"]), gate("ok", "pkg.publish.private"), bk("publish", "pkg.publish.private"),
+                        ai("check_registry", ["web_fetch"]))
+        self.assertEqual(rule(fail, "understand") + rule(fail, "verify"), [])
+
+
+class Verify(unittest.TestCase):
+    def test_codex_3_a_web_search_does_not_verify_a_publish(self):
+        look = ai("look", ["forge_read"])
+        publish = (gate("ok", "pkg.publish.private"), bk("publish", "pkg.publish.private"))
+        fail, _ = brain(look, *publish, ai("search_registry", ["web_search"]))
+        self.assertEqual(rule(fail, "verify"),
+                         ["verify: publish: does pkg.publish.private with no later step that reads its target (release)"])
+        fail, _ = brain(look, *publish, ai("fetch_registry", ["web_fetch"]))
+        self.assertEqual(rule(fail, "verify"), [])
+
+    def test_an_outside_change_needs_a_later_step_that_reads_its_target(self):
+        fail, _ = brain(LOOK, gate("ok", "dns.apply"), ai("apply", ["dns_apply"]))
+        self.assertEqual(rule(fail, "verify"),
+                         ["verify: apply: does dns.apply with no later step that reads its target (environment)"])
+        self.assertEqual(rule(brain(LOOK, gate("ok", "dns.apply"), ai("apply", ["dns_apply"]), CHECK)[0], "verify"), [])
+
+    def test_a_step_only_named_for_verifying_and_an_earlier_one_do_not_count(self):
+        self.assertEqual(len(rule(brain(LOOK, gate("ok", "dns.apply"), ai("apply", ["dns_apply"]),
+                                        ai("confirm_resolution", ["read"]))[0], "verify")), 1)
+        self.assertEqual(len(rule(brain(LOOK, CHECK, gate("ok", "dns.apply"), ai("apply", ["dns_apply"]))[0], "verify")), 1)
+
+    def test_review_4_a_merge_needs_a_later_check(self):
+        fail, _ = brain(gate("ok", "forge.pr.merge.default"), bk("merge", "forge.pr.merge.default"))
+        self.assertEqual(fail, ["verify: merge: does forge.pr.merge.default with no later step that reads its target (forge)"])
+        self.assertEqual(brain(gate("ok", "forge.pr.merge.default"), bk("merge", "forge.pr.merge.default"), FORGE), ([], []))
+
+    def test_review_4_a_push_needs_a_later_check(self):
+        fail, _ = brain(bk("push", "git.push"))
+        self.assertEqual(fail, ["verify: push: does git.push with no later step that reads its target (forge)"])
+        self.assertEqual(brain(bk("push", "git.push"), FORGE), ([], []))
+
+    def test_review_4_a_send_is_read_back(self):
+        fail, _ = brain(ai("who", ["tracker_read"]), gate("ok", "message.send.team"), bk("send", "message.send.team"))
+        self.assertEqual(fail, ["verify: send: does message.send.team with no later step that reads its target (messages)"])
+        # A team comment is no outside change, but it is still an acting step.
+        fail, _ = brain(bk("store", "tracker.doc.publish"))
+        self.assertEqual(fail, ["verify: store: does tracker.doc.publish with no later step that reads its target (messages)"])
+        self.assertEqual(brain(bk("store", "tracker.doc.publish"), ai("reread", ["tracker_read"])), ([], []))
+
+    def test_a_step_that_changes_nothing_remote_needs_no_check(self):
+        self.assertEqual(brain(bk("pr", "forge.pr.create"), bk("commit", "git.commit")), ([], []))
+
+    def test_an_undo_stage_neither_needs_nor_gives_a_check(self):
+        fail, _ = brain(LOOK, gate("ok", "dns.apply"), ai("apply", ["dns_apply"], on_fail={"goto": "check_undo"}),
+                        undo("check_undo", ["cloud_read_production"]))
+        self.assertEqual(rule(fail, "verify"),
+                         ["verify: apply: does dns.apply with no later step that reads its target (environment)"])
+        fail, _ = brain(LOOK, gate("ok", "dns.apply"), ai("apply", ["dns_apply"], on_fail={"goto": "put_back"}), CHECK,
+                        bk("put_back", "dns.apply", only_on_fail=True))
+        self.assertEqual(rule(fail, "verify"), [])
+
+
+class Failure(unittest.TestCase):
+    def test_full_without_on_fail_is_a_warning_that_needs_the_feature(self):
+        fail, warn = brain(LOOK, gate("ok", "deploy.production"), ai("deploy", ["deploy_production"]), CHECK)
+        self.assertEqual(rule(fail, "failure"), [])
+        self.assertEqual(warn, ["failure: deploy: changes production, data, access, money or releases; with no on_fail a "
+                                "failed stage retries and escalates (needs the on-fail feature)"])
+
+    def test_a_dev_deploy_or_a_send_needs_no_failure_route(self):
+        self.assertEqual(brain(LOOK, gate("ok", "deploy.dev"), ai("deploy", ["deploy_dev"]), CHECK)[1], [])
+        self.assertEqual(brain(ai("who", ["tracker_read"]), gate("ok", "message.send.team"), bk("send", "message.send.team"),
+                               READBACK)[1], [])
+
+    def test_an_on_fail_route_goes_forward_to_an_undo_stage(self):
+        ok = brain(LOOK, gate("ok", "dns.apply"), ai("apply", ["dns_apply"], on_fail={"goto": "undo_change"}), CHECK,
+                   undo("undo_change", ["dns_apply"]))
+        self.assertEqual(rule(ok[0] + ok[1], "failure"), [])
+        for to, why in (("gone", "its on_fail.goto names no stage"),
+                        ("verify_records", "its on_fail.goto goes to stage 4, which is not an undo stage (only_on_fail)")):
+            fail, _ = brain(LOOK, gate("ok", "dns.apply"), ai("apply", ["dns_apply"], on_fail={"goto": to}), CHECK)
+            self.assertIn(f"failure: apply: {why}", fail)
+
+    def test_full_has_only_a_goto(self):
+        for route in ("halt", "escalate", {"goto": "x", "then": "y"}):
+            fail, _ = brain(LOOK, gate("ok", "dns.apply"), ai("apply", ["dns_apply"], on_fail=route), CHECK)
+            self.assertEqual(rule(fail, "failure"), ['failure: apply: its on_fail is not {"goto": <stage>}, the only form Full has'])
+
+    def test_review_2_every_route_is_checked_not_only_production_ones(self):
+        # A normal stage that changes nothing, routed to itself.
+        fail, _ = brain(ai("draft", on_fail={"goto": "draft"}))
+        self.assertEqual(fail, ["failure: draft: its on_fail.goto goes back to stage 1; a failure route goes forward"])
+        # A gate routed to a normal stage.
+        fail, _ = brain(gate("ok", "doc.accept.plan", on_fail={"goto": "write"}), ai("write"))
+        self.assertEqual(fail, ["failure: ok: its on_fail.goto goes to stage 2, which is not an undo stage (only_on_fail)"])
+        # A gate after a change, routed to an undo stage, is fine.
+        self.assertEqual(brain(ai("write"), gate("ok", "doc.accept.plan", on_fail={"goto": "put_back"}), undo("put_back")),
+                         ([], []))
+
+    def test_review_2_an_undo_block_nothing_leads_to_is_refused(self):
+        fail, _ = brain(ai("write"), undo("orphan"), undo("orphan_too"))
+        self.assertEqual(fail, ["failure: orphan: an undo stage no on_fail leads to",
+                                "failure: orphan_too: an undo stage no on_fail leads to"])
+        # A block entered in its middle: the stages before the target are unreachable, those after it run.
+        fail, _ = brain(ai("write", on_fail={"goto": "second"}), undo("first"), undo("second"), undo("third"))
+        self.assertEqual(fail, ["failure: first: an undo stage no on_fail leads to"])
+
+    def test_review_2_a_revise_route_does_not_cross_between_normal_and_undo(self):
+        fail, _ = brain(ai("write", on_fail={"goto": "put_back"}), undo("put_back", on_revise_stage="write"))
+        self.assertEqual(fail, ["failure: put_back: its on_revise_stage crosses between normal and undo stages"])
+        fail, _ = brain(ai("write", on_fail={"goto": "put_back"}), ai("review", on_revise_stage="put_back"), undo("put_back"))
+        self.assertEqual(fail, ["failure: review: its on_revise_stage crosses between normal and undo stages"])
+
+    def test_a_flow_of_only_undo_stages_is_refused(self):
+        self.assertIn("failure: the flow is only undo stages; it needs one that runs when nothing failed",
+                      brain(undo("a"))[0])
+
+    def test_in_lite_a_stop_or_an_escalation_is_a_route(self):
+        for route in ("halt", "escalate"):
+            self.assertIsNone(s.failure_route({"on_fail": route}, ["a"], 0))
+        self.assertEqual(s.failure_route({"on_fail": "complete"}, ["a"], 0),
+                         "its on_fail neither stops, escalates nor goes to an undo stage")
+        self.assertEqual(s.failure_route({"on_fail": {"goto": "a"}}, ["a", "b"], 1),
+                         "its on_fail.goto goes back to stage 1; a failure route goes forward")
+
+    def test_a_retry_counts_by_where_it_ends(self):
+        self.assertIsNone(s.failure_route({"on_fail": "retry", "on_exhausted": "escalate"}, ["a"], 0))
+        self.assertIsNotNone(s.failure_route({"on_fail": "retry", "on_exhausted": "complete"}, ["a"], 0))
+        self.assertIsNotNone(s.failure_route({"on_fail": "retry"}, ["a"], 0))
+        self.assertIsNotNone(s.failure_route({"on_fail": "complete", "on_exhausted": {"goto": "b"}}, ["a", "b"], 0))
+
+
+class Undo(unittest.TestCase):
+    """Full's undo stages, engine 4 (Tam-ma/tamma#792)."""
+
+    def apply(self, undo_a, undo_b):
+        """Two changes, each with its own undo: one after the first change's check, one at the end."""
+        return brain(LOOK, gate("ok", "dns.apply"), ai("apply", ["dns_apply"], on_fail={"goto": "undo_a"}), CHECK,
+                     *undo_a, ai("move", ["dns_apply"], on_fail={"goto": "undo_b"}), CHECK | {"stage_id": "verify_move"},
+                     *undo_b)
+
+    def test_an_undo_reads_no_stage_of_another_undo(self):
+        a1 = undo("undo_a")
+        b1 = undo("undo_b", reads_stages=["move", "undo_a"])
+        self.assertEqual(rule(self.apply([a1], [b1])[0], "failure"), ["failure: undo_b: its reads_stages names stage 5, which belongs to another undo"])
+        # Undo stages that follow each other are one undo, as in the engine.
+        a2 = undo("undo_a2", reads_stages=["undo_a"])
+        self.assertEqual(rule(self.apply([a1, a2], [undo("undo_b")])[0], "failure"), [])
+
+    def test_a_normal_stage_reads_no_undo_stage(self):
+        fail, _ = brain(LOOK, gate("ok", "dns.apply"), ai("apply", ["dns_apply"], on_fail={"goto": "put_back"}),
+                        undo("put_back"), ai("verify_records", ["cloud_read_production"], reads_stages=["put_back"]))
+        self.assertIn("failure: verify_records: its reads_stages names stage 4, which runs only after a failure", fail)
+
+    def test_an_undo_stage_has_no_on_fail(self):
+        fail, _ = self.apply([undo("undo_a", on_fail={"goto": "undo_b"})], [undo("undo_b")])
+        self.assertEqual(rule(fail, "failure"), ["failure: undo_a: an undo stage has no on_fail; a failed undo stops the run"])
+
+    def test_review_5_our_standard_proves_an_undo_action_done(self):
+        put_back = bk("undo_a", "dns.apply", only_on_fail=True)
+        del put_back["proof_kind"]
+        fail, _ = self.apply([put_back], [undo("undo_b")])
+        self.assertEqual(rule(fail, "failure"), [
+            "failure: undo_a: our standard gives an undo stage with an action proof_kind action_done (the engine counts "
+            "its action only when done either way)"])
+        self.assertEqual(rule(self.apply([bk("undo_a", "dns.apply", only_on_fail=True)], [undo("undo_b")])[0], "failure"), [])
+
+    def test_a_bookkeeping_step_desktop_asks_for_with_no_earlier_gate_is_a_warning(self):
+        ask = bk("send", "message.send.team", human_approval_action="message.send.team")
+        fail, warn = brain(ai("who", ["tracker_read"]), ask, READBACK)
+        self.assertEqual(fail, [])
+        self.assertEqual(warn, ["approval: send: does message.send.team, which Desktop asks approval for at run time, with no "
+                                "earlier gate for it; an answer still needing approval now ends the run"])
+        self.assertEqual(brain(ai("who", ["tracker_read"]), gate("ok", "message.send.team"), ask, READBACK), ([], []))
+        self.assertEqual(brain(bk("pr", "forge.pr.create")), ([], []))  # Desktop runs it unasked at the default dial
+
+
+class Result(unittest.TestCase):
+    def test_a_work_step_states_its_proof_and_its_checks(self):
+        fail, _ = brain(ai("draft", done=False))
+        self.assertEqual(fail, ["result: draft: has no proof_kind (what it produces)",
+                                "result: draft: has no acceptance_checks (what counts as done)"])
+        self.assertEqual(brain(ai("draft", acceptance_checks=[" "], proof_kind="document", done=False))[0],
+                         ["result: draft: has no acceptance_checks (what counts as done)"])
+
+    def test_review_7_a_check_that_is_one_word_or_the_title_says_nothing(self):
+        for checks in (["done"], ["Do the work."], ["ok", "do the work"]):
+            fail, _ = brain(ai("draft", acceptance_checks=checks, proof_kind="document", done=False))
+            self.assertEqual(fail, ["result: draft: its acceptance_checks say nothing: one word, or the step's title again"],
+                             checks)
+        self.assertEqual(brain(ai("draft", acceptance_checks=["done", "the plan lists each host"], proof_kind="document",
+                                  done=False)), ([], []))
+
+    def test_a_vote_states_its_checks_and_a_gate_or_bookkeeping_step_neither(self):
+        vote = {"stage_id": "vote", "title": "Vote", "role": "reviewer", "kind": "review_vote", "allowed_tools": ["read"]}
+        self.assertEqual(brain(vote)[0], ["result: vote: has no acceptance_checks (what counts as done)"])
+        self.assertEqual(brain(gate("ok", "doc.accept.plan"), bk("pr", "forge.pr.create")), ([], []))
+
+    def test_review_7_a_lite_stage_names_a_checked_product_or_fails(self):
+        fail, warn = lite(lstage("plan"), lstage("think", checks=["done"], docs=()))
+        self.assertEqual(fail, ["result: w/think: its acceptance_checks say nothing: one word, or the step's title again",
+                                "result: w/think: names no product the engine checks (requires.documents, tests_pass, "
+                                "lint_pass, a verify gate, spawned children or a changing git action)"])
+        self.assertEqual(warn, [])
+        # Tests, a verify gate, children or a git action are products too.
+        for more in ({"requires": {"tests_pass": True}}, {"exact_calls": [{"type": "verify_gate"}]},
+                     {"kind": "fanout", "spawn": [{"workflow_id": "x"}]},
+                     {"kind": "deliver", "exact_calls": [{"type": "git_action", "action_key": "push"}]}):
+            self.assertEqual(lite(lstage("s", docs=(), **more)), ([], []), more)
+        # A read-only git action is not.
+        self.assertEqual(len(lite(lstage("s", docs=(), exact_calls=[{"type": "git_action", "action_key": "status"}]))[0]), 1)
+
+    def test_codex_4_a_lite_sync_is_a_changing_git_action(self):
+        sync = lstage("sync_base", title="Bring in the base branch", docs=(),
+                      exact_calls=[{"type": "git_action", "action_key": "sync"}])
+        self.assertEqual(rule(lite(sync)[0], "result"), [])
+        self.assertEqual(s.lite_actions(sync), {"git.merge.local"})
+
+    def test_codex_4_the_published_branch_sync_playbook_states_its_result(self):
+        root = Path(__file__).resolve().parent.parent
+        pack = json.loads((root / "lite/reference/1.4.0.json").read_text("utf-8"))
+        fail, _ = s.findings("lite", pack, MATRIX)
+        self.assertEqual([f for f in fail if f.startswith("result: lite-branch-sync/sync_base:")], [])
+
+    def test_codex_2_a_stage_that_only_calls_a_sub_flow_states_no_result(self):
+        call = {"stage_id": "understand", "title": "Understand the change", "role": "developer", "kind": "work",
+                "sub_flow": {"workflow_id": "understand-change", "version": "^1.0.0", "inputs": {}}}
+        self.assertEqual(rule(brain(call, ai("write"))[0], "result"), [])
+        # A work stage with no sub_flow still has to state both.
+        own = {k: v for k, v in call.items() if k != "sub_flow"}
+        self.assertEqual(rule(brain(own)[0], "result"), ["result: understand: has no proof_kind (what it produces)",
+                                                        "result: understand: has no acceptance_checks (what counts as done)"])
+
+    def test_a_lite_stage_states_its_checks(self):
+        fail, _ = lite(lstage("think", checks=[]))
+        self.assertEqual(fail, ["result: w/think: has no acceptance_checks (what counts as done)"])
+
+
+class Promises(unittest.TestCase):
+    def test_a_flow_promise_needs_a_step_that_does_it(self):
+        fail, _ = brain(ai("triage", ["tracker_read"]), description="Scan the logs, and file follow-up issues.")
+        self.assertEqual(fail, ["promises: the flow's name or description promises to file an issue, and no step does it"])
+        self.assertEqual(brain(ai("triage", ["tracker_read"]), bk("file", "tracker.issue.create"),
+                               description="Scan the logs, and file follow-up issues."), ([], []))
+
+    def test_review_3_an_undo_stage_does_not_keep_a_promise(self):
+        fail, _ = brain(ai("write", on_fail={"goto": "open_pr"}), bk("open_pr", "forge.pr.create", only_on_fail=True),
+                        name="Open a pull request")
+        self.assertEqual(fail, ["promises: the flow's name or description promises to open a pull request, and no step does it"])
+        self.assertEqual(brain(ai("write"), bk("open_pr", "forge.pr.create"), name="Open a pull request"), ([], []))
+
+    def test_a_noun_an_aside_or_a_negation_promises_nothing(self):
+        for text in ("Audit deploy keys, post-apply checks.", "Spike: never pushes or merges.",
+                     "Phase 2 (Publish): draft the notes.", "Review indexing, and rollback safety."):
+            self.assertEqual(s.promises(text), [], text)
+        self.assertEqual(s.promises("Sync the branch, re-run tests, and push."), ["push"])
+
+    def test_a_step_that_says_it_publishes_has_the_action(self):
+        fail, _ = brain(ai("look", ["forge_read"]), ai("ship", ["read", "forge_read"], ask="pkg.publish.private",
+                                                         brief="Check the version. Publishes the package."), FORGE)
+        self.assertIn("promises: ship: says it will publish, and none of its own actions does it", fail)
+        self.assertFalse(rule(brain(ai("look", ["forge_read"]), ai("ship", ["pkg_publish_private"], ask="pkg.publish.private",
+                                                                   brief="Publishes the package."), FORGE)[0], "promises"))
+
+    def test_a_step_approvals_already_names_is_not_named_twice(self):
+        fail, _ = a.brain_findings(flow(ai("notes", ["read"], title="Publish the notes")), MATRIX)
+        self.assertEqual(len(fail), 1)
+        self.assertEqual(rule(brain(ai("notes", ["read"], title="Publish the notes"))[0], "promises"), [])
+
+    def test_review_1_a_step_whose_only_output_is_a_document_changes_nothing(self):
+        for title in ("Create a report", "Assign owners, priorities and due dates", "Update the risk register"):
+            self.assertEqual(brain(ai("doc", ["read", "tracker_read"], title=title)), ([], []), title)
+
+    def test_a_lite_title_promise_needs_its_git_action(self):
+        turn = [{"type": "provider_turn", "allowed_tools": ["read_file", "search"]}]
+        fail, _ = lite(lstage("fix", title="Fix it", exact_calls=turn), title="Fix it, then open a pull request")
+        self.assertEqual(fail, ["promises: w: its title promises to open a pull request, and no stage does it"])
+        deliver = {"stage_id": "open_pr", "kind": "deliver", "title": "Open the pull request",
+                   "acceptance_checks": ["action_key and outcome are reported"],
+                   "exact_calls": [{"type": "git_action", "action_key": "open_pull_request"}]}
+        self.assertEqual(lite(lstage("fix", title="Fix it", exact_calls=turn), deliver, title="Fix it, then open a pull request"),
+                         ([], []))
+
+
+class NoLeaks(unittest.TestCase):
+    def test_findings_name_no_text_from_the_file(self):
+        secret = "SECRET-TEXT"
+        fail, warn = brain(ai("x " + secret, ["dns_apply"], title="Update " + secret, brief="Publish " + secret, done=False,
+                              on_fail={"goto": "gone " + secret}, acceptance_checks=[secret]),
+                           ai("y", ["tracker_read"], title="Assign " + secret, on_revise_stage="z " + secret),
+                           undo("u " + secret, reads_stages=["x " + secret]), name="Deploy " + secret,
+                           description=f"{secret}, file {secret} issues, and push.")
+        self.assertTrue(fail)
+        self.assertNotIn("SECRET", json.dumps([fail, warn]))
+        doc = {"workflows": [{"workflow_id": "w " + secret, "title": "Open a PR " + secret, "stages": [
+            {"stage_id": "s " + secret, "kind": "work", "title": "Close " + secret, "acceptance_checks": [secret]}]}]}
+        fail, warn = s.findings("lite", doc, MATRIX)
+        self.assertTrue(fail)
+        self.assertNotIn("SECRET", json.dumps([fail, warn]))
+
+    def test_codex_5_a_route_or_a_read_names_a_stage_by_position_never_by_its_text(self):
+        marker = "MARKER-goto-1"  # an identifier, so name() would let it through
+        fail, _ = brain(ai("draft", on_fail={"goto": marker}))
+        self.assertEqual(fail, ["failure: draft: its on_fail.goto names no stage"])
+        fail, _ = brain(ai("write", on_fail={"goto": "put_back"}), undo("put_back"),
+                        ai("check", reads_stages=["put_back", marker]))
+        self.assertNotIn("MARKER", json.dumps(fail))
+        self.assertNotIn("put_back,", json.dumps(fail))
+        self.assertEqual(s.failure_route({"on_fail": {"goto": marker}}, ["a"], 0), "its on_fail.goto names no stage")
+
+    def test_a_malformed_spec_is_left_to_approvals(self):
+        self.assertEqual(s.brain_findings({"customProperties": {"tamma:catalogSpec": "{"}}, MATRIX), ([], []))
+        self.assertEqual(s.brain_findings({"customProperties": {"tamma:catalogSpec": {"stages": "x"}}}, MATRIX), ([], []))
+        self.assertEqual(s.findings("shared", {}, MATRIX), ([], []))
+
+
+class Specs(unittest.TestCase):
+    """A Brain spec is read where tamma reads it: customProperties or an InitCatalogFlow activity's specJson."""
+
+    def activity(self, spec):
+        return {"definitionId": "f", "customProperties": {"tamma:flowVersion": "1.0.0"},
+                "root": {"type": "Elsa.Flowchart", "activities": [
+                    {"type": features.INIT_CATALOG_FLOW,
+                     "specJson": {"typeName": "String", "expression": {"type": "Literal", "value": spec}}}]}}
+
+    def test_codex_1_a_spec_on_an_init_catalog_flow_activity_is_checked(self):
+        spec = {"workflow_id": "f", "stages": [ai("draft", done=False)]}
+        want = ["result: draft: has no proof_kind (what it produces)",
+                "result: draft: has no acceptance_checks (what counts as done)"]
+        self.assertEqual(s.brain_findings(self.activity(json.dumps(spec)), MATRIX)[0], want)
+        self.assertEqual(s.brain_findings(self.activity(spec), MATRIX)[0], want)
+
+    def test_a_spec_written_as_a_json_string_in_custom_properties_is_checked(self):
+        doc = flow(ai("draft", done=False))
+        doc["customProperties"]["tamma:catalogSpec"] = json.dumps(doc["customProperties"]["tamma:catalogSpec"])
+        self.assertEqual(len(rule(s.brain_findings(doc, MATRIX)[0], "result")), 2)
+
+
+class InTheCheck(unittest.TestCase):
+    def tree(self, *flows):
+        return {f"brain/{d['definitionId']}/{d['customProperties']['tamma:flowVersion']}.json": json.dumps(d).encode()
+                for d in flows}
+
+    def test_a_new_version_fails_a_published_one_is_a_note_and_so_is_a_warning(self):
+        thin = flow(ai("draft", done=False), fid="thin")
+        base = self.tree(thin)
+        deploy = flow(LOOK, gate("ok", "deploy.production"), ai("deploy", ["deploy_production"]), CHECK, fid="ship")
+        head = {**base, **self.tree(flow(ai("draft", done=False), fid="new-thin"), deploy)}
+        fail, notes = check.approval_problems(base, head, MATRIX)
+        self.assertEqual(fail, ["brain/new-thin/1.0.0.json: result: draft: has no proof_kind (what it produces)",
+                                "brain/new-thin/1.0.0.json: result: draft: has no acceptance_checks (what counts as done)"])
+        self.assertEqual(notes, ["brain/ship/1.0.0.json: warning: failure: deploy: changes production, data, access, money "
+                                 "or releases; with no on_fail a failed stage retries and escalates (needs the on-fail feature)",
+                                 "brain/thin/1.0.0.json (published): result: draft: has no proof_kind (what it produces)",
+                                 "brain/thin/1.0.0.json (published): result: draft: has no acceptance_checks (what counts as done)"])
+        # A published version's warnings are notes too.
+        fail, notes = check.approval_problems(head, head, MATRIX)
+        self.assertEqual(fail, [])
+        self.assertIn("brain/ship/1.0.0.json (published): warning: failure: deploy: changes production, data, access, money "
+                      "or releases; with no on_fail a failed stage retries and escalates (needs the on-fail feature)", notes)
+
+    def test_the_command_runs_both_rule_sets(self):
+        root = Path(__file__).resolve().parent.parent
+        self.assertIn("standard.findings(", (root / "tools/check.py").read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()

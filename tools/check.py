@@ -25,14 +25,21 @@ week CI runs everything with --all.
    newest or the active pack). A flow/* branch can't change it, but for a
    false line for the new id it publishes. A change to it
    runs every product check.
-5. Step outputs (tools/step_outputs.py): each step of a new Brain or Lite version that reads an
+5. The detail standard (tools/standard.py), with the approvals: understand before
+   acting, verify after, a failure route, a stated result, and promises kept. The
+   same: a new version fails, a published one is listed.
+6. Step outputs (tools/step_outputs.py): each step of a new Brain or Lite version that reads an
    earlier step's output a real Desktop would not pass it is a note, and so is a new Brain version
    with no reading in review/step-reads.json; the newest published versions are counted. Brain's
    dry runs note the same for the order their steps really ran in. Notes fail nothing until Desktop
    forwards reads_stages: then step_outputs.READS_STAGES is set, and a new version's findings fail.
-6. Routes (tools/routes.py): a new Brain version that uses Full's routing fields (engine 5) has to pass
+7. Routes (tools/routes.py): a new Brain version that uses Full's routing fields (engine 5) has to pass
    tamma's routing rules, and declare the engine they need. At the product check, tamma's catalog has
    to put those fields at the engine routes.py expects.
+8. Prompts (tools/prompts.py): names, front matter, variables, size, no secret or machine path, a
+   _system.md for every role; every prompt a flow version's stage names exists, with its role's
+   _system, and both method parts pass; one that a published version names cannot be removed or renamed. A change to
+   prompts alone runs no product check: those read flow files and pins, never a prompt.
 
 --record rewrites the expected results of the Brain flows (expected/brain/) from
 runs at tamma's main. Review that difference like code.
@@ -54,6 +61,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -61,13 +69,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import approvals  # noqa: E402
 import step_outputs  # noqa: E402
 import brain_scenarios  # noqa: E402
+import standard  # noqa: E402
 import deploy  # noqa: E402
 import features  # noqa: E402
 import enabled  # noqa: E402
+import prompts  # noqa: E402
 import review_status  # noqa: E402
 import routes  # noqa: E402
 from layout import (  # noqa: E402
-    FLOW_PATH, ID, ROOT, SOURCES, VERSION, Tree, commit_tree, git, check_layout, identity, load_layout, meets, minimum, requires, semver, sha256, work_tree,
+    FLOW_PATH, ID, ROOT, SOURCES, VERSION, Tree, clean_env, commit_tree, git, check_layout, identity, load_layout, meets, minimum, requires, semver, sha256, work_tree,
 )
 
 
@@ -92,6 +102,17 @@ def parts(path: str):
 
 def in_tier(path: str) -> bool:
     return path.split("/")[0] in SOURCES
+
+
+# A Brain flow's title in the Full catalog is its definition's `name` (the cell's catalog takes the row's Name). The
+# gateway leaves out of the catalog an entry whose title is blank, over 256 characters or holds a control character
+# (Unicode Cc: line breaks and tabs too), so such a flow is refused here, before it is published.
+MAX_TITLE = 256
+
+
+def full_title_ok(title) -> bool:
+    return (isinstance(title, str) and title.strip() != "" and len(title) <= MAX_TITLE
+            and not any(unicodedata.category(c) == "Cc" for c in title))
 
 
 def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
@@ -137,12 +158,15 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
         # The messages name no value from the file: a log is no place for a definition's content.
         if says != want:
             out.append(f"{path}: the id or version inside does not match the path")
+        if tier == "brain" and not full_title_ok(doc.get("name")):
+            out.append(f"{path}: name, its Full catalog title, is 1 to {MAX_TITLE} characters with no line break or other "
+                       "control character")
         try:
             for need in requires(tier, doc).values():
                 minimum(need)
         except (ValueError, TypeError, AttributeError):
             out.append(f"{path}: bad requires: each one is \">=N\"")
-    return out + features.problems(base, head, parts)
+    return out + features.problems(base, head, parts) + prompts.problems(base, head)
 
 
 def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple[list[str], list[str]]:
@@ -157,13 +181,17 @@ def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple
         if path in base and any(q not in base for q in head if parts(q) and parts(q)[:2] == parts(path)[:2]):
             continue  # a new version of it is checked instead
         try:
-            fail, warn = approvals.findings(parts(path)[0], json.loads(head[path]), matrix)
+            doc = json.loads(head[path])
+            fail, warn = approvals.findings(parts(path)[0], doc, matrix)
+            more, also = standard.findings(parts(path)[0], doc, matrix)
+            fail, warn = fail + more, warn + also
         except ValueError:
             continue  # not JSON: problems() says so
         except (AttributeError, TypeError, KeyError):
             fail, warn = ["its shape is not one this check can read"], []
         if path in base:
             notes += [f"{path} (published): {f}" for f in fail]
+            notes += [f"{path} (published): warning: {w}" for w in warn]
         else:
             out += [f"{path}: {f}" for f in fail]
             notes += [f"{path}: warning: {w}" for w in warn]
@@ -241,8 +269,8 @@ DESKTOP = ("shared", "local")
 # all. Other tooling, the tests, docs and review pages run no product check. tests/test_check.py keeps this list whole.
 CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tools/check.py", "tools/brain_scenarios.py",
            "tools/step_outputs.py", "tools/features.py", "tools/routes.py", "tools/enabled.py", enabled.FILE, "tools/layout.py",
-           "tools/approvals.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json", "review/step-reads.json",
-           "tools/review_status.py")
+           "tools/approvals.py", "tools/standard.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json", "review/step-reads.json",
+           "tools/review_status.py", "tools/prompts.py")
 
 
 def changed(base: Tree, head: Tree) -> set[str]:
@@ -306,7 +334,7 @@ def run(cmd: list[str], cwd: Path, **env: str) -> None:
     exe = shutil.which(cmd[0])
     if not exe:
         raise SystemExit(f"{cmd[0]} is not installed")
-    subprocess.run([exe, *cmd[1:]], cwd=cwd, env={**os.environ, **env}, stdout=sys.stderr, check=True)
+    subprocess.run([exe, *cmd[1:]], cwd=cwd, env=clean_env(**env), stdout=sys.stderr, check=True)
 
 
 def place(tree: Tree, tier: str, target: Path) -> None:
@@ -541,7 +569,7 @@ def dry_run(clone: Path, definitions: Path, old: str | None, new: str) -> None:
     def runner(what: str, *args: str) -> subprocess.CompletedProcess:
         cmd = ["dotnet", str(clone / "runner/Tamma.FlowRunner.dll"), *args]
         try:
-            return subprocess.run(cmd, cwd=clone, capture_output=True, timeout=300)
+            return subprocess.run(cmd, cwd=clone, env=clean_env(), capture_output=True, timeout=300)
         except subprocess.TimeoutExpired:
             print(f"{what}: no end after 300 s", file=sys.stderr)
             raise subprocess.CalledProcessError(1, args[0]) from None
@@ -626,7 +654,7 @@ def check_lite_store(flows: list[str], clone: Path, head: Tree) -> None:
             print(f"lite: no {r['channel']} store to check: {r['reason']}", file=sys.stderr)
             raise subprocess.CalledProcessError(1, "store")
         out = subprocess.run([*flows, "store", str(store), "--channel", r["channel"], "--keys", str(keys)],
-                             cwd=clone, stdout=subprocess.PIPE, check=True).stdout
+                             cwd=clone, env=clean_env(), stdout=subprocess.PIPE, check=True).stdout
         starts = json.loads(out)["packs"]
         print(f"lite {r['channel']} store: new runs start on {starts}", file=sys.stderr)
         # The gateway falls back to an older version it can run. Versions this one is too old for are not in `head`.
@@ -669,7 +697,7 @@ def desktop_check(clone: Path, args: list[str], files: dict, offer: dict[str, st
     refused for that alone."""
     cmd = [*tamma(clone), "flow", "check", *args, "--json"]
     print("+", " ".join(cmd), file=sys.stderr, flush=True)
-    r = subprocess.run(cmd, cwd=clone, stdout=subprocess.PIPE)
+    r = subprocess.run(cmd, cwd=clone, env=clean_env(), stdout=subprocess.PIPE)
     try:
         report = json.loads(r.stdout) if r.returncode in (0, 1) else None
     except ValueError:
@@ -698,7 +726,7 @@ def desktop_check(clone: Path, args: list[str], files: dict, offer: dict[str, st
 
 
 def desktop_offer(clone: Path) -> dict[str, str]:
-    out = subprocess.run([*tamma(clone), "flow", "engine", "--json"], cwd=clone, stdout=subprocess.PIPE, check=True).stdout
+    out = subprocess.run([*tamma(clone), "flow", "engine", "--json"], cwd=clone, env=clean_env(), stdout=subprocess.PIPE, check=True).stdout
     return {"engine": str(json.loads(out)["engineApiVersion"])}
 
 
