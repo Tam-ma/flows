@@ -344,6 +344,21 @@ class Stage:
         self.requires_approval = self.gate or not _blank(raw.get("human_approval_action"))
         self.changes = (any(t not in READ_ONLY_TOOLS for t in raw.get("allowed_tools") or [])
                         or not _blank(raw.get("action_key")) or not _blank(raw.get("human_approval_action")))
+        self.sub_flow = raw.get("sub_flow") is not None
+        self.for_each = raw.get("for_each") is not None
+        # Engine 9's calls and filled texts are tamma's to read (findings() leaves such a spec to it). Here any call
+        # counts as one that changes something, and any filled text as one that needs every stage it reads.
+        self.calls = raw.get("call") is not None or raw.get("after") is not None
+        self.fills = any(isinstance(raw.get(k), dict) for k in FILLED)
+        self.questions_from = _stage_of(raw.get("questions_from"))
+
+    def reads_when_sent_back(self, at: int, read: int, rid) -> bool:
+        """Tam-ma/tamma#821: a step a model works on may read a later stage, which tells it why it was sent back;
+        the first time round that stage has not run, and the run leaves it out. Not a stage that needs its output
+        (a fill or questions from it), cleanup, an undo, a sub-flow, a loop over items or a changing call."""
+        return (read > at and self.ai and not (self.sub_flow or self.for_each or self.only_on_fail or self.final)
+                and not self.calls and not self.fills and self.questions_from != rid
+                and not any(_asks_from(r, rid) for r in (self.raw.get("routes") or {}).values()))
 
     def route_for(self, key: str) -> Route | None:
         """RouteFor: on_fail is another spelling of routes.failed."""
@@ -351,6 +366,20 @@ class Stage:
         if r is None and key == FAILED and self.has_on_fail:
             r = Route("goto", target=self.on_fail)
         return r
+
+
+def _stage_of(source):
+    return source.get("stage") if isinstance(source, dict) else None
+
+
+def _asks_from(route, rid) -> bool:
+    """AsksFrom: an ask on this route, its else or one of its choices takes its questions from stage `rid`."""
+    if not isinstance(route, dict):
+        return False
+    ask = route.get("ask") if isinstance(route.get("ask"), dict) else {}
+    choices = ask.get("choices") if isinstance(ask.get("choices"), dict) else {}
+    return (_stage_of(ask.get("questions_from")) == rid or _asks_from(route.get("else"), rid)
+            or any(_asks_from(c, rid) for c in choices.values()))
 
 
 def validate(spec) -> list[str]:
@@ -776,6 +805,8 @@ def _validate_graph(raw: dict, stages: list[Stage], errors: list[str]) -> None:
             continue
         for k, r in enumerate(s.reads or [], 1):
             j = _index(stages, r)
+            if s.reads_when_sent_back(i, j, r):
+                continue
             if j >= 0 and j != i and can_skip(j, i):
                 errors.append(f"stage {i + 1}: reads_stages {k} names stage {j + 1}, which can be skipped on the way here, and this stage changes something")
 
