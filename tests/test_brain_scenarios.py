@@ -249,6 +249,12 @@ class Scenarios(unittest.TestCase):
         self.assertEqual(steps["ask"][1], {**b.FAILED, "choice": "later"})
         self.assertEqual(steps["ask"][2], b.FAILED)
 
+    def test_an_answer_takes_the_place_of_the_one_a_case_gave(self):
+        steps = {"ask": [{**b.FAILED, "choice": "again"}, {"receipt": {}}]}
+        self.assertEqual(b.with_answer(steps, "ask", 0, {"expired": True})["ask"][0], {**b.FAILED, "expired": True})
+        self.assertEqual(b.with_answer(steps, "ask", 0, {"choice": "stop"})["ask"][0], {**b.FAILED, "choice": "stop"})
+        self.assertEqual(steps["ask"][0]["choice"], "again", "the case itself is left as it was")
+
     def test_generated_ids_of_any_length_are_left_out(self):
         for wait in ("wait-e54720fb14b", "wait-e54720fb1"):
             self.assertEqual(b.clean({"wait_id": wait, "elsa_instance_id": "4f5a1bbaffab11"}, {}, {}),

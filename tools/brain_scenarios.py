@@ -105,7 +105,8 @@ def with_answer(steps: dict, stage: str, n: int, answer: dict) -> dict:
     entry = steps.get(stage, steps.get("*", {"receipt": {}}))  # a named step no longer gets "*"
     entries = list(entry) if isinstance(entry, list) else [entry] * 50
     entries += [{"receipt": {}}] * (n + 1 - len(entries))
-    entries[n] = {**entries[n], **answer}
+    given = {k: v for k, v in entries[n].items() if k not in ("choice", "answer", "expired")}  # the answer replaces the case's
+    entries[n] = {**given, **answer}
     return {**steps, stage: entries}
 
 
