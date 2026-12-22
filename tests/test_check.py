@@ -32,6 +32,24 @@ class CheckRepo(unittest.TestCase):
         self.ok({}, {**base, "lite/pack/1.0.0.json": lite(), "README.md": b"x"})
         self.ok(base, {**base, "brain/alpha/1.0.1.json": brain(v="1.0.1")})
 
+    def test_steps_that_read_what_desktop_would_not_pass_are_notes(self):
+        def flow(v, *stages):
+            return json.dumps({"customProperties": {"tamma:flowVersion": v, "tamma:catalogSpec": {"stages": [
+                {"stage_id": s, "role": r, "kind": "work", "brief": t} for s, r, t in stages]}}}).encode()
+        old = flow("1.0.0", ("scan", "pentester", "Scan."), ("file", "orchestrator", "File the findings."))
+        new = flow("1.1.0", ("scan", "pentester", "Scan."), ("rank", "orchestrator", "Rank."))
+        base = {"brain/alpha/1.0.0.json": old}
+        summary = "newest published Brain versions and 0 Lite playbooks have a step that reads"
+        self.assertEqual(len(cr.step_output_notes(base, base, {})), 1)
+        self.assertIn("1 " + summary, cr.step_output_notes(base, base, {})[0])
+        self.assertEqual(cr.step_output_notes(base, base, {"brain/alpha/1.0.0": {}}), [])
+        notes = cr.step_output_notes(base, {**base, "brain/alpha/1.1.0.json": new}, {"brain/alpha/1.1.0": {"rank": ["scan"]}})
+        self.assertEqual(notes, ["brain/alpha/1.1.0.json: step rank (orchestrator) reads the output of scan; a real Desktop "
+                                 "passes it nothing"], "the new version is checked instead of the published one")
+        notes = cr.step_output_notes(base, {**base, "brain/alpha/1.1.0.json": new}, {})
+        self.assertEqual(notes, ["brain/alpha/1.1.0.json: no reading in review/step-reads.json; its steps are judged by "
+                                 "their briefs' wording"])
+
     def test_published_versions_never_change_or_go(self):
         base = {"brain/alpha/1.0.0.json": brain()}
         self.bad(base, {"brain/alpha/1.0.0.json": brain() + b"\n"}, "was published and must not change")
