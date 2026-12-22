@@ -539,11 +539,20 @@ def dry_run_end(code: int, events: bytes) -> str | None:
     return end if (end, code) == ("not_a_root", 2) else None
 
 
-def dry_run_refused(code: int, events: bytes, doc: dict, path: str, listed: dict[str, str] | None) -> str | None:
+def dry_run_refused(code: int, events: bytes, doc: dict, path: str, pools) -> str | None:
     """Why a dry run's pool refusal is expected, or None: the scenario runs' judge (brain_scenarios.expected_pool_refusal),
-    so a version that declares a pool tamma's pool list does not allow yet is held to the same rule in both."""
-    finished = last_event(events, "run.finished")
-    if (finished.get("status"), finished.get("detail"), code) != (*brain_scenarios.POOL_REFUSAL, 4):
+    so a version that declares a pool tamma's pool list does not allow yet is held to the same rule in both. As there,
+    the refusal has to be the run's last event, with no step the stubs could not answer. `pools` reads tamma's pool
+    list; it is only called for such a refusal, and when it cannot be read the dry run fails as it would have."""
+    lines = [json.loads(x) for x in events.splitlines() if x.startswith(b"{")]
+    end = lines[-1] if lines else {}
+    if (end.get("type") != "run.finished" or (end.get("status"), end.get("detail"), code) != (*brain_scenarios.POOL_REFUSAL, 4)
+            or any(e.get("type") == "stub.undeclared" for e in lines)):
+        return None
+    try:
+        listed = pools()
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        print(f"dry run {path}: tamma's pool list cannot be read to judge its pool refusal: {e}", file=sys.stderr)
         return None
     flow, version = FLOW_PATH.fullmatch(path).group(2, 3)
     return brain_scenarios.expected_pool_refusal(doc, flow, version, listed)
@@ -606,7 +615,7 @@ def dry_run(clone: Path, definitions: Path, old: str | None, new: str) -> None:
     r = runner(what, "dry-run", "--definition", file(new))
     end = dry_run_end(r.returncode, r.stdout)
     if not end and (why := dry_run_refused(r.returncode, r.stdout, json.loads(Path(file(new)).read_bytes()), new,
-                                            brain_scenarios.pool_list(load_layout(ROOT)))):
+                                            lambda: brain_scenarios.pool_list(load_layout(ROOT)))):
         print(f"{what}: expected refusal: {why}", file=sys.stderr)
         return
     if not end:

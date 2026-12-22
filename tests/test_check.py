@@ -195,18 +195,34 @@ class CheckRepo(unittest.TestCase):
                         cr.dry_run(definitions, definitions, None, "brain/alpha/1.1.0.json")
 
     def test_a_dry_run_pool_refusal_is_judged_as_the_scenario_runs_judge_it(self):
-        def refused(doc, listed, status="bridge_error", detail="422 CELL.UNSUPPORTED_IN_POOL", code=4):
-            lines = json.dumps({"type": "run.finished", "status": status, "detail": detail}).encode()
-            return cr.dry_run_refused(code, lines, doc, "brain/alpha/1.1.0.json", listed)
+        finished = {"type": "run.finished", "status": "bridge_error", "detail": "422 CELL.UNSUPPORTED_IN_POOL"}
         both = {"customProperties": {"tamma:pools": ["desktop", "saas"]}}
-        why = refused(both, {"alpha": "Saas"})
-        self.assertIn("in the desktop pool, which alpha@1.1.0 declares", why)
+
+        def refused(doc, listed, end=finished, code=4, before=(), after=()):
+            lines = b"\n".join(json.dumps(x).encode() for x in (*before, end, *after))
+            return cr.dry_run_refused(code, lines, doc, "brain/alpha/1.1.0.json", lambda: listed)
+        self.assertIn("in the desktop pool, which alpha@1.1.0 declares", refused(both, {"alpha": "Saas"}))
         self.assertIsNone(refused(both, {"alpha": "Both"}))  # the list allows it: the refusal is a fault
         self.assertIsNone(refused(both, {}))  # a flow the list does not name is never excused
         self.assertIsNone(refused(both, None))
         self.assertIsNone(refused({"customProperties": {}}, {"alpha": "Desktop"}))  # runs in saas, which it never declared
-        self.assertIsNone(refused(both, {"alpha": "Saas"}, detail="422 CELL.SOMETHING_ELSE"))
+        self.assertIsNone(refused(both, {"alpha": "Saas"}, end={**finished, "detail": "422 CELL.SOMETHING_ELSE"}))
         self.assertIsNone(refused(both, {"alpha": "Saas"}, code=0))
+        # As in the scenario runs: the refusal is the last event, and no step went unanswered.
+        self.assertIsNone(refused(both, {"alpha": "Saas"}, before=[{"type": "stub.undeclared", "stage_id": "x"}]))
+        self.assertIsNone(refused(both, {"alpha": "Saas"}, after=[{"type": "bridge.directive"}]))
+
+    def test_the_pool_list_is_read_only_for_a_pool_refusal_and_a_failed_read_keeps_the_failure(self):
+        def unreadable():
+            raise OSError("no network")
+        reads = []
+        other = json.dumps({"type": "run.finished", "status": "client_stopped", "detail": "x"}).encode()
+        self.assertIsNone(cr.dry_run_refused(4, other, {}, "brain/alpha/1.1.0.json", lambda: reads.append(1)))
+        self.assertEqual(reads, [])
+        refusal = json.dumps({"type": "run.finished", "status": "bridge_error",
+                              "detail": "422 CELL.UNSUPPORTED_IN_POOL"}).encode()
+        self.assertIsNone(cr.dry_run_refused(4, refusal, {"customProperties": {"tamma:pools": ["desktop", "saas"]}},
+                                             "brain/alpha/1.1.0.json", unreadable))
 
     def test_sub_flows_started_and_listed_have_to_agree(self):
         done = {"type": "run.finished", "status": "finished", "detail": "complete"}
