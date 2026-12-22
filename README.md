@@ -136,6 +136,8 @@ while there is none):
 | `step-report` | Full engine 8: a step sends the closed values its `output` declares | `output` on a catalog spec's stage (Brain only) |
 | `hash-lock` | Full engine 8: a step reports the hash of what it made; a gate's answer is for that hash | `hash` or `binds` on a catalog spec's stage (Brain only) |
 | `open-wait` | Full engine 8: a gate or an ask waits until the person answers | `timeout` on a catalog spec's stage (Brain only); an ask's `timeout` inside `routes` is not looked for |
+| `seats` | Full engine 10: a review by several roles, who vote (the client declares `seats`) | `seats` on a catalog spec's stage (Brain only) |
+| `for-each-flows` | Full engine 11: a child flow per target (the client declares `for_each_flows`) | `for_each` and `sub_flow` on one catalog spec stage (Brain only) |
 | `calls-and-fill` | Full engine 9: exact calls without a model, texts the client fills, questions the client keeps (the client declares `calls_and_fill`) | `call`, `after`, `questions_from`, or a `fill` brief or question on a catalog spec's stage (Brain only); an ask's `questions_from` inside `routes` is not looked for |
 
 A version declares the ones it uses:
@@ -175,9 +177,9 @@ takes `-1` too), and no `hash_changed`, `depth_limit` or `next_flow` yet. A rout
 and a `retry` may not name a field twice; elsewhere the last of two counts, as in tamma. A spec tamma cannot read
 (a wrong type, an unknown loop field, a number as text) is refused whether or not it uses routes, and so is a
 `tamma:catalogSpec` that is neither an object nor a JSON string. A spec written on the `InitCatalogFlow` activity is
-checked too, an object value as its JSON. A spec that also uses a field of engine 6 to 9 (`sub_flow`, `for_each`, `inputs`, `hashes`, a loop
-without `max`, a stage's `when`, `output`, `hash`, `binds`, `timeout`, `call`, `after` or `questions_from`, a `fill` brief or
-question, or an ask's `timeout` or `questions_from`) is checked only by tamma's own checker,
+checked too, an object value as its JSON. A spec that also uses a field of engine 6 to 11 (`sub_flow`, `for_each`, `inputs`, `hashes`, a loop
+without `max`, a stage's `when`, `output`, `hash`, `binds`, `timeout`, `call`, `after`, `questions_from`, `seats` or `pass`, a `fill` brief or
+question, an ask's `timeout` or `questions_from`, or a route's `next_flow`) is checked only by tamma's own checker,
 in the product check. Such a version declares `requires.engine` `">=5"`, and the `routes`
 feature when a stage sets `routes`, `result` or `choices` to a value.
 
