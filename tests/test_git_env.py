@@ -103,28 +103,43 @@ class ChildProcesses(unittest.TestCase):
             self.envs(brain_scenarios._ask, ["runner"], ("runner",))
             self.envs(brain_scenarios.check, ["runner"], Path(tmp), Path(tmp), Path(tmp), False)
 
-    def test_new_key_starts_gh_without_git_variables(self):
-        # The real gh must never run here. new-key.mjs runs the stand-in FLOWS_TEST_GH names (with node) in its
-        # place, and PATH is only an empty folder, so if it ever ran `gh` instead, there is none to find and the
-        # stand-in's record is missing: the test fails. Node's own lookup on Windows (.exe, .com) finds nothing either.
+    def new_key(self, tmp: Path, *args: str, **env: str):
+        """Run node with a stand-in gh that records its arguments and the GIT_* variables it got. PATH is only an
+        empty folder: no real gh can be found there on any OS, so none can run."""
         node = shutil.which("node")
         self.assertTrue(node, "node is not installed")
+        empty, seen, stand_in = tmp / "empty", tmp / "seen.json", tmp / "gh-stand-in.mjs"
+        empty.mkdir()
+        stand_in.write_text('import { readFileSync, writeFileSync } from "node:fs";\n'
+                            'readFileSync(0);\n'
+                            'const git = Object.keys(process.env).filter((k) => k.startsWith("GIT_")).sort();\n'
+                            'writeFileSync(process.env.SEEN, JSON.stringify({ args: process.argv.slice(2), git }));\n')
+        full = {**NO_GIT, "PATH": str(empty), "SEEN": str(seen), "GIT_DIR": "/nowhere", "GIT_WORK_TREE": "/nowhere",
+                "GIT_TERMINAL_PROMPT": "0", **{k: v.replace("STAND_IN", str(stand_in)) for k, v in env.items()}}
+        args = [a.replace("STAND_IN", str(stand_in)) for a in args]
+        r = subprocess.run([node, *args], env=full, cwd=empty, capture_output=True, text=True, timeout=60)
+        return r, (json.loads(seen.read_text()) if seen.is_file() else None)
+
+    def test_new_key_starts_gh_without_git_variables(self):
+        # The test calls setSecret through a driver with the stand-in as gh; the CLI always runs "gh".
         with tempfile.TemporaryDirectory() as tmp:
-            empty, seen, stand_in = Path(tmp) / "empty", Path(tmp) / "seen.json", Path(tmp) / "gh-stand-in.mjs"
-            empty.mkdir()
-            stand_in.write_text('import { readFileSync, writeFileSync } from "node:fs";\n'
-                                'readFileSync(0);\n'
-                                'const git = Object.keys(process.env).filter((k) => k.startsWith("GIT_")).sort();\n'
-                                'writeFileSync(process.env.SEEN, JSON.stringify({ args: process.argv.slice(2), git }));\n')
-            env = {**NO_GIT, "PATH": str(empty), "SEEN": str(seen), "FLOWS_TEST_GH": str(stand_in),
-                   "GIT_DIR": "/nowhere", "GIT_WORK_TREE": "/nowhere", "GIT_TERMINAL_PROMPT": "0"}
-            r = subprocess.run([node, str(TOOLS / "new-key.mjs"), "test-only", "TEST_ONLY"], env=env, cwd=empty,
-                               capture_output=True, text=True, timeout=60)
+            driver = Path(tmp) / "driver.mjs"
+            driver.write_text(f'import {{ setSecret }} from {(TOOLS / "new-key.mjs").as_uri()!r};\n'
+                              'const r = setSecret({ gh: [process.execPath, process.argv[2]], keyId: "test-only", secret: "TEST_ONLY" });\n'
+                              'process.exit(r.status === 0 && r.publicKey ? 0 : 1);\n')
+            r, got = self.new_key(Path(tmp), str(driver), "STAND_IN")
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertTrue(seen.is_file(), "the stand-in did not run")
-            got = json.loads(seen.read_text())
+            self.assertIsNotNone(got, "the stand-in did not run")
             self.assertEqual(got["args"][:3], ["secret", "set", "TEST_ONLY"])
             self.assertEqual(got["git"], ["GIT_TERMINAL_PROMPT"])
+
+    def test_the_new_key_command_runs_only_gh(self):
+        # Nothing in the environment changes which program gets the private key: FLOWS_TEST_GH is ignored.
+        with tempfile.TemporaryDirectory() as tmp:
+            r, got = self.new_key(Path(tmp), str(TOOLS / "new-key.mjs"), "test-only", "TEST_ONLY", FLOWS_TEST_GH="STAND_IN")
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("gh: not found", r.stderr)
+            self.assertIsNone(got, "the stand-in ran")
 
 
 class Decoy(unittest.TestCase):
