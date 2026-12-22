@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
@@ -287,6 +288,27 @@ def run_version(runner: list[str], definitions: Path, flow: str, version: str, c
     return {"directives": trace.directives, "receipts": trace.receipts, "runs": runs}, [f"{flow}@{version}: {f}" for f in found]
 
 
+_BATCHES: dict[tuple[str, ...], bool] = {}
+_ASKING = threading.Lock()  # each version's thread asks; the runner is asked once
+
+
+def batches(runner: list[str]) -> bool:
+    """Whether this runner has the batch command (tamma#801): many runs in one process, each with its own output."""
+    key = tuple(runner)
+    with _ASKING:
+        return _BATCHES[key] if key in _BATCHES else _ask(runner, key)
+
+
+def _ask(runner: list[str], key: tuple[str, ...]) -> bool:
+    with tempfile.TemporaryDirectory() as tmp:
+        r = subprocess.run([*runner, "batch", "--out", str(Path(tmp) / "out")], input=b"", cwd=tmp,
+                           capture_output=True, timeout=120)
+        _BATCHES[key] = r.returncode == 0
+    print("brain: " + ("the runs of each round go through the runner's batch command" if _BATCHES[key]
+                           else "this runner has no batch command; one process a run"), file=sys.stderr)
+    return _BATCHES[key]
+
+
 def runs_of(runner: list[str], definitions: Path, flow: str, version: str, cases: dict, pool: ThreadPoolExecutor,
             requires: dict) -> dict[str, list[dict]]:
     """The events of every scenario of a version, by scenario."""
@@ -295,27 +317,61 @@ def runs_of(runner: list[str], definitions: Path, flow: str, version: str, cases
         expiring = Path(tmp) / "definitions"
         with_deadlines(definitions, expiring)
 
-        def run(job: tuple[int, tuple[str, list[str], dict]]) -> list[dict]:
-            n, (name, args, steps) = job
+        def args_of(n: int, name: str, args: list[str], steps: dict) -> list[str]:
             f = Path(tmp) / f"stubs-{n}.json"
             f.write_text(json.dumps({"steps": steps}), "utf-8")
             folder = expiring if name.endswith(" expired") else definitions
-            r = subprocess.run([*runner, "dry-run", "--definition", str(folder / flow / f"{version}.json"), "--views",
-                                "--stubs", str(f), *args],
-                               cwd=tmp, capture_output=True, timeout=300)  # it leaves lock files where it runs
-            events = [json.loads(x) for x in r.stdout.splitlines() if x.startswith(b"{")]
+            return ["dry-run", "--definition", str(folder / flow / f"{version}.json"), "--views", "--stubs", str(f), *args]
+
+        def judge(name: str, code: int, out: bytes, err: str) -> list[dict]:
+            events = [json.loads(x) for x in out.splitlines() if x.startswith(b"{")]
             end = events[-1] if events else {}
-            worked = (end.get("status"), r.returncode) == ("finished", 0) or (
-                name.startswith("v1") and (end.get("status"), end.get("detail"), r.returncode) == (*REFUSED, 4))
+            worked = (end.get("status"), code) == ("finished", 0) or (
+                name.startswith("v1") and (end.get("status"), end.get("detail"), code) == (*REFUSED, 4))
             if end.get("type") != "run.finished" or not worked or any(e["type"] == "stub.undeclared" for e in events):
-                raise Broken(f"{name}: exit {r.returncode}, {end.get('status')} ({end.get('detail')}): "
-                             f"{r.stderr.decode(errors='replace')[-1000:]}")
+                raise Broken(f"{name}: exit {code}, {end.get('status')} ({end.get('detail')}): {err[-1000:]}")
             return events
 
+        def run(job: tuple[int, tuple[str, list[str], dict]]) -> list[dict]:
+            n, (name, args, steps) = job
+            r = subprocess.run([*runner, *args_of(n, name, args, steps)],
+                               cwd=tmp, capture_output=True, timeout=300)  # it leaves lock files where it runs
+            return judge(name, r.returncode, r.stdout, r.stderr.decode(errors="replace"))
+
+        def run_batch(jobs: list[tuple[int, tuple[str, list[str], dict]]]) -> list[list[dict] | Broken]:
+            """The runs in one runner process (its batch command), which starts the engine once for all of them."""
+            out = Path(tmp) / f"batch-{jobs[0][0]}"
+            lines = "".join(json.dumps({"id": f"r{n}", "args": args_of(n, *job)}) + "\n" for n, job in jobs)
+            r = subprocess.run([*runner, "batch", "--out", str(out), "--parallel", str(WORKERS)], input=lines.encode(),
+                               cwd=tmp, capture_output=True, timeout=300 + 60 * len(jobs))
+            if r.returncode:
+                raise Broken(f"batch: exit {r.returncode}: {r.stderr.decode(errors='replace')[-1000:]}")
+            ends = {e.get("id"): e for e in (json.loads(x) for x in r.stdout.splitlines() if x.startswith(b"{"))}
+            results: list[list[dict] | Broken] = []
+            for n, (name, _, _) in jobs:
+                end, f = ends.get(f"r{n}"), out / f"r{n}.jsonl"
+                try:
+                    if end is None or not f.is_file():
+                        raise Broken(f"{name}: the batch says nothing of this run")
+                    results.append(judge(name, end["exit"], f.read_bytes(), end.get("stderr") or ""))
+                except Broken as e:
+                    results.append(e)
+            return results
+
         def run_all(jobs: list) -> None:
-            running = [pool.submit(run, job) for job in enumerate(jobs, len(done))]
-            wait(running)  # all of them, also when one fails: they use the temp folder
-            done.update((job[0], f.result()) for job, f in zip(jobs, running))
+            if not jobs:
+                return
+            numbered = list(enumerate(jobs, len(done)))
+            if batches(runner):
+                results = pool.submit(run_batch, numbered).result()
+            else:
+                running = [pool.submit(run, job) for job in numbered]
+                wait(running)  # all of them, also when one fails: they use the temp folder
+                results = [f.exception() or f.result() for f in running]
+            for (_, (name, _, _)), result in zip(numbered, results):
+                if isinstance(result, BaseException):
+                    raise result
+                done[name] = result
 
         sub_flows = bool(requires.get("flows"))
         jobs = scenarios(sub_flows)

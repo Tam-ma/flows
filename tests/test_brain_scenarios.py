@@ -62,6 +62,24 @@ say(type="run.finished", status="finished", detail="expired" if expired else a.g
 '''
 
 
+# tamma's batch command (tamma#801) in front of RUNNER: each line's run in a process of its own, its events in
+# <out>/<id>.jsonl, and a line on stdout as each ends.
+BATCH = r'''
+import json, pathlib, subprocess, sys
+single, rest = sys.argv[1], sys.argv[2:]
+if not rest or rest[0] != "batch":
+    sys.exit(subprocess.run([sys.executable, single, *rest]).returncode)
+out = pathlib.Path(rest[rest.index("--out") + 1]); out.mkdir(parents=True)
+lines = [json.loads(l) for l in sys.stdin.read().splitlines() if l.strip()]
+if any("id" not in l or "args" not in l for l in lines):
+    sys.exit(2)
+for l in lines:
+    r = subprocess.run([sys.executable, single, *l["args"]], capture_output=True)
+    (out / f"{l['id']}.jsonl").write_bytes(r.stdout)
+    print(json.dumps({"id": l["id"], "exit": r.returncode, "stderr": r.stderr.decode()[-2000:]}), flush=True)
+'''
+
+
 def flow(**changes) -> dict:
     wait = {"type": "Tamma.BrainCell.WaitForHumanResponseActivity",
             "timeoutSeconds": {"expression": {"type": "Variable", "value": {}}}}
@@ -174,6 +192,39 @@ class Scenarios(unittest.TestCase):
     def test_a_version_runs_something_unless_the_runner_says_why_not(self):
         self.put(flow(child=True), id="other")  # neither a root nor a child the runner lists
         self.assertIn("runs nothing, and the runner does not say", self.check(only=["other@1.0.0"]))
+
+    def batch_runner(self) -> list[str]:
+        (Path(self.tmp.name) / "batch.py").write_text(BATCH)
+        return [sys.executable, str(Path(self.tmp.name) / "batch.py"), self.runner[1]]
+
+    def test_a_runner_with_the_batch_command_runs_the_same(self):
+        self.put(flow(text="New."), version="1.1.0")
+        self.put(flow(stuck=True), id="other")
+        self.check()
+        one_by_one = {f.relative_to(self.actual): f.read_bytes() for f in self.actual.rglob("*.json")}
+        wrong_one_by_one = self.check()
+        single, self.runner = self.runner, self.batch_runner()
+        self.assertTrue(b.batches(self.runner))
+        self.assertFalse(b.batches(single))  # no batch command: one process a run, as before
+        self.assertEqual(self.check(), wrong_one_by_one)  # the stuck run is wrong either way
+        self.assertIn("exit 4, max_interactions", self.check())
+        self.assertEqual({f.relative_to(self.actual): f.read_bytes() for f in self.actual.rglob("*.json")}, one_by_one)
+
+    def test_a_batch_that_says_nothing_of_a_run_is_wrong(self):
+        self.runner = self.batch_runner()
+        # A batch that ends without a line for its runs.
+        silent = Path(self.tmp.name) / "silent.py"
+        silent.write_text("import pathlib, sys\nif sys.argv[2:3] == ['batch']:\n"
+                          "    pathlib.Path(sys.argv[sys.argv.index('--out') + 1]).mkdir(); sys.stdin.read(); sys.exit(0)\n"
+                          f"exec(open({str(Path(self.tmp.name) / 'batch.py')!r}).read())\n")
+        self.runner = [sys.executable, str(silent), self.runner[2]]
+        self.assertIn("the batch says nothing of this run", self.check())
+        refusing = Path(self.tmp.name) / "refusing.py"
+        refusing.write_text("import pathlib, sys\nif sys.argv[2:3] == ['batch'] and sys.stdin.read():\n    sys.exit(2)\n"
+                            "if sys.argv[2:3] == ['batch']: pathlib.Path(sys.argv[sys.argv.index('--out') + 1]).mkdir(); sys.exit(0)\n"
+                            f"exec(open({str(Path(self.tmp.name) / 'batch.py')!r}).read())\n")
+        self.runner = [sys.executable, str(refusing), self.runner[2]]
+        self.assertIn("batch: exit 2", self.check())
 
     def test_kept_runs_depend_on_every_flow_a_run_may_reach(self):
         defs = Path(self.tmp.name) / "deep" / "definitions"
