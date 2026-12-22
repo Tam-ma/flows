@@ -262,6 +262,11 @@ class Scenarios(unittest.TestCase):
         for wait in ("wait-design-1", "wait-triage.mark-2"):
             self.assertEqual(b.clean({"wait_id": wait}, {}, {}), {"wait_id": wait})
 
+    def test_a_child_run_keeps_one_name_for_its_ids(self):
+        # The engine gives a child run a new instance id each time; the parent's step and the fan-in both name it.
+        got = b.clean({"child_instance_ids": ["a1", "b2"], "children": [{"child_run_id": "b2"}, {"child_run_id": "a1"}]}, {}, {})
+        self.assertEqual(got, {"child_instance_ids": ["<id 1>", "<id 2>"], "children": [{"child_run_id": "<id 2>"}, {"child_run_id": "<id 1>"}]})
+
     def test_the_same_directive_keeps_its_name(self):
         t = b.Trace()
         def ask(text, run): return {"kind": "stage", "body": {"stage_id": "s", "text": text, "run_id": run, "ref": "ab" * 10}}
