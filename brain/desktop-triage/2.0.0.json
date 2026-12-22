@@ -1,0 +1,1866 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "desktop-triage",
+  "name": "Desktop Triage",
+  "description": "Triages an issue without starting work on it: context, clarifying questions when it is unclear, acceptance criteria, a decision reviewed by four roles, an optional split into child issues reviewed the same way, then the labels. A bug whose cause is not known offers desktop-debug next.",
+  "version": 2,
+  "requires": {
+    "engine": ">=10",
+    "flows": {
+      "desktop-debug": "2.0.0"
+    }
+  },
+  "customProperties": {
+    "tamma:flowVersion": "2.0.0",
+    "tamma:pools": [
+      "desktop"
+    ],
+    "tamma:needsEngine": [
+      "routes",
+      "step-outputs",
+      "step-report",
+      "open-wait",
+      "calls-and-fill",
+      "seats"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "desktop-triage",
+      "max_steps": 60,
+      "loops": {
+        "draft_rounds": {
+          "max": 2
+        },
+        "split_rounds": {
+          "max": 2
+        },
+        "person": {}
+      },
+      "outcomes": {
+        "triaged": "complete",
+        "needs_human": "complete",
+        "error": "complete",
+        "labels_not_written": "escalate",
+        "marker_not_removed": "escalate"
+      },
+      "stages": [
+        {
+          "stage_id": "triage.mark",
+          "title": "Mark the issue",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Add the label tamma:triaging to the issue on the project's tracker. Needs: the issue. Produces: the label. Done when the call reports done.",
+          "call": {
+            "type": "tracker_action",
+            "key": "triage.mark"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "triage.mark",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "labels.error"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "triage.mark",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "labels.error"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "triage.context",
+          "title": "Gather the context",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "balanced",
+          "max_retries": 2,
+          "brief": "Use the triage-context-scan prompt. Needs: the issue. Read the code and docs the issue touches and write a Findings document (affected areas, related code, risks). Produces: the findings. Keep every text and document on this computer; report only the closed values asked for. Triage never starts work on the issue. Done when the findings are written.",
+          "acceptance_checks": [
+            "findings document written"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "triage.context",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "labels.error"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "triage.context",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "labels.error"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "ambiguity.score",
+          "title": "Score the ambiguity",
+          "role": "product_owner",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "balanced",
+          "max_retries": 2,
+          "brief": "Needs: the issue and the findings. Score how unclear the issue is. Produces: the clarity, clear or ambiguous (ambiguous when a reasonable engineer would have to guess what is wanted). Keep every text and document on this computer; report only the closed values asked for. Triage never starts work on the issue. Done when the clarity is reported.",
+          "acceptance_checks": [
+            "clarity reported"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "ambiguity.score",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "labels.error"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "ambiguity.score",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "labels.error"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "clear": {
+              "goto": "decision.ac"
+            },
+            "ambiguous": {
+              "goto": "ambiguity.ask"
+            }
+          },
+          "result": [
+            "clear",
+            "ambiguous"
+          ],
+          "output": {
+            "report": {
+              "clarity": {
+                "enum": [
+                  "clear",
+                  "ambiguous"
+                ]
+              }
+            },
+            "result_from": "clarity"
+          }
+        },
+        {
+          "stage_id": "ambiguity.ask",
+          "title": "Ask the clarifying questions",
+          "role": "product_owner",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "balanced",
+          "max_retries": 2,
+          "brief": "Needs: the issue and the findings. Write 1 to 5 clarifying questions that would remove the guesswork; the client shows them to the user. Produces: the questions. Keep every text and document on this computer; report only the closed values asked for. Triage never starts work on the issue. Done when they are written.",
+          "acceptance_checks": [
+            "1 to 5 questions written"
+          ],
+          "output": {
+            "local": {
+              "questions": {
+                "max_items": 5,
+                "max_chars": 500
+              }
+            }
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "ambiguity.ask",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "labels.error"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "ambiguity.ask",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "labels.error"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "pass": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "answer": "next",
+                  "skip": {
+                    "goto": "decision.ac"
+                  },
+                  "needs_human": {
+                    "goto": "labels.needs_human"
+                  }
+                },
+                "reason": "clarifying_questions"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "ambiguity.fold",
+          "title": "Fold in the answers",
+          "role": "product_owner",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "balanced",
+          "max_retries": 2,
+          "brief": "Needs: the questions and the user's answers, on this computer. Fold the answers into one clarified requirement document; later steps read it instead of the raw issue. Produces: the clarified requirement. Keep every text and document on this computer; report only the closed values asked for. Triage never starts work on the issue. Done when it is written.",
+          "acceptance_checks": [
+            "clarified requirement written"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "ambiguity.fold",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "labels.error"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "ambiguity.fold",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "labels.error"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "decision.ac",
+          "title": "Write the acceptance criteria",
+          "role": "product_owner",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "balanced",
+          "max_retries": 2,
+          "brief": "Needs: the issue, or the clarified requirement when there is one. If the issue has no acceptance criteria, write them (testable, one per line); if it has them, change nothing. When the questions were skipped, take the issue as written. Produces: the acceptance criteria. Keep every text and document on this computer; report only the closed values asked for. Triage never starts work on the issue. Done when they exist.",
+          "acceptance_checks": [
+            "acceptance criteria exist"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "decision.ac",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "labels.error"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "decision.ac",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "labels.error"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "decision.draft",
+          "title": "Draft the decision",
+          "role": "product_owner",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "frontier",
+          "max_retries": 2,
+          "brief": "Needs: the requirement, the findings and the acceptance criteria, and on this computer the concerns of an earlier review. Draft the triage decision: the kind, the priority (p0 to p3), the automation (auto, assist or needs-human), whether the work splits into two or more parts that can be built and reviewed on their own, and whether the issue is a bug whose cause is not known. Labels people set on the issue are hints only. Produces: those values, and the follow_up debug when the cause is not known, else none. Keep every text and document on this computer; report only the closed values asked for. Triage never starts work on the issue. Done when they are reported.",
+          "acceptance_checks": [
+            "kind, priority, automation and split reported"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "decision.draft",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "labels.error"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "decision.draft",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "labels.error"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "none": "next",
+            "debug": "next"
+          },
+          "result": [
+            "none",
+            "debug"
+          ],
+          "output": {
+            "report": {
+              "follow_up": {
+                "enum": [
+                  "none",
+                  "debug"
+                ]
+              },
+              "kind": {
+                "enum": [
+                  "ui-bug",
+                  "backend-bug",
+                  "security-bug",
+                  "feature",
+                  "docs",
+                  "design",
+                  "test",
+                  "investigation",
+                  "chore",
+                  "question"
+                ]
+              },
+              "priority": {
+                "enum": [
+                  "p0",
+                  "p1",
+                  "p2",
+                  "p3"
+                ]
+              },
+              "automation": {
+                "enum": [
+                  "auto",
+                  "assist",
+                  "needs-human"
+                ]
+              },
+              "split": {
+                "bool": true
+              },
+              "cause_unknown": {
+                "bool": true
+              }
+            },
+            "result_from": "follow_up",
+            "rules": [
+              {
+                "if": {
+                  "is": [
+                    "cause_unknown",
+                    false
+                  ]
+                },
+                "result": "none"
+              },
+              {
+                "if": {
+                  "in": [
+                    "kind",
+                    [
+                      "feature",
+                      "docs",
+                      "design",
+                      "test",
+                      "chore",
+                      "question"
+                    ]
+                  ]
+                },
+                "result": "none"
+              }
+            ]
+          }
+        },
+        {
+          "stage_id": "decision.review",
+          "title": "Review the decision",
+          "role": "reviewer",
+          "kind": "review_vote",
+          "recommended_tier": "frontier",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "max_retries": 2,
+          "seats": [
+            "developer",
+            "tester",
+            "pentester",
+            "devops"
+          ],
+          "pass": "majority",
+          "brief": "Needs: the draft decision, the findings and the acceptance criteria. Each seat reviews the draft from its own view: the developer and the tester for defects, the pentester for vulnerabilities, devops for incidents. Each keeps its concerns on this computer. Produces: the votes. Done when every seat voted.",
+          "routes": {
+            "pass": "next",
+            "revise": {
+              "goto": "decision.draft",
+              "loop": "draft_rounds",
+              "else": {
+                "goto": "labels.needs_human"
+              }
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "decision.review",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "labels.error"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "decision.review",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "labels.error"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "split.decompose",
+          "title": "Break the issue down",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "frontier",
+          "max_retries": 2,
+          "brief": "Needs: the approved decision and the findings, and on this computer the concerns of an earlier split review. When the decision does not split, or its automation is needs-human, report keep_one and change nothing. Otherwise break the issue into 2 to 8 ordered child issues that can each be built and reviewed on their own, each with its own acceptance criteria and the children it depends on; reuse the findings. Produces: the child count and the outcome split, or keep_one. Keep every text and document on this computer; report only the closed values asked for. Triage never starts work on the issue. Done when they are reported.",
+          "acceptance_checks": [
+            "child count reported"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "split.decompose",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "labels.error"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "split.decompose",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "labels.error"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "split": "next",
+            "keep_one": {
+              "goto": "labels.write"
+            }
+          },
+          "result": [
+            "split",
+            "keep_one"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "split",
+                  "keep_one"
+                ]
+              },
+              "child_count": {
+                "count": true
+              }
+            },
+            "result_from": "outcome",
+            "rules": [
+              {
+                "if": {
+                  "lte": [
+                    "child_count",
+                    1
+                  ]
+                },
+                "result": "keep_one"
+              },
+              {
+                "if": {
+                  "gt": [
+                    "child_count",
+                    8
+                  ]
+                },
+                "result": "keep_one"
+              }
+            ]
+          }
+        },
+        {
+          "stage_id": "split.review",
+          "title": "Review the split",
+          "role": "reviewer",
+          "kind": "review_vote",
+          "recommended_tier": "frontier",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "max_retries": 2,
+          "seats": [
+            "product_owner",
+            "tester",
+            "pentester",
+            "devops"
+          ],
+          "pass": "majority",
+          "brief": "Needs: the proposed child issues. Each seat checks from its own view that they are well scoped, properly ordered and testable on their own, and keeps its concerns on this computer. Produces: the votes. Done when every seat voted.",
+          "routes": {
+            "pass": {
+              "goto": "split.create"
+            },
+            "revise": {
+              "goto": "split.decompose",
+              "loop": "split_rounds",
+              "else": "next"
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "split.review",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "labels.error"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "split.review",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "labels.error"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "split.decide",
+          "title": "Decide the split",
+          "role": "orchestrator",
+          "kind": "review_vote",
+          "recommended_tier": "frontier",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "max_retries": 2,
+          "brief": "The split review did not reach a majority after its rounds. Needs: the proposed child issues and the reviews, on this computer. Decide whether to go on with the split (review_approved true) or keep this as one issue (false). Produces: the verdict. Done when it is reported.",
+          "routes": {
+            "pass": "next",
+            "revise": {
+              "goto": "labels.write"
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "split.decide",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "labels.error"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "split.decide",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "labels.error"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "split.create",
+          "title": "Create the child issues",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Create each child issue on the project's tracker, blockers first, with the decision's kind, priority and automation labels. Link each child to this issue as its parent, and mark it blocked by the children it depends on. Then run a context scan scoped to each child and keep its findings with the child. Needs: the approved child issues. Produces: the children, their count, and the outcome created when it matches the approved count, else mismatch. Done when the call reports done.",
+          "call": {
+            "type": "tracker_action",
+            "key": "split.create"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "split.create",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "labels.error"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "split.create",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "labels.error"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "created": "next",
+            "mismatch": {
+              "goto": "labels.error"
+            }
+          },
+          "result": [
+            "created",
+            "mismatch"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "created",
+                  "mismatch"
+                ]
+              },
+              "child_count": {
+                "count": true
+              }
+            },
+            "result_from": "outcome"
+          }
+        },
+        {
+          "stage_id": "labels.write",
+          "title": "Write the labels",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Write the triage result to the project's tracker: add exactly the labels in the call, and no other. Needs: the approved decision. Produces: the labels. Done when the call reports done.",
+          "call": {
+            "type": "tracker_action",
+            "key": "labels.write",
+            "params": {
+              "labels": [
+                {
+                  "fill": "tamma:{decision.draft.kind}"
+                },
+                {
+                  "fill": "tamma:{decision.draft.priority}"
+                },
+                {
+                  "fill": "tamma:{decision.draft.automation}"
+                }
+              ]
+            }
+          },
+          "reads_stages": [
+            "decision.draft"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "labels.write",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "end": "labels_not_written"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "labels.write",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "end": "labels_not_written"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "labels.split",
+          "title": "Mark the split",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Add the label in the call to the issue: its child issues were created. Needs: the created children. Produces: the label. Done when the call reports done.",
+          "call": {
+            "type": "tracker_action",
+            "key": "labels.write",
+            "params": {
+              "labels": [
+                "tamma:split"
+              ]
+            }
+          },
+          "when": [
+            {
+              "stage": "split.create",
+              "in": [
+                "created"
+              ]
+            }
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "labels.split",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "end": "labels_not_written"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "labels.split",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "end": "labels_not_written"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "labels.cause",
+          "title": "Mark the unknown cause",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Add the label in the call to the issue: it is a bug whose cause is not known. Needs: the decision. Produces: the label. Done when the call reports done.",
+          "call": {
+            "type": "tracker_action",
+            "key": "labels.write",
+            "params": {
+              "labels": [
+                "tamma:cause-unknown"
+              ]
+            }
+          },
+          "when": [
+            {
+              "stage": "decision.draft",
+              "in": [
+                "debug"
+              ]
+            }
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "labels.cause",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "end": "labels_not_written"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "labels.cause",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "end": "labels_not_written"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "triage.unmark",
+          "title": "Unmark the issue",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Remove the label tamma:triaging from the issue; report done if it is already absent. Needs: the written labels. Produces: the issue without the marker. Done when the call reports done.",
+          "call": {
+            "type": "tracker_action",
+            "key": "triage.unmark"
+          },
+          "when": [
+            {
+              "stage": "decision.draft",
+              "in": [
+                "none"
+              ]
+            }
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "triage.unmark",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "end": "marker_not_removed"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "triage.unmark",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "end": "marker_not_removed"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "pass": {
+              "end": "triaged"
+            }
+          }
+        },
+        {
+          "stage_id": "triage.unmark.debug",
+          "title": "Unmark the issue",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Remove the label tamma:triaging from the issue; report done if it is already absent. Needs: the written labels. Produces: the issue without the marker. Done when the call reports done; the client may then offer desktop-debug.",
+          "call": {
+            "type": "tracker_action",
+            "key": "triage.unmark"
+          },
+          "when": [
+            {
+              "stage": "decision.draft",
+              "in": [
+                "debug"
+              ]
+            }
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "triage.unmark.debug",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "end": "marker_not_removed"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "triage.unmark.debug",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "end": "marker_not_removed"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "pass": {
+              "end": "triaged",
+              "next_flow": "desktop-debug"
+            }
+          }
+        },
+        {
+          "stage_id": "labels.needs_human",
+          "title": "Hand it to a person",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Write the label in the call, and no other: a person needs to look at this issue. Needs: nothing. Produces: the label. Done when the call reports done.",
+          "call": {
+            "type": "tracker_action",
+            "key": "labels.write",
+            "params": {
+              "labels": [
+                "tamma:needs-human"
+              ]
+            }
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "labels.needs_human",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "end": "labels_not_written"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "labels.needs_human",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "end": "labels_not_written"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "triage.unmark.needs_human",
+          "title": "Unmark the issue",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Remove the label tamma:triaging from the issue; report done if it is already absent. Needs: the written label. Produces: the issue without the marker. Done when the call reports done.",
+          "call": {
+            "type": "tracker_action",
+            "key": "triage.unmark"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "triage.unmark.needs_human",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "end": "marker_not_removed"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "triage.unmark.needs_human",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "end": "marker_not_removed"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "pass": {
+              "end": "needs_human"
+            }
+          }
+        },
+        {
+          "stage_id": "labels.error",
+          "title": "Mark the error",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Write the label in the call, and no other: triage could not finish. Needs: nothing. Produces: the label. Done when the call reports done.",
+          "call": {
+            "type": "tracker_action",
+            "key": "labels.write",
+            "params": {
+              "labels": [
+                "tamma:error"
+              ]
+            }
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "labels.error",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "end": "labels_not_written"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "labels.error",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "end": "labels_not_written"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "triage.unmark.error",
+          "title": "Unmark the issue",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Remove the label tamma:triaging from the issue; report done if it is already absent. Needs: the written label. Produces: the issue without the marker. Done when the call reports done.",
+          "call": {
+            "type": "tracker_action",
+            "key": "triage.unmark"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "triage.unmark.error",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "end": "marker_not_removed"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "triage.unmark.error",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "end": "marker_not_removed"
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "pass": {
+              "end": "error"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}
