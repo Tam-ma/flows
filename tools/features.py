@@ -1,0 +1,417 @@
+"""What engine a flow version needs, and when it may become active.
+
+Two kinds of need:
+- Desktop engine features. Brain, shared and Local flows run their steps on Desktop, so a version that
+  uses a feature Desktop has not released yet must declare it, and stays inactive until the pinned Desktop
+  release has it. engine-features.json `features` is the registry: each feature id, the Desktop version
+  that brings it (null: none yet), and `detect`, the shapes in a definition that mean it is used.
+  A version declares its features:
+  - brain: customProperties["tamma:needsEngine"], a list of feature ids. tamma's schema allows other keys there.
+  - shared and local: engine-needs.json, keyed "<folder>/<id>@<version>". Desktop's schema refuses unknown
+    fields, at the top and in `requires`, so the file cannot say it.
+- The product engine, `requires`. Full (tamma) and Lite (tamma-brain) each keep a table in their own
+  catalog of the engine that added each field. A version's `requires.engine` has to be at least that of
+  every field it uses; check.py reads the tables from the product clones it checks with
+  (catalog_problems). A version is active only when the target's pinned release meets its `requires`.
+
+engine-features.json `targets` pins what the release each target is checked against (`released` in
+flows.json) offers: Desktop's version, and the engine (and Lite's gateway) of tamma and tamma-brain. A
+deploy has no product clone, so it reads the pins; CI makes sure they match those commits (pin_problems).
+"""
+from __future__ import annotations
+
+import json
+import re
+
+from layout import ID, VERSION, meets, minimum, requires, semver
+
+REGISTRY = "engine-features.json"
+NEEDS = "engine-needs.json"
+BRAIN_KEY = "tamma:needsEngine"
+SCHEMA = "tamma.engine-features.v1"
+FEATURE = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
+PATH = re.compile(r"[a-z_]+(?:\.[a-z_]+)*")
+NEEDS_KEY = re.compile(rf"(shared|local)/({ID})@({VERSION})")
+PINS = {"desktop": {"release"}, "brain": {"engine"}, "lite": {"engine", "gateway"}}
+DESKTOP = ("shared", "local")
+INIT_CATALOG_FLOW = "Tamma.BrainCell.InitCatalogFlow"
+# tamma's CatalogFlowPolicy (Tam-ma/tamma#791)
+MAX_READS, MAX_ID, DEFAULT_REVISE_ROUNDS, MAX_REVISE_ROUNDS = 8, 64, 3, 10
+AI_KINDS = ("work", "review_vote")
+
+
+# --- the registry and the pins ----------------------------------------------------------
+
+def registry_problems(doc) -> list[str]:
+    if not isinstance(doc, dict) or set(doc) != {"schema", "features", "targets"} or doc["schema"] != SCHEMA:
+        return [f"{REGISTRY}: has schema ({SCHEMA}), features and targets, and nothing else"]
+    out = []
+    features, targets = doc["features"], doc["targets"]
+    if not isinstance(features, dict):
+        return [f"{REGISTRY}: features is an object"]
+    for f, e in features.items():
+        def bad(what: str):
+            out.append(f"{REGISTRY}: {f}: {what}")
+        if not FEATURE.fullmatch(f):
+            bad("a feature id is lowercase words joined by -")
+        if not isinstance(e, dict) or set(e) != {"what", "desktop", "detect"}:
+            bad("has what, desktop and detect, and nothing else")
+            continue
+        if not isinstance(e["what"], str) or not e["what"].strip():
+            bad("what says what the feature is")
+        if e["desktop"] is not None and not (isinstance(e["desktop"], str) and re.fullmatch(VERSION, e["desktop"])):
+            bad("desktop is the Desktop version that brings it, major.minor.patch, or null")
+        detect = e["detect"]
+        if (not isinstance(detect, dict) or set(detect) != {"brain", "desktop"}
+                or not all(isinstance(shapes, list) and all(isinstance(s, list) and s and all(isinstance(p, str) and PATH.fullmatch(p) for p in s)
+                                                            for s in shapes) for shapes in detect.values())):
+            bad("detect has brain and desktop, each a list of shapes; a shape lists the field paths one object has")
+    if not isinstance(targets, dict) or set(targets) != set(PINS):
+        out.append(f"{REGISTRY}: targets are {', '.join(sorted(PINS))}")
+    else:
+        for t, keys in PINS.items():
+            pin = targets[t]
+            if not isinstance(pin, dict) or set(pin) != keys or not all(isinstance(v, str) for v in pin.values()):
+                out.append(f"{REGISTRY}: targets.{t} has {', '.join(sorted(keys))}, as strings")
+            elif any(not re.fullmatch(VERSION if k in ("release", "gateway") else r"[1-9][0-9]*", v) for k, v in pin.items()):
+                out.append(f"{REGISTRY}: targets.{t}: release and gateway are major.minor.patch, engine a number")
+    return out
+
+
+EMPTY = {"schema": SCHEMA, "features": {}, "targets": {}}
+
+
+def registry(tree) -> dict:
+    """The registry in a tree, EMPTY when it has none. ValueError when it is not valid."""
+    if REGISTRY not in tree:
+        return EMPTY
+    doc = json.loads(tree[REGISTRY])
+    wrong = registry_problems(doc)
+    if wrong:
+        raise ValueError(wrong[0])
+    return doc
+
+
+def side_needs(tree) -> dict:
+    return json.loads(tree[NEEDS]) if NEEDS in tree else {}
+
+
+def supported(reg: dict, target: str) -> set[str]:
+    """The Desktop features the pinned Desktop release has, for a target whose steps run on Desktop."""
+    pin = reg["targets"].get("desktop")
+    if target == "lite" or not pin:
+        return set()
+    return {f for f, e in reg["features"].items() if e["desktop"] is not None and semver(pin["release"]) >= semver(e["desktop"])}
+
+
+# --- what a version uses and declares ------------------------------------------------------
+
+def _walk(node):
+    if isinstance(node, dict):
+        yield node
+        for v in node.values():
+            yield from _walk(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _walk(v)
+
+
+def catalog_specs(doc: dict) -> list[dict]:
+    """A Brain flow's declarative catalog specs: customProperties["tamma:catalogSpec"], and one written on an
+    InitCatalogFlow activity (as tamma's BrainFlowValidator reads them). Either may be a JSON string."""
+    found = [(doc.get("customProperties") or {}).get("tamma:catalogSpec")]
+    for o in _walk(doc.get("root")):
+        expression = o.get("specJson", {}).get("expression") if o.get("type") == INIT_CATALOG_FLOW and isinstance(o.get("specJson"), dict) else None
+        if isinstance(expression, dict) and expression.get("type") == "Literal":
+            found.append(expression.get("value"))
+    out = []
+    for spec in found:
+        if isinstance(spec, str):
+            try:
+                spec = json.loads(spec)
+            except ValueError:
+                continue
+        if isinstance(spec, dict):
+            out.append(spec)
+    return out
+
+
+def objects(doc: dict):
+    """Every object in a definition, its catalog specs written as strings included."""
+    yield from _walk(doc)
+    for spec in catalog_specs(doc):
+        yield from _walk(spec)
+
+
+def has(obj: dict, path: str) -> bool:
+    for part in path.split("."):
+        if not isinstance(obj, dict) or part not in obj:
+            return False
+        obj = obj[part]
+    return True
+
+
+def used(tier: str, doc: dict, reg: dict, shared_ids=frozenset()) -> dict[str, str]:
+    """{feature: what shows it}, for the Desktop features a Brain, shared or Local version can be seen to use."""
+    if tier == "lite":
+        return {}
+    group = "brain" if tier == "brain" else "desktop"
+    out = {}
+    for f, e in reg["features"].items():
+        for shape in e["detect"][group]:
+            if any(all(has(o, p) for p in shape) for o in objects(doc)):
+                out[f] = " and ".join(shape)
+                break
+    if tier == "brain" and "subflow-call" in reg["features"]:
+        named = (doc.get("requires") or {}).get("flows") or {}
+        if isinstance(named, dict) and set(named) & set(shared_ids):
+            out["subflow-call"] = "requires.flows names a shared flow"
+    return out
+
+
+def declared(tier: str, flow: str, version: str, doc: dict, needs: dict) -> list[str]:
+    if tier == "brain":
+        got = (doc.get("customProperties") or {}).get(BRAIN_KEY) or []
+    elif tier in DESKTOP:
+        got = needs.get(f"{tier}/{flow}@{version}") or []
+    else:
+        got = []
+    return sorted(got) if isinstance(got, list) and all(isinstance(f, str) for f in got) else []
+
+
+def held(target: str, tier: str, flow: str, version: str, doc: dict, reg: dict, needs: dict) -> dict | None:
+    """Why a version may not be active in `target` yet: {"waiting_for": the Desktop features the pinned Desktop
+    lacks, "requires": what the pinned tamma or tamma-brain does not meet}. None when nothing holds it back."""
+    waiting = sorted(set(declared(tier, flow, version, doc, needs)) - supported(reg, target))
+    offer = reg["targets"].get(target) if target in ("brain", "lite") else None
+    unmet = {k: v for k, v in requires(tier, doc).items() if not meets(offer, {k: v})} if offer else {}
+    return {"waiting_for": waiting, "requires": unmet} if waiting or unmet else None
+
+
+# --- Full's reads_stages rules (Tam-ma/tamma#791, CatalogFlowPolicy.ValidateReadsStages) -------------
+
+def is_stage_id(value) -> bool:
+    return isinstance(value, str) and 0 < len(value) <= MAX_ID and value == value.strip() and all(c.isalnum() or c in "._-:" for c in value)
+
+
+def can_run_before(spec: dict, stages: list[dict], start: int, to: int) -> bool:
+    """The run can reach stage `to` after stage `start` within the revise budget. Stages run in order; any stage
+    but a gate can send the run to its on_revise_stage, which costs one round."""
+    ids = [s.get("stage_id") for s in stages]
+    rounds = spec.get("max_revise_rounds", DEFAULT_REVISE_ROUNDS)
+    budget = min(max(rounds if type(rounds) is int else DEFAULT_REVISE_ROUNDS, 0), MAX_REVISE_ROUNDS)
+    earliest = start
+    for _ in range(budget):
+        if earliest <= to:
+            break
+        targets = [ids.index(s["on_revise_stage"]) for s in stages[earliest:]
+                   if s.get("kind") != "gate" and isinstance(s.get("on_revise_stage"), str) and s["on_revise_stage"].strip() and s["on_revise_stage"] in ids]
+        nxt = min([earliest, *targets])
+        if nxt == earliest:
+            return False
+        earliest = nxt
+    return earliest <= to
+
+
+def reads_stages_problems(spec: dict) -> list[str]:
+    """Stages are named by their place (1 = first): a message never holds a value from the file."""
+    stages = [s if isinstance(s, dict) else {} for s in (spec.get("stages") if isinstance(spec.get("stages"), list) else [])]
+    ids = [s.get("stage_id") for s in stages]
+    out = []
+    for i, s in enumerate(stages):
+        reads = s.get("reads_stages")
+        if reads is None or reads == []:
+            continue
+        at = f"stage {i + 1}"
+        if not isinstance(reads, list):
+            out.append(f"{at}: reads_stages is a list of stage ids")
+            continue
+        if s.get("kind") not in AI_KINDS:
+            out.append(f"{at}: reads_stages is only allowed on work and review_vote stages")
+        if len(reads) > MAX_READS:
+            out.append(f"{at}: reads_stages names more than {MAX_READS} stages")
+            continue
+        seen = set()
+        for r in reads:
+            if not is_stage_id(r):
+                out.append(f"{at}: reads_stages holds a value that is not a stage id (letters, digits, . _ - :, at most {MAX_ID})")
+                continue
+            if r in seen:
+                out.append(f"{at}: reads_stages repeats a stage")
+                continue
+            seen.add(r)
+            j = ids.index(r) if r in ids else -1
+            if j < 0:
+                out.append(f"{at}: reads_stages names a stage the flow does not have")
+            elif j == i:
+                out.append(f"{at}: reads_stages must not name the stage itself")
+            elif stages[j].get("kind") == "gate":
+                out.append(f"{at}: reads_stages names stage {j + 1}, a gate, which has no output")
+            elif not can_run_before(spec, stages, j, i):
+                out.append(f"{at}: reads_stages names stage {j + 1}, which always runs later")
+    return out
+
+
+# --- the structure check -----------------------------------------------------------------------
+
+def problems(base, head, parts) -> list[str]:
+    """What is wrong with the registry, the side file, or the Desktop features of a new version. `parts` is check.parts."""
+    if REGISTRY in base and REGISTRY not in head:
+        return [f"{REGISTRY} was removed: every deploy reads it"]
+    try:
+        reg = json.loads(head[REGISTRY]) if REGISTRY in head else EMPTY
+    except ValueError:
+        return [f"{REGISTRY}: not valid JSON"]
+    wrong = registry_problems(reg) if REGISTRY in head else []
+    if wrong:
+        return wrong
+    known = set(reg["features"])
+    out = []
+
+    def ids_problem(got) -> str | None:
+        if not isinstance(got, list) or not got or not all(isinstance(f, str) for f in got) or len(set(got)) != len(got):
+            return "a non-empty list of feature ids, each once"
+        unknown = sorted(f for f in got if f not in known)
+        return f"unknown feature ids {unknown}; {REGISTRY} lists them" if unknown else None
+
+    def read_needs(tree) -> dict | None:
+        try:
+            got = side_needs(tree)
+        except ValueError:
+            return None
+        return got if isinstance(got, dict) else None
+
+    needs, before = read_needs(head), read_needs(base) or {}
+    if needs is None:
+        out.append(f"{NEEDS}: not a JSON object")
+        needs = {}
+    for key in sorted(needs.keys() | before.keys()):
+        m = NEEDS_KEY.fullmatch(key)
+        path = m and f"{m[1]}/{m[2]}/{m[3]}.json"
+        if key not in needs:
+            if path in base:
+                out.append(f"{NEEDS}: {key} was published with these needs; they never change")
+            continue
+        if not m:
+            out.append(f"{NEEDS}: {key}: a key is <shared|local>/<id>@<major.minor.patch>")
+            continue
+        if path not in head:
+            out.append(f"{NEEDS}: {key}: no such flow version")
+        elif path in base and needs[key] != before.get(key):
+            out.append(f"{NEEDS}: {key} was published; its needs never change")
+        why = ids_problem(needs[key])
+        if why:
+            out.append(f"{NEEDS}: {key}: {why}")
+
+    shared_ids = {p[1] for p in map(parts, head) if p and p[0] == "shared"}
+    for path in sorted(p for p in head if p not in base and parts(p)):
+        tier, flow, version = parts(path)
+        if tier == "lite":
+            continue
+        version = ".".join(map(str, version))
+        try:
+            doc = json.loads(head[path])
+        except ValueError:
+            continue  # problems() says so
+        if not isinstance(doc, dict):
+            continue
+        try:
+            if tier == "brain":
+                props = doc.get("customProperties") or {}
+                if BRAIN_KEY in props:
+                    why = ids_problem(props[BRAIN_KEY])
+                    if why:
+                        out.append(f"{path}: customProperties.{BRAIN_KEY}: {why}")
+                for spec in catalog_specs(doc):
+                    out += [f"{path}: {w}" for w in reads_stages_problems(spec)]
+            have = set(declared(tier, flow, version, doc, needs))
+            where = f"customProperties.{BRAIN_KEY}" if tier == "brain" else f"{NEEDS} under {tier}/{flow}@{version}"
+            for f, shown in sorted(used(tier, doc, reg, shared_ids).items()):
+                if f not in have:
+                    out.append(f"{path}: uses {f} ({shown}) but does not declare it in {where}")
+        except (AttributeError, TypeError, ValueError):
+            out.append(f"{path}: its shape is not one the engine-feature check can read")
+    return out
+
+
+# --- with the product clones: the engine each field needs, and the pins -------------------------------
+
+def brain_spec_fields(catalog: dict) -> dict[str, int]:
+    """{"stages.reads_stages": 3}: from tamma's activity catalog, the engine that added each catalog spec field."""
+    return {f: e["engine"] for e in catalog.get("engines", []) for f in e.get("spec_fields_added", [])}
+
+
+def spec_uses(node, path: list[str]) -> bool:
+    if isinstance(node, list):
+        return any(spec_uses(v, path) for v in node)
+    if not path:
+        return True
+    return isinstance(node, dict) and path[0] in node and spec_uses(node[path[0]], path[1:])
+
+
+def lite_key_used(key: str, workflow: dict) -> bool:
+    """Whether a Lite playbook uses a catalog feature key. Keys of the pack's own shape can be seen: field:WorkflowDef.*,
+    field:StageDef.*, field:SpawnDef.*, template_var:*, role:* and stage_kind:*. The rest are not written in a playbook."""
+    kind, _, name = key.partition(":")
+    stages = [s for s in (workflow.get("stages") if isinstance(workflow.get("stages"), list) else []) if isinstance(s, dict)]
+    if kind == "field":
+        typ, _, field = name.partition(".")
+        spawns = [sp for s in stages for sp in (s["spawn"] if isinstance(s.get("spawn"), list) else [s.get("spawn")])]
+        found = {"WorkflowDef": [workflow], "StageDef": stages, "SpawnDef": spawns}.get(typ, [])
+        return any(isinstance(o, dict) and field in o for o in found)
+    if kind == "template_var":
+        var = re.compile(r"\{\{\s*" + re.escape(name) + r"(?![\w])")
+        return any(isinstance(s.get("template"), str) and var.search(s["template"]) for s in stages)
+    if kind == "role":
+        return any(s.get("role") == name for s in stages)
+    if kind == "stage_kind":
+        return any(s.get("kind") == name for s in stages)
+    return False
+
+
+def lite_workflows(doc: dict) -> list[dict]:
+    flows = doc.get("workflows") or []
+    return [w for w in (flows.values() if isinstance(flows, dict) else flows) if isinstance(w, dict)]
+
+
+def catalog_problems(tier: str, catalog: dict, versions: dict[str, bytes]) -> list[str]:
+    """A version that uses a field its declared `requires.engine` is too low for, by the product's own catalog:
+    tamma's engines table (spec_fields_added) for Brain, tamma-brain's engine.features for Lite."""
+    out = []
+    for path, data in sorted(versions.items()):
+        try:
+            doc = json.loads(data)
+            if tier == "brain":
+                says = minimum((doc.get("requires") or {}).get("engine") or ">=1")
+                for field, since in sorted(brain_spec_fields(catalog).items()):
+                    if says < (since,) and any(spec_uses(spec, field.split(".")) for spec in catalog_specs(doc)):
+                        out.append(f"{path}: uses the catalog spec field {field}, from engine {since}; its requires.engine is lower")
+            elif tier == "lite":
+                keys = (catalog.get("engine") or {}).get("features") or {}
+                for n, w in enumerate(lite_workflows(doc), 1):
+                    says = minimum((w.get("requires") or {}).get("engine") or ">=1")
+                    for key, since in sorted(keys.items()):
+                        if says < (since,) and lite_key_used(key, w):
+                            out.append(f"{path}: playbook {n} uses {key}, from engine {since}; its requires.engine is lower")
+        except (AttributeError, TypeError, ValueError):
+            continue  # problems() and the product's own checks say so
+    return out
+
+
+def desktop_release(cargo_toml: str) -> str | None:
+    section = re.search(r"^\[workspace\.package\]\s*$(.*?)(?=^\[|\Z)", cargo_toml, re.M | re.S)
+    version = section and re.search(r'^version\s*=\s*"([^"]+)"', section[1], re.M)
+    return version[1] if version else None
+
+
+def pin_problems(tier: str, reg: dict, offer: dict[str, str], cargo_toml: str = "") -> list[str]:
+    """Where the pin of `tier`'s target differs from its released commit. `offer` is check.offer_of at that commit;
+    `cargo_toml` Desktop's, for its version."""
+    pins = reg["targets"]
+    if not pins:
+        return []
+    if tier in DESKTOP:
+        have = desktop_release(cargo_toml)
+        return [] if have == pins["desktop"]["release"] else [
+            f"{REGISTRY}: targets.desktop.release is {pins['desktop']['release']}, the released Desktop is {have}"]
+    return [] if offer == pins[tier] else [f"{REGISTRY}: targets.{tier} is {pins[tier]}, the released product offers {offer}"]

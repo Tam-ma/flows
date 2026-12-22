@@ -34,8 +34,8 @@ tools. The product repos are public: never copy a definition into their fixtures
    [Expected results](#expected-results-of-the-brain-flows).
 4. Open a pull request. Branch `flow/<folder>-<id>-<version>`, title
    `<folder>/<id>@<version>: <what changes>`. The first paragraph of the body is the changelog note; a
-   Lite playbook also carries its own `changelog`. A `flow/*` branch changes only flow versions and their
-   expected results in `expected/brain/`; CI refuses anything else there, and `check.py --branch <name>` does
+   Lite playbook also carries its own `changelog`. A `flow/*` branch changes only flow versions, their
+   expected results in `expected/brain/`, and the new versions' lines in `engine-needs.json`; CI refuses anything else there, and `check.py --branch <name>` does
    locally. The flow editor has a model review the change before it opens the pull request, puts the result in the
    body, and merges for the person once every check is green. Without the editor: one review by someone (or a
    model) other than the author.
@@ -99,6 +99,51 @@ CI runs each Brain version in a job of its own, and a version only other flows s
 the only thing wrong is that expected results are missing or different. `results` lists the files in
 `brain-results`. Without that artifact, something else
 failed. `check.py --json` has the same field.
+
+## Engine features: when a version becomes active
+
+A version may use what the engines don't have yet. It is merged and stored like any other, but it becomes
+`active` only once the release its target is checked against (`released` in `flows.json`) has everything it
+needs. Until then the newest version that can run stays active, and the deploy report lists the held-back
+version under `held`, with what it waits for.
+
+**Desktop features.** Brain, shared and Local flows run their steps on Desktop. The features Desktop is adding
+are in [`engine-features.json`](engine-features.json), each with the Desktop version that brings it (`null`
+while there is none):
+
+| Feature | What | A version uses it when it has |
+|---|---|---|
+| `step-outputs` | a step reads earlier steps' outputs | `reads_stages` |
+| `plan-approval` | an approval shows the full plan, bound to its hash | (no field yet: declare it) |
+| `subflow-call` | a step calls a sub-flow by id and exact version | `workflow_id` with `version` (Brain: also `sub_flow`, or a shared flow in `requires.flows`) |
+| `for-each-target` | a step repeats per target | `for_each` |
+| `on-fail-route` | a failed step goes to another; undo stages | `on_fail`, `only_on_fail` |
+
+A version declares the ones it uses:
+- **Brain**: `customProperties["tamma:needsEngine"]`, a list of feature ids. tamma's schema allows other keys
+  there.
+- **shared and Local**: [`engine-needs.json`](engine-needs.json), `{"shared/<id>@<version>": ["step-outputs"]}`.
+  Desktop's schema refuses unknown fields, so the file itself can't say it. A version's line is added with
+  the version and never changes afterwards.
+- **Lite** needs none: its steps don't run on Desktop.
+
+The check fails on an unknown feature id, and on a new version that uses a feature (by the fields in the
+table, `detect` in the registry) without declaring it. A new feature is a new entry in the registry, with its
+fields once the products have agreed them.
+
+**Engine versions.** Full and Lite say in their own catalogs which engine added each field: tamma's activity
+catalog lists `spec_fields_added` per engine, tamma-brain's catalog has `engine.features`. A new version has to
+declare `requires.engine` at least as high as every field it uses needs; the product check reads the tables
+from the product clone. A Brain version using `reads_stages`, for example, needs `>=3`: an older cell drops the
+field without a word. A Brain or Lite version whose `requires` the released tamma or tamma-brain does not meet
+is held back the same way. `reads_stages` in a Brain catalog spec also has to follow Full's rules: only on
+`work` and `review_vote` stages; ids of letters, digits and `. _ - :`, at most 64 characters; no gate, itself or
+repeats; at most 8; and a later stage only when revise steps (not a gate's) lead back within `max_revise_rounds`.
+
+**What the targets have.** `targets` in `engine-features.json` pins what each target's released commit offers:
+Desktop's version, tamma's engine, and tamma-brain's engine and gateway. A deploy has no product clone, so it
+reads these; the product checks make sure they match the `released` commits. When a product releases, move
+`released` and its pin in the same pull request. That is what makes a held-back version active.
 
 ## Calling other flows
 
