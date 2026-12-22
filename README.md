@@ -373,6 +373,114 @@ same tier, or else a shared one; a shared id is used in no other folder. Brain f
 flows by id yet. Lite's `spawn` names playbooks in the same pack, and a
 playbook that a person can start is in one pack only.
 
+### Shared sub-flows
+
+A part that repeats across flows, like review-and-fix or open-pr-and-wait-for-checks, is a sub-flow of its own:
+its own id and versions, declared inputs and outputs, tests and a page. A flow calls it from a step instead of
+copying its steps. [`tools/subflows.py`](tools/subflows.py) has the rules; `check.py` runs them.
+
+**A call** is the agreed format: a step's `sub_flow` (Brain and Desktop) or an entry of its `spawn` (Lite) with
+`workflow_id`, `version`, `inputs` and, optionally, `reads_stages`. `version` is exact (`1.2.0`) or a range
+(`^1.2`, `^1.2.0`, `~1.2`, the ranges tamma-brain takes). `inputs` are values written in the flow, never ones a
+run fills in: each is a string with no `{{` or `}}`, a number, `true`/`false`, or a list of those. No object, so
+neither a key nor a reference like `{"from_stage": ...}` can carry a run's value. In Brain and Desktop the id is
+also in `requires.flows`, at the same version.
+
+Lite takes only what its released engine takes: tamma-brain's `SpawnDef` refuses any key it lacks. Today (engine 4)
+that is `workflow_id`, `role`, `label` and `version`; `reads_stages` comes with engine 5 and `inputs` with engine 6.
+Until then a Lite spawn with either key fails, and a Lite sub-flow declares no inputs. The released engine is the
+pin `targets.lite.engine` in `engine-features.json`, the one every engine check reads, so moving that pin moves
+these rules too. `LITE_SPAWN_FIELDS` in `tools/subflows.py` lists the engine each key came in. CI's Lite check at the
+released commit fails when tamma-brain's catalog disagrees with either. A Lite step calls a sub-flow through `spawn` only.
+
+Brain takes `sub_flow` from engine 6 (Tam-ma/tamma#798), and the check applies its rules as tamma does:
+- A `sub_flow` stage runs no step of its own. It is `work` or `bookkeeping`, and has none of `skill`,
+  `allowed_tools`, `recommended_tier`, `brief`, `acceptance_checks`, `output_schema`, `proof_kind`, `action_key`,
+  `human_approval_action`, `human_approval_question`, `on_revise_stage`, `result` or `choices`. It has no
+  `reads_stages` (use `sub_flow.reads_stages`) and is not `only_on_fail` or `finally`.
+- `version` is `x.y.z`, `^x.y.z` or `~x.y.z`. It has at most 16 inputs, each one line of text, at most 500
+  characters, with no `{` or `}`.
+- A child's first stage (undo and `finally` stages aside) is a step of its own, not a gate, an approval or another
+  `sub_flow`. A child declares no `escalated` or `halted` outcome.
+- There are no cycles, and at most three levels: the flow a person starts, its child, and that child's child.
+- No `on_revise_stage` goes back over a `sub_flow` stage (`stage 'X': on_revise_stage cannot go back over a stage
+  with sub_flow`): that would run the child again without anyone asking. A flow that needs this uses routes.
+- An approval inside a child takes only a person's explicit answer; an automatic answer may only decline
+  (tamma's `CatalogAnswerRules`, ported as `answer_rule` and `answer_allowed`). tamma doesn't refuse such a child,
+  so the check lists each approval in a pinned child as a note.
+
+A new version fails the check when:
+- the flow it calls is not here (in its tier; a Local flow may call a shared one; a Lite child is in the pack);
+- no version of it fits the range, or the version is neither exact nor a range;
+- it passes an input the sub-flow does not declare, leaves out one it requires, or passes one that is not fixed;
+- the sub-flow declares no inputs and outputs, or `requires.flows` does not list the call or pins it otherwise.
+
+The same in a published version is a note. `requires.flows` alone, as Brain's fan-out uses it, needs only the
+first two.
+
+**Pins.** Products run exact versions; Desktop resolves no range. [`subflows/lock.json`](subflows/lock.json) holds,
+for every version that calls a flow, the exact version of each: the newest that fits when the caller is published.
+`python3 tools/subflows.py lock` writes it; commit it with the new version. An entry pins exactly the flows the
+version calls, no more. Once the caller is on `main` its entry never changes, not even by an added pin, though
+newer sub-flow versions come later: a caller moves to them in a new version of its own. Two pull requests that
+publish callers at once each lock against `main`; the second to merge fails until it runs `lock` again, which keeps
+the first one's entry and picks up any newer sub-flow. The
+file keeps its ranges byte for byte, and the deploy puts the pins into the store index as the version's `calls`
+([docs/STORE.md](docs/STORE.md)). The deploy refuses a caller the lock does not pin, a pin that does not fit or is
+not here, and a published version whose pins changed. A caller version is active in a target only when every
+sub-flow version it pins, and every one those pin, can be active there too ("Engine features"); otherwise it is held
+back with them, and the deploy report lists the pins it waits for under `sub_flows`. Holds spread to a fixed point,
+so flows that pin each other are held or active together. A sub-flow run uses its exact pin and is never moved to an
+older version; a product that cannot run the pin refuses the run. An older caller version can still pin a sub-flow
+that is held back and so not in the index; a product never falls back to it (`choose`). A Lite pack never waits on
+another flow: its children are inside it. A Brain spec is read wherever tamma reads one: `customProperties`, as an
+object or a JSON string, or a literal `specJson` on an `InitCatalogFlow` activity.
+
+**Inputs and outputs.** A sub-flow declares
+```json
+{"inputs":  [{"name": "checklist", "meaning": "What the reviewer checks", "required": true}],
+ "outputs": [{"name": "review", "meaning": "The review document"},
+             {"name": "status", "meaning": "How it ended", "codes": ["succeeded", "failed", "approval_denied"]}]}
+```
+Names are ids (`a-z`, `0-9`, `_`). Every output has a meaning, and at least one has `codes`, a non-empty list: how it ended, from
+the closed statuses (`succeeded failed skipped unknown failed_and_undone`) and reason codes (`failed
+skipped_after_failure approval_denied plan_changed missing_stage_output truncated_stage_output cancelled
+interrupted timed_out unreachable governance_denied unknown_state too_many_items`). Each tier keeps it where its
+product's own checks accept it:
+
+| Tier | Where | Why |
+|---|---|---|
+| Brain | `customProperties["tamma:subflow"]` in the version | tamma's schema leaves `customProperties` open beyond its own keys and Elsa ignores it, so it travels with the version; Elsa's `inputs`/`outputs` are typed variables that change how a run binds, so they stay as they are |
+| Desktop | `subflows/shared/<id>/<version>.json`: `id`, `version` and the declaration | `tamma flow check` refuses a key its format schema lacks; only shared flows can be called by id |
+| Lite | `subflows/lite/<id>/<version>.json`: the playbook itself, plus the declaration as `subflow` | the pack format refuses unknown fields everywhere; assembly drops the key |
+
+These files are versioned like flows: never changed or removed once published, the path matching the id and
+version inside. A Desktop declaration names a shared flow version that is here.
+
+**Lite pack assembly.** A Lite child has to be in its caller's pack, so a Lite sub-flow's source lives once, in
+`subflows/lite/`, as a `child_only` playbook, and `python3 tools/subflows.py assemble lite/<pack>/<version>.json`
+builds the pack: the pack's own playbooks as they are and in their order, then, by id, one version of each sub-flow
+such that every call to it in the pack fits, the chosen children's own calls included, without its declaration. It
+tries sub-flows in id order, each from its newest version down, and takes the first choice that fits every call, so
+an older child is chosen when a newer one calls something the pack can't take. If nothing fits, it says so and
+writes nothing. It refuses a pack that is on `main` (`--base`). Assembling an
+assembled pack gives the same bytes, so the check builds every new pack that uses a sub-flow and fails when the
+committed file differs. A pack stays one file: what is deployed is that committed file, and the pack's own checks
+(`tamma-brain-flows validate` and `versions`, the store read) run on it as on any other pack. A published pack is
+never built again, so a newer sub-flow reaches a pack through a new pack version.
+
+**The copy check** lists steps that do what a shared sub-flow's step does instead of calling it: same tier, the
+same role and tools or action, and a brief (Lite: template; Desktop: the action's parameters) at least 0.85 alike. A
+Brain step's `human_approval_action` is left out of the match; when it differs, the warning says so
+(difflib's ratio over words, placeholders left out, both at least four words; a Desktop step with the same action
+and the same parameters counts even with none, like `{}`). On `main` in December 2026, steps
+that alike are one template with a noun changed (Lite's push and verify steps, 0.85 to 0.97); at 0.80 and below,
+steps share a verb but do different things. Only the newest version of each flow counts. It is a warning in CI,
+never a failure, and a person reads each one: word overlap cannot see that one "not" turns a step around. `python3 tools/subflows.py copies --all` compares every step with every other, which shows what
+is worth sharing.
+
+A `flow/*` branch may add sub-flow sources and lock entries along with its flow versions.
+
 ## Deploying
 
 See [docs/STORE.md](docs/STORE.md) for the store contract, the reader rules and the deploy report.
