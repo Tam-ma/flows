@@ -371,14 +371,38 @@ def check_brain(clone: Path, base: Tree, head: Tree, released: bool, record: boo
         check_brain_results(clone, definitions, record, versions)
 
 
+def held_brain(tree: Tree) -> dict[str, list[str]]:
+    """The Brain versions the brain target's pins keep inactive, as id@version: the features and requires each waits
+    for. Read from the tree each time, so a pin or registry change that makes a version active ends its hold."""
+    try:
+        reg, needs = features.registry(tree), features.side_needs(tree)
+    except ValueError:
+        return {}  # the structure check says so
+    out = {}
+    for path in sorted(tree):
+        m = FLOW_PATH.fullmatch(path)
+        if not m or m[1] != "brain":
+            continue
+        try:
+            doc = json.loads(tree[path])
+            why = features.held("brain", "brain", m[2], m[3], doc, reg, needs if isinstance(needs, dict) else {})
+        except (ValueError, AttributeError, TypeError):
+            continue
+        if why:
+            out[f"{m[2]}@{m[3]}"] = why["waiting_for"] + [f"{k} {v}" for k, v in sorted(why["requires"].items())]
+    return out
+
+
 def check_brain_results(clone: Path, definitions: Path, record: bool, versions: set[str] | None) -> None:
     memo = (Path(CACHE) / "runs", brain_scenarios.engine_id(clone / "runner")) if CACHE else None
-    disabled = {f for f, on in enabled.read(work_tree(ROOT)).get("brain", {}).items() if not on}
+    tree = work_tree(ROOT)
+    disabled = {f for f, on in enabled.read(tree).get("brain", {}).items() if not on}
     wrong, different, notes = brain_scenarios.check(["dotnet", str(clone / "runner/Tamma.FlowRunner.dll")], definitions,
                                                     ROOT / "expected/brain", ROOT / "actual/brain", record, versions,
                                                     readings=step_outputs.load_readings(), memo=memo,
                                                     calls=brain_scenarios.known_calls(load_layout(ROOT)),
-                                                    held=disabled, excused=brain_scenarios.EXCUSED)
+                                                    held=disabled, excused=brain_scenarios.EXCUSED,
+                                                    waiting=held_brain(tree))
     for n in notes:
         print(f"note  step outputs: {n}", file=sys.stderr)
     for w in wrong + different:

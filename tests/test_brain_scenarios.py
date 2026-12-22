@@ -151,6 +151,17 @@ class Scenarios(unittest.TestCase):
         wrong, _, _ = b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={}, calls=known,
                               excused={"alpha": {"file_issue"}})
         self.assertEqual(wrong, [refusal])
+        # A version the pins keep inactive: a note that names what it waits for, and only for that version.
+        waits = {"alpha@1.0.0": ["file-issue", "engine >=12"]}
+        wrong, _, notes = b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={}, calls=known,
+                                  waiting=waits)
+        self.assertEqual((wrong, notes[-1:]), ([], [refusal + " (held: waits for file-issue, engine >=12)"]))
+        wrong, _, _ = b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={}, calls=known,
+                              waiting={"alpha@0.9.0": ["file-issue"]})
+        self.assertEqual(wrong, [refusal], "another version's hold is not this one's")
+        wrong, _, _ = b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={}, calls=known,
+                              waiting={"alpha@1.0.0": []})
+        self.assertEqual(wrong, [refusal], "a version that waits for nothing is active")
         self.put(flow(steps=[["file", "orchestrator", "File it."]]))
         self.assertEqual(b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={}, calls=known)[0], [])
 
