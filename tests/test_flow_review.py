@@ -961,6 +961,17 @@ class PlainWords(unittest.TestCase):
         lines = FRP.plain_tiers([tier("lite", True), tier("full", True)], matrix)
         self.assertFalse(any(line.startswith("Only ") for line in lines), lines)
 
+    def test_a_version_asking_without_an_action_is_never_said_not_to_ask(self) -> None:
+        stages = [{"stage_id": "ok", "title": "Approve every changed file"}, {"stage_id": "push", "title": "Push it"}]
+        lite = {"tier": "lite", "stages": stages, "pools": ["desktop"],
+                "human_gates": [{"stage_id": "ok", "action": None, "question": "Approve every changed file?"}]}
+        full = {"tier": "full", "stages": stages, "pools": ["desktop"],
+                "human_gates": [{"stage_id": "push", "action": "git.push", "question": "Push?"}]}
+        matrix = {"git.push": {"about": "Push the run's own branch."}}
+        lines = FRP.plain_tiers([lite, full], matrix)
+        self.assertFalse(any(line.startswith("Only ") for line in lines), lines)
+        self.assertEqual(FRP.plain_never_alone([lite, full], matrix), ["Push the run's own branch"])
+
     def test_when_it_runs_says_only_what_the_catalog_knows(self) -> None:
         when = FRP.plain_when({"reach": ["O", "M", "S", "D", "A"]})
         self.assertTrue("It can also be started automatically (by another flow, an event or a schedule) where that is set up." in when)

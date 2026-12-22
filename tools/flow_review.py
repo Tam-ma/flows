@@ -2193,9 +2193,11 @@ def plain_never_alone(tier_entries: list[dict[str, Any]], matrix: dict[str, dict
             text = plain_about(gate.get("action"), matrix)
             if text and entry["tier"] not in held.setdefault(text, []):
                 held[text].append(entry["tier"])
+    # A version with an approval that names no action may ask before anything, so it is never said not to ask.
+    vague = {t["tier"] for t in tier_entries if any(not g.get("action") for g in t.get("human_gates") or [])}
     out = []
     for text, tiers in held.items():
-        if mark_tiers and len(tier_entries) > 1 and len(tiers) < len(tier_entries):
+        if mark_tiers and len(tier_entries) > 1 and len(set(tiers) | vague) < len(tier_entries):
             text += " (" + " and ".join(TIER_TITLE.get(t, t) for t in tiers) + " only)"
         out.append(text)
     return out
@@ -2246,7 +2248,8 @@ def plain_tiers(tier_entries: list[dict[str, Any]], matrix: dict[str, dict[str, 
     held = {t["tier"]: plain_never_alone([t], matrix, mark_tiers=False) for t in tier_entries}
     for action in plain_never_alone(tier_entries, matrix, mark_tiers=False):
         askers = tuple(t["tier"] for t in sorted(tier_entries, key=lambda e: -TIER_ORDER.get(e["tier"], 3)) if action in held[t["tier"]])
-        if len(askers) < len(tier_entries):
+        vague = {t["tier"] for t in tier_entries if any(not g.get("action") for g in t.get("human_gates") or [])}
+        if len(set(askers) | vague) < len(tier_entries):
             by_tiers.setdefault(askers, []).append(action)
     for askers, actions in by_tiers.items():
         names = " and ".join(TIER_TITLE.get(t, t.title()) for t in askers)
