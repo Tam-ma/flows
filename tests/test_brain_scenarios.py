@@ -151,8 +151,38 @@ class Scenarios(unittest.TestCase):
         wrong, _, _ = b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={}, calls=known,
                               excused={"alpha": {"file_issue"}})
         self.assertEqual(wrong, [refusal])
+        # A version the pins keep inactive: a note that names what it waits for, and only for that version.
+        waits = {"alpha@1.0.0": ["file-issue", "engine >=12"]}
+        wrong, _, notes = b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={}, calls=known,
+                                  waiting=waits)
+        self.assertEqual((wrong, notes[-1:]), ([], [refusal + " (held: waits for file-issue, engine >=12)"]))
+        wrong, _, _ = b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={}, calls=known,
+                              waiting={"alpha@0.9.0": ["file-issue"]})
+        self.assertEqual(wrong, [refusal], "another version's hold is not this one's")
+        wrong, _, _ = b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={}, calls=known,
+                              waiting={"alpha@1.0.0": []})
+        self.assertEqual(wrong, [refusal], "a version that waits for nothing is active")
         self.put(flow(steps=[["file", "orchestrator", "File it."]]))
         self.assertEqual(b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={}, calls=known)[0], [])
+
+    def test_a_pin_move_that_makes_a_held_version_active_turns_its_unknown_call_into_an_error(self):
+        import check as cr
+        self.put(flow(steps=[["file", "orchestrator", "File it."]], call="tracker_action"))
+        refusal = "alpha@1.0.0: step file sends tracker_action, which the released gateway or Desktop doesn't know"
+        known = {"provider_turn", "verify_gate", "git_action", "mcp_tool"}
+        registry = json.loads((Path(__file__).resolve().parent.parent / "engine-features.json").read_text("utf-8"))
+        registry["features"]["step-outputs"]["desktop"] = "0.1.69"
+        version = json.dumps({"definitionId": "alpha", "requires": {"engine": ">=1"},
+                              "customProperties": {"tamma:flowVersion": "1.0.0", "tamma:needsEngine": ["step-outputs"]}})
+
+        def run_with_desktop(release: str) -> tuple[list[str], list[str]]:
+            registry["targets"]["desktop"]["release"] = release
+            tree = {"engine-features.json": json.dumps(registry).encode(), "brain/alpha/1.0.0.json": version.encode()}
+            wrong, _, notes = b.check(self.runner, self.definitions, self.expected, self.actual, True, readings={},
+                                      calls=known, excused=b.EXCUSED, waiting=cr.held_brain(tree))
+            return wrong, [n for n in notes if " sends " in n]  # not the step-reading notes
+        self.assertEqual(run_with_desktop("0.1.68"), ([], [refusal + " (held: waits for step-outputs)"]))
+        self.assertEqual(run_with_desktop("0.1.69"), ([refusal], []), "the Desktop that has step-outputs starts it")
 
     def test_the_known_call_types_come_from_the_published_protocol_files_at_the_released_commits(self):
         protocol_rs = """pub enum ExactCall { ProviderTurn {}, FileIssue(FileIssueCall) }
@@ -235,6 +265,26 @@ impl ExactCall {
         self.assertIn("belongs to no flow version", self.check(only=["alpha@1.0.0"]))
         (self.expected / "alpha/0.9.0.json").unlink()
         self.assertEqual(self.check(only=["alpha@1.0.0"]), "")
+
+    def test_a_part_that_is_not_the_whole_leaves_the_whole_tier_files_to_another(self):
+        self.put(flow(text="New."), version="1.1.0")
+        self.check(record=True)
+        (self.expected / "alpha/0.9.0.json").write_text("{}")
+        (self.expected / "pools.json").write_text("{}")
+        whole = b.check(self.runner, self.definitions, self.expected, self.actual, False, ["alpha@1.0.0"])
+        part = b.check(self.runner, self.definitions, self.expected, self.actual, False, ["alpha@1.1.0"], whole=False)
+        self.assertTrue(any("belongs to no flow version" in w for w in whole[0]))
+        self.assertTrue(any("pools.json" in d for d in whole[1]))
+        self.assertEqual(part[:2], ([], []))
+        self.assertFalse((self.actual / "pools.json").exists())
+
+    def test_the_order_of_the_scenarios_is_part_of_the_run_cache_key(self):
+        # The runs follow these in order, and so do the names and numbers of their results.
+        key = b.memo_key("e", self.definitions, "alpha", "1.0.0", {})
+        for name in ("PROFILES", "PROTOCOLS", "SUB_FLOWS"):
+            with self.subTest(name), unittest.mock.patch.object(b, name, dict(reversed(getattr(b, name).items()))):
+                self.assertNotEqual(b.memo_key("e", self.definitions, "alpha", "1.0.0", {}), key)
+        self.assertEqual(b.memo_key("e", self.definitions, "alpha", "1.0.0", {}), key)
 
     def test_a_version_that_runs_nothing_says_why(self):
         self.put(flow(child=True, listed_child=True), id="kid")

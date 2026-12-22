@@ -22,7 +22,7 @@ Reads:
     tamma-workflows, tamma-brain-flows, or Tamma.FlowRunner. None exist yet.
     NEVER manufactures synthetic/mocked receipts or executed_role values from static definitions.
     A dry run is not real evidence. Any tier entry without a real run counts as pending a real run (with a dry
-    run, or with `trace_source: "pending_real_run"` and `trace: null`), which blocks `epic_exit_ready`.
+    run, or with `trace_source: "pending_real_run"` and `trace: null`).
 
 Outputs:
   - Trace bundle (--capture-traces, by default review/out/trace-bundle.v1.json, not committed) covering all
@@ -33,9 +33,6 @@ Outputs:
     120 1-per-job decisions).
   - Optional 6-area split bundle (16+14+14+27+26+23 = 120 decisions, each <= 50 for Lawh's per-page limit)
     plus master hub page linking all 6 area pages.
-  - Per-job status tracker sync (review/status.yaml) recomputing EVERY job's status
-    strictly from verified Lawh decision records (`status == "answered"` and `answer.decides == True`) and
-    real runs (never dry runs, never trusting previously persisted `done` rows).
 
 The Lawh project (`tamma`), the hub slug (`flow-catalog-review`), the area slugs
 (`flow-catalog-review-<area slug>`) and the decision keys (`job-<job_id>`) must not change: the answers
@@ -55,6 +52,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from layout import clean_env  # tools/, beside this file
+
 try:
     import tomllib  # Python 3.11+
 except ModuleNotFoundError:  # pragma: no cover
@@ -66,7 +65,6 @@ except ModuleNotFoundError:  # pragma: no cover
 # This repository. Brain, Lite and expected/brain/ are read from it by default.
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_TRACE_BUNDLE = REPO_ROOT / "review" / "out" / "trace-bundle.v1.json"
-DEFAULT_STATUS_FILE = REPO_ROOT / "review" / "status.yaml"
 
 # Inside a clone of Tam-ma/tamma-desktop (--desktop).
 DESKTOP_CATALOG = Path("schemas") / "flow-catalog.v1.json"
@@ -315,6 +313,7 @@ def _git_show(repo: Path, ref: str, rel_path: str) -> str:
         ["git", "-C", str(repo), "show", f"{ref}:{rel_path}"],
         text=True,
         stderr=subprocess.PIPE,
+        env=clean_env(),
     )
 
 
@@ -323,6 +322,7 @@ def _git_rev_parse(repo: Path, ref: str) -> str:
         ["git", "-C", str(repo), "rev-parse", ref],
         text=True,
         stderr=subprocess.PIPE,
+        env=clean_env(),
     ).strip()
 
 
@@ -1290,6 +1290,7 @@ def _git_ls_files(repo: Path, ref: str, *prefixes: str) -> list[str]:
         ["git", "-C", str(repo), "ls-tree", "-r", "--name-only", ref, "--", *prefixes],
         text=True,
         stderr=subprocess.PIPE,
+        env=clean_env(),
     ).splitlines()
 
 
@@ -2611,285 +2612,6 @@ def generate_review_package(
 
 
 # ---------------------------------------------------------------------------
-# review-status.yaml (strict recomputation — NEVER trusts persisted `done` rows)
-# ---------------------------------------------------------------------------
-
-def _yaml_scalar(val: Any) -> str:
-    if val is None:
-        return "null"
-    if isinstance(val, bool):
-        return "true" if val else "false"
-    if isinstance(val, int):
-        return str(val)
-    s = str(val)
-    if re.fullmatch(r"[A-Za-z0-9._:/-]+", s) and s not in ("true", "false", "null", "yes", "no"):
-        return s
-    return json.dumps(s)
-
-
-def dump_review_status_yaml(state: dict[str, Any]) -> str:
-    lines = [
-        "# Per-job Lawh review status of the flow catalog (tamma-desktop epic D15, story D15-25).",
-        "# Written by tools/flow_review.py (--init-status, --sync-status); do not edit by hand.",
-        "# Per-job Done: approving any single job whose every tier has a real run flips its status to `done` immediately.",
-        "# Epic D15 Exit: `epic_exit_ready` flips to `true` only when all 120 jobs are genuinely approved in Lawh",
-        "# (`status == answered` and `answer.decides == true`) AND every tier has a real run (a dry run does not count) with",
-        "# valid canonical executed_role and consistent terminal end states across all tiers.",
-        f"schema_version: {_yaml_scalar(state['schema_version'])}",
-        f"epic: {_yaml_scalar(state['epic'])}",
-        f"story: {_yaml_scalar(state['story'])}",
-        f"lawh_project: {_yaml_scalar(state['lawh_project'])}",
-        f"lawh_slug: {_yaml_scalar(state['lawh_slug'])}",
-        f"total_jobs: {_yaml_scalar(state['total_jobs'])}",
-        f"approved_count: {_yaml_scalar(state['approved_count'])}",
-        f"pending_count: {_yaml_scalar(state['pending_count'])}",
-        f"changes_requested_count: {_yaml_scalar(state['changes_requested_count'])}",
-        f"epic_exit_ready: {_yaml_scalar(state['epic_exit_ready'])}",
-        "jobs:",
-    ]
-    for jid, row in state["jobs"].items():
-        tiers_str = "[" + ", ".join(row["tiers"]) + "]"
-        lines.append(f"  {jid}:")
-        lines.append(f"    area: {_yaml_scalar(row['area'])}")
-        lines.append(f"    title: {_yaml_scalar(row['title'])}")
-        lines.append(f"    tiers: {tiers_str}")
-        lines.append(f"    decision_key: {_yaml_scalar(row['decision_key'])}")
-        lines.append(f"    lawh_status: {_yaml_scalar(row['lawh_status'])}")
-        lines.append(f"    decision: {_yaml_scalar(row['decision'])}")
-        lines.append(f"    status: {_yaml_scalar(row['status'])}")
-        lines.append(f"    approved_at: {_yaml_scalar(row['approved_at'])}")
-        lines.append(f"    traces_captured: {_yaml_scalar(row['traces_captured'])}")
-        lines.append(f"    executed_roles_valid: {_yaml_scalar(row['executed_roles_valid'])}")
-        lines.append(f"    terminal_ends_valid: {_yaml_scalar(row['terminal_ends_valid'])}")
-        lines.append(f"    notes: {_yaml_scalar(row['notes'])}")
-    return "\n".join(lines) + "\n"
-
-
-def _parse_yaml_scalar(raw: str) -> Any:
-    s = raw.strip()
-    if s == "null" or s == "~":
-        return None
-    if s == "true":
-        return True
-    if s == "false":
-        return False
-    if s.startswith("[") and s.endswith("]"):
-        inner = s[1:-1].strip()
-        if not inner:
-            return []
-        return [x.strip().strip('"').strip("'") for x in inner.split(",")]
-    if s.startswith('"') and s.endswith('"'):
-        return json.loads(s)
-    if re.fullmatch(r"-?\d+", s):
-        return int(s)
-    return s
-
-
-def load_review_status_yaml(path: Path) -> dict[str, Any]:
-    state: dict[str, Any] = {"jobs": {}}
-    in_jobs = False
-    cur_job: str | None = None
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        indent = len(line) - len(line.lstrip(" "))
-        if indent == 0:
-            key, _, val = line.partition(":")
-            key = key.strip()
-            if key == "jobs":
-                in_jobs = True
-                cur_job = None
-            else:
-                in_jobs = False
-                state[key] = _parse_yaml_scalar(val)
-        elif in_jobs and indent == 2:
-            cur_job = line.strip().rstrip(":")
-            state["jobs"][cur_job] = {}
-        elif in_jobs and indent == 4 and cur_job is not None:
-            k, _, v = line.strip().partition(":")
-            state["jobs"][cur_job][k.strip()] = _parse_yaml_scalar(v)
-    return state
-
-
-def init_review_status(catalog: dict[str, Any], bundle: dict[str, Any]) -> dict[str, Any]:
-    entries = bundle.get("entries") or {}
-    # Count run_id usage across the entire bundle to reject trace reuse across distinct tier entries
-    run_id_owners: dict[str, set[str]] = {}
-    for ekey, entry in entries.items():
-        if isinstance(entry, dict) and isinstance(entry.get("trace"), dict):
-            rid = entry["trace"].get("run_id")
-            if isinstance(rid, str) and rid.strip():
-                run_id_owners.setdefault(rid.strip(), set()).add(ekey)
-    reused_run_ids = {rid for rid, owners in run_id_owners.items() if len(owners) > 1}
-
-    jobs_map: dict[str, dict[str, Any]] = {}
-    for job in catalog["jobs"]:
-        jid = job["job_id"]
-        expected_pairs: list[tuple[str, str]] = []
-        if "local" in job["implemented_tiers"] and job.get("local_id"):
-            expected_pairs.append(("local", job["local_id"]))
-        if "lite" in job["implemented_tiers"] and job.get("lite_id"):
-            expected_pairs.append(("lite", job["lite_id"]))
-        if "full" in job["implemented_tiers"] and job.get("full_id"):
-            expected_pairs.append(("full", job["full_id"]))
-
-        captured_ok = bool(expected_pairs)
-        roles_ok = bool(expected_pairs)
-        terms_ok = bool(expected_pairs)
-        for tier, def_id in expected_pairs:
-            te = entries.get(f"{tier}:{def_id}")
-            if not isinstance(te, dict):
-                captured_ok = roles_ok = terms_ok = False
-                continue
-            tc, rv, tv, _ = validate_trace_entry(
-                te,
-                expected_job_id=jid,
-                expected_tier=tier,
-                expected_definition_id=def_id,
-            )
-            rid = (te.get("trace") or {}).get("run_id") if isinstance(te.get("trace"), dict) else None
-            if isinstance(rid, str) and rid.strip() in reused_run_ids:
-                tc = rv = tv = False
-            captured_ok = captured_ok and tc
-            roles_ok = roles_ok and rv
-            terms_ok = terms_ok and tv
-        jobs_map[jid] = {
-            "area": job["area"],
-            "title": job["title"],
-            "tiers": list(job["implemented_tiers"]),
-            "decision_key": f"job-{jid}",
-            "lawh_status": "open",
-            "decision": None,
-            "status": "pending",
-            "approved_at": None,
-            "traces_captured": captured_ok,
-            "executed_roles_valid": roles_ok,
-            "terminal_ends_valid": terms_ok,
-            "notes": None,
-        }
-    return {
-        "schema_version": 2,
-        "epic": "D15",
-        "story": "D15-25",
-        "lawh_project": "tamma",
-        "lawh_slug": "flow-catalog-review",
-        "total_jobs": len(jobs_map),
-        "approved_count": 0,
-        "pending_count": len(jobs_map),
-        "changes_requested_count": 0,
-        "epic_exit_ready": False,
-        "jobs": jobs_map,
-    }
-
-
-def _extract_verified_lawh_answer(item: dict[str, Any]) -> tuple[str, str | None, str | None, str | None]:
-    """Strictly extract a trusted Lawh decision answer.
-
-    Per Lawh trust rules:
-      - `status` MUST be `"answered"` (never `open`, `stale`, or `withdrawn`).
-      - `answer` MUST be a dict with `decides is True` and a non-empty `optionId`.
-    """
-    lawh_status = str(item.get("status") or "open").lower()
-    if lawh_status != "answered":
-        return lawh_status, None, None, None
-
-    ans = item.get("answer")
-    if not isinstance(ans, dict) or ans.get("decides") is not True:
-        return lawh_status, None, None, None
-
-    choice = ans.get("optionId")
-    if not isinstance(choice, str) or not choice.strip():
-        return lawh_status, None, None, None
-
-    note = ans.get("notes") if ans.get("notes") is not None else ans.get("note")
-    if isinstance(note, str) and not note.strip():
-        note = None
-    answered_at = ans.get("answeredAt") or ans.get("at") or item.get("updatedAt")
-    ts_iso: str | None = None
-    if isinstance(answered_at, (int, float)):
-        sec = answered_at / 1000.0 if answered_at > 1e11 else float(answered_at)
-        ts_iso = datetime.fromtimestamp(sec, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    elif isinstance(answered_at, str) and answered_at.strip():
-        ts_iso = answered_at.strip()
-    else:
-        ts_iso = datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return lawh_status, choice.strip(), ts_iso, str(note) if note else None
-
-
-def sync_review_status(
-    catalog: dict[str, Any],
-    bundle: dict[str, Any],
-    decisions_payloads: list[Any],
-) -> dict[str, Any]:
-    """Recompute EVERY job's review status & epic_exit_ready strictly from verified Lawh records + real traces.
-
-    Never trusts previously persisted `status: done` rows from an older review-status.yaml file.
-    """
-    state = init_review_status(catalog, bundle)
-
-    items: list[dict[str, Any]] = []
-    for payload in decisions_payloads:
-        if isinstance(payload, dict) and isinstance(payload.get("items"), list):
-            items.extend(payload["items"])
-        elif isinstance(payload, list):
-            items.extend(payload)
-
-    by_key = {row["decision_key"]: jid for jid, row in state["jobs"].items()}
-    for item in items:
-        if not isinstance(item, dict):
-            continue
-        key = str(item.get("key") or "")
-        jid = by_key.get(key)
-        if not jid:
-            continue
-        row = state["jobs"][jid]
-        lawh_status, choice, ts_iso, note = _extract_verified_lawh_answer(item)
-        row["lawh_status"] = lawh_status
-        # The note itself stays in Lawh: it is free text, and this file is committed.
-        row["notes"] = "see the note in Lawh" if note else None
-        if lawh_status != "answered" or not choice:
-            row["decision"] = None
-            row["status"] = "pending"
-            row["approved_at"] = None
-        elif choice in ("approve", "approve-move-tier"):
-            row["decision"] = choice
-            if row["traces_captured"] and row["executed_roles_valid"] and row["terminal_ends_valid"]:
-                row["status"] = "done"
-                row["approved_at"] = ts_iso
-            else:
-                row["status"] = "blocked_invalid_evidence"
-                row["approved_at"] = None
-        elif choice == "request-changes":
-            row["decision"] = "request-changes"
-            row["status"] = "changes_requested"
-            row["approved_at"] = None
-        else:
-            row["decision"] = choice
-            row["status"] = "pending"
-            row["approved_at"] = None
-
-    done_ct = sum(
-        1
-        for r in state["jobs"].values()
-        if r["status"] == "done"
-        and r["lawh_status"] == "answered"
-        and r["decision"] in ("approve", "approve-move-tier")
-        and r["traces_captured"]
-        and r["executed_roles_valid"]
-        and r["terminal_ends_valid"]
-    )
-    chg_ct = sum(1 for r in state["jobs"].values() if r["status"] == "changes_requested")
-    pend_ct = len(state["jobs"]) - done_ct - chg_ct
-
-    state["total_jobs"] = len(state["jobs"])
-    state["approved_count"] = done_ct
-    state["pending_count"] = pend_ct
-    state["changes_requested_count"] = chg_ct
-    state["epic_exit_ready"] = bool(len(state["jobs"]) == 120 and done_ct == 120)
-    return state
-
-
-# ---------------------------------------------------------------------------
 # Lawh publisher
 # ---------------------------------------------------------------------------
 
@@ -2912,7 +2634,7 @@ def publish_to_lawh(
     lawh_cli: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     cli = lawh_cli or default_lawh_cli()
-    env = dict(os.environ)
+    env = clean_env()
     env.setdefault("LAWH_AGENT", "antigravity")
     cmd = [
         "node",
@@ -2942,7 +2664,7 @@ def publish_to_lawh(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Owner review of the flow catalog in Lawh: trace bundle, review pages and review/status.yaml."
+        description="Owner review of the flow catalog in Lawh: trace bundle and review pages."
     )
     parser.add_argument("--desktop", type=Path, required=True, help="Clone of Tam-ma/tamma-desktop (catalog, action matrix, Local definitions)")
     parser.add_argument("--catalog", type=Path, default=None, help=f"flow-catalog.v1.json (default: <desktop>/{DESKTOP_CATALOG.as_posix()})")
@@ -2971,9 +2693,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=None, help="Output directory for self-contained Lawh HTML + decisions.json")
     parser.add_argument("--area", default=None, help="Optional single area to render")
     parser.add_argument("--split-by-area", action="store_true", help="Also emit 6 area sub-bundles (<=50 decisions each)")
-    parser.add_argument("--init-status", action="store_true", help="Initialize review-status.yaml with all 120 jobs")
-    parser.add_argument("--sync-status", action="append", type=Path, default=[], help="Lawh decisions JSON file(s) to sync")
-    parser.add_argument("--status-file", type=Path, default=DEFAULT_STATUS_FILE, help=f"Path to the status file (default: {DEFAULT_STATUS_FILE.relative_to(REPO_ROOT).as_posix()})")
     parser.add_argument("--publish", action="store_true", help="Publish single 120-decision page to Lawh")
     parser.add_argument("--publish-by-area", action="store_true", help="Publish 6 area pages (120 decisions total) + master hub page to Lawh")
     parser.add_argument("--project", default="tamma", help="Lawh project slug (default: tamma)")
@@ -3020,29 +2739,6 @@ def main(argv: list[str] | None = None) -> int:
             check_trace_bundle(bundle)
         except ValueError as err:
             raise SystemExit(str(err)) from None
-
-    if args.init_status:
-        state = init_review_status(catalog, bundle)
-        args.status_file.parent.mkdir(parents=True, exist_ok=True)
-        args.status_file.write_text(dump_review_status_yaml(state), encoding="utf-8")
-        print(json.dumps({"initialized": str(args.status_file), "total_jobs": state["total_jobs"]}))
-
-    if args.sync_status:
-        payloads = [json.loads(p.read_text(encoding="utf-8")) for p in args.sync_status]
-        state = sync_review_status(catalog, bundle, payloads)
-        args.status_file.parent.mkdir(parents=True, exist_ok=True)
-        args.status_file.write_text(dump_review_status_yaml(state), encoding="utf-8")
-        print(
-            json.dumps(
-                {
-                    "synced": str(args.status_file),
-                    "approved_count": state["approved_count"],
-                    "pending_count": state["pending_count"],
-                    "changes_requested_count": state["changes_requested_count"],
-                    "epic_exit_ready": state["epic_exit_ready"],
-                }
-            )
-        )
 
     if args.out is not None:
         split = args.split_by_area or args.publish_by_area

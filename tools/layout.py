@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -94,8 +95,25 @@ def meets(product: dict[str, str], needs: dict[str, str]) -> bool:
     return all(k in product and offered(product[k]) >= minimum(need) for k, need in needs.items())
 
 
+# Inside a git hook, `git rebase --exec` and some harnesses, GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE and the like
+# are set, and git then ignores -C and the working folder: a test's `git init tmp` would write core.worktree into
+# this repository's config, and its commits would land here. No command these tools run gets any GIT_* variable but
+# these, which only say how to ask for a password.
+GIT_KEEP = frozenset({"GIT_TERMINAL_PROMPT", "GIT_ASKPASS", "GIT_SSH_COMMAND"})
+
+
+def clean_env(**more: str) -> dict[str, str]:
+    """os.environ without the GIT_* variables that point git at some other repository, plus `more`."""
+    return {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k in GIT_KEEP}, **more}
+
+
+def run_git(root: Path | str, *args: str, **kw) -> subprocess.CompletedProcess:
+    """git in `root`, and only there."""
+    return subprocess.run(["git", "-C", str(root), *args], env=clean_env(), **kw)
+
+
 def git(root: Path, *args: str) -> bytes:
-    r = subprocess.run(["git", "-C", str(root), *args], capture_output=True)
+    r = run_git(root, *args, capture_output=True)
     if r.returncode:
         raise SystemExit(f"git {' '.join(args)}: {r.stderr.decode(errors='replace').strip()}")
     return r.stdout
