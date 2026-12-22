@@ -120,7 +120,7 @@ CI bills by the minute, so each run does what the change needs and no more:
   whose expected results changed, and every version that starts one of their flows. The checker's own changes run
   all of them.
 - The Windows job runs when `tools/` or `tests/` changed.
-- Once a day (and on demand, from the Actions tab) everything runs against each product's newest `main`, for a
+- Once a week (and on demand, from the Actions tab, e.g. before a new cell image goes live) everything runs against each product's newest `main`, for a
   product whose `main` moved since. That run keeps tamma's built runners and each version's run events in the
   Actions cache, by the runner's bytes and the code that starts the runs, so a version is run again only when one of
   those or the version changed. A PR checks Brain against the tamma `main` that run last saw, and reuses what it kept.

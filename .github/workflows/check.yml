@@ -1,13 +1,14 @@
 name: Check
 # What a run costs is what it bills: keep each job to what the change needs (tools/check.py: changed_tiers and
-# brain_versions), and run everything once a day instead.
+# brain_versions), and run everything once a week instead.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-  # Every flow against the products' newest main, once a day, for a product whose main moved since the last one.
+  # Every flow against the products' newest main, once a week, for a product whose main moved since the last one.
+  # tamma's engine changes nearly every day, and a run with a new engine runs every Brain version: about 3 hours.
   schedule:
-    - cron: "23 4 * * *"
-  # The same, now, whether or not a main moved; also to give PRs a newer tamma main to check against.
+    - cron: "23 4 * * 1"
+  # The same, now, whether or not a main moved: before a new cell image goes live, and to give PRs a newer tamma main.
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,7 +17,7 @@ concurrency:
   cancel-in-progress: true
 env:
   # A PR is checked for what it changes; HEAD is GitHub's merge of it into main, so its first parent is main.
-  # The daily check checks main itself, all of it.
+  # The weekly check checks main itself, all of it.
   BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'HEAD' }}
   ALL: ${{ github.event_name != 'pull_request' && '--all' || '' }}
 jobs:
@@ -97,7 +98,7 @@ jobs:
           path: parts
           overwrite: true
           retention-days: 3
-      # The daily check of a tier runs once for each main of its product.
+      # The weekly check of a tier runs once for each main of its product.
       - if: env.DAILY == 'true'
         id: daily
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -131,7 +132,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           path: product
-      # Brain: the runner of each tamma commit and the runs of each version at each engine, from the newest daily
+      # Brain: the runner of each tamma commit and the runs of each version at each engine, from the newest weekly
       # check. A PR checks against the tamma main that check last saw, so that they are there; the daily check moves it.
       - if: matrix.tier == 'brain' && steps.daily.outputs.cache-hit != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -149,7 +150,7 @@ jobs:
           if [ "$TIER" = brain ] && [ "$PR" = true ] && [ -s brain-cache/main ] \
               && git -C product cat-file -e "$(cat brain-cache/main)^{commit}" 2>/dev/null; then
             MAIN=$(cat brain-cache/main)
-            echo "brain: tamma main as of the last daily check, $MAIN"
+            echo "brain: tamma main as of the last weekly check, $MAIN"
           fi
           echo "commit=$MAIN" >> "$GITHUB_OUTPUT"
       - if: matrix.tier == 'brain' && steps.daily.outputs.cache-hit != 'true'
@@ -182,7 +183,7 @@ jobs:
           path: parts
           overwrite: true
           retention-days: 3
-      # Only the daily check, on main, saves: what every PR then starts from.
+      # Only the weekly check, on main, saves: what every PR then starts from.
       - if: matrix.tier == 'brain' && env.DAILY == 'true' && steps.daily.outputs.cache-hit != 'true' && !cancelled()
         env:
           MAIN: ${{ matrix.main }}

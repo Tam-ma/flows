@@ -7,7 +7,7 @@
 
 CI runs the product checks in the jobs that --jobs lists, one a tier, each with --only. A tier's
 checks run only when something they read changed (changed_tiers); of the Brain versions, only those
-whose runs could differ (brain_versions). Once a day CI runs everything with --all.
+whose runs could differ (brain_versions). Once a week CI runs everything with --all.
 
 1. Structure: paths, identity, and that nothing published (= on the base, by
    default origin/main) changed or went away.
@@ -684,7 +684,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--only", choices=sorted(CHECKS), help="run one tier's product checks (for CI, which splits them)")
     ap.add_argument("--product", choices=("released", "main"), help="with --only: check at this commit alone (for CI)")
     ap.add_argument("--main", default="", metavar="COMMIT", help="with --only: the product's main, instead of its clone's origin/main (for CI)")
-    ap.add_argument("--all", action="store_true", help="check every tier and every Brain version, whatever changed (the daily check)")
+    ap.add_argument("--all", action="store_true", help="check every tier and every Brain version, whatever changed (the weekly check)")
     ap.add_argument("--desktop", default="", metavar="DIR", help="a tamma-desktop clone: check approvals against its action matrix")
     ap.add_argument("--jobs", action="store_true", help="print the product checks that apply, as the jobs CI runs side by side")
     a = ap.parse_args(argv)
