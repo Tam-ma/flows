@@ -427,13 +427,16 @@ keeps its own refusal too. Switching a flow off is never refused, and flows alre
 
 - **The Desktop key file.** When Desktop exports it, `desktop` pins it, and its copy goes at
   `action-keys.desktop.json`. The file is read as `{"keys": {"<type>": ["<key>", ...]}, "flows": {"<coded flow>":
-  {"<type>": [...]}}}`.
+  {"<type>": [...]}}}`; a coded flow's entry names at least one key. `path` is relative to Desktop's repository,
+  with no `.` or `..` part.
   - The structure check compares the copy with the pin's sha256. The pin's commit has to be the Desktop commit that
     `flows.json` releases against, so the keys move with the release.
   - The product check, at that commit, compares the copy with Desktop's own file.
-- **Until then** (`desktop` is `null`): a key is runnable only if the newest version of a flow that is on already
-  uses it. That means a Brain or Desktop flow's newest version, or a Lite workflow in its newest or active pack, as
-  the base of the change has them. Two flows switched on together cannot vouch for each other.
+- **Until then** (`desktop` is `null`): a key is runnable only if a flow that is on already uses it, as the base of
+  the change has it. Two flows switched on together cannot vouch for each other.
+- **The versions that count**, for both the flow being switched on and the flows already on: a Brain or Desktop
+  flow's newest version and the one deploy makes active (a newer one can be held back), and a Lite workflow in its
+  newest and active packs. A change that moves the pin is judged by the Desktop file it pins.
 
 **Coded flows.** Some Brain flows run tamma code that sends keys their flow file doesn't show; for example,
 RepoGitPolicy does this for `git-commit-push` and `repo-hygiene`. `coded_flows` lists them: tamma's

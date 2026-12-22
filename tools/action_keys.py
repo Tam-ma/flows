@@ -34,6 +34,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import deploy
 import enabled
 import features
 import prompts
@@ -96,8 +97,7 @@ def version_keys(tier: str, doc: dict) -> dict[str, set[str]]:
     """{the id a person starts: its keys} for one version file, sub-flows left out (keys_of adds them)."""
     if tier == "brain":
         stages = [s for spec in features.catalog_specs(doc) for s in (spec.get("stages") or []) if isinstance(s, dict)]
-        flow = (doc.get("customProperties") or {}).get("tamma:workflowId") or doc.get("definitionId")
-        return {flow: {k for s in stages for k in _brain_stage(s)}}
+        return {doc.get("definitionId"): {k for s in stages for k in _brain_stage(s)}}
     if tier == "lite":
         found = doc.get("workflows") or []
         out = {}
@@ -122,7 +122,10 @@ def keys_of(tree: Tree, path: str, pin: dict, seen: frozenset = frozenset()) -> 
     coded = set(pin["coded_flows"]["flows"])
     if m[1] == "brain" and m[2] in coded:
         return {m[2]: Found(set(), {m[2]})}
-    out = {i: Found(set(k), set()) for i, k in version_keys(m[1], doc).items()}
+    mine = version_keys(m[1], doc)
+    if m[1] != "lite":  # the id its flag and path use; check.py refuses a file whose own id differs
+        mine = {m[2]: set().union(*mine.values())}
+    out = {i: Found(set(k), set()) for i, k in mine.items()}
     if m[1] == "brain":
         pins = subflows.brain_pins(tree, path, doc, subflows.read_lock(tree.get(subflows.LOCK)))
         for call in sorted(prompts._calls(doc, pins)):
@@ -158,7 +161,14 @@ def read_pin(tree: Tree) -> dict:
     if d is not None and not (isinstance(d, dict) and set(d) == set(PIN) and all(isinstance(d[k], str) for k in PIN)
                               and re.fullmatch(r"[0-9a-f]{40}", d["commit"]) and re.fullmatch(r"[0-9a-f]{64}", d["sha256"])):
         raise Invalid(f"{FILE}: desktop is null or {{{', '.join(PIN)}}}: a full commit and a sha256 in lower-case hex")
+    if d is not None and not _inside(d["path"]):
+        raise Invalid(f"{FILE}: desktop.path is a path in Desktop's repository: relative, with no . or .. part")
     return doc
+
+
+def _inside(path: str) -> bool:
+    return (bool(path) and "\\" not in path and not path.startswith("/") and ":" not in path
+            and all(p not in ("", ".", "..") for p in path.split("/")))
 
 
 def _key_lists(obj, what: str) -> set[str]:
@@ -175,7 +185,11 @@ def desktop_file(data: bytes) -> tuple[set[str], dict[str, set[str]]]:
         raise Invalid(f"{COPY}: not valid JSON ({e})")
     if not isinstance(doc, dict) or "keys" not in doc or not isinstance(doc.get("flows", {}), dict):
         raise Invalid(f"{COPY}: an object with keys, and flows if any")
-    return _key_lists(doc["keys"], "keys"), {f: _key_lists(v, f"flows.{f}") for f, v in doc.get("flows", {}).items()}
+    named = {f: _key_lists(v, f"flows.{f}") for f, v in doc.get("flows", {}).items()}
+    empty = sorted(f for f, keys in named.items() if not keys)
+    if empty:
+        raise Invalid(f"{COPY}: flows.{empty[0]} names no key; a coded flow's entry lists the keys it sends")
+    return _key_lists(doc["keys"], "keys"), named
 
 
 def pin_problems(tree: Tree) -> list[str]:
@@ -208,8 +222,8 @@ def pin_problems(tree: Tree) -> list[str]:
 
 
 def _current(tree: Tree) -> dict[tuple[str, str], list[str]]:
-    """{(target, id): the paths of its versions a person starts now}: the newest of a Brain or Desktop flow; a Lite
-    workflow's newest and active packs."""
+    """{(target, id): the paths of its versions a person starts now}: a Brain or Desktop flow's newest version and the
+    one deploy makes active (a newer one can be held back); a Lite workflow's newest and active packs."""
     newest: dict[tuple[str, str], str] = {}
     for path in tree:
         m = FLOW_PATH.fullmatch(path)
@@ -219,6 +233,15 @@ def _current(tree: Tree) -> dict[tuple[str, str], list[str]]:
     for (tier, flow), path in newest.items():
         if tier != "lite":
             out.setdefault((enabled.target_of((tier,)), flow), []).append(path)
+    for target, sources in (("brain", ("brain",)), ("desktop", ("shared", "local"))):
+        try:
+            flows = deploy.build_flows(tree, sources, target)[0]
+        except (deploy.Failed, ValueError, KeyError, TypeError, AttributeError):
+            continue  # the check says what is wrong; the newest is still checked
+        for flow, e in flows.items():
+            path = f"{e['source']}/{flow}/{e['active']}.json"
+            if path not in out.get((target, flow), []):
+                out.setdefault((target, flow), []).append(path)
     active = enabled.active_packs(tree)
     for (tier, flow), path in newest.items():
         if tier == "lite":
@@ -232,12 +255,17 @@ def _on(flags: dict, target: str, i: str) -> bool:
     return flags.get(target, {}).get(i, True)
 
 
-def supported(base: Tree) -> Supported:
-    pin = read_pin(base)
+def supported(base: Tree, head: Tree | None = None) -> Supported:
+    """What the Desktop release of the change (head) runs: its pinned key file, or, with none pinned, the keys the
+    flows on in the base use."""
+    head = base if head is None else head
+    pin = read_pin(head if FILE in head else base)
     coded = set(pin["coded_flows"]["flows"])
     if pin["desktop"] is not None:
-        keys, named = desktop_file(base[COPY])
+        keys, named = desktop_file(head[COPY])
         return Supported("desktop", keys, coded, named)
+    if FILE in base:
+        pin = read_pin(base)
     flags, keys = enabled.read(base), set()
     for (target, i), paths in _current(base).items():
         if _on(flags, target, i):
@@ -252,7 +280,7 @@ def problems(base: Tree, head: Tree) -> list[str]:
     if FILE in base and FILE not in head:
         return [f"{FILE} was removed: it says which keys a flow may use"]
     try:
-        can = supported(base) if FILE in base else supported({**base, FILE: head[FILE], COPY: head.get(COPY, b"")})
+        can = supported(base, head)
         pin = read_pin(head)
         flags = enabled.read(head)
     except (Invalid, enabled.Invalid, KeyError):
@@ -299,6 +327,12 @@ def desktop_problems(tree: Tree, clone: Path) -> list[str]:
     if d is None:
         return []
     f = clone / d["path"]
+    try:
+        inside = f.resolve().is_relative_to(clone.resolve())
+    except OSError:
+        inside = False
+    if not inside:
+        return [f"Desktop's key file at {d['path']} is outside its checkout"]
     if not f.is_file():
         return [f"Desktop has no key file at {d['path']}, which {FILE} pins"]
     if hashlib.sha256(f.read_bytes()).hexdigest() != d["sha256"]:
@@ -318,7 +352,11 @@ def coded_in_tamma(clone: Path) -> set[str] | None:
         block = re.search(rf"\b{name}\s*=\s*new[^{{]*\{{(.*?)\}};", text, re.S)
         if not block:
             return None
-        for cls, const in re.findall(r"\[(\w+)\.(\w+)\]\s*=", block[1]):
+        entries = re.findall(r"\[([^\]]*)\]\s*=", block[1])
+        found = re.findall(r"\[(\w+)\.(\w+)\]\s*=", block[1])
+        if len(entries) != len(found) or not found:
+            return None  # an entry this cannot resolve: fail rather than leave one out
+        for cls, const in found:
             try:
                 src = (clone / CODED_IN / f"{cls}.cs").read_text("utf-8")
             except OSError:

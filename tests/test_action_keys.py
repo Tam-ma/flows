@@ -228,6 +228,77 @@ class Pinned(unittest.TestCase):
         self.assertEqual(ak.desktop_problems(BASE, Path("/nonexistent")), [])  # nothing pinned yet
 
 
+class Review(unittest.TestCase):
+    """Regressions from review."""
+
+    def test_the_head_s_desktop_file_decides(self):
+        # A change that moves the pin: the release it pins is what runs the flow.
+        old = with_desktop(BASE, {"tracker_action": ["tracker.issue.comment", "git.release.publish"], "git_action": ["commit"]})
+        new = with_desktop(BASE, {"tracker_action": ["tracker.issue.comment"], "git_action": ["commit"]})
+        found = ak.problems(old, switch_on(new, "brain", "release"))
+        self.assertTrue(found and "git.release.publish" in found[0], found)
+        self.assertEqual(ak.problems(new, switch_on(old, "brain", "release")), [])
+
+    def test_the_active_brain_version_is_checked_too(self):
+        # 2.0.0 needs an engine the pinned tamma lacks, so deploy makes 1.0.0 active: both are checked.
+        held = json.loads(brain("release", "2.0.0", stage("note", action_key="tracker.issue.comment")))
+        held["requires"] = {"engine": ">=999"}
+        tree = {**BASE, "brain/release/2.0.0.json": json.dumps(held).encode(),
+                "engine-features.json": (ROOT / "engine-features.json").read_bytes(),
+                "engine-needs.json": (ROOT / "engine-needs.json").read_bytes()}
+        found = ak.problems(tree, switch_on(tree, "brain", "release"))
+        self.assertTrue(found and "brain/release/1.0.0.json" in found[0] and "git.release.publish" in found[0], found)
+
+    def test_keys_go_by_the_path_s_id(self):
+        doc = json.loads(brain("release", "1.1.0", stage("x", action_key="secret.rotate")))
+        doc["customProperties"]["tamma:workflowId"] = "elsewhere"
+        head = {**switch_on(BASE, "brain", "release"), "brain/release/1.1.0.json": json.dumps(doc).encode()}
+        found = ak.problems(BASE, head)
+        self.assertTrue(any("brain release uses" in p and "secret.rotate" in p for p in found), found)
+
+    def test_a_coded_flow_s_entry_names_keys(self):
+        empty = with_desktop(BASE, {"git_action": ["commit"]}, {"git-commit-push": {}})
+        self.assertTrue(ak.pin_problems(empty))
+        self.assertEqual(ak.problems(empty, switch_on(empty, "brain", "git-commit-push")), [])  # pin_problems refuses it
+        self.assertRaises(ak.Invalid, ak.supported, empty)
+        self.assertRaises(ak.Invalid, ak.desktop_file, json.dumps({"keys": {}, "flows": {"x": {"git_action": []}}}).encode())
+
+    def test_the_desktop_path_stays_in_its_checkout(self):
+        for bad in ("/etc/x.json", "../x.json", "a/../../x.json", "./x.json", "a//x.json", "a\\x.json", "C:x.json", ""):
+            with self.subTest(path=bad):
+                pin = {**json.loads(with_desktop(BASE, {"git_action": ["commit"]})[ak.FILE])["desktop"], "path": bad}
+                self.assertTrue(ak.pin_problems({**BASE, ak.FILE: pin_file(pin)}))
+        tree = with_desktop(BASE, {"git_action": ["commit"]})
+        with tempfile.TemporaryDirectory() as tmp:
+            clone, outside = Path(tmp) / "clone", Path(tmp) / "outside.json"
+            (clone / "schemas").mkdir(parents=True)
+            outside.write_bytes(tree[ak.COPY])
+            (clone / "schemas/action-keys.json").symlink_to(outside)
+            found = ak.desktop_problems(tree, clone)
+            self.assertTrue(found and "outside" in found[0], found)
+
+    def test_a_coded_chain_two_levels_down(self):
+        mid = brain("mid", "1.0.0", {"stage_id": "c", "kind": "work", "sub_flow": {"workflow_id": "git-commit-push", "version": "1.0.0"}})
+        top = brain("top", "1.0.0", stage("n", action_key="tracker.issue.comment"),
+                    {"stage_id": "c", "kind": "work", "sub_flow": {"workflow_id": "mid", "version": "1.0.0"}})
+        tree = {**BASE, "brain/mid/1.0.0.json": mid, "brain/top/1.0.0.json": top}
+        self.assertEqual(ak.keys_of(tree, "brain/top/1.0.0.json", ak.read_pin(tree))["top"],
+                         ak.Found({"tracker_action:tracker.issue.comment"}, {"git-commit-push"}))
+        found = ak.problems(BASE, tree)
+        self.assertTrue(any("brain/top/1.0.0.json" in p and "git-commit-push" in p for p in found), found)
+
+    def test_a_lite_workflow_in_the_newest_and_the_active_pack(self):
+        # 2.0.0 is held (it needs a gateway nobody has), so 1.0.0 stays active: a key in either is checked.
+        newer = json.loads(pack("2.0.0", {"lite-coding": [git_action("commit")], "issue-to-pr": [git_action("commit")]}))
+        for w in newer["workflows"]:
+            w["requires"] = {"engine": ">=1", "gateway": ">=999.0.0"}
+        tree = {**BASE, "lite/reference/2.0.0.json": json.dumps(newer).encode(),
+                "engine-features.json": (ROOT / "engine-features.json").read_bytes(),
+                "engine-needs.json": (ROOT / "engine-needs.json").read_bytes()}
+        found = ak.problems(tree, switch_on(tree, "lite", "issue-to-pr"))
+        self.assertTrue(found and "lite/reference/1.0.0.json" in found[0] and "git_action:push" in found[0], found)
+
+
 class CodedList(unittest.TestCase):
     POLICY = "apps/tamma-elsa/src/Tamma.ElsaServer/BrainCell/"
 
@@ -251,6 +322,13 @@ class CodedList(unittest.TestCase):
             self.assertEqual(ak.coded_problems(tree, clone), [])
             found = ak.coded_problems(BASE, clone)
             self.assertTrue(found and "repo-hygiene" in found[0], found)
+
+    def test_an_entry_it_cannot_resolve_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clone = self.tamma(Path(tmp), '[RepoGitPolicy.GitCommitPushId] = RepoGitPolicy.GitCommitPushId,\n["new-flow"] = "new-flow",',
+                               "[RepoGitPolicy.RepoHygieneId] = RepoGitPolicy.RepoHygieneId,")
+            self.assertIsNone(ak.coded_in_tamma(clone))
+            self.assertTrue(ak.coded_problems(BASE, clone))
 
     def test_tamma_s_list_that_cannot_be_read_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
