@@ -210,6 +210,26 @@ index target, and each maps the id a person starts to `true` or `false`:
   be held back), so typos are caught. A `flow/*` branch can't change the file.
 - **A flag that moves** is listed by the check (`opens` or `closes`). Any change to `enabled.json` runs every
   product check, so a Full flow that opens goes through the Brain checks.
+- **A Brain or Lite flag that opens** (set `true`, or its line removed) needs an entry in
+  [`review/status.yaml`](review/status.yaml), with `reviewed: true`, for the version that becomes active: the newest
+  Full version the pinned tamma can run, or the workflow's own `version` in the Lite pack deploy makes active. Flags
+  that are already on are not touched.
+
+`review/status.yaml` records which flow versions were reviewed, and nothing else:
+
+```yaml
+schema: tamma.flow-reviews.v1
+reviews:
+  - flow: brain/research       # <tier>/<id>; for Lite, the workflow id
+    version: 1.1.0
+    reviewed: true
+    reviewer: gpt-6.3-astra    # the reviewing model's id
+    date: 2026-12-22
+```
+
+(The file itself has no comments.) Each entry has exactly these five keys; the flow version must be in the repo,
+the date real, and there is one entry per flow and version. Entries are only added: a change that edits or removes
+one fails. A `flow/*` branch can't change the file. Grades, findings and notes don't go in it.
 
 The flows off today are those that need what the released app or cell lacks. Full: a tool the released Desktop's
 Brain executor doesn't take, a bookkeeping step (`tracker_action`), a step `skill`, git action keys Desktop blocks,
@@ -253,13 +273,6 @@ nothing was executed. A Full flow's dry run is its recording in `expected/brain/
 newest version in `brain/<id>/`. A Lite playbook's is `<dir>/<workflow id>.jsonl` given with `--lite-dry-runs <dir>`,
 the output of `tamma-brain-flows run dry-run --definition lite/reference/1.3.0.json --workflow <id>`; those files
 are not committed. No real runs exist yet, and a dry run never counts as one.
-
-Save the decisions people answered in Lawh as JSON (one file per page is fine), then sync the status:
-```
-python3 tools/flow_review.py --desktop <clone> --sync-status answers-1.json --sync-status answers-2.json
-```
-That rewrites [`review/status.yaml`](review/status.yaml) from the answers and the traces; commit it. A job is
-`done` only when its approval is answered and decided in Lawh and every tier has a real run.
 
 The Lawh project `tamma`, the page slugs `flow-catalog-review` and `flow-catalog-review-<area>`, and the
 decision keys `job-<job id>` must not change: the answers in Lawh are keyed by them. `--publish` and

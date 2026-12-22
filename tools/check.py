@@ -57,6 +57,7 @@ import brain_scenarios  # noqa: E402
 import deploy  # noqa: E402
 import features  # noqa: E402
 import enabled  # noqa: E402
+import review_status  # noqa: E402
 from layout import (  # noqa: E402
     FLOW_PATH, ID, ROOT, SOURCES, VERSION, Tree, commit_tree, git, check_layout, identity, load_layout, meets, minimum, requires, semver, sha256, work_tree,
 )
@@ -216,7 +217,8 @@ DESKTOP = ("shared", "local")
 # all. Other tooling, the tests, docs and review pages run no product check. tests/test_check.py keeps this list whole.
 CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tools/check.py", "tools/brain_scenarios.py",
            "tools/step_outputs.py", "tools/features.py", "tools/enabled.py", enabled.FILE, "tools/layout.py",
-           "tools/approvals.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json", "review/step-reads.json")
+           "tools/approvals.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json", "review/step-reads.json",
+           "tools/review_status.py")
 
 
 def changed(base: Tree, head: Tree) -> set[str]:
@@ -724,6 +726,7 @@ def main(argv: list[str] | None = None) -> int:
 
     found = problems(base, head, tiers) + beyond_a_publish(a.branch, base, head, changed_modes(ROOT, a.base))
     found += enabled.problems(head)
+    found += review_status.problems(base, head)
     for target, ids in sorted(enabled.transitions(base, head).items()):
         for i, on in sorted(ids.items()):
             print(f"note  {enabled.FILE}: {'opens' if on else 'closes'} {target} {i}", file=sys.stderr)
