@@ -408,9 +408,6 @@ class CheckRepo(unittest.TestCase):
             self.assertEqual(cr.main(["--only", "local", "--product", "released", "--tooling", "local=x", "--main", "m"]), 0)
             self.assertEqual(pc.call_args[0][0], "local")
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class DotnetPin(unittest.TestCase):
     """tamma pins its .NET SDK in apps/tamma-elsa/global.json; dotnet finds that file only from that folder down."""
@@ -430,3 +427,8 @@ class DotnetPin(unittest.TestCase):
             self.assertEqual(cwd, elsa, cmd)
             self.assertFalse(any(a.startswith("apps/") for a in cmd), cmd)
         self.assertIn(["dotnet", "--version"], [cmd for cmd, _ in dotnet])
+        self.assertTrue(any(cmd[1] == "test" and cmd[2] == "tests/Tamma.Activities.Tests" for cmd, _ in dotnet))
+        self.assertTrue(any(cmd[1] == "build" and cmd[2] == "tools/Tamma.FlowRunner" for cmd, _ in dotnet))
+
+if __name__ == "__main__":
+    unittest.main()
