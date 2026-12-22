@@ -6,9 +6,8 @@
 
 Each target goes to its staging channel, is read back and checked, then to
 production. Definitions are written first and never overwritten; the signed
-index goes last. After every target, the signed holds document (held.json) goes
-to the Lite store, from what each store read back. docs/STORE.md is the contract. Output never holds a flow's
-content, only ids, versions and hashes.
+index goes last. Each index entry says whether a person may start the flow (enabled.json, tools/enabled.py).
+docs/STORE.md is the contract. Output never holds a flow's content, only ids, versions and hashes.
 """
 from __future__ import annotations
 
@@ -28,7 +27,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import features  # noqa: E402
-import held as hold  # noqa: E402
+import enabled  # noqa: E402
 from layout import FLOW_PATH, ROOT, Tree, commit_tree, git, load_layout, meets, requires, semver, sha256  # noqa: E402
 
 CHANNELS = ("staging", "production")
@@ -192,7 +191,16 @@ def build_flows(tree: Tree, sources, target: str | None = None) -> tuple[dict, d
         else:
             entry["active"] = version  # the newest it can be: a rollback is a new version
         objects[path] = data
-    return {f: e for f, e in flows.items() if e["active"]}, objects, held
+    flows = {f: e for f, e in flows.items() if e["active"]}
+    packs = {f: tree[f"{e['source']}/{f}/{e['active']}.json"] for f, e in flows.items()}
+    try:
+        flows = enabled.apply(tree, sources, flows, packs)
+    except enabled.Invalid as e:
+        raise Failed(str(e)) from None
+    wrong = enabled.entry_problems(enabled.target_of(sources), flows, packs)
+    if wrong:
+        raise Failed("; ".join(wrong))
+    return flows, objects, held
 
 
 def node(*args: str, data: bytes) -> bytes:
@@ -319,7 +327,9 @@ def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, by
         if not got or got[0] != data:
             raise Failed(f"{label(path)} read back does not match what was written")
     result.update(status="unchanged" if unchanged else "deployed", seq=live["seq"], commit=live["commit"],
-                  active={f: e["active"] for f, e in live["flows"].items()})
+                  active={f: e["active"] for f, e in live["flows"].items()},
+                  disabled=sorted([f for f, e in live["flows"].items() if e.get("enabled") is False]
+                                  + [w for e in live["flows"].values() for w, x in (e.get("workflows") or {}).items() if x["enabled"] is False]))
 
 
 def now() -> str:
@@ -353,101 +363,58 @@ def deploy_target(target: str, sources, tree: Tree, store, seq: int, commit: str
     return results
 
 
-# --- holds -----------------------------------------------------------------------
+# --- holds.json: goes once tamma-brain's reader is removed ---------------------------------
+# tamma-brain's gateway still reads <channel>/holds.json in the Lite store, and only logs it. Until it confirms that
+# reader is gone, each deploy writes it: the disabled ids of each tier, with a seq that only goes up. Nothing reads
+# it to refuse a start; enabled in the index does that.
 
-def published_versions(stores: dict, results: list[dict], channel: str, keys: Path) -> dict[tuple[str, str], str]:
-    """The version new runs start on, per (tier, id), in each held tier's store for `channel`, read back now.
-
-    A tier whose deploy did not succeed for this channel in this run is left out, so its holds stay.
-    """
-    out = {}
-    for tier in hold.TIERS:
-        ok = [r for r in results if (r["target"], r["channel"]) == (tier, channel) and r["status"] in ("deployed", "unchanged")]
-        if not ok or tier not in stores:
-            continue
-        got = stores[tier].get(f"{channel}/index.json")
-        if not got:
-            raise Failed(f"the {tier} index read back is missing")
-        index = open_index(got[0], keys)
-        if (index["target"], index["channel"], index["seq"]) != (tier, channel, ok[0]["seq"]):
-            raise Failed(f"the {tier} index read back is not the one this run left")
-        for flow, entry in index["flows"].items():
-            if tier == "brain":
-                out[tier, flow] = entry["active"]
-                continue
-            v = entry["versions"][entry["active"]]
-            data = stores[tier].get(f"{channel}/{v['path']}")
-            if not data or sha256(data[0]) != v["sha256"] or len(data[0]) != v["size"]:
-                raise Failed(f"{label(v['path'])} read back does not match the index")
-            out.update(((tier, w), version) for w, version in hold.workflows(data[0]).items())
-    return out
+HOLDS_KEY, HOLDS_SCHEMA = "{channel}/holds.json", "tamma.flow-holds.v1"
 
 
-def write_holds(channel: str, holds: dict, store, seq: int, commit: str, keys: Path, result: dict) -> None:
-    """Write the holds document, read it back and verify it.
-
-    Its `seq` is this commit's number, so it moves on every deploy, also when the holds are the same: a later re-run
-    of an older commit is refused, and can never undo a newer decision. A re-run of the same commit writes nothing.
-    """
-    key = hold.HOLDS_KEY.format(channel=channel)
-    before = store.get(key)
-    new = hold.payload(holds, channel, seq, commit)
-    bad = hold.payload_problems(new)
-    if bad:
-        raise Failed("; ".join(bad))
-    sealed = seal(new, "holds")
-    if open_index(sealed, keys, "holds") != new:
-        raise Failed("the signed holds document does not read back")
-    if len(sealed) > hold.MAX_HOLDS:
-        raise Failed(f"the signed holds document is over {hold.MAX_HOLDS} bytes")
-    unchanged = False
-    if before:
-        old = open_index(before[0], keys, "holds")
-        if old.get("schema") != hold.HOLDS_SCHEMA or old.get("channel") != channel:
+def write_holds(channel: str, tree: Tree, store, seq: int, commit: str, keys: Path) -> dict:
+    """Signed with keys that `keys` trusts, checked before it is written, and read back after: an index or holds
+    document no reader trusts never replaces the last good one."""
+    r = {"channel": channel, "status": "failed", "at": now(), "reason": None, "seq": None}
+    try:
+        flags = enabled.read(tree)
+        new = {"schema": HOLDS_SCHEMA, "channel": channel, "seq": seq, "commit": commit, "reason": "being rewritten",
+               "held": {t: {i: {} for i, on in sorted(flags.get(t, {}).items()) if not on} for t in ("brain", "lite")}}
+        sealed = seal(new, "holds")
+        if open_index(sealed, keys, "holds") != new:  # before any write
+            raise Failed("the signed holds document does not read back")
+        key = HOLDS_KEY.format(channel=channel)
+        before = store.get(key)
+        old = open_index(before[0], keys, "holds") if before else None
+        if old and (old.get("schema"), old.get("channel")) != (HOLDS_SCHEMA, channel):
             raise Failed(f"the holds document in the store is not one for {channel}")
-        if old["seq"] > seq:
+        if old and old["seq"] > seq:
             raise Failed(f"the holds in the store are from number {old['seq']}, this commit is {seq}: holds only move forward")
-        if old["seq"] == seq and old != new:
+        if old and old["seq"] == seq and old != new:
             raise Failed(f"the holds in the store are from this commit ({seq}) and say something else; they stay")
-        unchanged = old["seq"] == seq
-    if not unchanged:
-        done = store.replace(key, sealed, before[1]) if before else store.create(key, sealed)
-        if not done:
+        unchanged = bool(old) and old == new
+        if not unchanged and not (store.replace(key, sealed, before[1]) if before else store.create(key, sealed)):
             raise Failed("the holds document changed in the store while deploying")
-    after = store.get(key)
-    if not after or after[0] != (before[0] if unchanged else sealed):
-        raise Failed("the holds document read back is not the one deployed")
-    live = open_index(after[0], keys, "holds")
-    if hold.payload_problems(live) or live["channel"] != channel:
-        raise Failed("the holds document read back is not valid")
-    result.update(status="unchanged" if unchanged else "deployed", seq=live["seq"],
-                  held={tier: sorted(ids) for tier, ids in live["held"].items()})
+        after = store.get(key)
+        if not after or after[0] != (before[0] if unchanged else sealed) or open_index(after[0], keys, "holds") != new:
+            raise Failed("the holds document read back is not the one deployed")
+        r.update(status="unchanged" if unchanged else "deployed", seq=seq)
+    except (Failed, enabled.Invalid) as e:
+        r["reason"] = str(e)
+    except Exception as e:  # its text could hold content
+        r["reason"] = f"unexpected {type(e).__name__}"
+    return r
 
 
-def deploy_holds(tree: Tree, layout: dict, stores: dict, results: list[dict], seq: int, commit: str, keys: Path) -> list[dict]:
-    """The holds document of each channel, after every target: one result per channel, production only after staging."""
-    reads = {t for t in hold.TIERS if layout["targets"][t]["read_by_product"] is True}
-    out, stop = [], None
-    for channel in CHANNELS:
-        r = {"channel": channel, "status": "skipped", "at": now(), "reason": stop, "seq": None, "held": None}
-        out.append(r)
-        if stop:
-            continue
-        try:
-            if "lite" not in stores:
-                raise Failed("the Lite store is not reachable")
-            try:
-                holds = hold.holding(tree, published_versions(stores, results, channel, keys), reads)
-            except hold.Invalid as e:
-                raise Failed(str(e))
-            write_holds(channel, holds, stores["lite"], seq, commit, keys, r)
-        except Failed as e:
-            r.update(status="failed", reason=str(e))
-            stop = f"{channel} failed"
-        except Exception as e:  # its text could hold content
-            r.update(status="failed", reason=f"unexpected {type(e).__name__}")
-            stop = f"{channel} failed"
-        r["at"] = now()
+def deploy_holds(tree: Tree, stores: dict, seq: int, commit: str, keys: Path) -> list[dict]:
+    """Staging, then production only if staging worked."""
+    out = []
+    for c in CHANNELS:
+        if "lite" not in stores:
+            out.append({"channel": c, "status": "failed", "at": now(), "reason": "the Lite store is not reachable", "seq": None})
+        elif out and out[-1]["status"] == "failed":
+            out.append({"channel": c, "status": "skipped", "at": now(), "reason": f"{out[-1]['channel']} failed", "seq": None})
+        else:
+            out.append(write_holds(c, tree, stores["lite"], seq, commit, keys))
     return out
 
 
@@ -487,7 +454,7 @@ def main(argv: list[str] | None = None) -> int:
             reason = str(e) if isinstance(e, Failed) else f"unexpected {type(e).__name__}"
             results += [{"target": target, "channel": c, "status": "failed", "at": now(), "reason": reason,
                          "seq": None, "commit": None, "active": None, "held": [], "written": []} for c in CHANNELS]
-    holds = deploy_holds(tree, layout, stores, results, seq, commit, a.keys)
+    holds = deploy_holds(tree, stores, seq, commit, a.keys)
     run = os.environ.get("GITHUB_RUN_ID")
     report = {"schema": "tamma.flow-deploy-report.v1", "commit": commit, "seq": seq,
               "run_id": int(run) if run else None, "run_attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", 1)),
@@ -496,6 +463,8 @@ def main(argv: list[str] | None = None) -> int:
     for r in results:
         print(f"{r['status']:9} {r['target']}/{r['channel']}" + (f": {r['reason']}" if r["reason"] else "")
               + (f" wrote {', '.join(r['written'])}" if r["written"] else ""))
+        if r["channel"] == CHANNELS[-1] and r.get("disabled"):
+            print(f"disabled  {r['target']}: {', '.join(r['disabled'])}")
         for h in r["held"] if r["channel"] == CHANNELS[-1] else []:
             print(f"held back {r['target']} {h['flow']}@{h['version']}: waiting for "
                   + ", ".join(h["waiting_for"] + [f"{k} {v}" for k, v in h["requires"].items()]))
