@@ -194,6 +194,16 @@ a product may fall back to an older listed version. Today the 11 `_system` texts
 actions still carry their inputs and replies, and `developer/implement-tdd` sets the format of its final summary.
 Splitting them comes next.
 
+A Full cell (tamma engine 13) leaves out every flow version that names a prompt it cannot use, and every version
+that calls one of those through a sub-flow. The structure check and the deploy refuse the same first, naming the
+prompt or stage and each version a cell would leave out. For every prompt in the index: its object's path is exactly
+`prompts/<role>/<action>/<sha256>.md` or `prompts/<role>/_system/<sha256>.md`, with the object's real lowercase
+sha256; the object is 1 byte to 64 KiB and its `size`; its first line is `---`; and some text is left to send. For
+every Brain stage that names a prompt, the role's `_system`, the action and the longest brief the stage can be sent
+with come to at most 128 KiB, and that brief alone to at most 64 KiB. A text counts as the cell sends it: no front
+matter, nothing from the standalone line on, no space around it. The longest brief is the brief (or the title, when the
+brief is blank or a fill), plus " (Revision round N.)", at most 21 bytes, where a revise round can come back to it.
+
 A change to prompts alone runs the structure check and the tests, no product build: the products' checks read flow
 files and pins, never a prompt.
 

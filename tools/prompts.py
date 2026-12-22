@@ -243,7 +243,11 @@ def problems(base: Tree, head: Tree) -> list[str]:
                 elif not method_passes(f, head[f]):
                     found.append(f"{path}: names {role}/{action}, whose method part does not pass (tools/prompts.py)")
         out += dict.fromkeys(found)
-    return out
+    try:
+        index, objects = build(head)
+    except Invalid:
+        return out  # file_problems says what
+    return out + cell_problems(head, index, objects)
 
 
 def build(tree: Tree) -> tuple[dict, dict[str, bytes]]:
@@ -285,3 +289,166 @@ def missing(tree: Tree, flows: dict, index: dict) -> list[str]:
                 if key not in index:
                     out.append(f"{flow}@{entry['active']} names prompt {key}")
     return list(dict.fromkeys(out))
+
+
+# --- what a Brain cell would refuse (tamma 84addf9, engine 13) -------------------------------------------------
+# A cell reads the index's prompts and leaves out every version that names one it cannot use, and every version
+# that calls one of those (BrainFlowStoreReader.cs resolves the prompts before BrainFlowSubflows.Check). The check
+# and the deploy refuse the same here, so that no published flow quietly drops out of a cell. Paths are tamma's,
+# under apps/tamma-elsa/src/Tamma.ElsaServer/ at Tam-ma/tamma 84addf99973a2c7fe46f1025b526e0e78c14de46.
+# BrainFlows/Store/BrainPrompts.cs:33, MaxStepBytes: the role's text, the action's and the brief, together.
+MAX_STEP = 128 << 10
+# BrainCell/CatalogFlowPolicy.Prompts.cs:81 appends f" (Revision round {n}.)" to an AI stage's brief after a revise
+# round, n at most MaxReviseRounds, 10 (BrainCell/CatalogFlowPolicy.cs:462): 21 bytes at most.
+DEFAULT_REVISE_ROUNDS, MAX_REVISE_ROUNDS = 3, 10  # BrainCell/CatalogFlowPolicy.cs:461-462
+MAX_SUFFIX = len(f" (Revision round {MAX_REVISE_ROUNDS}.)")
+SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+INDEX_KEY = re.compile(rf"({ROLE})/({SYSTEM}|{ACTION})")
+
+
+def suffix(rounds: int) -> str:
+    return f" (Revision round {rounds}.)" if rounds > 0 else ""
+
+
+def body_of(data: bytes) -> str | None:
+    """What a step sends of a prompt file, as BrainPrompts.BodyOf (BrainPrompts.cs:52-61): CRLF read as LF, no front
+    matter, nothing from the standalone line on, no space around it. None when nothing is left or it is not text."""
+    try:
+        text = data.decode("utf-8").replace("\r\n", "\n")
+    except UnicodeDecodeError:
+        return None
+    if not text.startswith("---\n"):
+        return None
+    end = text.find("\n---\n", 3)
+    if end < 0:
+        return None
+    body = text[end + 5:]
+    standalone = re.search(rf"^{re.escape(STANDALONE)}$", body, re.M)
+    if standalone:
+        body = body[:standalone.start()]
+    return body.strip() or None
+
+
+def longest_brief(spec: dict, stage: dict) -> int:
+    """The bytes of the longest brief `stage` can be sent with, as CatalogFlowPolicy.LongestBriefOf
+    (CatalogFlowPolicy.Prompts.cs:77-93): its brief, or its title when the brief is blank or a fill; with the suffix
+    of the most revise rounds when one can come back to it (from the first stage a non-gate's on_revise_stage names,
+    or an undo stage), and the stage is a work or review_vote stage."""
+    stages = [s if isinstance(s, dict) else {} for s in (spec.get("stages") if isinstance(spec.get("stages"), list) else [])]
+    ids = [s.get("stage_id") for s in stages]
+    back = [ids.index(s["on_revise_stage"]) for s in stages
+            if s.get("kind") != "gate" and isinstance(s.get("on_revise_stage"), str) and s["on_revise_stage"].strip()
+            and s["on_revise_stage"] in ids]
+    at = next((i for i, s in enumerate(stages) if s is stage), -1)
+    again = bool(back) and (stage.get("only_on_fail") is True or at >= min(back))
+    rounds = spec.get("max_revise_rounds")
+    rounds = rounds if type(rounds) is int else DEFAULT_REVISE_ROUNDS
+    rounds = min(max(rounds, 0), MAX_REVISE_ROUNDS) if again else 0
+    brief = stage.get("brief")
+    text = brief if isinstance(brief, str) and brief.strip() else stage.get("title") if isinstance(stage.get("title"), str) else ""
+    return len((text + (suffix(rounds) if stage.get("kind") in features.AI_KINDS else "")).encode())
+
+
+def entry_problems(key: str, entry, objects: dict[str, bytes]) -> list[str]:
+    """Why a cell would not use the index's entry `key`, as BrainPromptIndexEntry.IsFor (BrainPrompts.cs:21) and
+    BrainPrompts.ResolveAsync (BrainPrompts.cs:103-122) read it. Names no text of the prompt."""
+    if not INDEX_KEY.fullmatch(key):
+        return ["its name is not <role>/<action> or <role>/_system"]
+    if not isinstance(entry, dict):
+        return ["its entry is not an object"]
+    out = []
+    sha, size, path = entry.get("sha256"), entry.get("size"), entry.get("path")
+    if not (isinstance(sha, str) and SHA256_HEX.fullmatch(sha)):
+        out.append("its sha256 is not 64 lowercase hex digits")
+    if not isinstance(path, str) or path != f"prompts/{key}/{sha}.md":
+        out.append("its path is not prompts/<role>/<action>/<sha256>.md (prompts/<role>/_system/<sha256>.md for a "
+                   "system text) of its own name and sha256")
+    if type(size) is not int:
+        out.append("its size is not a whole number")
+    data = objects.get(path) if isinstance(path, str) else None
+    if data is None:
+        return out + ["it has no object at its path"]
+    if sha256(data) != sha:
+        out.append("its sha256 is not the digest of its object")
+    if not 1 <= len(data) <= MAX_PROMPT:
+        out.append(f"its object is not 1 byte to {MAX_PROMPT} bytes")
+    if type(size) is int and size != len(data):
+        out.append("its size is not its object's size")
+    if not data.replace(b"\r\n", b"\n").startswith(b"---\n"):
+        out.append("its object does not start with front matter: its first line is ---")
+    elif body_of(data) is None:
+        out.append("the cell would have nothing to send of it (no closing ---, not UTF-8, or no text above the standalone part)")
+    return out
+
+
+def _calls(doc: dict) -> set[str]:
+    """The flows a Brain version starts: requires.flows, and each catalog spec stage's sub_flow."""
+    named = (doc.get("requires") or {}).get("flows") if isinstance(doc.get("requires"), dict) else None
+    out = set(named) if isinstance(named, dict) else set()
+    for spec in features.catalog_specs(doc):
+        for s in spec.get("stages") if isinstance(spec.get("stages"), list) else []:
+            sub = s.get("sub_flow") if isinstance(s, dict) else None
+            if isinstance(sub, dict) and isinstance(sub.get("workflow_id"), str):
+                out.add(sub["workflow_id"])
+    return out
+
+
+def cell_problems(tree: Tree, index: dict, objects: dict[str, bytes]) -> list[str]:
+    """What a Brain cell would refuse of the index `index` (an index's prompts, whose objects are `objects`) and the
+    Brain versions in `tree`: each prompt it would not read, and each stage over the limits of BrainPrompts.TooLarge
+    (BrainPrompts.cs:96-101). Each names the versions it would leave out, and those that call them."""
+    bad = {k: entry_problems(k, e, objects) for k, e in index.items()}
+    bad = {k: why for k, why in bad.items() if why}
+    sizes = {k: len(body_of(objects[e["path"]]).encode()) for k, e in index.items() if k not in bad}
+    versions: dict[str, dict] = {}
+    for path in sorted(tree):
+        m = FLOW_PATH.fullmatch(path)
+        if not m or m[1] != "brain":
+            continue
+        try:
+            doc = json.loads(tree[path])
+        except ValueError:
+            continue
+        if isinstance(doc, dict):
+            versions[f"{m[2]}@{m[3]}"] = doc
+
+    def unavailable(direct: set[str]) -> str:
+        if not direct:
+            return "no flow names it"
+        out, flows = set(direct), {v.split("@")[0] for v in direct}
+        while True:
+            more = {v for v, doc in versions.items() if v not in out and _calls(doc) & flows}
+            if not more:
+                break
+            out |= more
+            flows |= {v.split("@")[0] for v in more}
+        callers = sorted(out - direct)
+        return ("a cell would leave these unavailable: " + ", ".join(sorted(direct))
+                + (", and through sub-flow calls " + ", ".join(callers) if callers else ""))
+
+    naming: dict[str, set[str]] = {k: set() for k in bad}
+    stage_found: list[tuple[str, str]] = []
+    for v, doc in versions.items():
+        for spec in features.catalog_specs(doc):
+            stages = spec.get("stages") if isinstance(spec.get("stages"), list) else []
+            for n, s in enumerate(stages, 1):
+                ref = stage_prompts("shared", {"stages": [s]})
+                if not ref or ref[0] is None:
+                    continue  # no prompt, or one the product check refuses
+                keys = (f"{ref[0][0]}/{SYSTEM}", "/".join(ref[0]))
+                missing = [k for k in keys if k not in index or k in bad]
+                for k in missing:
+                    naming.setdefault(k, set()).add(v)
+                    bad.setdefault(k, ["not in the index"])
+                if missing:
+                    continue
+                brief = longest_brief(spec, s)
+                total = brief + sizes[keys[0]] + sizes[keys[1]]
+                if brief > MAX_PROMPT:
+                    stage_found.append((v, f"{v} stage {n}: its longest brief is {brief} bytes, over {MAX_PROMPT}"))
+                elif total > MAX_STEP:
+                    stage_found.append((v, f"{v} stage {n}: {keys[0]}, {keys[1]} and its longest brief come to {total} "
+                                           f"bytes, over {MAX_STEP}"))
+    out = [f"prompt {k}: {'; '.join(why)}; {unavailable(naming.get(k, set()))}" for k, why in sorted(bad.items())]
+    out += [f"{what}; {unavailable({v})}" for v, what in stage_found]
+    return out
