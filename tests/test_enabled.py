@@ -112,7 +112,8 @@ class Flags(unittest.TestCase):
         base = flags({"brain": {"db": False}})
         head = flags({"brain": {"db": True}})
         self.assertEqual(cr.beyond_a_publish("flow/db-1.1.0", base, head, {}),
-                         [f"{enabled.FILE}: a flow/* branch changes only flow versions, their expected results and own cases, and engine-needs.json, as plain files"])
+                         [f"{enabled.FILE}: a flow/* branch changes only flow versions, their sub-flow sources and pins, their expected results "
+                          "and own cases, and engine-needs.json, as plain files"])
         self.assertEqual(cr.beyond_a_publish("t3/open-db", base, head, {}), [])
 
     def test_a_change_to_the_flags_runs_the_lite_store_check(self):
@@ -184,52 +185,6 @@ class Flags(unittest.TestCase):
         for name, entry in cases.items():
             with self.subTest(name=name):
                 self.assertTrue(enabled.entry_problems("lite", {"reference": entry}, packs))
-
-    def test_holds_json_is_never_replaced_by_one_no_reader_trusts(self):
-        store = dp.FolderStore(self.dir / "lite")
-        tree = flags({"brain": {"db": False}})
-        self.assertEqual([r["status"] for r in dp.deploy_holds(tree, {"lite": store}, 5, "c" * 40, KEYS)], ["deployed"] * 2)
-        good = (self.dir / "lite/production/holds.json").read_bytes()
-        other = self.dir / "other-keys.json"  # a key the readers don't trust
-        other.write_text(json.dumps({"keys": []}))
-        got = dp.deploy_holds(flags({}), {"lite": store}, 6, "d" * 40, other)
-        self.assertEqual([r["status"] for r in got], ["failed", "skipped"])
-        self.assertEqual((self.dir / "lite/production/holds.json").read_bytes(), good)
-
-        class Lossy(dp.FolderStore):  # takes the write, but keeps other bytes
-            def create(self, key, data):
-                return super().create(key, data[:-2] + b"\n\n")
-        got = dp.deploy_holds(tree, {"lite": Lossy(self.dir / "lossy")}, 5, "c" * 40, KEYS)
-        self.assertEqual(got[0]["status"], "failed")
-        self.assertIn("read back", got[0]["reason"])
-
-    def test_holds_json_is_still_published_from_the_flags_until_tamma_brains_reader_goes(self):
-        store = dp.FolderStore(self.dir / "lite")
-        tree = flags({"brain": {"db": False}, "lite": {"lite-coding": False, "issue-to-pr": True}})
-        got = dp.deploy_holds(tree, {"lite": store}, 5, "c" * 40, KEYS)
-        self.assertEqual([r["status"] for r in got], ["deployed", "deployed"])
-        doc = dp.open_index((self.dir / "lite/production/holds.json").read_bytes(), KEYS, "holds")
-        self.assertEqual(doc, {"schema": "tamma.flow-holds.v1", "channel": "production", "seq": 5, "commit": "c" * 40,
-                               "reason": "being rewritten", "held": {"brain": {"db": {}}, "lite": {"lite-coding": {}}}})
-        self.assertEqual([r["status"] for r in dp.deploy_holds(tree, {"lite": store}, 5, "c" * 40, KEYS)], ["unchanged"] * 2)
-        self.assertEqual([r["status"] for r in dp.deploy_holds(tree, {"lite": store}, 4, "b" * 40, KEYS)], ["failed", "skipped"])
-        self.assertEqual([r["status"] for r in dp.deploy_holds(tree, {}, 6, "c" * 40, KEYS)], ["failed"] * 2)
-
-
-    def test_production_holds_wait_for_every_targets_staging(self):
-        store = dp.FolderStore(self.dir / "lite")
-        got = dp.deploy_holds(flags({"brain": {"db": False}}), {"lite": store}, 5, "c" * 40, KEYS,
-                              production_stop="staging failed for brain")
-        self.assertEqual([(r["status"], r["reason"]) for r in got], [("deployed", None), ("skipped", "staging failed for brain")])
-        self.assertFalse((self.dir / "lite/production/holds.json").exists())
-
-    def test_a_retried_holds_write_that_had_gone_through_is_done(self):
-        class Retried(dp.FolderStore):
-            def create(self, key, data):
-                super().create(key, data)
-                return False  # the first try landed; the retry met its own object
-        got = dp.deploy_holds(flags({"brain": {"db": False}}), {"lite": Retried(self.dir / "lite")}, 5, "c" * 40, KEYS)
-        self.assertEqual([r["status"] for r in got], ["deployed"] * 2)
 
 
 if __name__ == "__main__":

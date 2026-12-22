@@ -5,8 +5,8 @@
   deploy.py --report FILE --folder D  the same into local folders D/<bucket>, with no Cloudflare access
 
 Each target goes to its staging channel, is read back and checked, then to
-production. Definitions are written first and never overwritten; the signed
-index goes last. Each index entry says whether a person may start the flow (enabled.json, tools/enabled.py).
+production. Definitions and prompts (tools/prompts.py) are written first and never overwritten or deleted; the
+signed index goes last. Each index entry says whether a person may start the flow (enabled.json, tools/enabled.py).
 docs/STORE.md is the contract. Output never holds a flow's content, only ids, versions and hashes.
 """
 from __future__ import annotations
@@ -28,7 +28,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import features  # noqa: E402
 import enabled  # noqa: E402
-from layout import FLOW_PATH, ROOT, Tree, commit_tree, git, load_layout, meets, requires, semver, sha256  # noqa: E402
+import subflows  # noqa: E402
+import prompts  # noqa: E402
+from layout import FLOW_PATH, ROOT, Tree, clean_env, commit_tree, git, load_layout, meets, requires, semver, sha256  # noqa: E402
 
 CHANNELS = ("staging", "production")
 MAX_INDEX, MAX_VERSION = 1 << 20, 4 << 20  # docs/STORE.md; readers cap what they read
@@ -126,10 +128,11 @@ class R2Store:
         return got["Body"].read(), got["ETag"]
 
     def _put(self, key: str, data: bytes, **condition: str) -> bool:
-        _, code = self._call(f"cannot write {key}", "put_object", Key=key, Body=data, ContentType="application/json",
-                             # Only a flow version's file never changes; the index and the holds are re-read.
-                             CacheControl="public, max-age=31536000, immutable" if "/flows/" in key else "no-cache",
-                             **condition)
+        _, code = self._call(f"cannot write {key}", "put_object", Key=key, Body=data,
+                             ContentType="text/markdown; charset=utf-8" if key.endswith(".md") else "application/json",
+                             # Only a flow version's or a prompt's file never changes; the index is re-read.
+                             CacheControl="public, max-age=31536000, immutable" if "/flows/" in key or "/prompts/" in key
+                             else "no-cache", **condition)
         if code in ("PreconditionFailed", "412"):
             return False
         if code:
@@ -164,21 +167,48 @@ def r2_env() -> tuple[str, dict[str, str]]:
 
 # --- the index ----------------------------------------------------------------
 
+def pinned_calls(tree: Tree, path: str, source: str, doc: dict, lock: dict) -> dict[str, str]:
+    """The exact version of each flow this version starts, as subflows/lock.json pinned it when it was published.
+
+    A product runs these and resolves no range itself; the version's own file keeps its ranges, byte for byte.
+    """
+    found = subflows.calls(source, doc)
+    if not found:
+        return {}
+    flow, version = FLOW_PATH.fullmatch(path).group(2, 3)
+    pins = lock.get(path)
+    if not isinstance(pins, dict):
+        raise Failed(f"{flow}@{version} calls flows that {subflows.LOCK} does not pin")
+    called = {c.workflow_id for c in found}
+    for extra in sorted(pins.keys() - called, key=str):
+        raise Failed(f"{flow}@{version}: {subflows.LOCK} pins {extra}, which it does not call")
+    for c in found:
+        pin, rng = pins.get(c.workflow_id), subflows.range_of(source, c)
+        if not (isinstance(pin, str) and rng and pin in subflows.candidates(tree, source, c.workflow_id, doc)[1] and rng.matches(pin)):
+            raise Failed(f"{flow}@{version}: {subflows.LOCK} pins {c.workflow_id}@{pin}, which is not a version here that fits its call")
+    return dict(sorted(pins.items()))
+
+
 def build_flows(tree: Tree, sources, target: str | None = None) -> tuple[dict, dict[str, bytes], list[dict]]:
     """The index's `flows`, each object to store by its path, and the versions held back.
 
     With `target`, a flow's `active` is its newest version that target's pinned release can run: it has the
-    Desktop features the version declares and meets its `requires` (tools/features.py). A newer one is stored and listed, but held back: products start runs only on a
-    version at or below `active`. A flow none of whose versions can be active yet is left out of the index;
-    its versions are stored all the same.
+    Desktop features the version declares and meets its `requires` (tools/features.py), and so does every
+    sub-flow version it pins in subflows/lock.json, and theirs. A newer one is stored and listed, but held back:
+    products start runs only on a version at or below `active`, and a sub-flow run on the exact version pinned.
+    A flow none of whose versions can be active yet is left out of the index; its versions are stored all the same.
+    A caller declares at least what every version it pins needs (tools/subflows.py, floor_problems), so a caller
+    that pins a held sub-flow is held by the same rule, and a product that cannot run the sub-flow skips it.
     """
     flows: dict = {}
     objects: dict[str, bytes] = {}
     held: list[dict] = []
+    lock = subflows.read_lock(tree.get(subflows.LOCK))
     try:
         reg, needs = features.registry(tree), features.side_needs(tree)
     except ValueError as e:
         raise Failed(f"{features.REGISTRY} or {features.NEEDS} is not valid: {e}") from None
+    own: dict[tuple[str, str], dict | None] = {}  # (flow, version): why it is held by itself, or None
     found = [m for m in map(FLOW_PATH.fullmatch, tree) if m and m[1] in sources]
     for m in sorted(found, key=lambda m: (m[2], semver(m[3]))):
         source, flow, version = m.groups()
@@ -192,16 +222,30 @@ def build_flows(tree: Tree, sources, target: str | None = None) -> tuple[dict, d
         doc = json.loads(data)
         entry["versions"][version] = {"path": path, "sha256": sha256(data), "size": len(data),
                                       "requires": requires(source, doc)}
+        if calls := pinned_calls(tree, m[0], source, doc, lock):
+            entry["versions"][version]["calls"] = calls
         needed = features.declared(source, flow, version, doc, needs)  # Desktop features; none for Lite
         if needed:
             entry["versions"][version]["features"] = needed
-        why = target and features.held(target, source, flow, version, doc, reg, needs)
-        if why:
-            held.append({"flow": flow, "version": version, **why})
-        else:
-            entry["active"] = version  # the newest it can be: a rollback is a new version
+        own[flow, version] = (target and features.held(target, source, flow, version, doc, reg, needs)) or None
         objects[path] = data
+    blocked = held_sub_flows(flows, own)
+    for flow, entry in flows.items():
+        for version in sorted(entry["versions"], key=semver):  # the newest it can be: a rollback is a new version
+            why = own[flow, version]
+            if blocked.get((flow, version)):
+                why = {**(why or {"waiting_for": [], "requires": {}}), "sub_flows": blocked[flow, version]}
+            if why:
+                held.append({"flow": flow, "version": version, **why})
+            else:
+                entry["active"] = version
     flows = {f: e for f, e in flows.items() if e["active"]}
+    for flow, entry in flows.items():  # an active version pins only versions that are active too
+        for version, v in entry["versions"].items():
+            if (flow, version) not in blocked and not own[flow, version] and entry["source"] != "lite":
+                for child, pin in v.get("calls", {}).items():
+                    if pin not in flows.get(child, {}).get("versions", {}) or own.get((child, pin)) or (child, pin) in blocked:
+                        raise Failed(f"{flow}@{version} is active and pins {child}@{pin}, which is not active")
     packs = {f: tree[f"{e['source']}/{f}/{e['active']}.json"] for f, e in flows.items()}
     try:
         flows = enabled.apply(tree, sources, flows, packs)
@@ -213,18 +257,51 @@ def build_flows(tree: Tree, sources, target: str | None = None) -> tuple[dict, d
     return flows, objects, held
 
 
+def held_sub_flows(flows: dict, own: dict) -> dict[tuple[str, str], list[str]]:
+    """(flow, version): the pinned sub-flow versions that hold it back, because they are held themselves or one
+    they pin is. A sub-flow runs on its exact pin and is never swapped for an older one, so the caller waits.
+    Lite's calls are children inside the pack itself, so a pack never waits for another.
+
+    Holds spread from each held version to every version that pins it, again and again until nothing changes, so
+    a cycle is settled as a whole: no answer is taken from a version that is still being worked out."""
+    pins = {(flow, version): v.get("calls", {}) for flow, entry in flows.items() if entry["source"] != "lite"
+            for version, v in entry["versions"].items()}
+    blocked = {key for key, why in own.items() if why}
+    grew = True
+    while grew:
+        grew = False
+        for key, calls in pins.items():
+            if key not in blocked and any((child, pin) not in own or (child, pin) in blocked for child, pin in calls.items()):
+                blocked.add(key)
+                grew = True
+    out = {}
+    for key, calls in pins.items():
+        waits = sorted(f"{child}@{pin}" for child, pin in calls.items() if (child, pin) not in own or (child, pin) in blocked)
+        if waits:
+            out[key] = waits
+    return out
+
+
+def build_prompts(tree: Tree) -> tuple[dict, dict[str, bytes]]:
+    """The index's `prompts` and their objects: every prompt goes to every store (docs/STORE.md, "Prompts")."""
+    try:
+        return prompts.build(tree)
+    except prompts.Invalid as e:
+        raise Failed(str(e)) from None
+
+
 def node(*args: str, data: bytes) -> bytes:
-    r = subprocess.run(["node", SIGN, *args], input=data, capture_output=True)
+    r = subprocess.run(["node", SIGN, *args], input=data, env=clean_env(), capture_output=True)
     if r.returncode:
         raise Failed(r.stderr.decode(errors="replace").strip())
     return r.stdout
 
 
-SIGNED = {"index": "tamma.signed-flow-index.v1", "holds": "tamma.signed-flow-holds.v1"}
+SIGNED = {"index": "tamma.signed-flow-index.v1"}
 
 
 def seal(doc: dict, kind: str = "index") -> bytes:
-    """`kind` is index or holds: each is signed under its own domain (tools/sign.mjs)."""
+    """`kind` is the signed document's kind, signed under its own domain (tools/sign.mjs); today only index."""
     payload = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode()
     signed = {"schema": SIGNED[kind],
               "payload": base64.urlsafe_b64encode(payload).rstrip(b"=").decode(),
@@ -252,9 +329,24 @@ def choose(flow: dict, product: dict[str, str], refused=frozenset(), has=frozens
     return max(fits, key=semver, default=None)
 
 
+def sub_flow_version(flows: dict, flow: str, version: str, child: str, product: dict[str, str], refused=frozenset(),
+                     has=frozenset()) -> str | None:
+    """The version a sub-flow run of `child`, started by `flow`@`version`, runs on: the exact one the caller's
+    `calls` pins, or None when the product cannot run that one. Never another version: the product refuses the run.
+    The reference for docs/STORE.md, "Sub-flows"."""
+    pin = flows.get(flow, {}).get("versions", {}).get(version, {}).get("calls", {}).get(child)
+    entry = pin and flows.get(child, {}).get("versions", {}).get(pin)
+    if not entry or pin in refused or not meets(product, entry["requires"]) or not set(entry.get("features", ())) <= set(has):
+        return None
+    return pin
+
+
 # --- deploying ------------------------------------------------------------------
 
 def label(path: str) -> str:
+    if path.startswith("prompts/"):
+        _, role, action, name = path.split("/")
+        return f"prompt {role}/{action}@{name.removesuffix('.md')[:12]}"
     _, flow, name = path.split("/")
     return f"{flow}@{name.removesuffix('.json')}"
 
@@ -282,10 +374,14 @@ def each(call, items: list, done=None) -> list:
 
 
 def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, bytes], store, seq: int, commit: str,
-                   keys: Path, result: dict) -> None:
+                   keys: Path, result: dict, prompt_index: dict | None = None) -> None:
+    """`objects` holds the flow versions' and the prompts' files by path; `prompt_index` is the index's `prompts`."""
+    prompt_index = prompt_index or {}
     index_key = f"{channel}/index.json"
     before = store.get(index_key)
-    new = {"schema": "tamma.flow-index.v1", "target": target, "channel": channel, "seq": seq, "commit": commit, "flows": flows}
+    # One schema for flows and prompts: a reader that knows no `prompts` ignores it (docs/STORE.md, "Prompts").
+    new = {"schema": "tamma.flow-index.v1", "target": target, "channel": channel, "seq": seq, "commit": commit, "flows": flows,
+           "prompts": prompt_index}
     sealed = seal(new)
     if open_index(sealed, keys) != new:  # before any write: an index no reader trusts must never get out
         raise Failed("the signed index does not read back")
@@ -299,9 +395,10 @@ def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, by
         for flow, entry in old["flows"].items():
             for version, was in entry["versions"].items():
                 now = flows.get(flow, {}).get("versions", {}).get(version)
-                if not now or now["sha256"] != was["sha256"]:
+                if not now or now["sha256"] != was["sha256"] or "calls" in was and now.get("calls") != was["calls"]:
                     raise Failed(f"{flow}@{version} is in the store and changed or missing in {commit[:12]}")
-        unchanged = old["flows"] == flows and key_ids(before[0]) == key_ids(sealed)
+        # An earlier prompt text may go from the index, never from the store: a run that recorded it reads it there.
+        unchanged = old["flows"] == flows and old.get("prompts", {}) == prompt_index and key_ids(before[0]) == key_ids(sealed)
         if not unchanged and old["seq"] >= seq:
             raise Failed(f"the store is at number {old['seq']}, this commit is {seq}: an index only moves forward")
 
@@ -324,7 +421,7 @@ def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, by
     if not after or after[0] != (before[0] if unchanged else sealed):
         raise Failed("the index read back is not the one deployed")
     live = open_index(after[0], keys)
-    listed = [v for entry in live["flows"].values() for v in entry["versions"].values()]
+    listed = [v for entry in live["flows"].values() for v in entry["versions"].values()] + list(live.get("prompts", {}).values())
     # Each object once, whether the index names it or it is held back.
     names = list(dict.fromkeys([f"{channel}/{v['path']}" for v in listed] + [f"{channel}/{path}" for path in objects]))
     read = dict(zip(names, each(store.get, names)))
@@ -363,7 +460,14 @@ def deploy_target(target: str, sources, tree: Tree, store, seq: int, commit: str
                     raise Failed("this target has published flows, but none are in this commit")
                 stop = r["reason"] = "no flows for this target yet"
                 continue
-            deploy_channel(target, channel, flows, objects, store, seq, commit, keys, r)
+            prompt_index, prompt_objects = build_prompts(tree)
+            lacking = prompts.missing(tree, flows, prompt_index)
+            if lacking:
+                raise Failed("an active flow names a prompt the index lacks: " + "; ".join(lacking))
+            refused = prompts.cell_problems(tree, prompt_index, prompt_objects)
+            if refused:
+                raise Failed("a Full cell or the Lite gateway would refuse: " + "; ".join(refused))
+            deploy_channel(target, channel, flows, {**objects, **prompt_objects}, store, seq, commit, keys, r, prompt_index)
         except Failed as e:
             r.update(status="failed", reason=str(e))
             stop = f"{channel} failed"
@@ -372,65 +476,6 @@ def deploy_target(target: str, sources, tree: Tree, store, seq: int, commit: str
             stop = f"{channel} failed"
         r["at"] = now()
     return results
-
-
-# --- holds.json: goes once tamma-brain's reader is removed ---------------------------------
-# tamma-brain's gateway still reads <channel>/holds.json in the Lite store, and only logs it. Until it confirms that
-# reader is gone, each deploy writes it: the disabled ids of each tier, with a seq that only goes up. Nothing reads
-# it to refuse a start; enabled in the index does that.
-
-HOLDS_KEY, HOLDS_SCHEMA = "{channel}/holds.json", "tamma.flow-holds.v1"
-
-
-def write_holds(channel: str, tree: Tree, store, seq: int, commit: str, keys: Path) -> dict:
-    """Signed with keys that `keys` trusts, checked before it is written, and read back after: an index or holds
-    document no reader trusts never replaces the last good one."""
-    r = {"channel": channel, "status": "failed", "at": now(), "reason": None, "seq": None}
-    try:
-        flags = enabled.read(tree)
-        new = {"schema": HOLDS_SCHEMA, "channel": channel, "seq": seq, "commit": commit, "reason": "being rewritten",
-               "held": {t: {i: {} for i, on in sorted(flags.get(t, {}).items()) if not on} for t in ("brain", "lite")}}
-        sealed = seal(new, "holds")
-        if open_index(sealed, keys, "holds") != new:  # before any write
-            raise Failed("the signed holds document does not read back")
-        key = HOLDS_KEY.format(channel=channel)
-        before = store.get(key)
-        old = open_index(before[0], keys, "holds") if before else None
-        if old and (old.get("schema"), old.get("channel")) != (HOLDS_SCHEMA, channel):
-            raise Failed(f"the holds document in the store is not one for {channel}")
-        if old and old["seq"] > seq:
-            raise Failed(f"the holds in the store are from number {old['seq']}, this commit is {seq}: holds only move forward")
-        if old and old["seq"] == seq and old != new:
-            raise Failed(f"the holds in the store are from this commit ({seq}) and say something else; they stay")
-        unchanged = bool(old) and old == new
-        if not unchanged:
-            done = store.replace(key, sealed, before[1]) if before else store.create(key, sealed)
-            if not done and (store.get(key) or (None,))[0] != sealed:  # a retried write that had gone through is done
-                raise Failed("the holds document changed in the store while deploying")
-        after = store.get(key)
-        if not after or after[0] != (before[0] if unchanged else sealed) or open_index(after[0], keys, "holds") != new:
-            raise Failed("the holds document read back is not the one deployed")
-        r.update(status="unchanged" if unchanged else "deployed", seq=seq)
-    except (Failed, enabled.Invalid) as e:
-        r["reason"] = str(e)
-    except Exception as e:  # its text could hold content
-        r["reason"] = f"unexpected {type(e).__name__}"
-    return r
-
-
-def deploy_holds(tree: Tree, stores: dict, seq: int, commit: str, keys: Path, production_stop: str | None = None) -> list[dict]:
-    """Staging, then production only if staging worked and no target's staging failed (`production_stop`)."""
-    out = []
-    for c in CHANNELS:
-        if "lite" not in stores:
-            out.append({"channel": c, "status": "failed", "at": now(), "reason": "the Lite store is not reachable", "seq": None})
-        elif out and out[-1]["status"] == "failed":
-            out.append({"channel": c, "status": "skipped", "at": now(), "reason": f"{out[-1]['channel']} failed", "seq": None})
-        elif c != CHANNELS[0] and production_stop:
-            out.append({"channel": c, "status": "skipped", "at": now(), "reason": production_stop, "seq": None})
-        else:
-            out.append(write_holds(c, tree, stores["lite"], seq, commit, keys))
-    return out
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -485,12 +530,10 @@ def main(argv: list[str] | None = None) -> int:
                             "seq": None, "commit": None, "active": None, "held": [], "written": []})
     order = list(layout["targets"])
     results.sort(key=lambda r: (order.index(r["target"]), CHANNELS.index(r["channel"])))
-    holds = deploy_holds(tree, stores, seq, commit, a.keys,
-                         production_stop=f"staging failed for {', '.join(failed)}" if failed else None)
     run = os.environ.get("GITHUB_RUN_ID")
     report = {"schema": "tamma.flow-deploy-report.v1", "commit": commit, "seq": seq,
               "run_id": int(run) if run else None, "run_attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", 1)),
-              "ok": all(r["status"] != "failed" for r in results + holds), "targets": results, "holds": holds}
+              "ok": all(r["status"] != "failed" for r in results), "targets": results}
     a.report.write_text(json.dumps(report, indent=2) + "\n", "utf-8")
     for r in results:
         print(f"{r['status']:9} {r['target']}/{r['channel']}" + (f": {r['reason']}" if r["reason"] else "")
@@ -499,10 +542,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"disabled  {r['target']}: {', '.join(r['disabled'])}")
         for h in r["held"] if r["channel"] == CHANNELS[-1] else []:
             print(f"held back {r['target']} {h['flow']}@{h['version']}: waiting for "
-                  + ", ".join(h["waiting_for"] + [f"{k} {v}" for k, v in h["requires"].items()]))
-    for r in holds:
-        print(f"{r['status']:9} holds/{r['channel']}" + (f": {r['reason']}" if r["reason"] else "")
-              + (f" seq {r['seq']}" if r["seq"] else ""))
+                  + ", ".join(h["waiting_for"] + [f"{k} {v}" for k, v in h["requires"].items()]
+                              + [f"sub-flow {c}" for c in h.get("sub_flows", [])]))
     return 0 if report["ok"] else 1
 
 

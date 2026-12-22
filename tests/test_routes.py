@@ -3,6 +3,7 @@
 The flows are small made-up ones, built the way tamma's tests build them: S() is a work stage with
 max_retries 0, Gate() a gate, Flow() a spec from top-level fields and stages.
 """
+import copy
 import json
 import sys
 import unittest
@@ -448,9 +449,16 @@ class TheEngineFeatureTooling(Base):
         self.assertEqual(found, ["brain/sample/1.0.0.json: uses routes (stages.routes) but does not declare it in customProperties.tamma:needsEngine"])
         head = {self.ft.REGISTRY: reg, "brain/sample/1.0.0.json": self.doc(spec, ["routes"])}
         self.assertEqual(self.ft.problems({self.ft.REGISTRY: reg}, head, self.cr.parts), [])
-        # Stored, and held for the feature and for tamma's engine.
-        why = self.ft.held("brain", "brain", "sample", "1.0.0", json.loads(head["brain/sample/1.0.0.json"]), self.reg, {})
+        # Stored, and held for the feature and, under a tamma pin older than engine 5, for tamma's engine too.
+        # The pin is set here so the test doesn't depend on engine-features.json's current brain pin.
+        old_pin = copy.deepcopy(self.reg)
+        old_pin["targets"]["brain"]["engine"] = "4"
+        why = self.ft.held("brain", "brain", "sample", "1.0.0", json.loads(head["brain/sample/1.0.0.json"]), old_pin, {})
         self.assertEqual(why, {"waiting_for": ["routes"], "requires": {"engine": ">=5"}})
+        new_pin = copy.deepcopy(self.reg)
+        new_pin["targets"]["brain"]["engine"] = "12"
+        why = self.ft.held("brain", "brain", "sample", "1.0.0", json.loads(head["brain/sample/1.0.0.json"]), new_pin, {})
+        self.assertEqual(why, {"waiting_for": ["routes"], "requires": {}})
 
     def test_the_reads_rules_of_a_version_without_routes_do_not_apply(self):
         # Reading a later stage the run loops back from: fine with routes, refused by #791's rules without them.
