@@ -1,0 +1,868 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "git-commit-push",
+  "name": "Git Commit Push",
+  "description": "Commits staged changes after a secret check and a person's approval, then pushes when the run asks for it. A staged secret blocks the commit. A push-only run goes straight to the push.",
+  "version": 2,
+  "requires": {
+    "engine": ">=9"
+  },
+  "customProperties": {
+    "tamma:flowVersion": "2.0.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:needsEngine": [
+      "routes",
+      "step-outputs",
+      "step-report",
+      "calls-and-fill"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "git-commit-push",
+      "max_steps": 20,
+      "inputs": {
+        "trigger": {
+          "values": [
+            "agent-commit",
+            "agent-push"
+          ]
+        }
+      },
+      "outcomes": {
+        "nothing-to-commit": "complete",
+        "committed": "complete",
+        "pushed": "complete",
+        "blocked-secret": "escalate",
+        "declined": "escalate"
+      },
+      "stages": [
+        {
+          "stage_id": "push-only",
+          "title": "Push without a commit",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Push the current branch: the run was started to push only. Recheck the pushed paths against the secret-path list first. Needs: the branch to push, already committed. Produces: the pushed commits on the remote branch, and the outcome pushed, not-requested or blocked-secret with the secret count. Done when the call reports the outcome.",
+          "call": {
+            "type": "git_action",
+            "key": "git-commit-push.push"
+          },
+          "result": [
+            "pushed",
+            "not-requested",
+            "blocked-secret"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "pushed",
+                  "not-requested",
+                  "blocked-secret"
+                ]
+              },
+              "secret": {
+                "count": true
+              }
+            },
+            "result_from": "outcome",
+            "rules": [
+              {
+                "if": {
+                  "gt": [
+                    "secret",
+                    0
+                  ]
+                },
+                "result": "blocked-secret"
+              }
+            ]
+          },
+          "routes": {
+            "pushed": {
+              "end": "pushed"
+            },
+            "not-requested": "escalate",
+            "blocked-secret": {
+              "end": "blocked-secret"
+            },
+            "blocked": "escalate"
+          },
+          "when": [
+            {
+              "input": "trigger",
+              "in": [
+                "agent-push"
+              ]
+            }
+          ]
+        },
+        {
+          "stage_id": "stage",
+          "title": "Stage the changes",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Stage the changes to commit. Needs: the working tree of the run's repository. Produces: the staged changes, and the outcome staged or nothing-to-commit. Done when the call reports one of the two.",
+          "call": {
+            "type": "git_action",
+            "key": "stage"
+          },
+          "result": [
+            "staged",
+            "nothing-to-commit"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "staged",
+                  "nothing-to-commit"
+                ]
+              }
+            },
+            "result_from": "outcome"
+          },
+          "routes": {
+            "staged": "next",
+            "nothing-to-commit": {
+              "end": "nothing-to-commit"
+            },
+            "blocked": "escalate"
+          }
+        },
+        {
+          "stage_id": "hygiene-check",
+          "title": "Check for secrets",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Run the shared secret-path check over the repository and the staged paths. Report counts only. Needs: the staged changes from stage. Produces: the outcome clean, gaps-found, secret-staged or secret-tracked, and the secret, generated and local file counts. Changes nothing. Done when the call reports the outcome and the counts.",
+          "call": {
+            "type": "git_action",
+            "key": "hygiene-check"
+          },
+          "result": [
+            "clean",
+            "gaps-found",
+            "secret-staged",
+            "secret-tracked"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "clean",
+                  "gaps-found",
+                  "secret-staged",
+                  "secret-tracked"
+                ]
+              },
+              "secret": {
+                "count": true
+              },
+              "generated": {
+                "count": true
+              },
+              "local": {
+                "count": true
+              }
+            },
+            "result_from": "outcome",
+            "rules": [
+              {
+                "if": {
+                  "gt": [
+                    "secret",
+                    0
+                  ]
+                },
+                "result": "secret-staged"
+              }
+            ]
+          },
+          "routes": {
+            "clean": "next",
+            "gaps-found": "next",
+            "secret-staged": {
+              "end": "blocked-secret"
+            },
+            "secret-tracked": {
+              "end": "blocked-secret"
+            },
+            "blocked": "escalate"
+          }
+        },
+        {
+          "stage_id": "approve",
+          "title": "Approve the commit",
+          "role": "orchestrator",
+          "kind": "gate",
+          "max_retries": 0,
+          "timeout_seconds": 3600,
+          "reads_stages": [
+            "hygiene-check"
+          ],
+          "human_approval_action": "git-commit-push",
+          "human_approval_question": {
+            "fill": "Commit the staged changes? Check found {hygiene-check.generated} generated and {hygiene-check.local} local files."
+          },
+          "routes": {
+            "timed_out": {
+              "end": "declined"
+            }
+          }
+        },
+        {
+          "stage_id": "commit",
+          "title": "Commit",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Commit only the approved staged snapshot. Recheck its paths locally before writing. If a secret is present, report blocked-secret and the secret count. If the approval is stale, do not commit. Needs: the staged changes the person approved. Produces: one commit, and the outcome committed or blocked-secret with the secret count. Done when the call reports the outcome.",
+          "call": {
+            "type": "git_action",
+            "key": "git-commit-push.commit"
+          },
+          "result": [
+            "committed",
+            "blocked-secret"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "committed",
+                  "blocked-secret"
+                ]
+              },
+              "secret": {
+                "count": true
+              }
+            },
+            "result_from": "outcome",
+            "rules": [
+              {
+                "if": {
+                  "gt": [
+                    "secret",
+                    0
+                  ]
+                },
+                "result": "blocked-secret"
+              }
+            ]
+          },
+          "routes": {
+            "committed": "next",
+            "blocked-secret": {
+              "end": "blocked-secret"
+            },
+            "blocked": "escalate"
+          }
+        },
+        {
+          "stage_id": "push",
+          "title": "Push",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Push the commit if the run asked for it. Recheck the pushed paths against the secret-path list first. Needs: the commit to push. Produces: the pushed commit on its remote branch, and the outcome pushed, not-requested or blocked-secret with the secret count. Done when the call reports the outcome.",
+          "call": {
+            "type": "git_action",
+            "key": "git-commit-push.push"
+          },
+          "result": [
+            "pushed",
+            "not-requested",
+            "blocked-secret"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "pushed",
+                  "not-requested",
+                  "blocked-secret"
+                ]
+              },
+              "secret": {
+                "count": true
+              }
+            },
+            "result_from": "outcome",
+            "rules": [
+              {
+                "if": {
+                  "gt": [
+                    "secret",
+                    0
+                  ]
+                },
+                "result": "blocked-secret"
+              }
+            ]
+          },
+          "routes": {
+            "pushed": {
+              "end": "pushed"
+            },
+            "not-requested": {
+              "end": "committed"
+            },
+            "blocked-secret": {
+              "end": "blocked-secret"
+            },
+            "blocked": "escalate"
+          }
+        }
+      ]
+    }
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}

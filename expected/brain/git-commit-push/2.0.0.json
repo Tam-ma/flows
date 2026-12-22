@@ -1,0 +1,1775 @@
+{
+ "directives": {
+  "stage #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "stage",
+    "role": "orchestrator",
+    "recommended_tier": "fast",
+    "brief": "Stage the changes to commit. Needs: the working tree of the run's repository. Produces: the staged changes, and the outcome staged or nothing-to-commit. Done when the call reports one of the two.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "git_action",
+      "action_key": "stage"
+     }
+    ],
+    "max_retries": 0,
+    "output": {
+     "report": {
+      "outcome": {
+       "enum": [
+        "staged",
+        "nothing-to-commit"
+       ]
+      }
+     },
+     "result_from": "outcome"
+    }
+   }
+  },
+  "hygiene-check #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "hygiene-check",
+    "role": "orchestrator",
+    "recommended_tier": "fast",
+    "brief": "Run the shared secret-path check over the repository and the staged paths. Report counts only. Needs: the staged changes from stage. Produces: the outcome clean, gaps-found, secret-staged or secret-tracked, and the secret, generated and local file counts. Changes nothing. Done when the call reports the outcome and the counts.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "git_action",
+      "action_key": "hygiene-check"
+     }
+    ],
+    "max_retries": 0,
+    "output": {
+     "report": {
+      "outcome": {
+       "enum": [
+        "clean",
+        "gaps-found",
+        "secret-staged",
+        "secret-tracked"
+       ]
+      },
+      "secret": {
+       "count": true
+      },
+      "generated": {
+       "count": true
+      },
+      "local": {
+       "count": true
+      }
+     },
+     "result_from": "outcome",
+     "rules": [
+      {
+       "if": {
+        "gt": [
+         "secret",
+         0
+        ]
+       },
+       "result": "secret-staged"
+      }
+     ]
+    }
+   }
+  },
+  "approve #1": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve-1",
+    "stage_id": "approve",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve 'Approve the commit' (git-commit-push)?",
+    "question_fill": {
+     "fill": "Commit the staged changes? Check found {hygiene-check.generated} generated and {hygiene-check.local} local files."
+    },
+    "reads_stages": [
+     "hygiene-check"
+    ],
+    "options": [
+     {
+      "id": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "decline",
+      "label": "Decline"
+     }
+    ],
+    "action_key": "git-commit-push",
+    "expires": "after 3600 s"
+   }
+  },
+  "commit #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "commit",
+    "role": "orchestrator",
+    "recommended_tier": "fast",
+    "brief": "Commit only the approved staged snapshot. Recheck its paths locally before writing. If a secret is present, report blocked-secret and the secret count. If the approval is stale, do not commit. Needs: the staged changes the person approved. Produces: one commit, and the outcome committed or blocked-secret with the secret count. Done when the call reports the outcome.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "git_action",
+      "action_key": "git-commit-push.commit"
+     }
+    ],
+    "max_retries": 0,
+    "output": {
+     "report": {
+      "outcome": {
+       "enum": [
+        "committed",
+        "blocked-secret"
+       ]
+      },
+      "secret": {
+       "count": true
+      }
+     },
+     "result_from": "outcome",
+     "rules": [
+      {
+       "if": {
+        "gt": [
+         "secret",
+         0
+        ]
+       },
+       "result": "blocked-secret"
+      }
+     ]
+    }
+   }
+  },
+  "push #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "push",
+    "role": "orchestrator",
+    "recommended_tier": "fast",
+    "brief": "Push the commit if the run asked for it. Recheck the pushed paths against the secret-path list first. Needs: the commit to push. Produces: the pushed commit on its remote branch, and the outcome pushed, not-requested or blocked-secret with the secret count. Done when the call reports the outcome.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "git_action",
+      "action_key": "git-commit-push.push"
+     }
+    ],
+    "max_retries": 0,
+    "output": {
+     "report": {
+      "outcome": {
+       "enum": [
+        "pushed",
+        "not-requested",
+        "blocked-secret"
+       ]
+      },
+      "secret": {
+       "count": true
+      }
+     },
+     "result_from": "outcome",
+     "rules": [
+      {
+       "if": {
+        "gt": [
+         "secret",
+         0
+        ]
+       },
+       "result": "blocked-secret"
+      }
+     ]
+    }
+   }
+  },
+  "complete #1": {
+   "kind": "complete"
+  },
+  "stage #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "stage",
+    "reason_code": "stage_failed",
+    "message": "Stage 'stage' failed."
+   }
+  },
+  "stage #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "stage",
+    "reason_code": "blocked",
+    "message": "Stage 'stage' reported blocked."
+   }
+  },
+  "stage #4": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "stage",
+    "reason_code": "blocked",
+    "message": "The action of stage 'stage' was refused."
+   }
+  },
+  "stage #5": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "stage",
+    "reason_code": "needs_revision",
+    "message": "Stage 'stage' requested revision past its retry cap."
+   }
+  },
+  "hygiene-check #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "hygiene-check",
+    "reason_code": "blocked-secret",
+    "message": "The run ended as 'blocked-secret'."
+   }
+  },
+  "commit #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "commit",
+    "reason_code": "blocked-secret",
+    "message": "The run ended as 'blocked-secret'."
+   }
+  },
+  "push #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "push",
+    "reason_code": "blocked-secret",
+    "message": "The run ended as 'blocked-secret'."
+   }
+  },
+  "not_delivered #1": {
+   "kind": "not_delivered"
+  },
+  "push #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-push-2",
+    "stage_id": "push",
+    "kind": "action_approval",
+    "reason_code": "approval_missing",
+    "question": "'Push' needs your approval. Allow it?",
+    "options": [
+     {
+      "id": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "label": "Deny"
+     }
+    ],
+    "action_key": "git-commit-push.push",
+    "expires": "after 3600 s"
+   }
+  },
+  "push-only #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "push-only",
+    "role": "orchestrator",
+    "recommended_tier": "fast",
+    "brief": "Push the current branch: the run was started to push only. Recheck the pushed paths against the secret-path list first. Needs: the branch to push, already committed. Produces: the pushed commits on the remote branch, and the outcome pushed, not-requested or blocked-secret with the secret count. Done when the call reports the outcome.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "git_action",
+      "action_key": "git-commit-push.push"
+     }
+    ],
+    "max_retries": 0,
+    "output": {
+     "report": {
+      "outcome": {
+       "enum": [
+        "pushed",
+        "not-requested",
+        "blocked-secret"
+       ]
+      },
+      "secret": {
+       "count": true
+      }
+     },
+     "result_from": "outcome",
+     "rules": [
+      {
+       "if": {
+        "gt": [
+         "secret",
+         0
+        ]
+       },
+       "result": "blocked-secret"
+      }
+     ]
+    }
+   }
+  },
+  "push-only #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "push-only",
+    "reason_code": "escalated_by_flow",
+    "message": "Stage 'push-only' sent the run here."
+   }
+  },
+  "push-only #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "push-only",
+    "reason_code": "blocked-secret",
+    "message": "The run ended as 'blocked-secret'."
+   }
+  },
+  "hygiene-check #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "hygiene-check",
+    "reason_code": "stage_failed",
+    "message": "Stage 'hygiene-check' failed."
+   }
+  },
+  "commit #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "commit",
+    "reason_code": "stage_failed",
+    "message": "Stage 'commit' failed."
+   }
+  },
+  "push #4": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "push",
+    "reason_code": "stage_failed",
+    "message": "Stage 'push' failed."
+   }
+  },
+  "approve #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "approve",
+    "reason_code": "declined",
+    "message": "The run ended as 'declined'."
+   }
+  },
+  "halt #1": {
+   "kind": "halt",
+   "body": {
+    "code": "wait_expired",
+    "message": "The wait at stage 'push' was not answered in time."
+   }
+  }
+ },
+ "receipts": {
+  "stage succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "staged"
+   }
+  },
+  "hygiene-check succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "clean",
+    "secret": 0,
+    "generated": 0,
+    "local": 0
+   }
+  },
+  "commit succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "committed",
+    "secret": 0
+   }
+  },
+  "push succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "pushed",
+    "secret": 0
+   }
+  },
+  "stage failed #1": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "report": {
+    "outcome": "staged"
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   }
+  },
+  "stage blocked #1": {
+   "status": "blocked",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "report": {
+    "outcome": "staged"
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   }
+  },
+  "stage failed #2": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "denied",
+   "changed": false,
+   "report": {
+    "outcome": "staged"
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   }
+  },
+  "stage needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "report": {
+    "outcome": "staged"
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   }
+  },
+  "stage succeeded #2": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "nothing-to-commit"
+   }
+  },
+  "hygiene-check succeeded #2": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "gaps-found",
+    "secret": 0,
+    "generated": 2,
+    "local": 1
+   }
+  },
+  "hygiene-check succeeded #3": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "secret-staged",
+    "secret": 1,
+    "generated": 0,
+    "local": 0
+   }
+  },
+  "hygiene-check succeeded #4": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "secret-tracked",
+    "secret": 1,
+    "generated": 0,
+    "local": 0
+   }
+  },
+  "hygiene-check succeeded #5": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "clean",
+    "secret": 1,
+    "generated": 0,
+    "local": 0
+   }
+  },
+  "commit succeeded #2": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "blocked-secret",
+    "secret": 1
+   }
+  },
+  "commit succeeded #3": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "committed",
+    "secret": 1
+   }
+  },
+  "push succeeded #2": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "blocked-secret",
+    "secret": 1
+   }
+  },
+  "push succeeded #3": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "not-requested",
+    "secret": 0
+   }
+  },
+  "push failed #1": {
+   "status": "failed",
+   "documents": [],
+   "action_outcome": "denied",
+   "report": {
+    "outcome": "pushed",
+    "secret": 0
+   }
+  },
+  "push failed #2": {
+   "status": "failed",
+   "documents": [],
+   "action_outcome": "needs_approval",
+   "report": {
+    "outcome": "pushed",
+    "secret": 0
+   }
+  },
+  "push-only succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "pushed",
+    "secret": 0
+   }
+  },
+  "push-only succeeded #2": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "not-requested",
+    "secret": 0
+   }
+  },
+  "push-only succeeded #3": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "blocked-secret",
+    "secret": 1
+   }
+  },
+  "push-only failed #1": {
+   "status": "failed",
+   "documents": [],
+   "action_outcome": "denied",
+   "report": {
+    "outcome": "pushed",
+    "secret": 0
+   }
+  },
+  "hygiene-check failed #1": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "report": {
+    "outcome": "clean",
+    "secret": 0,
+    "generated": 0,
+    "local": 0
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   }
+  },
+  "commit failed #1": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "report": {
+    "outcome": "committed",
+    "secret": 0
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   }
+  },
+  "push failed #3": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "report": {
+    "outcome": "pushed",
+    "secret": 0
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   }
+  }
+ },
+ "runs": {
+  "v1, pass": [
+   "started as v1",
+   {
+    "error": {
+     "status": 422,
+     "code": "protocol_v2_required",
+     "required_engine": null
+    }
+   },
+   "bridge_error: 422 protocol_v2_required"
+  ],
+  "v1, fail": [
+   "started as v1",
+   {
+    "error": {
+     "status": 422,
+     "code": "protocol_v2_required",
+     "required_engine": null
+    }
+   },
+   "bridge_error: 422 protocol_v2_required"
+  ],
+  "v1, blocked": [
+   "started as v1",
+   {
+    "error": {
+     "status": 422,
+     "code": "protocol_v2_required",
+     "required_engine": null
+    }
+   },
+   "bridge_error: 422 protocol_v2_required"
+  ],
+  "v1, denied": [
+   "started as v1",
+   {
+    "error": {
+     "status": 422,
+     "code": "protocol_v2_required",
+     "required_engine": null
+    }
+   },
+   "bridge_error: 422 protocol_v2_required"
+  ],
+  "v1, recover": [
+   "started as v1",
+   {
+    "error": {
+     "status": 422,
+     "code": "protocol_v2_required",
+     "required_engine": null
+    }
+   },
+   "bridge_error: 422 protocol_v2_required"
+  ],
+  "v2, pass": [
+   "started as v2",
+   "stage #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "git-commit-push",
+       "stage_id": "stage",
+       "stage_label": "stage",
+       "waiting_for": "step",
+       "decision": "stage #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "git-commit-push",
+       "stage_id": "hygiene-check",
+       "stage_label": "hygiene-check",
+       "waiting_for": "step",
+       "decision": "hygiene-check #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "git-commit-push",
+       "stage_id": "approve",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "approve #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "commit #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "git-commit-push",
+       "stage_id": "commit",
+       "stage_label": "commit",
+       "waiting_for": "step",
+       "decision": "commit #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> commit succeeded #1",
+   "push #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "git-commit-push",
+       "stage_id": "push",
+       "stage_label": "Pushing",
+       "waiting_for": "step",
+       "decision": "push #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> push succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "git-commit-push",
+     "flow_version": "2.0.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "run.started",
+       "stage_id": "stage"
+      },
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "stage.changed",
+       "stage_id": "stage",
+       "to_stage": "stage"
+      },
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "action.outcome",
+       "stage_id": "stage",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "stage.changed",
+       "stage_id": "hygiene-check",
+       "from_stage": "stage",
+       "to_stage": "hygiene-check"
+      },
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "action.outcome",
+       "stage_id": "hygiene-check",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "stage.changed",
+       "stage_id": "approve",
+       "from_stage": "hygiene-check",
+       "to_stage": "approve"
+      },
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "approve",
+       "action_key": "git-commit-push",
+       "wait_id": "approve-approve-1"
+      },
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "run.resumed",
+       "stage_id": "approve",
+       "wait_id": "approve-approve-1",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "stage.changed",
+       "stage_id": "commit",
+       "from_stage": "approve",
+       "to_stage": "commit"
+      },
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "action.outcome",
+       "stage_id": "commit",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "stage.changed",
+       "stage_id": "push",
+       "from_stage": "commit",
+       "to_stage": "push"
+      },
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "action.outcome",
+       "stage_id": "push",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "run.finished",
+       "stage_id": "push",
+       "outcome": "completed",
+       "reason_code": "pushed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v2, fail": [
+   "started as v2",
+   "stage #1",
+   "  -> stage failed #1",
+   "stage #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v2, blocked": [
+   "started as v2",
+   "stage #1",
+   "  -> stage blocked #1",
+   "stage #3",
+   "finished: escalate:blocked"
+  ],
+  "v2, denied": [
+   "started as v2",
+   "stage #1",
+   "  -> stage failed #2",
+   "stage #4",
+   "finished: escalate:blocked"
+  ],
+  "v2, recover": [
+   "started as v2",
+   "stage #1",
+   "  -> stage needs_revision #1",
+   "stage #5",
+   "finished: escalate:needs_revision"
+  ],
+  "v3, pass": [
+   "started as v3",
+   "stage #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "git-commit-push",
+       "stage_id": "stage",
+       "stage_label": "stage",
+       "waiting_for": "step",
+       "decision": "stage #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "git-commit-push",
+       "stage_id": "hygiene-check",
+       "stage_label": "hygiene-check",
+       "waiting_for": "step",
+       "decision": "hygiene-check #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "git-commit-push",
+       "stage_id": "approve",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "approve #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "commit #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "git-commit-push",
+       "stage_id": "commit",
+       "stage_label": "commit",
+       "waiting_for": "step",
+       "decision": "commit #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> commit succeeded #1",
+   "push #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "git-commit-push",
+       "stage_id": "push",
+       "stage_label": "Pushing",
+       "waiting_for": "step",
+       "decision": "push #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> push succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "git-commit-push",
+     "flow_version": "2.0.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "run.started",
+       "stage_id": "stage"
+      },
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "stage.changed",
+       "stage_id": "stage",
+       "to_stage": "stage"
+      },
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "action.outcome",
+       "stage_id": "stage",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "stage.changed",
+       "stage_id": "hygiene-check",
+       "from_stage": "stage",
+       "to_stage": "hygiene-check"
+      },
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "action.outcome",
+       "stage_id": "hygiene-check",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "stage.changed",
+       "stage_id": "approve",
+       "from_stage": "hygiene-check",
+       "to_stage": "approve"
+      },
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "approve",
+       "action_key": "git-commit-push",
+       "wait_id": "approve-approve-1"
+      },
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "run.resumed",
+       "stage_id": "approve",
+       "wait_id": "approve-approve-1",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "stage.changed",
+       "stage_id": "commit",
+       "from_stage": "approve",
+       "to_stage": "commit"
+      },
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "action.outcome",
+       "stage_id": "commit",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "stage.changed",
+       "stage_id": "push",
+       "from_stage": "commit",
+       "to_stage": "push"
+      },
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "action.outcome",
+       "stage_id": "push",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "git-commit-push",
+       "flow_version": "2.0.0",
+       "kind": "run.finished",
+       "stage_id": "push",
+       "outcome": "completed",
+       "reason_code": "pushed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v3, fail": [
+   "started as v3",
+   "stage #1",
+   "  -> stage failed #1",
+   "stage #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, blocked": [
+   "started as v3",
+   "stage #1",
+   "  -> stage blocked #1",
+   "stage #3",
+   "finished: escalate:blocked"
+  ],
+  "v3, denied": [
+   "started as v3",
+   "stage #1",
+   "  -> stage failed #2",
+   "stage #4",
+   "finished: escalate:blocked"
+  ],
+  "v3, recover": [
+   "started as v3",
+   "stage #1",
+   "  -> stage needs_revision #1",
+   "stage #5",
+   "finished: escalate:needs_revision"
+  ],
+  "v3, nothing to commit": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #2",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, gaps in the ignore rules": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #2",
+   "approve #1",
+   "  -> approve",
+   "commit #1",
+   "  -> commit succeeded #1",
+   "push #1",
+   "  -> push succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, a secret is staged": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #3",
+   "hygiene-check #2",
+   "finished: escalate:blocked-secret"
+  ],
+  "v3, a secret is tracked": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #4",
+   "hygiene-check #2",
+   "finished: escalate:blocked-secret"
+  ],
+  "v3, a secret count over a clean check": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #5",
+   "hygiene-check #2",
+   "finished: escalate:blocked-secret"
+  ],
+  "v3, a secret blocks the commit": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> approve",
+   "commit #1",
+   "  -> commit succeeded #2",
+   "commit #2",
+   "finished: escalate:blocked-secret"
+  ],
+  "v3, a secret count over a commit": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> approve",
+   "commit #1",
+   "  -> commit succeeded #3",
+   "commit #2",
+   "finished: escalate:blocked-secret"
+  ],
+  "v3, a secret blocks the push": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> approve",
+   "commit #1",
+   "  -> commit succeeded #1",
+   "push #1",
+   "  -> push succeeded #2",
+   "push #2",
+   "finished: escalate:blocked-secret"
+  ],
+  "v3, no push wanted": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> approve",
+   "commit #1",
+   "  -> commit succeeded #1",
+   "push #1",
+   "  -> push succeeded #3",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the push is refused": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> approve",
+   "commit #1",
+   "  -> commit succeeded #1",
+   "push #1",
+   "  -> push failed #1",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, the push waits for approval": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> approve",
+   "commit #1",
+   "  -> commit succeeded #1",
+   "push #1",
+   "  -> push failed #2",
+   "push #3",
+   "  -> approve",
+   "push #1",
+   "  -> push succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, push only": [
+   "started as v3",
+   "push-only #1",
+   "  -> push-only succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, push only, nothing to push": [
+   "started as v3",
+   "push-only #1",
+   "  -> push-only succeeded #2",
+   "push-only #2",
+   "finished: escalate:escalated_by_flow"
+  ],
+  "v3, push only, a secret blocks the push": [
+   "started as v3",
+   "push-only #1",
+   "  -> push-only succeeded #3",
+   "push-only #3",
+   "finished: escalate:blocked-secret"
+  ],
+  "v3, push only, the push is refused": [
+   "started as v3",
+   "push-only #1",
+   "  -> push-only failed #1",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, stage fails": [
+   "started as v3",
+   "stage #1",
+   "  -> stage failed #1",
+   "stage #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, hygiene-check fails": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check failed #1",
+   "hygiene-check #3",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, commit fails": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> approve",
+   "commit #1",
+   "  -> commit failed #1",
+   "commit #3",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, push fails": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> approve",
+   "commit #1",
+   "  -> commit succeeded #1",
+   "push #1",
+   "  -> push failed #3",
+   "push #4",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, pass, approve answered decline": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, pass, approve expired": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> expired",
+   "approve #2",
+   "finished: escalate:declined"
+  ],
+  "v3, gaps in the ignore rules, approve answered decline": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #2",
+   "approve #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, gaps in the ignore rules, approve expired": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #2",
+   "approve #1",
+   "  -> expired",
+   "approve #2",
+   "finished: escalate:declined"
+  ],
+  "v3, a secret blocks the commit, approve answered decline": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, a secret blocks the commit, approve expired": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> expired",
+   "approve #2",
+   "finished: escalate:declined"
+  ],
+  "v3, a secret count over a commit, approve answered decline": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, a secret count over a commit, approve expired": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> expired",
+   "approve #2",
+   "finished: escalate:declined"
+  ],
+  "v3, a secret blocks the push, approve answered decline": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, a secret blocks the push, approve expired": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> expired",
+   "approve #2",
+   "finished: escalate:declined"
+  ],
+  "v3, no push wanted, approve answered decline": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, no push wanted, approve expired": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> expired",
+   "approve #2",
+   "finished: escalate:declined"
+  ],
+  "v3, the push is refused, approve answered decline": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, the push is refused, approve expired": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> expired",
+   "approve #2",
+   "finished: escalate:declined"
+  ],
+  "v3, the push waits for approval, approve answered decline": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, the push waits for approval, approve expired": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> expired",
+   "approve #2",
+   "finished: escalate:declined"
+  ],
+  "v3, the push waits for approval, push answered deny": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> approve",
+   "commit #1",
+   "  -> commit succeeded #1",
+   "push #1",
+   "  -> push failed #2",
+   "push #3",
+   "  -> deny",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, the push waits for approval, push expired": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> approve",
+   "commit #1",
+   "  -> commit succeeded #1",
+   "push #1",
+   "  -> push failed #2",
+   "push #3",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, commit fails, approve answered decline": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, commit fails, approve expired": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> expired",
+   "approve #2",
+   "finished: escalate:declined"
+  ],
+  "v3, push fails, approve answered decline": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, push fails, approve expired": [
+   "started as v3",
+   "stage #1",
+   "  -> stage succeeded #1",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "approve #1",
+   "  -> expired",
+   "approve #2",
+   "finished: escalate:declined"
+  ]
+ }
+}
