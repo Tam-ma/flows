@@ -211,6 +211,18 @@ values that prose names on a line about a reply field (`` `labels` holds one of 
 recorded path is gone, a path's allowed values change, or such a prose value is dropped or a new one added. A value
 named only in prose is checked for the prompt as a whole, not per field.
 
+Tamma publishes the replies it parses, per role and action, in its reply-field list. A copy sits at
+[contracts/tamma/reply-fields.v1.json](contracts/tamma/reply-fields.v1.json); `reply-fields.pin.json` beside it records
+the tamma commit it came from and its sha256, and the check refuses a copy that does not match. For each role/action
+the list covers, [tools/reply_fields.py](tools/reply_fields.py) compares the prompt's largest JSON sample with each of
+the cell's shapes: required fields missing, field types, values the prompt allows that tamma does not, values tamma
+refuses, and what the cell's `askFor` names among the matched shape's fields. A field required only `when` another
+has some value counts where the prompt allows that value, item by item through a list; one with `orElse` is met by
+the other field. Tamma's readers ignore fields a shape lacks, so a prompt may state more. A cell with no shapes reads
+no fields; one with shapes needs a JSON reply even when its text is also used. Any difference fails the check. Both checks
+apply to every prompt: the baseline above keeps each copied prompt's reply, including those the list covers. To move the pin, copy the file from the new
+tamma commit and update the commit and sha256 in the pin.
+
 A file may hold the line `## Standalone input and reply` once. Above it is the method part, which is all the engines
 send to a step; from it on are the input blocks and the reply format, for callers that are not flows. A file
 without that line is all method. A method part may use only `{{role}}` and `{{conventions}}`, and has no
