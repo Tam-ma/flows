@@ -1,17 +1,32 @@
 name: Check
+# What a run costs is what it bills: keep each job to what the change needs (tools/check.py: changed_tiers and
+# brain_versions), and run everything once a week instead.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  # Every flow against the products' newest main, once a week, for a product whose main moved since the last one.
+  # tamma's engine changes nearly every day, and a run with a new engine runs every Brain version: about 3 hours.
+  schedule:
+    - cron: "23 4 * * 1"
+  # The same, now, whether or not a main moved: before a new cell image goes live, and to give PRs a newer tamma main.
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: true
+env:
+  # A PR is checked for what it changes; HEAD is GitHub's merge of it into main, so its first parent is main.
+  # The weekly check checks main itself, all of it.
+  BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'HEAD' }}
+  ALL: ${{ github.event_name != 'pull_request' && '--all' || '' }}
 jobs:
   structure:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 8
     outputs:
       jobs: ${{ steps.jobs.outputs.jobs }}
+      windows: ${{ steps.jobs.outputs.windows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -19,15 +34,26 @@ jobs:
           persist-credentials: false
       # The same test setup Deploy runs; it also checks out the Desktop files the next step reads.
       - uses: ./.github/actions/tests
-      # HEAD is GitHub's merge of this PR into main, so its first parent is main.
       - env:
           BRANCH: ${{ github.head_ref }}
-        run: python3 tools/check.py --structure-only --base HEAD^1 --branch "$BRANCH" --desktop review/out/desktop
+        run: python3 tools/check.py --structure-only --base "$BASE" --branch "$BRANCH" --desktop review/out/desktop
+      # A draft gets this job alone. The rest runs once it is ready for review.
       - id: jobs
-        run: echo "jobs=$(python3 tools/check.py --jobs --base HEAD^1)" >> "$GITHUB_OUTPUT"
+        env:
+          DRAFT: ${{ github.event.pull_request.draft == true }}
+        run: |
+          if [ "$DRAFT" = true ]; then jobs='[]'; else jobs=$(python3 tools/check.py --jobs --base "$BASE" $ALL); fi
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
+          # The flow editor runs tools/ and tests/ on Windows, which bills twice what Linux does.
+          if [ "$DRAFT" = true ] || { [ -z "$ALL" ] && git diff --quiet "$BASE" HEAD -- tools tests; }; then
+            echo "windows=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "windows=true" >> "$GITHUB_OUTPUT"
+          fi
 
-  # The flow editor runs these on Windows.
   windows:
+    needs: structure
+    if: needs.structure.outputs.windows == 'true'
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -38,10 +64,13 @@ jobs:
       - env:
           SKIP_DESKTOP_TESTS: the windows job does not check out Tam-ma/tamma-desktop; the structure job runs these tests
         run: python tests/run.py
-      - run: python tools/check.py --structure-only --base HEAD^1
+      - shell: bash
+        run: python tools/check.py --structure-only --base "$BASE"
 
+  # One job a tier. It builds the product once at each commit (released, main) and runs every check of the tier
+  # from that build; the Brain versions' runs go side by side in it.
   product:
-    name: product (${{ matrix.tier }}, ${{ matrix.product }}${{ matrix.part && ', ' }}${{ matrix.part }})
+    name: product (${{ matrix.tier }})
     needs: structure
     if: needs.structure.outputs.jobs != '[]'
     strategy:
@@ -49,9 +78,15 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.structure.outputs.jobs) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Brain's is long enough for every version's runs with nothing kept (a new engine, or new run code): about 3 hours.
+    # With the runs kept, a PR's job takes minutes.
+    timeout-minutes: ${{ matrix.tier == 'brain' && 240 || 25 }}
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      FLOWS_BRAIN_CACHE: ${{ github.workspace }}/brain-cache
+      SCHEDULED: ${{ github.event_name == 'schedule' }}
+      # The weekly run and one started by hand: both check main, all of it, and save what PRs start from.
+      ON_MAIN: ${{ github.event_name != 'pull_request' }}
     steps:
       # Until this job says otherwise it failed. That also replaces what an earlier attempt of it said.
       - env:
@@ -65,40 +100,78 @@ jobs:
           path: parts
           overwrite: true
           retention-days: 3
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The weekly check of a tier runs once for each main of its product and each commit of main here.
+      - if: env.SCHEDULED == 'true'
+        id: scheduled
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: weekly-${{ matrix.tier }}
+          key: weekly-${{ matrix.tier }}-${{ matrix.main }}-${{ github.sha }}
+          lookup-only: true
+      - if: steps.scheduled.outputs.cache-hit == 'true'
+        env:
+          TIER: ${{ matrix.tier }}
+          MAIN: ${{ matrix.main }}
+        run: |
+          echo "$TIER: checked at main $MAIN already"
+          echo '{"ok": true, "only_results_differ": false}' > "parts/check-part-${{ matrix.n }}/report.json"
+      - if: steps.scheduled.outputs.cache-hit != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
           path: flows
-      - id: tool
+      - if: steps.scheduled.outputs.cache-hit != 'true'
+        id: tool
         env:
           TIER: ${{ matrix.tier }}
         run: echo "repository=$(jq -r '.sources[env.TIER].tooling.repository' flows/flows.json)" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: steps.scheduled.outputs.cache-hit != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ steps.tool.outputs.repository }}
           ref: main
           fetch-depth: 0
           persist-credentials: false
           path: product
-      - if: matrix.tier == 'brain'
+      # Brain: the runner of each tamma commit and the runs of each version at each engine, from the newest weekly
+      # check. A PR checks against the tamma main that check last saw, so that they are there; the weekly check moves it.
+      - if: matrix.tier == 'brain' && steps.scheduled.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: brain-cache
+          key: flows-brain-${{ github.run_id }}
+          restore-keys: flows-brain-
+      - if: steps.scheduled.outputs.cache-hit != 'true'
+        id: main
+        env:
+          TIER: ${{ matrix.tier }}
+          MAIN: ${{ matrix.main }}
+          PR: ${{ github.event_name == 'pull_request' }}
+        run: |
+          if [ "$TIER" = brain ] && [ "$PR" = true ] && [ -s brain-cache/main ] \
+              && git -C product cat-file -e "$(cat brain-cache/main)^{commit}" 2>/dev/null; then
+            MAIN=$(cat brain-cache/main)
+            echo "brain: tamma main as of the last weekly check, $MAIN"
+          fi
+          echo "commit=$MAIN" >> "$GITHUB_OUTPUT"
+      - if: matrix.tier == 'brain' && steps.scheduled.outputs.cache-hit != 'true'
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 8.0.x
-      - if: matrix.tier != 'brain'
+      - if: matrix.tier != 'brain' && steps.scheduled.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: product -> ../target
-      - working-directory: flows
+      - if: steps.scheduled.outputs.cache-hit != 'true'
+        working-directory: flows
         env:
           TIER: ${{ matrix.tier }}
-          PRODUCT: ${{ matrix.product }}
-          PART: ${{ matrix.part }}
-          MAIN: ${{ matrix.main }}
+          MAIN: ${{ steps.main.outputs.commit }}
           REPORT: ../parts/check-part-${{ matrix.n }}/report.json
         run: |
-          python3 tools/check.py --base HEAD^1 --only "$TIER" --product "$PRODUCT" --part "$PART" \
-            --main "$MAIN" --tooling "$TIER=../product" --json > "$REPORT.new"
+          python3 tools/check.py --base "$BASE" $ALL --only "$TIER" --main "$MAIN" --tooling "$TIER=../product" \
+            --json > "$REPORT.new"
       - if: always()
         env:
           PART: parts/check-part-${{ matrix.n }}
@@ -112,53 +185,74 @@ jobs:
           path: parts
           overwrite: true
           retention-days: 3
+      # Only a run of main (weekly, or by hand) saves: what every PR then starts from.
+      # PRs move to this tamma main only when every check passed at it; the runs are kept either way.
+      - if: matrix.tier == 'brain' && env.ON_MAIN == 'true' && steps.scheduled.outputs.cache-hit != 'true' && success()
+        env:
+          MAIN: ${{ matrix.main }}
+        run: echo "$MAIN" > brain-cache/main
+      - if: matrix.tier == 'brain' && env.ON_MAIN == 'true' && steps.scheduled.outputs.cache-hit != 'true' && !cancelled()
+        run: |
+          find brain-cache/runs -type f -mtime +7 -delete 2>/dev/null || true
+          find brain-cache/runners -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} + 2>/dev/null || true
+      - if: matrix.tier == 'brain' && env.ON_MAIN == 'true' && steps.scheduled.outputs.cache-hit != 'true' && !cancelled()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: brain-cache
+          key: flows-brain-${{ github.run_id }}-${{ github.run_attempt }}
+      - if: env.ON_MAIN == 'true' && steps.scheduled.outputs.cache-hit != 'true' && success()
+        run: mkdir -p "weekly-${{ matrix.tier }}" && echo done > "weekly-${{ matrix.tier }}/done"
+      - if: env.ON_MAIN == 'true' && steps.scheduled.outputs.cache-hit != 'true' && success()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: weekly-${{ matrix.tier }}
+          key: weekly-${{ matrix.tier }}-${{ matrix.main }}-${{ github.sha }}
 
-  # check-report says what failed; brain-results has what the Brain flows did where expected/brain/ says otherwise.
-  report:
-    if: always() && needs.structure.result == 'success' && needs.structure.outputs.jobs != '[]'
+  # The one required check. It also writes the report: check-report says what failed; brain-results has what the
+  # Brain flows did where expected/brain/ says otherwise.
+  ok:
+    if: always()
     needs: [structure, windows, product]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: needs.product.result != 'skipped'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - if: needs.product.result != 'skipped'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: check-part-*
           path: parts
           merge-multiple: true
-      - env:
+      - if: needs.product.result != 'skipped'
+        env:
           JOBS: ${{ needs.structure.outputs.jobs }}
           WINDOWS: ${{ needs.windows.result }}
           # A cancelled job may never have started, and then says nothing about this attempt.
           CANCELLED: ${{ contains(needs.*.result, 'cancelled') && 'cancelled' || 'success' }}
         run: python3 tools/ci_report.py --jobs "$JOBS" --parts parts --others "$WINDOWS" "$CANCELLED" --out out
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: needs.product.result != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: check-report
           path: out/check-report.json
           overwrite: true
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: needs.product.result != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: brain-results
           path: out/brain-results
           if-no-files-found: ignore
           overwrite: true
-
-  # The one required check. It waits for the report, so that the report is there when this is red.
-  ok:
-    if: always()
-    needs: [structure, windows, product, report]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
       - env:
           STRUCTURE: ${{ needs.structure.result }}
           WINDOWS: ${{ needs.windows.result }}
+          WANT_WINDOWS: ${{ needs.structure.outputs.windows }}
           PRODUCT: ${{ needs.product.result }}
-          REPORT: ${{ needs.report.result }}
           JOBS: ${{ needs.structure.outputs.jobs }}
         run: |
-          [ "$STRUCTURE" = success ] && [ "$WINDOWS" = success ] || exit 1
-          { [ "$PRODUCT" = success ] && [ "$REPORT" = success ]; } || { [ "$PRODUCT" = skipped ] && [ "$JOBS" = '[]' ]; }
+          [ "$STRUCTURE" = success ] || exit 1
+          [ "$WINDOWS" = success ] || { [ "$WINDOWS" = skipped ] && [ "$WANT_WINDOWS" = false ]; } || exit 1
+          [ "$PRODUCT" = success ] || { [ "$PRODUCT" = skipped ] && [ "$JOBS" = '[]' ]; }

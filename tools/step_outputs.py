@@ -14,6 +14,11 @@ role the step runs as (the issue-cycle rows of `inputs::needs`):
 Desktop also gives reviewer and repairer steps its own test and lint output of the change, but that is not a
 step's output: a verify step's written report (coverage before and after, a test report) does not reach them.
 
+That is for a run Desktop starts as a workflow of its own. Released Desktop (fd3fbabd) does that for a Lite playbook
+only for WORKFLOW_PLAYBOOKS (orc.rs:2929-2932, engine.rs:748-760, flow_roles.rs:77-79). Every other playbook runs
+standalone, through brain.run.start (ipc/brain.rs:129-171), and there no step gets an earlier step's output
+(brain_exec.rs:349-373, :613): every read of one is a finding.
+
 Nothing else. A step that runs as `architect`, `developer`, `devops`, `sre`, `pentester` or any other role gets no
 earlier output; nor does a step that is an action, not an AI turn. The summary a Lite gateway puts in
 `{{prior.summary}}` is Desktop's `<role> turn output`, not the output. `passed` is that rule, the one place to
@@ -45,6 +50,8 @@ from typing import Iterable, NamedTuple
 
 # Desktop forwards a step's declared `reads_stages` (asked for in tamma-desktop; not shipped yet).
 READS_STAGES = False
+# The Lite playbooks released Desktop starts as a workflow of its own; the others run standalone and get nothing.
+WORKFLOW_PLAYBOOKS = frozenset({"issue-to-pr", "bugfix-fast", "parallel-feature"})
 KEPT = 32  # cloud_inputs.rs MAX_STEPS: the newest outputs Desktop keeps per run
 PLAN_READERS = frozenset({"tester", "implementer", "repairer", "reviewer"})  # issue-cycle rows with Plan
 SPEC_READERS = frozenset({"implementer"})  # the row with TestSpec
@@ -117,12 +124,13 @@ def passed(role: str, earlier: Iterable[Step], reads: Iterable[str] = ()) -> lis
     return list(dict.fromkeys(out))
 
 
-def run_findings(steps: list[Step]) -> list[dict]:
-    """For one run's steps in the order they ran: each step that reads an earlier output Desktop would not pass."""
+def run_findings(steps: list[Step], standalone: bool = False) -> list[dict]:
+    """For one run's steps in the order they ran: each step that reads an earlier output Desktop would not pass.
+    A `standalone` run (a Lite playbook not in WORKFLOW_PLAYBOOKS) is passed nothing."""
     out = []
     for n, s in enumerate(steps):
         ran = [e for e in steps[:n] if e.ai]
-        got = passed(s.role, ran, s.declared or ()) if s.ai else []
+        got = passed(s.role, ran, s.declared or ()) if s.ai and not standalone else []
         named = [*(s.declared or ()), *(s.reads or ())]
         gone = [r for r in named if any(e.stage == r for e in ran) and r not in got]
         if s.reads is None and s.prior:  # the template only reaches an AI turn, and only an AI turn has an output
@@ -191,7 +199,8 @@ def findings(tier: str, doc: dict, readings: dict[str, dict] | None = None, name
     elif tier == "lite":
         for wf in doc.get("workflows", []):
             steps = lite_steps(wf, readings.get(f"lite/{wf.get('workflow_id')}/{wf.get('version')}"))
+            alone = wf.get("workflow_id") not in WORKFLOW_PLAYBOOKS
             for path in lite_paths(wf):
-                for f in run_findings([steps[s] for s in path]):
+                for f in run_findings([steps[s] for s in path], alone):
                     seen[f"{wf['workflow_id']}: {text(f)}"] = None
     return list(seen)
