@@ -22,7 +22,7 @@ from layout import ID, VERSION  # noqa: E402
 URL = "https://brain.tamma.dev/v1/lite/flows"
 
 
-def wait(report: dict, fetch=None, clock=time.monotonic, sleep=time.sleep, limit: int = 300) -> tuple[bool, str]:
+def wait(report: dict, fetch=None, clock=time.monotonic, sleep=time.sleep, limit: int = 180) -> tuple[bool, str]:
     want = next(r for r in report["targets"] if (r["target"], r["channel"]) == ("lite", "production"))
     if want["status"] not in ("deployed", "unchanged"):
         return True, f"nothing to wait for, the deploy {want['status']}"  # a failure is the deploy step's to report

@@ -165,14 +165,15 @@ class Flows(unittest.TestCase):
         def stage(sid, role, nxt=None, template="{{prior.summary}}", **more):
             return {"stage_id": sid, "role": role, "template": template, "exact_calls": [{"type": "provider_turn"}],
                     **({"on_pass": {"goto": nxt}} if nxt else {}), **more}
-        wf = {"workflow_id": "w", "version": "1.0.0", "entry": "plan", "stages": [
+        # A playbook Desktop starts as a workflow: issue-to-pr. A standalone one is passed nothing (class Standalone).
+        wf = {"workflow_id": "issue-to-pr", "version": "1.0.0", "entry": "plan", "stages": [
             stage("plan", "planner", "impl", template="Plan it."), stage("impl", "implementer", "review"),
             stage("review", "reviewer", "store", on_revise={"goto": "impl"}), stage("store", "orchestrator")]}
         self.assertEqual(so.findings("lite", {"workflows": [wf]}), [
-            "w: step review (reviewer) reads the output of impl; a real Desktop passes it plan",
-            "w: step store (orchestrator) reads the output of review; a real Desktop passes it nothing",
-            "w: step review (reviewer) reads the output of impl; a real Desktop passes it plan, review"])  # round 2
-        self.assertEqual(so.findings("lite", {"workflows": [wf]}, {"lite/w/1.0.0": {}}), [])
+            "issue-to-pr: step review (reviewer) reads the output of impl; a real Desktop passes it plan",
+            "issue-to-pr: step store (orchestrator) reads the output of review; a real Desktop passes it nothing",
+            "issue-to-pr: step review (reviewer) reads the output of impl; a real Desktop passes it plan, review"])  # round 2
+        self.assertEqual(so.findings("lite", {"workflows": [wf]}, {"lite/issue-to-pr/1.0.0": {}}), [])
 
 
     def test_a_lite_review_of_a_verify_report_is_a_finding(self):
@@ -208,3 +209,24 @@ class Readings(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Standalone(unittest.TestCase):
+    """Released Desktop starts only three Lite playbooks as workflows; the others are passed nothing."""
+
+    def test_a_standalone_playbook_is_passed_nothing(self):
+        steps = [so.Step("plan", "planner"), so.Step("review", "reviewer", reads=("plan",))]
+        self.assertEqual(so.run_findings(steps), [])
+        self.assertEqual(so.run_findings(steps, standalone=True),
+                         [{"stage": "review", "role": "reviewer", "reads": ["plan"], "desktop_passes": []}])
+
+    def test_which_playbooks_desktop_starts_as_workflows(self):
+        self.assertEqual(so.WORKFLOW_PLAYBOOKS, {"issue-to-pr", "bugfix-fast", "parallel-feature"})
+        def pack(wid):
+            return {"workflows": [{"workflow_id": wid, "version": "1.0.0", "entry": "plan", "stages": [
+                {"stage_id": "plan", "role": "planner", "exact_calls": [{"type": "provider_turn"}], "on_pass": {"goto": "review"}},
+                {"stage_id": "review", "role": "reviewer", "exact_calls": [{"type": "provider_turn"}]}]}]}
+        reading = {"review": ["plan"]}
+        self.assertEqual(so.findings("lite", pack("issue-to-pr"), {"lite/issue-to-pr/1.0.0": reading}), [])
+        self.assertEqual(len(so.findings("lite", pack("lite-plan"), {"lite/lite-plan/1.0.0": reading})), 1)
+
