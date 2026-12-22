@@ -13,8 +13,10 @@ import check as cr  # noqa: E402
 from layout import run_git  # noqa: E402
 
 
-def brain(id="alpha", v="1.0.0", **more):
-    return json.dumps({"definitionId": id, "name": "Alpha", "customProperties": {"tamma:flowVersion": v}, **more}).encode()
+def brain(id="alpha", v="1.0.0", n=1, **more):
+    """n: Elsa's version, the place in the flow's history (tools/bump.py)."""
+    return json.dumps({"definitionId": id, "name": "Alpha", "version": n, "customProperties": {"tamma:flowVersion": v},
+                       **more}).encode()
 
 
 def lite(id="pack", v="1.0.0"):
@@ -49,7 +51,7 @@ class CheckRepo(unittest.TestCase):
     def test_good(self):
         base = {"brain/alpha/1.0.0.json": brain()}
         self.ok({}, {**base, "lite/pack/1.0.0.json": lite(), "README.md": b"x"})
-        self.ok(base, {**base, "brain/alpha/1.0.1.json": brain(v="1.0.1")})
+        self.ok(base, {**base, "brain/alpha/1.0.1.json": brain(v="1.0.1", n=2, description="a patch")})
 
     @unittest.mock.patch.object(cr.step_outputs, "READS_STAGES", False)
     def test_steps_that_read_what_desktop_would_not_pass_are_notes(self):
@@ -109,7 +111,7 @@ class CheckRepo(unittest.TestCase):
         self.bad({}, {"lite/pack/1.0.0.json": lite(v="2.0.0")}, "does not match the path")
 
     def test_messages_name_no_value_from_the_file(self):
-        doc = json.dumps({"definitionId": "SECRET-ID", "name": "SECRET-NAME\n" * 30, "customProperties": {"tamma:flowVersion": "SECRET-V"},
+        doc = json.dumps({"definitionId": "SECRET-ID", "name": "SECRET-NAME\n" * 30, "version": 1, "customProperties": {"tamma:flowVersion": "SECRET-V"},
                           "requires": {"engine": "SECRET-R"}}).encode()
         found = cr.problems({}, {"brain/alpha/1.0.0.json": doc})
         self.assertEqual(len(found), 3, found)
@@ -734,7 +736,8 @@ class HeldBrainVersions(unittest.TestCase):
     @staticmethod
     def registry(desktop="0.1.68", brain_engine="2", step_outputs="0.1.69") -> bytes:
         r = json.loads((Path(__file__).resolve().parent.parent / "engine-features.json").read_text("utf-8"))
-        r["targets"]["desktop"]["release"], r["targets"]["brain"]["engine"] = desktop, brain_engine
+        r["targets"]["desktop"].update(release=desktop, floor=desktop)
+        r["targets"]["brain"]["engine"] = brain_engine
         r["features"]["step-outputs"]["desktop"] = step_outputs
         return json.dumps(r).encode()
 

@@ -779,6 +779,20 @@ class ThisRepository(unittest.TestCase):
         doc = json.loads((ROOT / pr.REPLY_BASELINE).read_text())
         self.assertEqual(pr.reply_changes(doc["prompts"], work_tree(ROOT)), [])
 
+    def test_the_baseline_holds_beside_tamma_list(self):
+        # Every copied prompt keeps its reply, including those tamma's reply-field list covers: tamma ignores fields
+        # its shapes lack, so dropping one passes its check and has to fail here.
+        import reply_fields as rf
+        tree = work_tree(ROOT)
+        path = "prompts/devops/deploy.md"
+        self.assertIn(path, rf.covered(rf.load(tree)))
+        line = b',\n  "verification": "the checks you ran before and after, and what each showed"'
+        self.assertIn(line, tree[path])
+        dropped = {**tree, path: tree[path].replace(line, b"")}
+        self.assertEqual(rf.problems(dropped), [])
+        doc = json.loads((ROOT / pr.REPLY_BASELINE).read_text())
+        self.assertIn(f"{path}: reply field verification is gone", pr.reply_changes(doc["prompts"], dropped))
+
     def test_the_prompts_here_pass(self):
         tree = work_tree(ROOT)
         self.assertEqual(pr.problems(tree, tree), [])

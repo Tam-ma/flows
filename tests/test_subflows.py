@@ -715,7 +715,7 @@ REGISTRY = json.loads((ROOT / "engine-features.json").read_text("utf-8"))
 def registry(desktop="0.1.68") -> bytes:
     """This repository's feature registry, pinned to a Desktop with or without step-outputs (0.1.69)."""
     r = json.loads(json.dumps(REGISTRY))
-    r["targets"] = {"desktop": {"release": desktop, "engine": "1"}, "brain": {"engine": "9"},
+    r["targets"] = {"desktop": {"release": desktop, "engine": "1", "floor": desktop, "floor_engine": "1"}, "brain": {"engine": "9"},
                     "lite": {"engine": "4", "gateway": "0.4.0"}}
     return json.dumps(r).encode()
 
