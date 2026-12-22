@@ -80,6 +80,9 @@
         "settle_rounds": {
           "max": 1
         },
+        "deferrals": {
+          "max": 2
+        },
         "person": {}
       },
       "outcomes": {
@@ -343,7 +346,8 @@
                       "reset": [
                         "verify_rounds",
                         "base_moved",
-                        "accept_rounds"
+                        "accept_rounds",
+                        "deferrals"
                       ]
                     },
                     "abort": {
@@ -401,7 +405,8 @@
                       "reset": [
                         "verify_rounds",
                         "base_moved",
-                        "accept_rounds"
+                        "accept_rounds",
+                        "deferrals"
                       ]
                     },
                     "abort": {
@@ -506,7 +511,8 @@
                       "reset": [
                         "verify_rounds",
                         "base_moved",
-                        "accept_rounds"
+                        "accept_rounds",
+                        "deferrals"
                       ]
                     },
                     "abort": {
@@ -672,16 +678,15 @@
                         "verify_rounds",
                         "base_moved",
                         "accept_rounds",
-                        "settle_rounds"
+                        "settle_rounds",
+                        "deferrals"
                       ]
                     },
                     "tech_debt": {
-                      "goto": "accept",
-                      "loop": "person"
+                      "goto": "note_deferral"
                     },
                     "known_issue": {
-                      "goto": "accept",
-                      "loop": "person"
+                      "goto": "note_deferral"
                     },
                     "abort": "halt"
                   },
@@ -712,16 +717,15 @@
                       "verify_rounds",
                       "base_moved",
                       "accept_rounds",
-                      "settle_rounds"
+                      "settle_rounds",
+                      "deferrals"
                     ]
                   },
                   "tech_debt": {
-                    "goto": "accept",
-                    "loop": "person"
+                    "goto": "note_deferral"
                   },
                   "known_issue": {
-                    "goto": "accept",
-                    "loop": "person"
+                    "goto": "note_deferral"
                   },
                   "abort": "halt"
                 },
@@ -778,8 +782,7 @@
           },
           "routes": {
             "approve": {
-              "goto": "accept",
-              "loop": "person"
+              "goto": "note_deferral"
             },
             "direction": {
               "goto": "revise",
@@ -803,14 +806,67 @@
           },
           "routes": {
             "approve": {
-              "goto": "accept",
-              "loop": "person"
+              "goto": "note_deferral"
             },
             "direction": {
               "goto": "revise",
               "loop": "person"
             },
             "abort": "halt"
+          }
+        },
+        {
+          "stage_id": "note_deferral",
+          "title": "Note the deferral",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "fast",
+          "max_retries": 1,
+          "brief": "Write the run's final report. Needs: the open findings and the approved deferral, on this computer. List each finding that was deferred as tech debt or recorded as a known issue, with its severity and why it was deferred. Say plainly that it was not filed as an issue: this version of the flow cannot file one, so a person must file it if it is to be tracked. Change no files and write nothing on the tracker. Produces: the final report. Done when it is reported.",
+          "acceptance_checks": [
+            "the report says the deferred findings were not filed as an issue"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none"
+              }
+            },
+            "pass": {
+              "goto": "accept",
+              "loop": "deferrals",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "choices": {
+                    "retry": {
+                      "goto": "verify",
+                      "loop": "person",
+                      "reset": [
+                        "verify_rounds",
+                        "base_moved",
+                        "accept_rounds",
+                        "deferrals"
+                      ]
+                    },
+                    "abort": {
+                      "end": "retries_exhausted"
+                    }
+                  },
+                  "reason": "retries_exhausted"
+                }
+              }
+            }
           }
         },
         {
