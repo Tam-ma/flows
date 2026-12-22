@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run every test, a few at a time: most of the time goes to starting Node. Exit 1 if any fails."""
 import io
+import os
 import sys
 import unittest
 from concurrent.futures import ProcessPoolExecutor
@@ -8,6 +9,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+# Git run by the tests touches only the repositories they make (tools/layout.py: clean_env); this keeps a GIT_DIR
+# from a hook or a harness away from anything else they start too.
+for _k in [k for k in os.environ if k.startswith("GIT_")]:
+    del os.environ[_k]
 
 
 def ids(suite):
