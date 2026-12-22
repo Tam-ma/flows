@@ -143,12 +143,14 @@ def read(spec) -> dict:
 
 
 LATER_SPEC = ("inputs", "hashes")
-LATER_STAGE = ("sub_flow", "for_each", "when", "output", "hash", "binds", "timeout")
+LATER_STAGE = ("sub_flow", "for_each", "when", "output", "hash", "binds", "timeout", "call", "after", "questions_from")
+FILLED = ("brief", "human_approval_question")
 
 
 def later_fields(spec) -> list[str]:
-    """The fields of engine 6 to 8 a spec uses (sub_flow, for_each, and engine 8's values, conditions, locks and
-    open waits). This module does not check those; tamma's own checker does, in the product check."""
+    """The fields of engine 6 to 9 a spec uses (sub_flow, for_each, engine 8's values, conditions, locks and
+    open waits, and engine 9's calls, filled texts and local questions). This module does not check those;
+    tamma's own checker does, in the product check."""
     try:
         spec = loads(spec) if isinstance(spec, (str, bytes)) else spec
     except ValueError:
@@ -159,19 +161,21 @@ def later_fields(spec) -> list[str]:
     if isinstance(spec.get("loops"), dict) and any(isinstance(l, dict) and "max" not in l for l in spec["loops"].values()):
         found.add("loops without max")
 
-    def open_ask(route) -> bool:
+    def asks(route, field) -> bool:
         if not isinstance(route, dict):
             return False
         ask = route.get("ask")
-        return (isinstance(ask, dict) and "timeout" in ask) or open_ask(route.get("else")) or (
-            isinstance(ask, dict) and isinstance(ask.get("choices"), dict) and any(open_ask(r) for r in ask["choices"].values()))
+        return (isinstance(ask, dict) and field in ask) or asks(route.get("else"), field) or (
+            isinstance(ask, dict) and isinstance(ask.get("choices"), dict) and any(asks(r, field) for r in ask["choices"].values()))
 
     for st in spec.get("stages") or []:
         if not isinstance(st, dict):
             continue
         found |= {f"stages.{k}" for k in LATER_STAGE if st.get(k) is not None}
-        if isinstance(st.get("routes"), dict) and any(open_ask(r) for r in st["routes"].values()):
-            found.add("stages.routes.ask.timeout")
+        found |= {f"stages.{k}.fill" for k in FILLED if isinstance(st.get(k), dict)}
+        for field in ("timeout", "questions_from"):
+            if isinstance(st.get("routes"), dict) and any(asks(r, field) for r in st["routes"].values()):
+                found.add(f"stages.routes.ask.{field}")
     return sorted(found)
 
 

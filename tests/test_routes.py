@@ -617,7 +617,7 @@ class TheRoutesFeatureIsSeenOnlyOnStages(Base):
 
 
 class FieldsFromLaterEnginesAreLeftToTamma(Base):
-    """This port covers engine 5. A spec that also uses a field of engine 6, 7 or 8 is checked by tamma's own
+    """This port covers engine 5. A spec that also uses a field of engine 6, 7, 8 or 9 is checked by tamma's own
     checker in the product check, so check.py neither refuses nor passes it here."""
 
     LATER = (' "loops": {"edits": {}} ', ' "inputs": {"size": {"values": ["s", "l"], "from_labels": {"*": "s"}}} ',
@@ -625,7 +625,11 @@ class FieldsFromLaterEnginesAreLeftToTamma(Base):
     STAGE = (' "timeout": "none" ', ' "when": [{"input": "size", "in": ["l"]}] ', ' "output": {"report": {"n": {"count": true}}} ',
              ' "hash": {"lock": "draft"} ', ' "binds": "draft" ', ' "sub_flow": {"workflow_id": "x", "version": "1.0.0"} ',
              ' "for_each": {"from_stage": "a"} ', ' "routes": {"failed": {"ask": {"timeout": "none"}}} ',
-             ' "routes": {"failed": {"goto": "a", "loop": "l", "else": {"ask": {"timeout": "none"}}}} ')
+             ' "routes": {"failed": {"goto": "a", "loop": "l", "else": {"ask": {"timeout": "none"}}}} ',
+             ' "call": {"type": "git_action", "key": "push"} ', ' "after": [{"type": "git_action", "key": "commit"}] ',
+             ' "questions_from": {"stage": "a", "field": "q"} ', ' "brief": {"fill": "Fix {input.size}"} ',
+             ' "human_approval_question": {"fill": "Fix {a.n}?"} ',
+             ' "routes": {"failed": {"ask": {"questions_from": {"stage": "a", "field": "q"}}}} ')
 
     def test_each_later_field(self):
         for top in self.LATER:
@@ -672,6 +676,32 @@ class EngineEightNeedsDesktopFeatures(TheRoutesFeatureIsSeenOnlyOnStages):
         doc = string_spec(Flow("", S("a", '"routes": {"pass": "next"}, "timeout": null, "output": null')), ">=5")
         doc["customProperties"]["tamma:needsEngine"] = ["routes"]
         self.assertEqual(self.found(doc), [])
+
+
+class EngineNineNeedsDesktopFeatures(TheRoutesFeatureIsSeenOnlyOnStages):
+    """A Brain version with a call, a text the client fills or questions the client keeps needs a Desktop that
+    declares `calls_and_fill`. No Desktop release does yet."""
+
+    def test(self):
+        reg = json.loads(self.reg)["features"]
+        self.assertIsNone(reg["calls-and-fill"]["desktop"])
+        self.assertEqual(reg["calls-and-fill"]["detect"]["desktop"], [])
+        for stage, kind in (('"routes": {"pass": "next"}, "call": {"type": "git_action", "key": "push"}', "bookkeeping"),
+                            ('"routes": {"pass": "next"}, "after": [{"type": "git_action", "key": "commit"}]', "work"),
+                            ('"routes": {"pass": "next"}, "brief": {"fill": "Fix {input.size}"}', "work"),
+                            ('"routes": {"pass": "next"}, "human_approval_question": {"fill": "Go?"}', "gate"),
+                            ('"routes": {"pass": "next"}, "questions_from": {"stage": "a", "field": "q"}', "gate")):
+            with self.subTest(stage=stage):
+                doc = string_spec(Flow("", S("a", stage, kind)), ">=9")
+                doc["customProperties"]["tamma:needsEngine"] = ["routes"]
+                found = self.found(doc)
+                self.assertEqual(len(found), 1, found)
+                self.assertTrue(found[0].startswith("brain/sample/1.0.0.json: uses calls-and-fill (stages."), found)
+                doc["customProperties"]["tamma:needsEngine"] = ["routes", "calls-and-fill"]
+                self.assertEqual(self.found(doc), [])
+        doc = string_spec(Flow("", S("a", '"routes": {"pass": "next"}, "brief": "Fix it", "call": null')), ">=5")
+        doc["customProperties"]["tamma:needsEngine"] = ["routes"]
+        self.assertEqual(self.found(doc), [], "a plain brief and a call left null are not engine 9")
 
 
 if __name__ == "__main__":
