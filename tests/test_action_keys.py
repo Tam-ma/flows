@@ -48,15 +48,24 @@ def flows_json(released=DESKTOP_RELEASED):
     return json.dumps({"sources": {"shared": {"tooling": tooling}, "local": {"tooling": tooling}}}).encode()
 
 
-# Desktop's key file as it ships in 0.1.70 (crates/tammad/contracts/brain-call-keys.v1.json), with a made-up tracker list,
-# without devrun_call_types: call_types applies to every flow (shape a).
-SAMPLE = {"schema": "tamma.brain-call-keys.v1", "source": "tamma-desktop",
-          "call_types": ["file_issue", "git_action", "mcp_tool", "provider_turn", "tracker_action", "verify_gate"],
-          "unsupported_call_types": ["done_facts", "hygiene_action", "project_probe"],
-          "git_action_keys": ["commit", "commit_work_in_progress", "diff_stat", "merge", "open_pull_request", "push", "status", "sync"],
-          "verify_gate_checks": ["build", "lint", "test", "tests"],
-          "mcp_tools": [{"server": "github", "tool": "get_pull_request_diff"}],
-          "tracker_action_keys": ["tracker.issue.comment"]}
+# Desktop's key file exactly as it ships in 0.1.70 (crates/tammad/contracts/brain-call-keys.v1.json).
+SAMPLE = json.loads("""
+{"schema":"tamma.brain-call-keys.v1","source":"tamma-desktop",
+ "call_types":["file_issue","git_action","mcp_tool","provider_turn","tracker_action","verify_gate"],
+ "call_types_by_flow":{
+  "desktop-coding":["file_issue","git_action","provider_turn","tracker_action","verify_gate"],
+  "desktop-debug":["file_issue","git_action","provider_turn","tracker_action","verify_gate"],
+  "desktop-issue-cycle":["file_issue","git_action","mcp_tool","provider_turn","tracker_action","verify_gate"],
+  "desktop-requirements":["provider_turn"],
+  "desktop-subtask":["file_issue","git_action","mcp_tool","provider_turn","tracker_action","verify_gate"],
+  "desktop-triage":["file_issue","git_action","mcp_tool","provider_turn","tracker_action","verify_gate"]},
+ "git_action_keys":["commit","commit_work_in_progress","diff_stat","merge","open_pull_request","push","status","sync"],
+ "git_action_keys_by_flow":{"desktop-coding":["commit","commit_work_in_progress"],"desktop-debug":["commit","commit_work_in_progress"]},
+ "tracker_action_keys":["file_issue"],
+ "verify_gate_checks":["build","lint","test","tests"],
+ "mcp_tools":[{"server":"github","tool":"get_pull_request_diff"}],
+ "unsupported_call_types":["done_facts","hygiene_action","project_probe"]}
+""")
 FIELDS = {"git_action": "git_action_keys", "tracker_action": "tracker_action_keys", "verify_gate": "verify_gate_checks"}
 
 
@@ -204,57 +213,78 @@ class Pinned(unittest.TestCase):
         found = ak.problems(tree, head)
         self.assertTrue(found and "the pinned Desktop key file" in found[0], found)
 
-    def coded_tree(self):
-        """BASE with desktop-coding (coded, off) whose own file commits and files an issue."""
-        coding = brain("desktop-coding", "1.0.0", stage("commit", call={"type": "git_action", "key": "commit"}),
-                       stage("file", call={"type": "file_issue"}))
-        return {**BASE, ak.FILE: pin_file(coded=("git-commit-push", "desktop-coding")), "brain/desktop-coding/1.0.0.json": coding,
-                "enabled.json": flags(brain={"research": True, "release": False, "git-commit-push": False, "desktop-coding": False},
+    def flow_tree(self, flow, *stages):
+        """BASE with `flow` off, its one version made of `stages`, and Desktop's file (SAMPLE) pinned."""
+        tree = {**BASE, f"brain/{flow}/1.0.0.json": brain(flow, "1.0.0", *stages),
+                "enabled.json": flags(brain={"research": True, "release": False, "git-commit-push": False, flow: False},
                                       lite={"lite-coding": True, "issue-to-pr": False})}
-
-    def pinned(self, tree, **fields):
-        out = with_desktop(tree, **fields)
-        out[ak.FILE] = pin_file(json.loads(out[ak.FILE])["desktop"], coded=("git-commit-push", "desktop-coding"))
+        out = with_desktop(tree)
+        out[ak.FILE] = pin_file(json.loads(out[ak.FILE])["desktop"], coded=("git-commit-push", "desktop-coding",
+                                "desktop-debug", "desktop-issue-cycle", "desktop-requirements"))
         return out
 
-    def test_shape_a_call_types_apply_to_every_flow_coded_ones_too(self):
-        tree = self.coded_tree()
-        pinned = self.pinned(tree)
-        self.assertEqual(ak.problems(pinned, switch_on(pinned, "brain", "desktop-coding")), [])
-        self.assertTrue(ak.problems(tree, switch_on(tree, "brain", "desktop-coding")))  # no file pinned: refused
-        no_issue = self.pinned(tree, call_types=["git_action", "provider_turn", "verify_gate"])
-        found = ak.problems(no_issue, switch_on(no_issue, "brain", "desktop-coding"))
-        self.assertTrue(found and "file_issue" in found[0], found)
-        # With a Desktop file, a coded flow has no refusal of its own: git-commit-push's file has no calls.
-        self.assertEqual(ak.problems(pinned, switch_on(pinned, "brain", "git-commit-push")), [])
+    def opens(self, flow, *stages):
+        tree = self.flow_tree(flow, *stages)
+        return ak.problems(tree, switch_on(tree, "brain", flow))
 
-    def test_shape_b_call_types_by_flow(self):
-        tree = self.coded_tree()
-        narrow = self.pinned(tree, call_types_by_flow={"desktop-coding": ["file_issue", "provider_turn", "verify_gate"]})
-        found = ak.problems(narrow, switch_on(narrow, "brain", "desktop-coding"))
-        self.assertTrue(found and "git_action:commit" in found[0], found)
-        wide = self.pinned(tree, call_types_by_flow={"desktop-coding": ["file_issue", "git_action"]})
-        self.assertEqual(ak.problems(wide, switch_on(wide, "brain", "desktop-coding")), [])
-        # An unlisted flow uses call_types.
-        other = self.pinned(tree, call_types_by_flow={"desktop-debug": ["provider_turn"]})
-        self.assertEqual(ak.problems(other, switch_on(other, "brain", "desktop-coding")), [])
-        # A list that isn't of strings fails closed.
+    def test_the_final_file(self):
+        # The cases of Desktop's 0.1.70 file, as the orchestrator gave them.
+        push = stage("p", call={"type": "git_action", "key": "push"})
+        found = self.opens("desktop-coding", push)  # its own git_action list has commit and commit_work_in_progress
+        self.assertTrue(found and "git_action:push" in found[0], found)
+        self.assertEqual(self.opens("desktop-coding", stage("c", call={"type": "git_action", "key": "commit"})), [])
+        self.assertEqual(self.opens("desktop-issue-cycle", stage("m", call={"type": "git_action", "key": "merge"})), [])
+        found = self.opens("desktop-requirements", stage("v", call={"type": "verify_gate", "checks": ["tests"]}))
+        self.assertTrue(found and "verify_gate:tests" in found[0], found)
+        self.assertEqual(self.opens("plain", stage("d", call={"type": "git_action", "key": "diff_stat"})), [])
+        found = self.opens("plain", stage("t", call={"type": "tracker_action", "key": "triage.mark"}))
+        self.assertTrue(found and "tracker_action:triage.mark" in found[0], found)
+        self.assertEqual(self.opens("plain", stage("f", call={"type": "tracker_action", "key": "file_issue"}),
+                                    stage("g", call={"type": "file_issue"})), [])
+
+    def test_a_coded_flow_with_a_file_has_no_refusal_of_its_own(self):
+        self.assertEqual(self.opens("desktop-coding"), [])
+        tree = self.flow_tree("desktop-coding")
+        tree = {k: v for k, v in tree.items() if k != ak.COPY}
+        tree[ak.FILE] = pin_file(coded=("git-commit-push", "desktop-coding"))
+        found = ak.problems(tree, switch_on(tree, "brain", "desktop-coding"))  # no file pinned
+        self.assertTrue(found and "tamma code" in found[0], found)
+
+    def test_any_list_can_come_by_flow(self):
+        # <list>_by_flow works the same for each list: the flow it names uses it, any other the general list.
+        for field, call, key in (("verify_gate_checks", {"type": "verify_gate", "checks": ["lint"]}, "verify_gate:lint"),
+                                 ("tracker_action_keys", {"type": "tracker_action", "key": "file_issue"}, "tracker_action:file_issue"),
+                                 ("mcp_tools", {"type": "mcp_tool", "server": "github", "tool": "get_pull_request_diff"},
+                                  "mcp_tool:github.get_pull_request_diff"),
+                                 ("unsupported_call_types", {"type": "file_issue"}, "file_issue")):
+            with self.subTest(field=field):
+                narrow = [] if field != "unsupported_call_types" else ["file_issue"]
+                doc = {**SAMPLE, f"{field}_by_flow": {"x": narrow}}
+                if field == "unsupported_call_types":
+                    doc["call_types_by_flow"] = {**SAMPLE["call_types_by_flow"], "x": ["provider_turn"]}
+                keys = ak.desktop_file(json.dumps(doc).encode())
+                self.assertFalse(keys.runs("x", key))
+                self.assertTrue(keys.runs("y", key))
+        self.assertRaises(ak.Invalid, ak.desktop_file, json.dumps({**SAMPLE, "mcp_tools_by_flow": {"x": ["github"]}}).encode())
         self.assertRaises(ak.Invalid, ak.desktop_file, json.dumps({**SAMPLE, "call_types_by_flow": {"x": [1]}}).encode())
+        self.assertRaises(ak.Invalid, ak.desktop_file, json.dumps({**SAMPLE, "call_types_by_flow": []}).encode())
+        # A flow whose call types include one that is unsupported for it: refused.
+        bad = {**SAMPLE, "call_types_by_flow": {"x": ["done_facts"]}}
+        self.assertRaises(ak.Invalid, ak.desktop_file, json.dumps(bad).encode())
 
     def test_a_sub_flow_s_keys_go_by_the_sub_flow(self):
-        tree = self.coded_tree()
+        tree = self.flow_tree("desktop-coding", stage("p", call={"type": "git_action", "key": "push"}))
         caller = brain("caller", "1.0.0", {"stage_id": "c", "kind": "work", "sub_flow": {"workflow_id": "desktop-coding", "version": "1.0.0"}})
-        narrow = self.pinned(tree, call_types_by_flow={"desktop-coding": ["file_issue", "provider_turn"]})
-        found = ak.problems(narrow, {**narrow, "brain/caller/1.0.0.json": caller})
-        self.assertTrue(found and "git_action:commit" in found[0], found)
-        caller_only = self.pinned(tree, call_types_by_flow={"caller": ["provider_turn"]})
-        self.assertEqual(ak.problems(caller_only, {**caller_only, "brain/caller/1.0.0.json": caller}), [])
+        found = ak.problems(tree, {**tree, "brain/caller/1.0.0.json": caller})
+        self.assertTrue(found and "git_action:push" in found[0], found)  # desktop-coding's list, not the caller's
+        ok = self.flow_tree("desktop-coding", stage("p", call={"type": "git_action", "key": "commit"}))
+        self.assertEqual(ak.problems(ok, {**ok, "brain/caller/1.0.0.json": caller}), [])
 
-    def test_devrun_call_types_alone_fail_closed(self):
-        for doc in ({**SAMPLE, "devrun_call_types": ["file_issue"]},):
-            self.assertRaises(ak.Invalid, ak.desktop_file, json.dumps(doc).encode())
-        both = {**SAMPLE, "devrun_call_types": ["file_issue"], "call_types_by_flow": {"desktop-coding": ["file_issue"]}}
-        self.assertEqual(ak.desktop_file(json.dumps(both).encode()).by_flow, {"desktop-coding": {"file_issue"}})
+    def test_devrun_call_types_fail_closed(self):
+        for extra in ({"devrun_call_types": ["file_issue"]}, {"capabilities": ["data_calls"]}, {"notes": "x"},
+                      {"devrun_call_types": ["file_issue"], "call_types_by_flow": {}}, {"schema_by_flow": {}}):
+            with self.subTest(extra=extra):
+                self.assertRaises(ak.Invalid, ak.desktop_file, json.dumps({**SAMPLE, **extra}).encode())
 
     def test_call_types(self):
         # A type the file lists as unsupported, or doesn't list, is refused whatever its key.
@@ -275,7 +305,7 @@ class Pinned(unittest.TestCase):
         tree = with_desktop(BASE)
         good = [{"type": "git_action", "key": "sync"}, {"type": "verify_gate", "checks": ["lint"]},
                 {"type": "mcp_tool", "server": "github", "tool": "get_pull_request_diff"},
-                {"type": "tracker_action", "key": "tracker.issue.comment"}]
+                {"type": "tracker_action", "key": "file_issue"}]
         bad = [({"type": "git_action", "key": "git-commit-push.push"}, "git_action:git-commit-push.push"),
                ({"type": "verify_gate", "checks": ["fmt"]}, "verify_gate:fmt"),
                ({"type": "mcp_tool", "server": "github", "tool": "merge_pull_request"}, "mcp_tool:github.merge_pull_request"),
@@ -300,43 +330,38 @@ class Pinned(unittest.TestCase):
         self.assertTrue(ak.problems(tree, switch_on(tree, "lite", "issue-to-pr")))
 
     def test_what_waits_for_0_1_71(self):
-        # handoff.person_done (a gate action) and a call on an earlier stage's list (data_calls) are needs, not keys:
-        # unsupported until Desktop's file lists them under capabilities. The published-documents store is the
-        # tracker key tracker.doc.publish, which tracker_action_keys covers.
+        # handoff.person_done (a gate action) and a call on an earlier stage's list (data_calls) are needs, not keys: no
+        # key file this reads lists them, so they are refused outright. The published-documents store is the tracker
+        # key tracker.doc.publish, which tracker_action_keys covers. A doc.accept.* gate action is not a key.
         person = {"stage_id": "g", "kind": "gate", "human_approval_action": "handoff.person_done"}
-        items = stage("c", call={"type": "tracker_action", "key": "tracker.issue.comment",
-                                 "params": {"items": {"from": "draft.issues"}}})
+        items = stage("c", call={"type": "tracker_action", "key": "file_issue", "params": {"items": {"from": "draft.issues"}}})
         self.assertEqual(ak.version_keys("brain", json.loads(brain("x", "1.0.0", person, items))),
-                         {"x": {"needs:handoff.person_done", "needs:data_calls", "tracker_action:tracker.issue.comment"}})
+                         {"x": {"needs:handoff.person_done", "needs:data_calls", "tracker_action:file_issue"}})
+        for st, need in ((person, "handoff.person_done"), (items, "data_calls")):
+            for tree in (with_desktop(BASE), BASE):
+                with self.subTest(need=need, pinned=tree is not BASE):
+                    found = ak.problems(tree, {**tree, "brain/research/1.1.0.json": brain("research", "1.1.0", st)})
+                    self.assertTrue(any(need in p and "needs a later Desktop key file" in p for p in found), found)
         tree = with_desktop(BASE)
-        for st, need in ((person, "needs:handoff.person_done"), (items, "needs:data_calls")):
-            with self.subTest(need=need):
-                head = {**tree, "brain/research/1.1.0.json": brain("research", "1.1.0", st)}
-                found = ak.problems(tree, head)
-                self.assertTrue(found and need in found[0], found)
-                listed = with_desktop(BASE, capabilities=[need.split(":", 1)[1]])
-                self.assertEqual(ak.problems(listed, {**listed, "brain/research/1.1.0.json": brain("research", "1.1.0", st)}), [])
-                self.assertTrue(ak.problems(BASE, {**BASE, "brain/research/1.1.0.json": brain("research", "1.1.0", st)}))  # interim
         head = {**tree, "brain/research/1.1.0.json": brain("research", "1.1.0", stage("p", action_key="tracker.doc.publish"))}
         self.assertTrue(any("tracker.doc.publish" in p for p in ak.problems(tree, head)))
-        # Any other gate action is not a key.
         other = {"stage_id": "g", "kind": "gate", "human_approval_action": "doc.accept.acceptance_criteria"}
         self.assertEqual(ak.version_keys("brain", json.loads(brain("x", "1.0.0", other))), {"x": set()})
-        self.assertRaises(ak.Invalid, ak.desktop_file, json.dumps({**SAMPLE, "capabilities": [1]}).encode())
 
     def test_the_file_is_read_closed(self):
         self.assertEqual(ak.desktop_file(json.dumps(SAMPLE).encode()).source, "tamma-desktop")
         broken = [{**SAMPLE, "schema": "tamma.brain-call-keys.v2"}, {**SAMPLE, "source": "tamma"}, b"[]", b"{",
                   {**SAMPLE, "git_action_keys": ["commit", 1]}, {**SAMPLE, "call_types": "git_action"},
                   {**SAMPLE, "mcp_tools": [{"server": "github"}]}, {**SAMPLE, "mcp_tools": [["github", "x"]]},
-                  {**SAMPLE, "call_types_by_flow": []}, {**SAMPLE, "devrun_call_types": ["file_issue"]},
+                  {**SAMPLE, "mcp_tools": [{"server": "github", "tool": "x", "scope": "read"}]},
                   {**SAMPLE, "call_types": SAMPLE["call_types"] + ["hygiene_action"]}]  # both supported and not
-        broken += [{k: v for k, v in SAMPLE.items() if k != field} for field in SAMPLE]
+        broken += [{k: v for k, v in SAMPLE.items() if k != field} for field in SAMPLE if not field.endswith("_by_flow")]
         for doc in broken:
             with self.subTest(doc=doc):
                 self.assertRaises(ak.Invalid, ak.desktop_file, doc if isinstance(doc, bytes) else json.dumps(doc).encode())
-        extra = {**SAMPLE, "notes": "a field this reader doesn't use"}
-        self.assertEqual(ak.desktop_file(json.dumps(extra).encode()).call_types, set(SAMPLE["call_types"]))
+        # The _by_flow maps are optional.
+        plain = {k: v for k, v in SAMPLE.items() if not k.endswith("_by_flow")}
+        self.assertTrue(ak.desktop_file(json.dumps(plain).encode()).runs("desktop-coding", "git_action:push"))
 
     def test_moving_the_pin_changes_only_action_keys_json(self):
         # The copy and the pin are all a move to 0.1.70 changes; the repository's own pin passes as it is today.

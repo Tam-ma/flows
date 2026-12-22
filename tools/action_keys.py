@@ -54,9 +54,14 @@ SCHEMA = "flows.action-keys.v1"
 PIN = ("repository", "path", "commit", "sha256")
 CODED_IN = "apps/tamma-elsa/src/Tamma.ElsaServer/BrainCell/"
 DESKTOP_SCHEMA, DESKTOP_SOURCE = "tamma.brain-call-keys.v1", "tamma-desktop"
-LISTS = {"git_action": "git_action_keys", "verify_gate": "verify_gate_checks", "tracker_action": "tracker_action_keys"}
+# Each keyed call type, and the list of Desktop's file its keys are checked against.
+LISTS = {"git_action": "git_action_keys", "verify_gate": "verify_gate_checks", "tracker_action": "tracker_action_keys",
+         "mcp_tool": "mcp_tools"}
+# The lists of Desktop's file. Each may also come as <list>_by_flow: {flow id: [...]}, the list for the flows it names.
+FILE_LISTS = ("call_types", "unsupported_call_types", *LISTS.values())
 # What a flow can need beyond its keys, as needs:<name>: a gate's human_approval_action named here, and data_calls for a
-# call on an earlier stage's list. Desktop's file lists the ones it has under capabilities (from 0.1.71).
+# call on an earlier stage's list. They come with Desktop 0.1.71. No key file this reads lists them, so they are always
+# refused; a later schema that does adds a field, which desktop_file refuses until it is taught it.
 NEEDS_ACTIONS = ("handoff.person_done",)
 
 
@@ -75,22 +80,22 @@ class Found:
 
 @dataclass
 class DesktopKeys:
-    """Desktop's key file (tamma.brain-call-keys.v1): the call types it runs, and the keys of each keyed type."""
+    """Desktop's key file (tamma.brain-call-keys.v1): each list, for every flow and for the flows a <list>_by_flow names."""
     source: str
-    call_types: set[str]
-    unsupported: set[str]
-    keys: dict[str, set[str]]  # type: its keys; an mcp_tool's as <server>.<tool>
-    by_flow: dict[str, set[str]]  # flow id: the call types Desktop runs for it, instead of call_types
-    capabilities: set[str]  # the needs it meets (NEEDS_ACTIONS, data_calls)
+    lists: dict[str, set[str]]  # list name: its entries; an mcp_tools pair as <server>.<tool>
+    by_flow: dict[str, dict[str, set[str]]]  # list name: {flow id: its entries}
+
+    def list(self, name: str, flow: str) -> set[str]:
+        return self.by_flow.get(name, {}).get(flow, self.lists[name])
 
     def runs(self, flow: str, key: str) -> bool:
-        """`<type>:<key>` sent by `flow`, or needs:<name>."""
+        """`<type>:<key>` sent by `flow`, or needs:<name> (never: see NEEDS_ACTIONS)."""
         t, _, k = key.partition(":")
         if t == "needs":
-            return k in self.capabilities
-        if t in self.unsupported or t not in self.by_flow.get(flow, self.call_types):
             return False
-        return t not in self.keys or k in self.keys[t]
+        if t in self.list("unsupported_call_types", flow) or t not in self.list("call_types", flow):
+            return False
+        return t not in LISTS or k in self.list(LISTS[t], flow)
 
 
 @dataclass
@@ -101,6 +106,8 @@ class Supported:
     desktop: DesktopKeys | None = None
 
     def runs(self, flow: str, key: str) -> bool:
+        if key.startswith("needs:"):
+            return False  # NEEDS_ACTIONS: no key file this reads lists them
         return self.desktop.runs(flow, key) if self.desktop else key in self.keys
 
 
@@ -210,38 +217,48 @@ def _inside(path: str) -> bool:
             and all(p not in ("", ".", "..") for p in path.split("/")))
 
 
-def _strings(doc: dict, name: str) -> set[str]:
-    v = doc.get(name)
+def _entries(name: str, v, where: str) -> set[str]:
+    """One list of Desktop's file: strings, or for mcp_tools {"server", "tool"} pairs, read as <server>.<tool>."""
+    if name == "mcp_tools":
+        if not (isinstance(v, list) and all(isinstance(m, dict) and set(m) == {"server", "tool"} and isinstance(m["server"], str)
+                                            and isinstance(m["tool"], str) for m in v)):
+            raise Invalid(f"{COPY}: {where} is a list of {{\"server\": ..., \"tool\": ...}}")
+        return {f"{m['server']}.{m['tool']}" for m in v}
     if not (isinstance(v, list) and all(isinstance(k, str) for k in v)):
-        raise Invalid(f"{COPY}: {name} is a list of strings")
+        raise Invalid(f"{COPY}: {where} is a list of strings")
     return set(v)
 
 
 def desktop_file(data: bytes) -> DesktopKeys:
-    """Desktop's key file, read closed: the schema, the source and every field this reads, each of the right shape.
-    A field it doesn't read is left alone."""
+    """Desktop's key file, read closed: its schema and source, each list of FILE_LISTS, and any <list>_by_flow. A field
+    this doesn't know fails, so a new restriction is never passed over."""
     try:
         doc = json.loads(data)
     except ValueError as e:
         raise Invalid(f"{COPY}: not valid JSON ({e})")
     if not isinstance(doc, dict) or doc.get("schema") != DESKTOP_SCHEMA or doc.get("source") != DESKTOP_SOURCE:
         raise Invalid(f"{COPY}: an object with schema {DESKTOP_SCHEMA} and source {DESKTOP_SOURCE}")
-    call_types, unsupported = _strings(doc, "call_types"), _strings(doc, "unsupported_call_types")
-    if call_types & unsupported:
-        raise Invalid(f"{COPY}: {', '.join(sorted(call_types & unsupported))} is both in call_types and unsupported_call_types")
-    keys = {t: _strings(doc, name) for t, name in LISTS.items()}
-    tools = doc.get("mcp_tools")
-    if not (isinstance(tools, list) and all(isinstance(m, dict) and isinstance(m.get("server"), str)
-                                            and isinstance(m.get("tool"), str) for m in tools)):
-        raise Invalid(f"{COPY}: mcp_tools is a list of {{\"server\": ..., \"tool\": ...}}")
-    keys["mcp_tool"] = {f"{m['server']}.{m['tool']}" for m in tools}
-    by_flow = doc.get("call_types_by_flow", {})
-    if not (isinstance(by_flow, dict) and all(isinstance(v, list) and all(isinstance(t, str) for t in v) for v in by_flow.values())):
-        raise Invalid(f"{COPY}: call_types_by_flow is {{flow id: [call type, ...]}}")
-    if "devrun_call_types" in doc and "call_types_by_flow" not in doc:
-        raise Invalid(f"{COPY}: devrun_call_types names no flow; call_types_by_flow says which call types each flow has")
-    capabilities = _strings(doc, "capabilities") if "capabilities" in doc else set()
-    return DesktopKeys(doc["source"], call_types, unsupported, keys, {f: set(v) for f, v in by_flow.items()}, capabilities)
+    known = {"schema", "source", *FILE_LISTS, *(f"{n}_by_flow" for n in FILE_LISTS)}
+    unknown = sorted(set(doc) - known)
+    if unknown:
+        raise Invalid(f"{COPY}: {', '.join(unknown)} is a field this check doesn't read; teach tools/action_keys.py it first")
+    missing = [n for n in FILE_LISTS if n not in doc]
+    if missing:
+        raise Invalid(f"{COPY}: {', '.join(missing)} is missing")
+    lists = {n: _entries(n, doc[n], n) for n in FILE_LISTS}
+    by_flow = {}
+    for n in FILE_LISTS:
+        m = doc.get(f"{n}_by_flow", {})
+        if not isinstance(m, dict):
+            raise Invalid(f"{COPY}: {n}_by_flow is {{flow id: [...]}}")
+        by_flow[n] = {f: _entries(n, v, f"{n}_by_flow.{f}") for f, v in m.items()}
+    out = DesktopKeys(doc["source"], lists, by_flow)
+    for flow in {None, *(f for m in by_flow.values() for f in m)}:
+        both = out.list("call_types", flow) & out.list("unsupported_call_types", flow)
+        if both:
+            raise Invalid(f"{COPY}: {', '.join(sorted(both))} is both a call type and unsupported"
+                          + (f" for {flow}" if flow else ""))
+    return out
 
 
 def pin_problems(tree: Tree) -> list[str]:
@@ -360,6 +377,11 @@ def problems(base: Tree, head: Tree) -> list[str]:
                            f"coded_flows in {FILE}); it cannot be switched on until {FILE} pins Desktop's key file")
                 continue
             missing = sorted({k for flow, k in found.keys if not can.runs(flow, k)})
+            needs = [k for k in missing if k.startswith("needs:")]
+            if needs:
+                out.append(f"{path}: {target} {i} uses {', '.join(n[len('needs:'):] for n in needs)}, which needs a later "
+                           f"Desktop key file that lists it; it cannot be switched on")
+                missing = [k for k in missing if k not in needs]
             if missing:
                 out.append(f"{path}: {target} {i} uses {', '.join(missing)}, which {whose}; it cannot be switched on")
     return out

@@ -451,22 +451,21 @@ keeps its own refusal too. Switching a flow off is never refused, and flows alre
 - **The Desktop key file.** Desktop ships it from 0.1.70 at `crates/tammad/contracts/brain-call-keys.v1.json`,
   tested against its own dispatch code. `desktop` pins it, and its copy goes at `action-keys.desktop.json`, so moving
   the pin changes only those two files. `path` is relative to Desktop's repository, with no `.` or `..` part.
-  - **Read closed:** schema `tamma.brain-call-keys.v1`, source `tamma-desktop`, and each of `call_types`,
-    `unsupported_call_types`, `git_action_keys`, `verify_gate_checks`, `tracker_action_keys` (lists of strings) and
-    `mcp_tools` (`{"server", "tool"}` pairs). A wrong or missing one fails the check. A field it doesn't read is
-    left alone.
-  - **Which call types a flow has:** `call_types`, unless `call_types_by_flow` (`{"<flow id>": [...]}`) lists the
-    flow. A key is judged with the flow that sends it, so a sub-flow's with the sub-flow. Nothing here names a flow.
-    A `devrun_call_types` with no `call_types_by_flow` fails closed: it doesn't say which flows it is for.
-  - **What it runs:** a call type in `unsupported_call_types`, or not among the flow's call types, is refused. A
-    `git_action` is checked against `git_action_keys`, a `verify_gate` check against `verify_gate_checks`, an
-    `mcp_tool` against `mcp_tools` as a server and tool pair, and a `tracker_action` against `tracker_action_keys`.
-    `file_issue` and `provider_turn` have no key list.
+  - **Read closed:** schema `tamma.brain-call-keys.v1`, source `tamma-desktop`, and each list: `call_types`,
+    `unsupported_call_types`, `git_action_keys`, `verify_gate_checks`, `tracker_action_keys` (strings) and
+    `mcp_tools` (`{"server", "tool"}` pairs). A wrong or missing one fails the check, and so does a field the check
+    doesn't know, so a new restriction can't be passed over: teach `tools/action_keys.py` it first.
+  - **Per flow:** any list can also come as `<list>_by_flow`, `{"<flow id>": [...]}`. A flow it names uses that
+    list, any other flow the general one. A key is judged with the flow that sends it, so a sub-flow's with the
+    sub-flow. Nothing in the check names a flow.
+  - **What it runs:** a call type in the flow's `unsupported_call_types`, or not among its `call_types`, is
+    refused. A `git_action` is checked against `git_action_keys`, a `verify_gate` check against
+    `verify_gate_checks`, an `mcp_tool` against `mcp_tools` as a server and tool pair, and a `tracker_action`
+    against `tracker_action_keys`. A `file_issue` or `provider_turn` call has no key list.
   - **What waits for 0.1.71:** a gate whose `human_approval_action` is `handoff.person_done`, and a call on an
-    earlier stage's list (`params.items`, which needs the `data_calls` capability), count as `needs:<name>`. Each is
-    unsupported until Desktop's file lists it under `capabilities`, an optional list this reader takes until the
-    file's final shape says otherwise. The published-documents store is the tracker key `tracker.doc.publish`, so
-    `tracker_action_keys` covers it.
+    earlier stage's list (`params.items`, Desktop's `data_calls`), are refused outright: they need a later Desktop
+    key file that lists them, whose new field this check will refuse until it is taught it. The published-documents
+    store is the tracker key `tracker.doc.publish`, which `tracker_action_keys` covers.
   - The structure check compares the copy with the pin's sha256. The pin's commit has to be the Desktop commit that
     `flows.json` releases against, so the keys move with the release.
   - The product check, at that commit, compares the copy with Desktop's own file.
