@@ -289,12 +289,20 @@ def brain_reach_findings(stages: list[dict]) -> list[str]:
     return out
 
 
+NO_MODEL = ("gate", "bookkeeping", "action")
+MODEL_TOOLS = ("read_only", "edit")  # a local engine 3 model stage's tool sets (Desktop 0.1.70)
+
+
 def handed_findings(stages) -> list[str]:
     """From Desktop 0.1.70 an AI step's result is a file in the run's folder, and a later step that names it in
     `reads_stages` is given its path and opens it: so it needs the read tool. Brain, shared and local steps."""
     out = []
     for i, st in enumerate(stages if isinstance(stages, list) else []):
+        if not isinstance(st, dict) or st.get("kind") in NO_MODEL:
+            continue  # a gate shows a person what it reads; a bookkeeping or action stage runs no model
         reads, tools = st.get("reads_stages"), st.get("allowed_tools")
+        if st.get("kind") == "model" and st.get("tools", "read_only") in MODEL_TOOLS:
+            continue  # local engine 3: both tool sets can read
         if isinstance(reads, list) and reads and "read" not in (tools if isinstance(tools, list) else []):
             out.append(f"read_tools: {at(i)}: it reads earlier stages' output (reads_stages), which Desktop hands over "
                        "as files, and its allowed_tools has no read")
