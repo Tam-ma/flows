@@ -49,7 +49,7 @@ from pathlib import Path
 from typing import Iterable, NamedTuple
 
 # Desktop forwards a step's declared `reads_stages` (asked for in tamma-desktop; not shipped yet).
-READS_STAGES = False
+READS_STAGES = True
 # The Lite playbooks released Desktop starts as a workflow of its own; the others run standalone and get nothing.
 WORKFLOW_PLAYBOOKS = frozenset({"issue-to-pr", "bugfix-fast", "parallel-feature"})
 KEPT = 32  # cloud_inputs.rs MAX_STEPS: the newest outputs Desktop keeps per run
