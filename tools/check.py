@@ -73,6 +73,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import action_keys  # noqa: E402
 import approvals  # noqa: E402
 import bump  # noqa: E402
 import step_outputs  # noqa: E402
@@ -177,7 +178,7 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
         except (ValueError, TypeError, AttributeError):
             out.append(f"{path}: bad requires: each one is \">=N\"")
     return (out + features.problems(base, head, parts) + prompts.problems(base, head)
-            + reply_fields.problems(head) + bump.problems(base, head))
+            + reply_fields.problems(head) + bump.problems(base, head) + action_keys.problems(base, head))
 
 
 def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple[list[str], list[str]]:
@@ -284,7 +285,7 @@ CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tool
            "tools/step_outputs.py", "tools/features.py", "tools/routes.py", "tools/enabled.py", enabled.FILE, "tools/layout.py",
            "tools/approvals.py", "tools/standard.py", "tools/subflows.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json",
            "review/step-reads.json", "tools/review_status.py", "tools/prompts.py", "tools/reply_fields.py",
-           "tools/bump.py")
+           "tools/bump.py", "tools/action_keys.py", action_keys.FILE, action_keys.COPY)
 
 
 def changed(base: Tree, head: Tree) -> set[str]:
@@ -782,7 +783,8 @@ DESKTOP_FILES = {"Cargo.toml": "Cargo.toml", "shared_flows.rs": "crates/tamma-wo
 
 def engine_checks(tier: str, clone: Path, commit: str, base: Tree, head: Tree) -> None:
     """With the product's own catalog: each new version declares the engine of every field it uses, and, at the
-    released commit (flows.json), the pins in engine-features.json are what it offers: a deploy has only the pins.
+    released commit (flows.json), the pins in engine-features.json are what it offers: a deploy has only the pins, and
+    action-keys.json's Desktop key file and coded flows are the product's (tools/action_keys.py).
     A catalog, engine table or Desktop file that is not where it was fails: the check never quietly stops."""
     wrong = []
     if tier in CATALOGS:
@@ -802,8 +804,11 @@ def engine_checks(tier: str, clone: Path, commit: str, base: Tree, head: Tree) -
         if tier in DESKTOP:
             files = {n: (clone / p).read_text("utf-8") for n, p in DESKTOP_FILES.items() if (clone / p).is_file()}
             wrong += features.pin_problems(tier, features.registry(head), {}, files)
+            wrong += action_keys.desktop_problems(head, clone)
         else:
             wrong += features.pin_problems(tier, features.registry(head), offer_of(tier, clone))
+        if tier == "brain":
+            wrong += action_keys.coded_problems(head, clone)
     for w in wrong:
         print(w, file=sys.stderr)
     if wrong:
@@ -925,7 +930,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     found = problems(base, head, tiers) + beyond_a_publish(a.branch, base, head, changed_modes(ROOT, a.base))
-    found += enabled.problems(head)
+    found += enabled.problems(head) + action_keys.pin_problems(head)
     failed, review_notes = review_status.review(base, head)
     found += failed
     for n in review_notes:
