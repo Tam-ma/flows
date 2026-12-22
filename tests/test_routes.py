@@ -184,11 +184,68 @@ class AStageThatChangesSomethingReadsOnlyWhatAlwaysRan(Base):
         self.accepted("", branch(), S("b"), S("c", ' "reads_stages": ["b"] '))
         self.accepted("", branch(), S("b"), S("c", ' "reads_stages": ["a"] ' + EDITS))
         self.refused("stage 3: reads_stages 1 names stage 2, which can be skipped", "", branch(), S("b"), S("c", ' "reads_stages": ["b"] ' + EDITS))
-        self.refused("stage 2: reads_stages 1 names stage 3, which can be skipped", LOOPS, S("a"), S("b", ' "reads_stages": ["c"] ' + EDITS), R("c", ' "revise": {"goto": "b", "loop": "l"} '))
+        # A later stage that sends the run back here is left out until it has run (Tam-ma/tamma#821).
+        self.accepted(LOOPS, S("a"), S("b", ' "reads_stages": ["c"] ' + EDITS), R("c", ' "revise": {"goto": "b", "loop": "l"} '))
         self.refused("stage 1: reads_stages 1 names stage 2, which always runs later", "", R("a", ' "pass": "next" ', ' "reads_stages": ["b"] '), S("b"))
         self.refused("stage 2: reads_stages 1 names stage 1, which runs only at the end", "", S("t", ' "finally": true '), S("a", ' "reads_stages": ["t"] '))
         self.accepted("", R("a", ' "failed": {"goto": "u"} '), S("u", UNDO + ', "reads_stages": ["a"] ' + EDITS),
                       S("t", ' "finally": true, "reads_stages": ["a"] ' + EDITS))
+
+
+class AStepThatEditsReadsWhyItWasSentBack(Base):
+    """Tam-ma/tamma#821: a work or review_vote stage that edits may read a later stage, which the run leaves out
+    until it has returned something. Cleanup, undo, sub-flows, loops over items, changing calls and questions taken
+    from that stage keep the strict rule."""
+    REDO = ' "loops": {"redo": {"max": 3}} '
+    SKIPPED = "reads_stages 1 names stage 2, which can be skipped on the way here"
+
+    def sent_back(self, fix="", kind="work", reads='"checks", "review"'):
+        return (S("fix", f' "allowed_tools": ["read", "bash"], "reads_stages": [{reads}] ' + fix, kind),
+                R("checks", ' "revise": {"goto": "fix", "loop": "redo"} '),
+                R("review", ' "revise": {"goto": "fix", "loop": "redo"}, "failed": {"goto": "fix", "loop": "redo"} '))
+
+    def test_a_step_that_edits_reads_the_checks_and_the_review(self):
+        self.accepted(self.REDO, *self.sent_back())
+        self.accepted(self.REDO, *self.sent_back(kind="review_vote"))
+
+    def test_a_failed_check_that_sends_the_run_back_can_be_read(self):
+        self.accepted(self.REDO, S("fix", ' "allowed_tools": ["read", "bash"], "reads_stages": ["checks"] '),
+                      R("checks", ' "failed": {"goto": "fix", "loop": "redo"} '))
+
+    def test_the_strict_rule_stays_for_what_cannot_do_without_it(self):
+        for name, fix in (("a changing call", ', "after": [{"type": "git_action", "key": "push"}] '),
+                          ("a sub-flow", ', "sub_flow": "child" '),
+                          ("a loop over items", ', "for_each": {"items": "x"} ')):
+            with self.subTest(name):
+                self.refused("stage 1: " + self.SKIPPED, self.REDO, *self.sent_back(fix))
+
+    def test_questions_or_a_fill_from_the_later_stage_keep_it_strict(self):
+        # Engine 9 fields: findings() leaves such a spec to tamma's checker, and validate() reads no ask of them.
+        def fix(fields):
+            return routes.Stage({"stage_id": "fix", "kind": "work", **fields})
+        ask = {"ask": {"questions_from": {"stage": "checks", "field": "q"}, "choices": {"go": "next"}}}
+        self.assertTrue(fix({}).reads_when_sent_back(0, 1, "checks"))
+        self.assertFalse(fix({}).reads_when_sent_back(1, 0, "checks"), "only a later stage")
+        self.assertFalse(fix({"routes": {"pass": ask}}).reads_when_sent_back(0, 1, "checks"))
+        self.assertFalse(fix({"routes": {"pass": {"else": {"ask": {"choices": {"x": ask}}}}}}).reads_when_sent_back(0, 1, "checks"))
+        self.assertTrue(fix({"routes": {"pass": ask}}).reads_when_sent_back(0, 1, "review"))
+        self.assertFalse(fix({"questions_from": {"stage": "checks", "field": "q"}}).reads_when_sent_back(0, 1, "checks"))
+        self.assertFalse(fix({"brief": {"fill": "Fix {checks.issues}"}}).reads_when_sent_back(0, 1, "checks"))
+        self.assertFalse(fix({"call": {"type": "git_action", "key": "push"}}).reads_when_sent_back(0, 1, "checks"))
+        self.assertFalse(routes.Stage({"stage_id": "fix", "kind": "gate"}).reads_when_sent_back(0, 1, "checks"))
+
+    def test_cleanup_and_undo_keep_it_strict(self):
+        # The end of a run may come before the later stage.
+        self.refused("stage 1: reads_stages 1 names stage 3, which can be skipped on the way here", "",
+                     S("cleanup", ' "finally": true, "allowed_tools": ["read", "bash"], "reads_stages": ["b"] '),
+                     S("a", ' "result": ["x", "y"], "routes": {"x": "next", "y": {"goto": "c"}} '), S("b"), S("c"))
+        self.refused("stage 2: reads_stages 1 names stage 3, which can be skipped on the way here", "",
+                     R("a", ' "failed": {"goto": "u"} '), S("u", UNDO + ', "allowed_tools": ["read", "bash"], "reads_stages": ["v"] '),
+                     S("v", UNDO))
+
+    def test_an_earlier_stage_that_can_be_skipped_is_still_refused(self):
+        self.refused("stage 3: reads_stages 1 names stage 2, which can be skipped", "",
+                     S("a", ' "result": ["x", "y"], "routes": {"x": "next", "y": {"goto": "c"}} '), S("b"), S("c", ' "reads_stages": ["b"] ' + EDITS))
 
 
 class ARefusedOrUnansweredApprovalLeavesNoOutput(Base):
