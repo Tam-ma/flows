@@ -6,6 +6,8 @@ those calls, as <type>:<key>:
 - a Brain bookkeeping stage's action_key, which tamma sends as a tracker_action (CatalogFlowPolicy.cs, engine 13 and
   before); a stage's `call` and a work stage's `after` (engine 14): <type>:<key>, and a verify_gate as one
   verify_gate:<check> for each of its checks; and the keys of each Brain sub-flow version it pins;
+- what a Brain version needs beyond its keys, as needs:<name>: a gate's human_approval_action handoff.person_done,
+  and data_calls for a call on an earlier stage's list (params.items);
 - a Lite workflow's exact_calls: a git_action's action_key, a verify_gate's required_checks, an mcp_tool as
   mcp_tool:<server>.<tool>. A provider_turn is the model's turn, not a key.
 
@@ -15,23 +17,28 @@ When a flow is switched on (its enabled.json flag goes from false to true) or a 
 each key of it has to be one the Desktop release can run; Desktop keeps its own refusal too. What it can run comes from
 action-keys.json:
 
-- `desktop`: the key file Desktop exports, pinned by repository, path, commit (the Desktop commit flows.json releases
-  against) and sha256, with its copy here at action-keys.desktop.json. The product check compares the copy with
-  Desktop's file at that commit.
+- `desktop`: the key file Desktop exports (tamma.brain-call-keys.v1, from 0.1.70 at
+  crates/tammad/contracts/brain-call-keys.v1.json), pinned by repository, path, commit (the Desktop commit flows.json
+  releases against) and sha256, with its copy here at action-keys.desktop.json. The product check compares the copy
+  with Desktop's file at that commit. It lists the call types Desktop runs and the keys of git_action, verify_gate,
+  tracker_action and mcp_tool (desktop_file).
 - Until Desktop exports one (`desktop` is null), a key counts as runnable only if the newest version of a flow that is on
   in the base already uses it.
 
+Each key is judged with the flow that sends it (a sub-flow's with the sub-flow): the call types Desktop's file gives
+that flow in call_types_by_flow, or call_types for every other one. This names no flow itself.
+
 A coded flow (`coded_flows`: tamma's RootWorkflows and ChildWorkflows) runs tamma code that sends keys its flow file
-does not show, so its keys are unknown here: it cannot be switched on, nor can a flow that pins it as a sub-flow, until
-Desktop's file names its keys under `flows`. The Brain product check compares the list with tamma's at the released
-commit.
+does not show. With no Desktop file pinned it cannot be switched on, nor can a flow that pins it as a sub-flow. With
+one, Desktop's own file says what it runs for that flow, and its file's keys are checked like any other. The Brain
+product check compares the list with tamma's at the released commit.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 import deploy
@@ -46,6 +53,11 @@ COPY = "action-keys.desktop.json"
 SCHEMA = "flows.action-keys.v1"
 PIN = ("repository", "path", "commit", "sha256")
 CODED_IN = "apps/tamma-elsa/src/Tamma.ElsaServer/BrainCell/"
+DESKTOP_SCHEMA, DESKTOP_SOURCE = "tamma.brain-call-keys.v1", "tamma-desktop"
+LISTS = {"git_action": "git_action_keys", "verify_gate": "verify_gate_checks", "tracker_action": "tracker_action_keys"}
+# What a flow can need beyond its keys, as needs:<name>: a gate's human_approval_action named here, and data_calls for a
+# call on an earlier stage's list. Desktop's file lists the ones it has under capabilities (from 0.1.71).
+NEEDS_ACTIONS = ("handoff.person_done",)
 
 
 class Invalid(Exception):
@@ -54,16 +66,42 @@ class Invalid(Exception):
 
 @dataclass
 class Found:
-    keys: set[str]  # the keys its files show
+    keys: set[tuple[str, str]]  # (the flow that sends it, the key): its files' and those of the sub-flows it pins
     coded: set[str]  # the coded flows it is or pins: they send keys no flow file shows
+
+    def plain(self) -> set[str]:
+        return {k for _, k in self.keys}
+
+
+@dataclass
+class DesktopKeys:
+    """Desktop's key file (tamma.brain-call-keys.v1): the call types it runs, and the keys of each keyed type."""
+    source: str
+    call_types: set[str]
+    unsupported: set[str]
+    keys: dict[str, set[str]]  # type: its keys; an mcp_tool's as <server>.<tool>
+    by_flow: dict[str, set[str]]  # flow id: the call types Desktop runs for it, instead of call_types
+    capabilities: set[str]  # the needs it meets (NEEDS_ACTIONS, data_calls)
+
+    def runs(self, flow: str, key: str) -> bool:
+        """`<type>:<key>` sent by `flow`, or needs:<name>."""
+        t, _, k = key.partition(":")
+        if t == "needs":
+            return k in self.capabilities
+        if t in self.unsupported or t not in self.by_flow.get(flow, self.call_types):
+            return False
+        return t not in self.keys or k in self.keys[t]
 
 
 @dataclass
 class Supported:
     source: str  # "desktop" or "enabled"
-    keys: set[str]
+    keys: set[str]  # with no Desktop file: the keys flows that are on use
     coded: set[str]  # flow ids whose keys come from tamma code
-    named: dict[str, set[str]] = field(default_factory=dict)  # coded flow: its keys, as the Desktop file names them
+    desktop: DesktopKeys | None = None
+
+    def runs(self, flow: str, key: str) -> bool:
+        return self.desktop.runs(flow, key) if self.desktop else key in self.keys
 
 
 def _key(call) -> list[str]:
@@ -86,10 +124,13 @@ def _brain_stage(s: dict) -> list[str]:
     out = []
     if s.get("kind") == "bookkeeping" and isinstance(s.get("action_key"), str):
         out.append(f"tracker_action:{s['action_key']}")
-    out += _key(s.get("call"))
+    if s.get("kind") == "gate" and s.get("human_approval_action") in NEEDS_ACTIONS:
+        out.append(f"needs:{s['human_approval_action']}")
     after = s.get("after")
-    for c in after if isinstance(after, list) else []:
+    for c in [s.get("call")] + (after if isinstance(after, list) else []):
         out += _key(c)
+        if isinstance(c, dict) and isinstance(c.get("params"), dict) and "items" in c["params"]:
+            out.append("needs:data_calls")  # a call on an earlier stage's list (engine 14)
     return out
 
 
@@ -120,12 +161,10 @@ def keys_of(tree: Tree, path: str, pin: dict, seen: frozenset = frozenset()) -> 
     if not isinstance(doc, dict):
         return {}
     coded = set(pin["coded_flows"]["flows"])
-    if m[1] == "brain" and m[2] in coded:
-        return {m[2]: Found(set(), {m[2]})}
     mine = version_keys(m[1], doc)
     if m[1] != "lite":  # the id its flag and path use; check.py refuses a file whose own id differs
         mine = {m[2]: set().union(*mine.values())}
-    out = {i: Found(set(k), set()) for i, k in mine.items()}
+    out = {i: Found({(i, k) for k in ks}, {m[2]} if m[1] == "brain" and m[2] in coded else set()) for i, ks in mine.items()}
     if m[1] == "brain":
         pins = subflows.brain_pins(tree, path, doc, subflows.read_lock(tree.get(subflows.LOCK)))
         for call in sorted(prompts._calls(doc, pins)):
@@ -171,25 +210,38 @@ def _inside(path: str) -> bool:
             and all(p not in ("", ".", "..") for p in path.split("/")))
 
 
-def _key_lists(obj, what: str) -> set[str]:
-    if not (isinstance(obj, dict) and all(isinstance(v, list) and all(isinstance(k, str) for k in v) for v in obj.values())):
-        raise Invalid(f"{COPY}: {what} is {{type: [key, ...]}}")
-    return {f"{t}:{k}" for t, ks in obj.items() for k in ks}
+def _strings(doc: dict, name: str) -> set[str]:
+    v = doc.get(name)
+    if not (isinstance(v, list) and all(isinstance(k, str) for k in v)):
+        raise Invalid(f"{COPY}: {name} is a list of strings")
+    return set(v)
 
 
-def desktop_file(data: bytes) -> tuple[set[str], dict[str, set[str]]]:
-    """(the keys, {coded flow: its keys}) of Desktop's key file: {"keys": {type: [key]}, "flows": {id: {type: [key]}}}."""
+def desktop_file(data: bytes) -> DesktopKeys:
+    """Desktop's key file, read closed: the schema, the source and every field this reads, each of the right shape.
+    A field it doesn't read is left alone."""
     try:
         doc = json.loads(data)
     except ValueError as e:
         raise Invalid(f"{COPY}: not valid JSON ({e})")
-    if not isinstance(doc, dict) or "keys" not in doc or not isinstance(doc.get("flows", {}), dict):
-        raise Invalid(f"{COPY}: an object with keys, and flows if any")
-    named = {f: _key_lists(v, f"flows.{f}") for f, v in doc.get("flows", {}).items()}
-    empty = sorted(f for f, keys in named.items() if not keys)
-    if empty:
-        raise Invalid(f"{COPY}: flows.{empty[0]} names no key; a coded flow's entry lists the keys it sends")
-    return _key_lists(doc["keys"], "keys"), named
+    if not isinstance(doc, dict) or doc.get("schema") != DESKTOP_SCHEMA or doc.get("source") != DESKTOP_SOURCE:
+        raise Invalid(f"{COPY}: an object with schema {DESKTOP_SCHEMA} and source {DESKTOP_SOURCE}")
+    call_types, unsupported = _strings(doc, "call_types"), _strings(doc, "unsupported_call_types")
+    if call_types & unsupported:
+        raise Invalid(f"{COPY}: {', '.join(sorted(call_types & unsupported))} is both in call_types and unsupported_call_types")
+    keys = {t: _strings(doc, name) for t, name in LISTS.items()}
+    tools = doc.get("mcp_tools")
+    if not (isinstance(tools, list) and all(isinstance(m, dict) and isinstance(m.get("server"), str)
+                                            and isinstance(m.get("tool"), str) for m in tools)):
+        raise Invalid(f"{COPY}: mcp_tools is a list of {{\"server\": ..., \"tool\": ...}}")
+    keys["mcp_tool"] = {f"{m['server']}.{m['tool']}" for m in tools}
+    by_flow = doc.get("call_types_by_flow", {})
+    if not (isinstance(by_flow, dict) and all(isinstance(v, list) and all(isinstance(t, str) for t in v) for v in by_flow.values())):
+        raise Invalid(f"{COPY}: call_types_by_flow is {{flow id: [call type, ...]}}")
+    if "devrun_call_types" in doc and "call_types_by_flow" not in doc:
+        raise Invalid(f"{COPY}: devrun_call_types names no flow; call_types_by_flow says which call types each flow has")
+    capabilities = _strings(doc, "capabilities") if "capabilities" in doc else set()
+    return DesktopKeys(doc["source"], call_types, unsupported, keys, {f: set(v) for f, v in by_flow.items()}, capabilities)
 
 
 def pin_problems(tree: Tree) -> list[str]:
@@ -262,8 +314,7 @@ def supported(base: Tree, head: Tree | None = None) -> Supported:
     pin = read_pin(head if FILE in head else base)
     coded = set(pin["coded_flows"]["flows"])
     if pin["desktop"] is not None:
-        keys, named = desktop_file(head[COPY])
-        return Supported("desktop", keys, coded, named)
+        return Supported("desktop", set(), coded, desktop_file(head[COPY]))
     if FILE in base:
         pin = read_pin(base)
     flags, keys = enabled.read(base), set()
@@ -271,7 +322,7 @@ def supported(base: Tree, head: Tree | None = None) -> Supported:
         if _on(flags, target, i):
             for p in paths:
                 found = keys_of(base, p, pin).get(i)
-                keys |= found.keys if found else set()
+                keys |= found.plain() if found else set()
     return Supported("enabled", keys, coded)
 
 
@@ -304,13 +355,11 @@ def problems(base: Tree, head: Tree) -> list[str]:
             found = keys_of(head, path, pin).get(i)
             if found is None:
                 continue
-            unnamed = sorted(c for c in found.coded if c not in can.named)
-            if unnamed:
-                out.append(f"{path}: {target} {i} runs tamma code whose keys no flow file shows ({', '.join(unnamed)}: "
-                           f"coded_flows in {FILE}); it cannot be switched on until Desktop's key file names them under flows")
+            if found.coded and not can.desktop:
+                out.append(f"{path}: {target} {i} runs tamma code whose keys no flow file shows ({', '.join(sorted(found.coded))}: "
+                           f"coded_flows in {FILE}); it cannot be switched on until {FILE} pins Desktop's key file")
                 continue
-            keys = found.keys.union(*(can.named[c] for c in found.coded))
-            missing = sorted(keys - can.keys)
+            missing = sorted({k for flow, k in found.keys if not can.runs(flow, k)})
             if missing:
                 out.append(f"{path}: {target} {i} uses {', '.join(missing)}, which {whose}; it cannot be switched on")
     return out
