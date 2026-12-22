@@ -23,13 +23,16 @@ REAL = json.loads((ROOT / ft.REGISTRY).read_text("utf-8"))
 BASELINE = json.loads((ROOT / "tests/fixtures/active-baseline.json").read_text("utf-8"))
 
 
-def reg(desktop="0.1.68", brain="2", lite=("4", "0.4.0"), desktop_engine="1", **since):
-    """The registry in this repository, with other pins, and other Desktop versions for features."""
+def reg(desktop="0.1.68", brain="2", lite=("4", "0.4.0"), desktop_engine="1", local=None, **since):
+    """The registry in this repository, with other pins, and other Desktop versions for features. `local`:
+    {feature: the release whose own shared and local flows have it} (desktop_local)."""
     r = copy.deepcopy(REAL)
     r["targets"] = {"desktop": {"release": desktop, "engine": desktop_engine}, "brain": {"engine": brain},
                     "lite": {"engine": lite[0], "gateway": lite[1]}}
     for f, v in since.items():
         r["features"][f.replace("_", "-")]["desktop"] = v
+    for f, v in (local or {}).items():
+        r["features"][f]["desktop_local"] = v
     return json.dumps(r).encode()
 
 
@@ -99,8 +102,10 @@ class Activation(unittest.TestCase):
         self.assertNotIn("features", flows["a.b"]["versions"]["1.0.0"])
         self.assertEqual(len(objects), 2)
         self.assertEqual(held, [{"flow": "a.b", "version": "1.1.0", "waiting_for": ["step-outputs"], "requires": {}}])
-        # The PR that pins a Desktop release with it makes it active.
-        flows, _, held = self.build({**tree, ft.REGISTRY: reg(desktop="0.1.69")})
+        # 0.1.69 has it only in Brain runs: still held here.
+        self.assertEqual(self.build({**tree, ft.REGISTRY: reg(desktop="0.1.69")})[0]["a.b"]["active"], "1.0.0")
+        # The PR that pins a Desktop release whose own flows have it makes it active.
+        flows, _, held = self.build({**tree, ft.REGISTRY: reg(desktop="0.1.70", local={"step-outputs": "0.1.70"})})
         self.assertEqual((flows["a.b"]["active"], held), ("1.1.0", []))
 
     def test_without_a_target_nothing_is_held(self):
@@ -156,9 +161,16 @@ class Activation(unittest.TestCase):
         r = json.loads(reg())
         self.assertEqual([ft.supported(r, t) for t in ("desktop", "brain", "lite")], [set(), set(), set()])
         r = json.loads(reg(desktop="0.1.69"))
-        self.assertEqual(sorted(r["features"]), ["for-each-target", "on-fail-route", "plan-approval", "step-outputs", "subflow-call"])
-        self.assertEqual(ft.supported(r, "desktop"), set(r["features"]))
-        self.assertEqual(ft.supported(r, "brain"), set(r["features"]))  # Brain's steps run on Desktop
+        self.assertEqual(sorted(r["features"]), ["calls-and-fill", "file-issue", "for-each-flows", "for-each-target", "hash-lock", "on-fail-route", "open-wait", "plan-approval",
+                                                 "routes", "seats", "step-outputs", "step-report", "subflow-call"])
+        # Desktop 0.1.69 starts a sub-flow but passes it no inputs and gives the caller none of its output.
+        self.assertIsNone(r["features"]["subflow-call"]["desktop"])
+        released = set(r["features"]) - {"routes", "step-report", "hash-lock", "open-wait", "calls-and-fill", "seats", "for-each-flows", "file-issue",
+                                         "subflow-call"}  # no Desktop release has these yet
+        self.assertEqual(ft.supported(r, "brain"), released)  # Brain's steps run on Desktop
+        # 0.1.69 handles reads_stages, for_each and on_fail in the Brain runs it drives, not in shared and local flows.
+        self.assertEqual(ft.supported(r, "desktop"), released - {"step-outputs", "for-each-target", "on-fail-route"})
+        self.assertNotIn("subflow-call", ft.supported(json.loads(reg(desktop="9.9.9")), "desktop"))  # null: no release yet
         self.assertEqual(ft.supported(r, "lite"), set())
         self.assertEqual(ft.supported(ft.EMPTY, "desktop"), set())
 
@@ -166,13 +178,65 @@ class Activation(unittest.TestCase):
         """Against tests/fixtures/active-baseline.json, the versions and what was active when this rule came in."""
         tree = layout.work_tree(ROOT)
         self.assertEqual(baseline_changes(tree), [])
-        # A later held-back version doesn't change that, and isn't refused for being held.
+        # Desktop 0.1.69 brought step-outputs (tamma-desktop#1056), which research 1.1.0 waited for. Pinned at
+        # 0.1.68 (engine 1) it stays at 1.0.0, and nothing else in the baseline moves.
+        registry = json.loads(tree[ft.REGISTRY])
+        before = {**registry, "targets": {**registry["targets"], "desktop": {"release": "0.1.68", "engine": "1"}}}
+        self.assertEqual(baseline_changes({**tree, ft.REGISTRY: json.dumps(before).encode()}), ["brain research: 1.0.0 instead of 1.1.0"])
+        # A later held-back version doesn't change that, and isn't refused for being held: it waits for a feature
+        # no Desktop release has (set here, whatever today's registry says).
+        unreleased = {**registry, "features": {**registry["features"], "test-unreleased": {
+            "what": "A feature no release has, for this test.", "desktop": None, "detect": {"brain": [], "desktop": []}}}}
         later = {**tree, "shared/project.repos.discover/9.0.0.json": shared("project.repos.discover", "9.0.0"),
-                 ft.NEEDS: json.dumps({"shared/project.repos.discover@9.0.0": ["plan-approval"]}).encode()}
+                 ft.REGISTRY: json.dumps(unreleased).encode(),
+                 ft.NEEDS: json.dumps({"shared/project.repos.discover@9.0.0": ["test-unreleased"]}).encode()}
         self.assertEqual(baseline_changes(later), [])
         self.assertEqual([h["version"] for h in dp.build_flows(later, ("shared", "local"), "desktop")[2]], ["9.0.0"])
         # Pinning a lower release would.
         self.assertTrue(baseline_changes({**tree, ft.REGISTRY: reg(brain="1")}))
+
+    def test_brain_run_features_hold_shared_and_local_flows_at_0_1_69(self):
+        """desktop is the release that brings a feature to the Brain runs Desktop drives; desktop_local, to its own
+        shared and local flows. 0.1.69 has reads_stages, for_each and on_fail only in Brain runs."""
+        pinned = reg(desktop="0.1.69", desktop_engine="2")
+        for feature, field in (("step-outputs", {"reads_stages": ["s"]}), ("for-each-target", {"for_each": "repos"}),
+                               ("on-fail-route", {"on_fail": "s"})):
+            with self.subTest(feature):
+                tree = {ft.REGISTRY: pinned, "shared/a.b/1.0.0.json": shared(), "shared/a.b/1.1.0.json": shared(v="1.1.0", **field),
+                        "local/c.d/1.0.0.json": shared("c.d"), "local/c.d/1.1.0.json": shared("c.d", "1.1.0", **field),
+                        ft.NEEDS: json.dumps({"shared/a.b@1.1.0": [feature], "local/c.d@1.1.0": [feature]}).encode()}
+                flows, _, held = self.build(tree)
+                self.assertEqual({f: e["active"] for f, e in flows.items()}, {"a.b": "1.0.0", "c.d": "1.0.0"})
+                self.assertEqual(sorted((h["flow"], h["waiting_for"]) for h in held), [("a.b", [feature]), ("c.d", [feature])])
+                b = {ft.REGISTRY: pinned, "brain/alpha/1.0.0.json": brain(), "brain/alpha/1.1.0.json": brain(v="1.1.0", needs=[feature])}
+                flows, _, held = self.build(b, "brain", ("brain",))
+                self.assertEqual((flows["alpha"]["active"], held), ("1.1.0", []))
+
+    def test_without_desktop_local_a_feature_has_desktops_release(self):
+        r = json.loads(reg(desktop="0.1.69"))
+        self.assertNotIn("desktop_local", r["features"]["plan-approval"])
+        self.assertIn("plan-approval", ft.supported(r, "desktop"))
+        self.assertIn("plan-approval", ft.supported(r, "brain"))
+        del r["features"]["step-outputs"]["desktop_local"]
+        self.assertIn("step-outputs", ft.supported(r, "desktop"))
+        r["features"]["step-outputs"]["desktop_local"] = "0.1.70"
+        self.assertNotIn("step-outputs", ft.supported(r, "desktop"))
+        self.assertIn("step-outputs", ft.supported(r, "brain"))
+
+    def test_desktop_local_is_a_release_or_null(self):
+        r = json.loads(reg())
+        self.assertEqual(ft.registry_problems(r), [])
+        for good in (None, "0.1.70"):
+            r["features"]["step-outputs"]["desktop_local"] = good
+            self.assertEqual(ft.registry_problems(r), [], good)
+        for bad in ("0.1", "soon", 169, True, ["0.1.69"]):
+            r["features"]["step-outputs"]["desktop_local"] = bad
+            self.assertEqual(ft.registry_problems(r), [
+                f"{ft.REGISTRY}: step-outputs: desktop_local is the Desktop version whose own shared and local flows "
+                "have it, major.minor.patch, or null"], bad)
+        r["features"]["step-outputs"]["desktop_lokal"] = None
+        del r["features"]["step-outputs"]["desktop_local"]
+        self.assertEqual(len(ft.registry_problems(r)), 1)
 
     def test_desktop_is_held_by_the_released_engine_too(self):
         tree = {ft.REGISTRY: reg(), "shared/a.b/1.0.0.json": shared(), "shared/a.b/1.1.0.json": shared(v="1.1.0", engine=99)}
@@ -203,8 +267,9 @@ class Report(unittest.TestCase):
             self.assertIn("a.b@1.1.0", r["written"])
             index = dp.open_index((self.dir / r["channel"] / "index.json").read_bytes(), KEYS)
             self.assertEqual(index["flows"]["a.b"]["versions"]["1.1.0"]["features"], ["on-fail-route", "step-outputs"])
-        # Desktop releases them: the next deploy makes it active, and moves the index forward.
-        got = dp.deploy_target("desktop", ("shared", "local"), {**tree, ft.REGISTRY: reg(desktop="0.1.69")},
+        # Desktop releases them for its own flows: the next deploy makes it active, and moves the index forward.
+        later = reg(desktop="0.1.70", local={"step-outputs": "0.1.70", "on-fail-route": "0.1.70"})
+        got = dp.deploy_target("desktop", ("shared", "local"), {**tree, ft.REGISTRY: later},
                                dp.FolderStore(self.dir), 2, "d" * 40, KEYS)
         self.assertEqual([(r["status"], r["active"], r["held"], r["written"]) for r in got],
                          [("deployed", {"a.b": "1.1.0"}, [], [])] * 2)
@@ -265,8 +330,8 @@ class Check(unittest.TestCase):
         self.assertFinds(base, {**base, ft.NEEDS: b'{"shared/a.b@1.0.0": ["teleport"]}', "shared/a.b/1.1.0.json": shared(v="1.1.0")},
                          "a.b@1.0.0 was published")
         head = {**base, "shared/a.b/1.1.0.json": shared(v="1.1.0"), ft.NEEDS: b'{"shared/a.b@1.1.0": ["teleport"]}'}
-        self.assertFinds(base, head, "unknown feature ids ['teleport']")
-        self.assertFinds(base, {**base, "brain/alpha/1.0.0.json": brain(needs=["teleport"])}, "unknown feature ids ['teleport']")
+        self.assertFinds(base, head, "item 1 is not a feature id")
+        self.assertFinds(base, {**base, "brain/alpha/1.0.0.json": brain(needs=["teleport"])}, "item 1 is not a feature id")
         for bad in ([], "step-outputs", ["step-outputs", "step-outputs"]):
             self.assertFinds(base, {**base, "brain/alpha/1.0.0.json": brain(needs=bad)}, "a non-empty list of feature ids")
 
@@ -327,7 +392,7 @@ class Check(unittest.TestCase):
         self.assertEqual(problems(base, {**new, ft.NEEDS: b'{"shared/a.b@1.1.0": ["plan-approval"]}'}), [])
         self.assertFinds(base, {**new, ft.NEEDS: b'{"shared/a.b@1.0.0": ["plan-approval"]}'}, "was published; its needs never change")
         self.assertFinds(base, {**new, ft.NEEDS: b'{"shared/a.b@2.0.0": ["plan-approval"]}'}, "no such flow version")
-        self.assertFinds(base, {**new, ft.NEEDS: b'{"brain/alpha@1.0.0": ["plan-approval"]}'}, "a key is <shared|local>")
+        self.assertFinds(base, {**new, ft.NEEDS: b'{"brain/alpha@1.0.0": ["plan-approval"]}'}, "a key is not <shared|local>")
         self.assertFinds(base, {**new, ft.NEEDS: b"[]"}, "not a JSON object")
         published = {**base, ft.NEEDS: b'{"shared/a.b@1.0.0": ["plan-approval"]}'}
         self.assertFinds(published, {**published, ft.NEEDS: b"{}"}, "was published with these needs")
@@ -381,10 +446,17 @@ class Check(unittest.TestCase):
         new = copy.deepcopy(REAL)
         new["features"]["teleport"] = {"what": "x", "desktop": "0.1.1", "detect": {"brain": [], "desktop": []}}
         self.assertFinds(base, {**base, ft.REGISTRY: json.dumps(new).encode()}, "teleport becomes supported only with a Desktop release")
+        # Support for shared and local flows alone (desktop_local) is held to the same rule, at an unchanged pin.
+        pinned = {ft.REGISTRY: reg(desktop="0.1.69", desktop_engine="2"), "flows.json": flows_json("b" * 40)}
+        local = {**pinned, ft.REGISTRY: reg(desktop="0.1.69", desktop_engine="2", local={"step-outputs": "0.1.69"})}
+        self.assertFinds(pinned, local, "step-outputs becomes supported only with a Desktop release")
+        self.assertEqual(problems(pinned, {**local, "flows.json": flows_json("c" * 40)}), [])
 
     def test_check_py_runs_it(self):
         head = {ft.REGISTRY: reg(), "brain/alpha/1.0.0.json": brain(needs=["teleport"])}
-        self.assertTrue(any("teleport" in p for p in cr.problems({}, head)))
+        found = cr.problems({}, head)
+        self.assertTrue(any("item 1 is not a feature id" in p for p in found), found)
+        self.assertFalse([p for p in found if "teleport" in p], "a value of the version is never printed")
         self.assertEqual(cr.beyond_a_publish("flow/shared-a.b-1.1.0", {}, {ft.NEEDS: b"{}"}, {}), [])
         self.assertEqual(len(cr.beyond_a_publish("flow/shared-a.b-1.1.0", {}, {ft.REGISTRY: b"{}"}, {})), 1)
         self.assertEqual(cr.changed_tiers({}, {ft.REGISTRY: b"{}"}), ["brain", "lite"])
@@ -471,11 +543,27 @@ class Pins(unittest.TestCase):
         self.assertEqual(ft.pin_problems("lite", r, {"engine": "4", "gateway": "0.4.0"}), [])
         self.assertEqual(len(ft.pin_problems("lite", r, {"engine": "5", "gateway": "0.5.0"})), 1)
 
+    def test_the_0_1_69_pins_match_its_schema(self):
+        """Only what shared and local flows may use (desktop_local) has to be in the released schema."""
+        fields = json.loads((ROOT / "tests/fixtures/desktop-0.1.69-schema-fields.json").read_text("utf-8"))["fields"]
+        schema = json.dumps({"properties": {f: {} for f in fields}})
+        r = json.loads(reg(desktop="0.1.69", desktop_engine="2"))
+        files = self.desktop(cargo=self.CARGO.replace("0.1.68", "0.1.69"), engine=self.ENGINE.replace("= 1", "= 2"), schema=schema)
+        self.assertEqual(ft.pin_problems("shared", r, {}, files), [])
+        self.assertEqual(ft.pin_problems("local", r, {}, files), [])
+        # Were they allowed in shared and local flows at 0.1.69, the schema would have to have their fields.
+        for f in ("step-outputs", "for-each-target", "on-fail-route"):
+            r["features"][f]["desktop_local"] = "0.1.69"
+        self.assertEqual(sorted(w.split(":")[1].strip() for w in ft.pin_problems("shared", r, {}, files)),
+                         ["for-each-target", "on-fail-route", "step-outputs"])
+
     def test_a_supported_feature_has_its_fields_in_the_released_desktops_schema(self):
         r = json.loads(reg(desktop="0.1.69"))
+        for f in ("step-outputs", "for-each-target", "on-fail-route"):
+            r["features"][f]["desktop_local"] = "0.1.69"  # as if shared and local flows could use them
         cargo = self.CARGO.replace("0.1.68", "0.1.69")
         wrong = ft.pin_problems("shared", r, {}, self.desktop(cargo=cargo))
-        self.assertEqual(sorted(w.split(":")[1].strip() for w in wrong), ["for-each-target", "on-fail-route", "step-outputs", "subflow-call"])
+        self.assertEqual(sorted(w.split(":")[1].strip() for w in wrong), ["for-each-target", "on-fail-route", "step-outputs"])
         stage_fields = {k: {} for k in ("stage_id", "reads_stages", "workflow_id", "version", "for_each", "on_fail", "only_on_fail")}
         schema = json.dumps({"$defs": {"Stage": {"properties": stage_fields}}})
         self.assertEqual(ft.pin_problems("shared", r, {}, self.desktop(cargo=cargo, schema=schema)), [])

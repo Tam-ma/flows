@@ -45,9 +45,9 @@ pull request or printed in a CI log here is public too: no secrets, tenant data 
 5. Merge. CI deploys it to the target's store; there is no other step here.
 
 **Published is not always live.** A version is live only where a running product reads its store. In `flows.json`
-each target has `read_by_product`, and a `note` when that is false. Today only Lite's gateway reads its store.
-Brain's servers run a pinned image, so a new Brain version reaches the store but not the running servers. No
-released Desktop app reads the store yet. Change the field when a product starts or stops reading.
+each target has `read_by_product`, and a `note` when that is false. Lite's gateway reads its store, and so does
+Desktop from v0.1.69, at startup and every hour. Brain's servers run a pinned image, so a new Brain version reaches
+the store but not the running servers. Change the field when a product starts or stops reading.
 
 The checks run at the product's released commit (`released` in `flows.json`) and at its `main`. A version
 that needs a newer engine than the released one is left out of the released run, which then proves the
@@ -129,10 +129,10 @@ Desktop gives a reviewer its own test output, not the report. [`review/step-read
 version reads, read by hand; a version without one is judged by its briefs' wording, which catches only some. The
 check notes each step of a new Brain or Lite version that reads an output a real Desktop would not pass it, and the
 Brain dry runs note it for the order their steps really ran in. A step's own `reads_stages` and what is read by
-hand or inferred stay apart: once Desktop forwards declared stages, only those are passed, and anything else a
-step reads is still a finding. These are notes until Desktop releases that forwarding. The pull request that moves
-tamma-desktop's `released` in `flows.json` to that release sets `READS_STAGES = True` in `tools/step_outputs.py`,
-and from then on a new version with a finding fails the check.
+hand or inferred stay apart: Desktop forwards declared stages, only those are passed, and anything else a step
+reads is still a finding. Desktop 0.1.69 (tamma-desktop#1056) forwards a Brain step's declared `reads_stages`, and
+the pin to it set `READS_STAGES = True` in `tools/step_outputs.py`: a new version with a finding fails the check,
+and a published version's findings stay notes.
 
 A tier takes flows once its product checks are wired in `flows.json` and `tools/check.py`.
 
@@ -143,7 +143,8 @@ stubbed client: on protocols v1, v2 and full v3; with every step passing, failin
 step at a time failing or rejecting; with sub-flows; and with each other answer to, and the expiry of, every
 question it asks on v3. It lists each directive once, with its texts, limits and options, and each receipt, and
 then each run up to the way it ended. Normal runs also have their run events and active-run view. `expected/brain/<id>/cases.json` adds
-runs that need particular answers, as the runner's stub steps. `expected/brain/pools.json` has the pools each
+runs that need particular answers, as the runner's stub steps; a case's `"$inputs"` are the flow inputs it starts with. `expected/brain/<id>/cases/<version>.json`, when there is
+one, takes its place for that version: a catalog version reports its results in `report`, which a coded version refuses. `expected/brain/pools.json` has the pools each
 version lists.
 
 The run at tamma's `main` compares all of it. A difference fails the check, whether
@@ -176,6 +177,36 @@ the only thing wrong is that expected results are missing or different. `results
 `brain-results`. Without that artifact, something else
 failed. `check.py --json` has the same field.
 
+## Prompts
+
+`prompts/<role>/_system.md` is a role's system text, and `prompts/<role>/<action>.md` one of its actions. A role is
+lowercase words joined by `_`, an action lowercase words joined by `-`. Each file starts with front matter: `version`,
+and optionally `variables`, `enableTools` and `maxTokens`. The texts came from tamma's
+`apps/tamma-elsa/src/Tamma.Api/Prompts`; this is now where they live, and CI publishes them to every store with the
+flows ([docs/STORE.md](docs/STORE.md#prompts)).
+
+To change one, edit the file and raise its `version`. Unlike a flow version, the file itself changes: the store keeps
+every text it ever published, so a run that recorded an earlier one still finds it. The structure check
+(`tools/prompts.py`) checks names and front matter, that every `{{variable}}` is listed and every listed one used,
+64 KiB at most, no secret, credential or machine path (documentation placeholders such as `/home/user/` or
+`example.com` are allowed), and a `_system.md` for every role.
+
+A file may hold the line `## Standalone input and reply` once. Above it is the method part, which is all the engines
+send to a step; from it on are the input blocks and the reply format, for callers that are not flows. A file
+without that line is all method. A method part may use only `{{role}}` and `{{conventions}}`, and has no
+`[name]…[/name]` input block and no reply format: no "Reply with", "Respond with" or "Output" line, no "return only
+JSON", no "in this format" or "of this shape", no field rules or JSON sample, and no format for "your final" summary.
+A system text may say "Reply with exactly the output the task specifies.", which defers to the task. A flow stage
+names a prompt as `"prompt": {"role": …, "action": …}` (from engine 13). The engines send the role's `_system` and
+then the action, so a stage may name only an action that exists and whose method part passes, and whose role's
+`_system` passes too. A prompt that any published flow version names cannot be removed or renamed, active or not:
+a product may fall back to an older listed version. Today the 11 `_system` texts pass and no action does: the copied
+actions still carry their inputs and replies, and `developer/implement-tdd` sets the format of its final summary.
+Splitting them comes next.
+
+A change to prompts alone runs the structure check and the tests, no product build: the products' checks read flow
+files and pins, never a prompt.
+
 ## Engine features: when a version becomes active
 
 A version may use what the engines don't have yet. It is merged and stored like any other, but it becomes
@@ -185,15 +216,27 @@ version under `held`, with what it waits for.
 
 **Desktop features.** Brain, shared and Local flows run their steps on Desktop. The features Desktop is adding
 are in [`engine-features.json`](engine-features.json), each with the Desktop version that brings it (`null`
-while there is none):
+while there is none). `desktop` is the release that brings it to the Brain runs Desktop drives. An optional
+`desktop_local` is the release whose own shared and Local flows have it, when that differs (`null`: none yet;
+missing: the same as `desktop`). 0.1.69 has `reads_stages`, `for_each` and `on_fail` in Brain runs only, so those
+three features have `desktop_local: null`: a shared or Local version that uses them stays held, and only what
+shared and Local flows may use has to be in the released Desktop's flow schema.
 
 | Feature | What | A version uses it when it has |
 |---|---|---|
 | `step-outputs` | a step reads earlier steps' outputs | `reads_stages` |
 | `plan-approval` | an approval shows the full plan, bound to its hash | (no field yet: declare it) |
-| `subflow-call` | a step calls a sub-flow by id and exact version | `workflow_id` with `version` (Brain: also `sub_flow`, or a shared flow in `requires.flows`) |
+| `subflow-call` | a step calls a sub-flow by id and exact version, passes it inputs, and later steps read its output (no Desktop release has all of it yet) | `workflow_id` with `version` (Brain: also `sub_flow`, or a shared flow in `requires.flows`) |
 | `for-each-target` | a step repeats per target | `for_each` |
 | `on-fail-route` | a failed step goes to another; undo stages | `on_fail`, `only_on_fail` |
+| `routes` | Full's routing: a step reports a declared result, a person picks a named choice | `routes`, `result`, `choices` on a catalog spec's stage (Brain only; Local and shared take no routes yet) |
+| `step-report` | Full engine 8: a step sends the closed values its `output` declares | `output` on a catalog spec's stage (Brain only) |
+| `hash-lock` | Full engine 8: a step reports the hash of what it made; a gate's answer is for that hash | `hash` or `binds` on a catalog spec's stage (Brain only) |
+| `open-wait` | Full engine 8: a gate or an ask waits until the person answers | `timeout` on a catalog spec's stage (Brain only); an ask's `timeout` inside `routes` is not looked for |
+| `seats` | Full engine 10: a review by several roles, who vote (the client declares `seats`) | `seats` on a catalog spec's stage (Brain only) |
+| `for-each-flows` | Full engine 11: a child flow per target (the client declares `for_each_flows`) | `for_each` and `sub_flow` on one catalog spec stage (Brain only) |
+| `file-issue` | Full engine 12: a step files deferred work as an issue (the client declares `file_issue`) | (no field: a `file_issue` call is a value, so declare it) |
+| `calls-and-fill` | Full engine 9: exact calls without a model, texts the client fills, questions the client keeps (the client declares `calls_and_fill`) | `call`, `after`, `questions_from`, or a `fill` brief or question on a catalog spec's stage (Brain only); an ask's `questions_from` inside `routes` is not looked for |
 
 A version declares the ones it uses:
 - **Brain**: `customProperties["tamma:needsEngine"]`, a list of feature ids. tamma's schema allows other keys
@@ -204,7 +247,8 @@ A version declares the ones it uses:
 - **Lite** needs none: its steps don't run on Desktop.
 
 The check fails on an unknown feature id, and on a new version that uses a feature (by the fields in the
-table, `detect` in the registry) without declaring it. A new feature is a new entry in the registry, with its
+table, `detect` in the registry; a field set to `null` or `false` does not count, and a `stages.` path is looked
+for on a catalog spec's stages only) without declaring it. A new feature is a new entry in the registry, with its
 fields once the products have agreed them.
 
 **Engine versions.** Full and Lite say in their own catalogs which engine added each field: tamma's activity
@@ -215,6 +259,27 @@ field without a word. A Brain or Lite version whose `requires` the released tamm
 is held back the same way. `reads_stages` in a Brain catalog spec also has to follow Full's rules: only on
 `work` and `review_vote` stages; ids of letters, digits and `. _ - :`, at most 64 characters; no gate, itself or
 repeats; at most 8; and a later stage only when revise steps (not a gate's) lead back within `max_revise_rounds`.
+A version that uses routes follows the routing rules below instead. A field set to `null` or `false` counts as
+not used, as in tamma.
+
+**Routes (Full engine 5).** A Brain catalog spec that has `loops`, `outcomes`, or a stage with `routes`, `result`,
+`choices` or `finally: true` routes its run itself. tamma's author docs are in its `flows/brain/README.md`
+("Routing"). `tools/routes.py` applies tamma's checker to every new such version, word for word, so a mistake
+shows before the product check, without .NET: closed route keys, a route for every result and choice, targets
+that exist, a `loop` on every way back (a person's choice too), `reset` and `retry` only on a person's choice, undo
+stages reached only by `failed`, `denied` or `timed_out`, every stage reachable and able to end the run, no
+`failed`, `blocked` or the like completing the run unless a person picks it, no stage that changes something
+reading a stage the run can skip or whose approval can be refused (undo and `finally` stages too), no named
+choices on an undo gate, no `max_retries` above 0 next to `on_fail` (leaving it out means 2, so write `0`; tamma
+takes `-1` too), and no `hash_changed`, `depth_limit` or `next_flow` yet. A route object, an `ask`, its `choices`
+and a `retry` may not name a field twice; elsewhere the last of two counts, as in tamma. A spec tamma cannot read
+(a wrong type, an unknown loop field, a number as text) is refused whether or not it uses routes, and so is a
+`tamma:catalogSpec` that is neither an object nor a JSON string. A spec written on the `InitCatalogFlow` activity is
+checked too, an object value as its JSON. A spec that also uses a field of engine 6 to 11 (`sub_flow`, `for_each`, `inputs`, `hashes`, a loop
+without `max`, a stage's `when`, `output`, `hash`, `binds`, `timeout`, `call`, `after`, `questions_from`, `seats` or `pass`, a `fill` brief or
+question, an ask's `timeout` or `questions_from`, or a route's `next_flow`) is checked only by tamma's own checker,
+in the product check. Such a version declares `requires.engine` `">=5"`, and the `routes`
+feature when a stage sets `routes`, `result` or `choices` to a value.
 
 **What the targets have.** `targets` in `engine-features.json` pins what each target's released commit offers:
 Desktop's version and engine API version, tamma's engine, and tamma-brain's engine and gateway. A version whose
@@ -250,9 +315,31 @@ index target, and each maps the id a person starts to `true` or `false`:
   flags, and nothing lifts one by itself.
 - **The check** fails a flag that isn't `true` or `false`, a section that isn't a target, and an id no flow has.
   For Lite that is a workflow in neither the newest pack version nor the one deploy makes active (a newer one can
-  be held back), so typos are caught. A `flow/*` branch can't change the file.
+  be held back), so typos are caught. A `flow/*` branch can't change the file, except to add a `false` line for
+  the new id it publishes: the Brain flow it is named for, or a new workflow in the Lite pack it is named for.
 - **A flag that moves** is listed by the check (`opens` or `closes`). Any change to `enabled.json` runs every
   product check, so a Full flow that opens goes through the Brain checks.
+- **A Brain or Lite flag that opens** (set `true`, or its line removed), and a new flow id that isn't `false`, need
+  an entry in [`review/status.yaml`](review/status.yaml), with `reviewed: true`, for each version that becomes
+  active: the newest Full version the pinned tamma can run, or the workflow's own `version` in every Lite pack
+  deploy makes active. When all its versions are held, the newest one. Flags that are already on are not touched;
+  if a pin move changes the version one runs and that version has no entry, the check gives a note.
+
+`review/status.yaml` records which flow versions were reviewed, and nothing else:
+
+```yaml
+schema: tamma.flow-reviews.v1
+reviews:
+  - flow: brain/research       # <tier>/<id>; for Lite, the workflow id
+    version: 1.1.0
+    reviewed: true
+    reviewer: gpt-6.3-astra    # the reviewing model's id
+    date: 2026-12-22
+```
+
+(The file itself has no comments.) Each entry has exactly these five keys; the flow version must be in the repo,
+the date real, and there is one entry per flow and version. Entries are only added at the end: a change that
+edits, removes, reorders or inserts one fails. A `flow/*` branch can't change the file. Grades, findings and notes don't go in it.
 
 The flows off today are those that need what the released app or cell lacks. Full: a tool the released Desktop's
 Brain executor doesn't take, a bookkeeping step (`tracker_action`), a step `skill`, git action keys Desktop blocks,
@@ -296,13 +383,6 @@ nothing was executed. A Full flow's dry run is its recording in `expected/brain/
 newest version in `brain/<id>/`. A Lite playbook's is `<dir>/<workflow id>.jsonl` given with `--lite-dry-runs <dir>`,
 the output of `tamma-brain-flows run dry-run --definition lite/reference/1.3.0.json --workflow <id>`; those files
 are not committed. No real runs exist yet, and a dry run never counts as one.
-
-Save the decisions people answered in Lawh as JSON (one file per page is fine), then sync the status:
-```
-python3 tools/flow_review.py --desktop <clone> --sync-status answers-1.json --sync-status answers-2.json
-```
-That rewrites [`review/status.yaml`](review/status.yaml) from the answers and the traces; commit it. A job is
-`done` only when its approval is answered and decided in Lawh and every tier has a real run.
 
 The Lawh project `tamma`, the page slugs `flow-catalog-review` and `flow-catalog-review-<area>`, and the
 decision keys `job-<job id>` must not change: the answers in Lawh are keyed by them. `--publish` and

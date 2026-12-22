@@ -11,7 +11,7 @@ it is a note of the check, not a silent pass.
 The stand-in also refuses every call a step sends whose type the real gateway or Desktop doesn't know, by their
 published protocol files at their released commits (flows.json): `known_calls`. A Full run passes both, so a type
 counts only when both list it. A version that sends another type fails the check, unless the flow is disabled
-(enabled.json): then it is a note. So is a call type EXCUSED names for a flow, whose path with it is being fixed.
+(enabled.json) or the pins keep the version inactive (engine-features.json, check.held_brain): then it is a note. So is a call type EXCUSED names for a flow, whose path with it is being fixed.
 
 An expected file lists each directive once under "directives" (texts, limits, options) and each receipt under
 "receipts", and under "runs" what happened in order, by those names. `check.py --record` rewrites the files, and a check that finds a
@@ -35,6 +35,7 @@ from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
 import step_outputs
+from layout import clean_env
 
 # What a client that could not do a step reports, over the step's normal outputs.
 TROUBLE = {"tests_passed": False, "lint_passed": False, "review_approved": False, "changed": False, "outcome": None,
@@ -50,8 +51,17 @@ SUB_FLOWS = {"sub-flows": ["--label", "fanout"], "sub-flows, docs": ["--label", 
 WORKERS = (os.cpu_count() or 2) if os.environ.get("CI") else 2
 # Different in every run, or the number the engine gives a version.
 UNSTABLE = {"bookmark_token", "run_id", "workflow_version", "seq", "event_id", "at_ms", "started_at_ms", "updated_at_ms"}
-INSTANCES = {"elsa_instance_id", "child_instance_ids"}
+INSTANCES = {"elsa_instance_id", "child_instance_ids", "child_run_id"}
 REFUSED = ("bridge_error", "422 protocol_v2_required")  # how a flow that needs v2 answers a v1 client
+
+
+INPUTS = "$inputs"  # in a case: the flow's inputs to start with, as the runner's --input. No stage id has a $.
+
+
+def started(case: dict) -> tuple[list[str], dict]:
+    """(the runner options, the stubbed steps) of a case."""
+    inputs = case.get(INPUTS) or {}
+    return [x for k, v in inputs.items() for x in ("--input", f"{k}={v}")], {k: v for k, v in case.items() if k != INPUTS}
 
 
 # The published protocol files that list the call types, in each product's repository.
@@ -161,7 +171,8 @@ def with_answer(steps: dict, stage: str, n: int, answer: dict) -> dict:
     entry = steps.get(stage, steps.get("*", {"receipt": {}}))  # a named step no longer gets "*"
     entries = list(entry) if isinstance(entry, list) else [entry] * 50
     entries += [{"receipt": {}}] * (n + 1 - len(entries))
-    entries[n] = {**entries[n], **answer}
+    given = {k: v for k, v in entries[n].items() if k not in ("choice", "answer", "expired")}  # the answer replaces the case's
+    entries[n] = {**given, **answer}
     return {**steps, stage: entries}
 
 
@@ -294,8 +305,9 @@ def step_findings(events: list[dict], flow: str, version: str, readings: dict) -
 
 def run_code() -> str:
     """The code that decides which runs a version gets and how they are started; not what is made of their events."""
-    code = [inspect.getsource(f) for f in (scenarios, one_bad_step, questions, follow_ups, with_answer, with_deadlines, runs_of)]
-    return json.dumps([code, TROUBLE, PROFILES, PROTOCOLS, SUB_FLOWS, REFUSED], sort_keys=True)
+    code = [inspect.getsource(f) for f in (scenarios, one_bad_step, questions, follow_ups, with_answer, with_deadlines, runs_of, started)]
+    # In the order they are written: the scenarios follow it, and so do the names and numbers in their results.
+    return json.dumps([code, TROUBLE, PROFILES, PROTOCOLS, SUB_FLOWS, REFUSED, INPUTS])
 
 
 def engine_id(runner: Path) -> str:
@@ -380,7 +392,7 @@ def _ask(runner: list[str], key: tuple[str, ...]) -> bool:
     runner that does not work, never a reason to run another way."""
     with tempfile.TemporaryDirectory() as tmp:
         r = subprocess.run([*runner, "batch", "--out", str(Path(tmp) / "out")], input=b"", cwd=tmp,
-                           capture_output=True, timeout=120)
+                           env=clean_env(), capture_output=True, timeout=120)
     err = r.stderr.decode(errors="replace")
     if r.returncode not in (0, 2) or (r.returncode == 2 and "unknown command 'batch'" not in err):
         raise Broken(redact(f"the runner's batch command: exit {r.returncode}: {err}")[-1500:])
@@ -416,7 +428,7 @@ def runs_of(runner: list[str], definitions: Path, flow: str, version: str, cases
         def run(job: tuple[int, tuple[str, list[str], dict]]) -> list[dict]:
             n, (name, args, steps) = job
             r = subprocess.run([*runner, *args_of(n, name, args, steps)],
-                               cwd=tmp, capture_output=True, timeout=300)  # it leaves lock files where it runs
+                               cwd=tmp, env=clean_env(), capture_output=True, timeout=300)  # it leaves lock files where it runs
             return judge(name, r.returncode, r.stdout, r.stderr.decode(errors="replace"))
 
         def run_batch(jobs: list[tuple[int, tuple[str, list[str], dict]]]) -> list[list[dict] | Broken]:
@@ -425,7 +437,7 @@ def runs_of(runner: list[str], definitions: Path, flow: str, version: str, cases
             lines = "".join(json.dumps({"id": f"r{n}", "args": args_of(n, *job)}) + "\n" for n, job in jobs)
             with _ONE_BATCH:
                 r = subprocess.run([*runner, "batch", "--out", str(out), "--parallel", str(WORKERS)], input=lines.encode(),
-                                   cwd=tmp, capture_output=True, timeout=300 + 60 * len(jobs))
+                                   cwd=tmp, env=clean_env(), capture_output=True, timeout=300 + 60 * len(jobs))
             if r.returncode:
                 raise Broken(redact(f"batch: exit {r.returncode}: {r.stderr.decode(errors='replace')}")[-1500:])
             ends: dict[str, dict] = {}
@@ -464,10 +476,11 @@ def runs_of(runner: list[str], definitions: Path, flow: str, version: str, cases
         run_all(jobs)
         # v1 has limits of its own, but some flows refuse it.
         protocols = [p for p in ("v1", "v3") if done[f"{p}, pass"][-1]["status"] == "finished"]
-        more = [(f"{p}, {name}", PROTOCOLS[p], steps) for p in protocols for name, steps in cases.items()]
+        cases = {name: started(case) for name, case in cases.items()}
+        more = [(f"{p}, {name}", PROTOCOLS[p] + inputs, steps) for p in protocols for name, (inputs, steps) in cases.items()]
         if sub_flows:
-            more += [(f"{p}, {name}, {what}", PROTOCOLS[p] + labels, steps)
-                     for p in protocols for what, labels in SUB_FLOWS.items() for name, steps in cases.items()]
+            more += [(f"{p}, {name}, {what}", PROTOCOLS[p] + labels + inputs, steps)
+                     for p in protocols for what, labels in SUB_FLOWS.items() for name, (inputs, steps) in cases.items()]
         more += one_bad_step(done["v3, pass"])
         run_all(more)
         run_all([again for name, args, steps in jobs + more if name.startswith("v3")
@@ -491,24 +504,29 @@ def flow_list(manifest: dict) -> tuple[dict[str, dict[str, list[str]]], list[str
 
 def check(runner: list[str], definitions: Path, expected: Path, actual: Path, record: bool, only=None,
           readings: dict | None = None, memo: tuple[Path, str] | None = None, calls: set[str] | None = None,
-          held: set[str] = frozenset(), excused: dict[str, set[str]] | None = None
-          ) -> tuple[list[str], list[str], list[str]]:
+          held: set[str] = frozenset(), excused: dict[str, set[str]] | None = None,
+          waiting: dict[str, list[str]] | None = None, whole: bool = True) -> tuple[list[str], list[str], list[str]]:
     """(what is wrong, what differs from the expected results or has none yet, notes), as text to show. The new
     results go to `actual`; with `record` the expected ones are rewritten instead. `only` is the versions to run, as
     id@version; without it, every one. The list of pools and the files of expected/ are checked either way. The notes
     are the steps that read an earlier step's output a real Desktop would not pass them, by `readings`
     (step_outputs.load_readings()). `memo` is run_version's. With `calls` (known_calls()), a call of another type is
-    refused: wrong, or a note for a flow in `held` (disabled), or for a call type `excused` names for its flow."""
+    refused: wrong, or a note for a flow in `held` (disabled), for a version `waiting` (id@version: what the pins
+    lack for it) keeps inactive, or for a call type `excused` names for its flow. With `whole` false this is one part
+    of a check split by version (check.SHARDS), and another part checks what belongs to no one version: the flows the
+    bridge starts, pools.json, and the files of expected/ that belong to no version."""
     if not os.environ.get("CI") and shutil.which("nice"):
         runner = ["nice", "-n", "15", *runner]
-    r = subprocess.run([*runner, "manifest", "--flows", str(definitions)], capture_output=True, timeout=300)
+    r = subprocess.run([*runner, "manifest", "--flows", str(definitions)], env=clean_env(), capture_output=True, timeout=300)
     if r.returncode:
         return [f"manifest: exit {r.returncode}: {r.stderr.decode(errors='replace')[-1000:]}"], [], []
     manifest = json.loads(r.stdout)
     pools, roots, wrong = flow_list(manifest)
+    if not whole:
+        wrong = []
     # What the runner itself says only another flow starts. A part that runs nothing has to be one of these.
     started_by_others = {c["flow_id"] for c in manifest["children"]}
-    results = {"pools.json": pools}
+    results = {"pools.json": pools} if whole else {}
     shutil.rmtree(actual, ignore_errors=True)  # an earlier check's
     versions = [(flow, version) for flow in sorted(set(roots) & set(pools)) for version in pools[flow]]
     known = {"pools.json"} | {f"{flow}/{version}.json" for flow, version in versions}
@@ -532,8 +550,12 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
     with ThreadPoolExecutor(WORKERS) as pool, ThreadPoolExecutor(max(1, len(versions))) as flows:
         def one(job: tuple[str, str]) -> tuple[dict, list[str], list[str]] | str:
             flow, version = job
-            extra = expected / flow / "cases.json"
-            cases = json.loads(extra.read_bytes()) if extra.exists() else {}
+            own = expected / flow / "cases" / f"{version}.json"  # a version's own cases replace the flow's
+            extra = own if own.exists() else expected / flow / "cases.json"
+            try:
+                cases = json.loads(extra.read_bytes()) if extra.exists() else {}
+            except ValueError:  # never its text: the logs are public
+                return f"{flow}@{version}: its cases are not JSON"
             try:
                 return run_version(runner, definitions, flow, version, cases, pool, readings=readings, memo=memo,
                                    known=calls)
@@ -548,6 +570,8 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
             for kind, r in refusals:
                 if flow in held:
                     notes.append(f"{r} (disabled)")
+                elif (waiting or {}).get(f"{flow}@{version}"):  # never started while it waits
+                    notes.append(f"{r} (held: waits for {', '.join(waiting[f'{flow}@{version}'])})")
                 elif kind in (excused or {}).get(flow, ()):
                     notes.append(f"{r} (excepted: being fixed)")
                 else:
@@ -566,10 +590,13 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
         if record:
             continue
         if want is None:
-            different.append(f"{f} does not exist; record it")
+            different.append(f"{name} does not exist; record it")  # from expected/, never an absolute path
         else:
-            lines = difflib.unified_diff(want.splitlines(), got.splitlines(), f"{f} (expected)", "this run", lineterm="", n=2)
+            lines = difflib.unified_diff(want.splitlines(), got.splitlines(), f"{name} (expected)", "this run", lineterm="", n=2)
             different.append("\n".join(list(lines)[:80]))
-    kept = {expected / name for name in known} | set(expected.glob("*/cases.json"))
-    wrong += [f"{f} belongs to no flow version" for f in sorted(set(expected.rglob("*.json")) - kept)]
+    kept = ({expected / name for name in known} | {expected / Path(name).parent / "cases" / Path(name).name for name in known}
+            | set(expected.glob("*/cases.json")))
+    # Named from expected/ with forward slashes: the logs are public, so never an absolute or temporary path.
+    if whole:
+        wrong += [f"{f.relative_to(expected).as_posix()} belongs to no flow version" for f in sorted(set(expected.rglob("*.json")) - kept)]
     return wrong, different, notes

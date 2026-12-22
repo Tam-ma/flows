@@ -1,0 +1,778 @@
+"""tools/routes.py against the cases of tamma's BrainCellRoutesCheckerTests (Tam-ma/tamma d00eed47), one test each.
+
+The flows are small made-up ones, built the way tamma's tests build them: S() is a work stage with
+max_retries 0, Gate() a gate, Flow() a spec from top-level fields and stages.
+"""
+import copy
+import json
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+import routes  # noqa: E402
+
+LOOPS = ' "loops": {"l": {"max": 2}, "m": {"max": 1}, "n": {"max": 1}, "o": {"max": 1}} '
+UNDO = ' "only_on_fail": true '
+EDITS = ', "allowed_tools": ["read", "edit"] '
+ASKS = ' "human_approval_action": "sample.apply" '
+
+
+def S(id, fields="", kind="work"):
+    stage = {"stage_id": id, "title": id, "role": "developer", "kind": kind, "max_retries": 0}
+    stage.update(json.loads("{" + fields + "}"))
+    return json.dumps(stage)
+
+
+def Gate(id, fields=""):
+    return S(id, fields, "gate")
+
+
+def R(id, routes_, more=""):
+    return S(id, f'"routes": {{{routes_}}}' + ("," + more if more else ""))
+
+
+def Flow(top, *stages):
+    return "{" + top + ("," if top else "") + '"stages":[' + ",".join(stages) + "]}"
+
+
+def problems(top, *stages):
+    return routes.validate(Flow(top, *stages))
+
+
+class Base(unittest.TestCase):
+    def accepted(self, top, *stages):
+        self.assertEqual(problems(top, *stages), [])
+
+    def refused(self, because, top, *stages):
+        found = problems(top, *stages)
+        self.assertTrue(any(because in e for e in found), found)
+
+
+class KeysAreClosed(Base):
+    def test(self):
+        self.accepted("", R("a", ' "pass": "next", "revise": "escalate", "failed": "halt", "blocked": "escalate", "denied": "escalate", "needs_approval": "ask" '))
+        self.accepted("", R("a", ' "timed_out": "escalate" ', ASKS))
+        self.accepted("", Gate("g", ' "routes": {"pass": "next", "denied": "escalate", "timed_out": "halt"} '))
+        self.refused("not a reserved key", "", R("a", ' "passed": "next" '))
+        self.refused("routes.timed_out cannot fire", "", R("a", ' "timed_out": "escalate" '))
+        self.refused("routes.blocked cannot fire", "", Gate("g", ' "routes": {"blocked": "ask"} '))
+        self.refused("routes.pass cannot fire", "", S("a", ' "result": ["x"], "routes": {"x": "next", "pass": "next"} '))
+        self.refused("routes.pass cannot fire", "", Gate("g", ' "choices": {"x": "X"}, "routes": {"x": "next", "pass": "next"} '))
+        self.refused("routes.hash_changed is not supported", "", R("a", ' "hash_changed": "ask" '))
+        self.refused("routes.depth_limit is not supported", "", R("a", ' "depth_limit": "halt" '))
+
+
+class EveryDeclaredValueNeedsARoute(Base):
+    def test(self):
+        self.accepted("", S("a", ' "result": ["x", "y"], "routes": {"x": "next", "y": "halt"} '))
+        self.refused("no route for result 2", "", S("a", ' "result": ["x", "y"], "routes": {"x": "next"} '))
+        self.refused("no route for choice 2", "", Gate("g", ' "choices": {"x": "X", "y": "Y"}, "routes": {"x": "next"} '))
+        self.refused("no route for result 1", "", S("a", ' "result": ["x"] '))
+
+
+class ResultsChoicesAndNamesAreIds(Base):
+    def test(self):
+        self.refused("an id is lower-case", "", S("a", ' "result": ["Not ok"], "routes": {"Not ok": "next"} '))
+        self.refused("result: value 1 is a reserved key", "", S("a", ' "result": ["failed"], "routes": {"failed": "next"} '))
+        self.refused("repeats a value", "", S("a", ' "result": ["x", "x"], "routes": {"x": "next"} '))
+        self.refused("a gate has choices", "", Gate("g", ' "result": ["x"], "routes": {"x": "next"} '))
+        self.refused("only allowed on a gate", "", S("a", ' "choices": {"x": "X"}, "routes": {"x": "next"} '))
+        self.refused("a name is lower-case", ' "loops": {"A b": {"max": 1}} ', S("a"))
+        self.refused("a name is lower-case", ' "outcomes": {"A b": "complete"} ', S("a"))
+        self.refused("complete or escalate", ' "outcomes": {"x": "halt"} ', S("a"))
+        self.refused("always complete", ' "outcomes": {"completed": "escalate"} ', S("a"))
+        self.refused("ask reason is not an id", "", R("a", ' "failed": {"ask": {"reason": "Some text"}} '))
+        self.refused("a choice is not an id", "", R("a", ' "failed": {"ask": {"choices": {"Some text": "retry"}}} '))
+
+
+class TargetsExist(Base):
+    def test(self):
+        outcomes = ' "outcomes": {"done": "complete"} '
+        self.accepted(outcomes, R("a", ' "pass": {"end": "done"} '))
+        self.refused("does not name a declared outcome", outcomes, R("a", ' "pass": {"end": "dome"} '))
+        self.refused("goto does not match", "", R("a", ' "failed": {"goto": "x"} '))
+        self.refused("loop is not declared", "", R("a", ' "failed": {"goto": "b", "loop": "x"} '), S("b"))
+        self.refused("reset names a loop that is not declared", "", R("a", ' "failed": {"ask": {"choices": {"x": {"goto": "b", "reset": ["x"]}}}} '), S("b"))
+
+
+class ARouteThatCannotBeReadIsNamed(Base):
+    def test(self):
+        for route, because in ((' {"goto": "b", "next": 1} ', "may be used together"),
+                               (' {"end": "completed", "next_flow": "other"} ', "next_flow is not supported"),
+                               (' {"retry": {"attempts": 2}} ', "retry takes only"),
+                               (" {} ", "holds goto, end, ask or retry"),
+                               (' "later" ', "not a route word"),
+                               (" 1 ", "a word or an object"),
+                               (" null ", "a word or an object")):
+            with self.subTest(route=route):
+                self.refused(because, "", R("a", f'"failed": {route}'), S("b"))
+                found = problems("", R("a", f'"failed": {route}'), S("b"))
+                self.assertEqual(len([e for e in found if e.startswith("stage 1: routes.failed:")]), 1, found)
+
+
+class GoingBackNeedsALoop(Base):
+    def test(self):
+        self.accepted(LOOPS, S("a"), R("b", ' "failed": {"goto": "a", "loop": "l"} '))
+        self.accepted("", R("a", ' "failed": {"goto": "b"} '), S("b"))
+        self.refused("going back needs a loop", LOOPS, S("a"), R("b", ' "failed": {"goto": "a"} '))
+        self.refused("going back needs a loop", LOOPS, R("a", ' "failed": {"goto": "a"} '))
+        self.refused("going back needs a loop", LOOPS, S("a"), R("b", ' "failed": {"ask": {"choices": {"back": {"goto": "a", "reset": ["l"]}}}} '))
+        self.refused("going back needs a loop", LOOPS, S("a"), R("b", ' "failed": {"goto": "a", "loop": "l", "else": {"goto": "b"}} '))
+
+
+class ElseChainsAreShortAndChangeTheLoop(Base):
+    def test(self):
+        def chain(*loops):
+            rest = '"ask"'
+            for loop in reversed(loops):
+                rest = f'{{"goto": "a", "loop": "{loop}", "else": {rest}}}'
+            return rest
+        self.accepted(LOOPS, R("a", f'"failed": {chain("l", "m", "n")}'))
+        self.refused("at most 3 elses", LOOPS, R("a", f'"failed": {chain("l", "m", "n", "o")}'))
+        self.refused("must not use the same loop", LOOPS, R("a", f'"failed": {chain("l", "l")}'))
+        self.refused("else needs a loop", LOOPS, R("a", ' "failed": {"goto": "b", "else": "ask"} '), S("b"))
+
+
+class OnlyAPersonResetsALoopOrRetries(Base):
+    def test(self):
+        back = ' {"goto": "a", "loop": "l", "reset": ["m"]} '
+        self.accepted(LOOPS, R("a", f'"failed": {{"ask": {{"choices": {{"x": {back}, "y": "retry"}}}}}}'))
+        self.accepted(LOOPS, S("a"), Gate("g", f'"choices": {{"x": "X", "y": "Y", "z": "Z"}}, "routes": {{"x": {back}, "y": "retry", "z": "next"}}'))
+        self.refused("only a person's choice may reset", LOOPS, R("a", f'"failed": {back}'))
+        self.refused("only a person's choice may reset", LOOPS, S("a"), Gate("g", f'"routes": {{"timed_out": {back}}}'))
+        self.refused("retry is only for a person's choice", "", R("a", ' "failed": "retry" '))
+        self.refused("retry is only for a person's choice", "", S("a", ' "result": ["x"], "routes": {"x": {"retry": {"attempts": 1}}} '))
+
+
+class UndoStagesAreReachedOnlyByAFailureAndOnlyGoOn(Base):
+    def test(self):
+        self.accepted("", R("a", ' "failed": {"goto": "u"}, "denied": {"goto": "v"} '), S("u", UNDO), S("v", UNDO))
+        self.accepted("", Gate("g", ' "routes": {"timed_out": {"goto": "u"}} '), S("u", UNDO))
+        self.accepted("", R("a", ' "failed": {"ask": {"choices": {"retry": "retry", "undo": {"goto": "u"}}}} '), S("u", UNDO))
+        self.accepted("", R("a", ' "failed": {"goto": "u"} '), R("u", ' "pass": "next", "failed": "next", "blocked": "halt", "denied": "escalate" ', UNDO))
+        self.refused("only failed, denied and timed_out", "", R("a", ' "pass": {"goto": "u"} '), S("u", UNDO))
+        self.refused("only failed, denied and timed_out", "", R("a", ' "blocked": {"goto": "u"} '), S("u", UNDO))
+        self.refused("must come later", LOOPS, R("a", ' "failed": {"goto": "u"} '), S("u", UNDO), R("b", ' "failed": {"goto": "u", "loop": "l"} '))
+        self.refused("only goes to next, escalate or halt", "", R("a", ' "failed": {"goto": "u"} '), R("u", ' "failed": "ask" ', UNDO))
+        self.refused("only goes to next, escalate or halt", "", R("a", ' "failed": {"goto": "u"} '), R("u", ' "pass": {"goto": "b"} ', UNDO), S("b"))
+
+
+class EveryStageCanBeReached(Base):
+    def test(self):
+        self.accepted("", S("a", ' "result": ["x", "y"], "routes": {"x": "next", "y": {"goto": "c"}} '), R("b", ' "pass": "complete" '), S("c"))
+        self.refused("stage 2: no route leads to it", "", R("a", ' "pass": {"goto": "c"} '), S("b"), S("c"))
+        self.refused("only_on_fail, but no failed", "", R("a", ' "pass": "next" '), S("u", UNDO))
+        self.refused("only_on_fail, but no failed", "", R("a", ' "failed": {"goto": "u"} '), R("u", ' "pass": "halt" ', UNDO), S("v", UNDO))
+        self.refused("at least one stage without", "", S("t", ' "finally": true '))
+
+
+class EveryStageCanEndTheRun(Base):
+    def test(self):
+        wait = ' {"ask": {"choices": {"again": "retry"}}} '
+
+        def stuck(failed):
+            return R("a", f'"pass": {wait}, "failed": {failed}, "blocked": {wait}, "denied": {wait}')
+        self.accepted("", stuck('"escalate"'))
+        self.refused("none of its routes ever ends the run", "", stuck(wait))
+
+
+class AStageThatChangesSomethingReadsOnlyWhatAlwaysRan(Base):
+    def test(self):
+        def branch():
+            return S("a", ' "result": ["x", "y"], "routes": {"x": "next", "y": {"goto": "c"}} ')
+        self.accepted("", branch(), S("b"), S("c", ' "reads_stages": ["b"] '))
+        self.accepted("", branch(), S("b"), S("c", ' "reads_stages": ["a"] ' + EDITS))
+        self.refused("stage 3: reads_stages 1 names stage 2, which can be skipped", "", branch(), S("b"), S("c", ' "reads_stages": ["b"] ' + EDITS))
+        self.refused("stage 2: reads_stages 1 names stage 3, which can be skipped", LOOPS, S("a"), S("b", ' "reads_stages": ["c"] ' + EDITS), R("c", ' "revise": {"goto": "b", "loop": "l"} '))
+        self.refused("stage 1: reads_stages 1 names stage 2, which always runs later", "", R("a", ' "pass": "next" ', ' "reads_stages": ["b"] '), S("b"))
+        self.refused("stage 2: reads_stages 1 names stage 1, which runs only at the end", "", S("t", ' "finally": true '), S("a", ' "reads_stages": ["t"] '))
+        self.accepted("", R("a", ' "failed": {"goto": "u"} '), S("u", UNDO + ', "reads_stages": ["a"] ' + EDITS),
+                      S("t", ' "finally": true, "reads_stages": ["a"] ' + EDITS))
+
+
+class ARefusedOrUnansweredApprovalLeavesNoOutput(Base):
+    def test(self):
+        for routes_ in (' "denied": "next" ', ' "timed_out": "next" ', ' "denied": {"ask": {"choices": {"skip": "next"}}} ',
+                        ' "failed": "next", "denied": {"goto": "b", "loop": "l"} '):
+            with self.subTest(routes=routes_):
+                self.refused("stage 3: reads_stages 1 names stage 2, which can be skipped", LOOPS, S("a"), R("b", routes_, ASKS), S("c", ' "reads_stages": ["b"] ' + EDITS))
+                self.refused("stage 2: reads_stages 1 names stage 1, which can be skipped", LOOPS, R("b", routes_, ASKS), S("c", ' "reads_stages": ["b"] ' + EDITS))
+                self.accepted(LOOPS, S("a"), R("b", routes_, ASKS), S("c", ' "reads_stages": ["b"] '))
+
+
+class AnApprovedStepThatAlwaysRanCanBeRead(Base):
+    def test(self):
+        self.accepted("", S("a"), R("b", ' "failed": "next" ', ASKS), S("c", ' "reads_stages": ["b"] ' + EDITS))
+
+
+class AnUndoThatChangesSomethingReadsOnlyWhatAlwaysRan(Base):
+    def test(self):
+        def reads(id):
+            return UNDO + f', "reads_stages": ["{id}"]'
+        undo = ' "failed": {"goto": "u"} '
+        self.accepted("", S("a"), R("b", undo), S("u", reads("b") + EDITS))
+        self.accepted("", S("a"), R("b", undo, ASKS), S("u", reads("b") + EDITS))
+        self.accepted("", R("a", undo), R("b", undo), S("u", reads("a") + EDITS))
+        self.accepted("", R("a", undo), R("b", undo), S("u", reads("b")))
+        self.refused("stage 3: reads_stages 1 names stage 2, which can be skipped", "", R("a", undo), R("b", undo), S("u", reads("b") + EDITS))
+        self.refused("stage 3: reads_stages 1 names stage 2, which can be skipped", "", S("a"), R("b", undo + ', "denied": {"goto": "u"} ', ASKS), S("u", reads("b") + EDITS))
+        self.refused("stage 4: reads_stages 1 names stage 3, which can be skipped", "", R("a", undo), R("b", ' "failed": {"goto": "v"} '), S("u", UNDO), S("v", reads("u") + EDITS))
+
+
+class AFinallyStageThatChangesSomethingReadsOnlyWhatAlwaysRan(Base):
+    def test(self):
+        def reads(id):
+            return f'"finally": true, "reads_stages": ["{id}"]'
+        self.accepted("", S("a"), S("b"), S("t", reads("a") + EDITS))
+        self.accepted("", S("a"), S("b"), S("t", reads("b")))
+        self.accepted("", S("a"), S("s", ' "finally": true '), S("t", reads("s") + EDITS))
+        self.refused("stage 3: reads_stages 1 names stage 2, which can be skipped", "", S("a"), S("b"), S("t", reads("b") + EDITS))
+        self.refused("stage 2: reads_stages 1 names stage 1, which can be skipped", "", S("a", ASKS), S("t", reads("a") + EDITS))
+        self.refused("stage 3: reads_stages 1 names stage 2, which can be skipped", "", R("a", ' "failed": {"goto": "u"} '), S("u", UNDO), S("t", reads("u") + EDITS))
+        self.refused("stage 3: reads_stages 1 names stage 2, which can be skipped", "", S("a"), S("s", ' "finally": true, "human_approval_action": "sample.apply" '), S("t", reads("s") + EDITS))
+
+
+class AGateFailsOnlyWhereSomethingFallsBackOnFailed(Base):
+    def test(self):
+        one = ' "choices": {"x": "X"}, "routes": {"x": "complete", "failed": {"goto": "b"} '
+        self.refused("stage 2: no route leads to it", "", Gate("g", one + ', "timed_out": "halt"} '), S("b"))
+        self.accepted("", Gate("g", one + "}"), S("b"))
+        self.accepted(LOOPS, S("a"), Gate("g", ' "choices": {"x": "X", "y": "Y"}, "routes": {"x": "complete", "y": {"goto": "a", "loop": "l"}, "failed": {"goto": "b"}, "timed_out": "halt"} '), S("b"))
+        plain = ' "routes": {"pass": "complete", "failed": {"goto": "b"}, "timed_out": "halt" '
+        self.accepted("", Gate("g", plain + "}"), S("b"))
+        self.refused("stage 2: no route leads to it", "", Gate("g", plain + ', "denied": "halt"} '), S("b"))
+        self.accepted("", Gate("g", ' "routes": {"denied": "ask", "timed_out": "halt", "failed": {"goto": "u"}} '), S("u", UNDO))
+        self.refused("only_on_fail, but no failed", "", Gate("g", ' "routes": {"denied": "halt", "timed_out": "halt", "failed": {"goto": "u"}} '), S("u", UNDO))
+
+
+class AnUndoGateHasNoChoicesOfItsOwn(Base):
+    def test(self):
+        self.accepted("", R("a", ' "failed": {"goto": "u"} '), Gate("u", UNDO))
+        self.refused("an only_on_fail gate has no choices", "", R("a", ' "failed": {"goto": "u"} '),
+                     Gate("u", UNDO + ', "choices": {"x": "X"}, "routes": {"x": "next"} '))
+
+
+class Limits(Base):
+    def test(self):
+        def ids(n, each):
+            return ",".join(each(i) for i in range(n))
+
+        def results(n):
+            return S("a", '"result": [' + ids(n, lambda i: '"r%d"' % i) + '], "routes": {' + ids(n, lambda i: '"r%d": "next"' % i) + "}")
+
+        def choices(n, label="Yes"):
+            return Gate("g", '"choices": {' + ids(n, lambda i: '"c%d": "%s"' % (i, label)) + '}, "routes": {'
+                        + ids(n, lambda i: '"c%d": "next"' % i) + "}")
+
+        def loop_set(n, mx=1):
+            return '"loops": {' + ids(n, lambda i: '"l%d": {"max": %d}' % (i, mx)) + "}"
+
+        def end_set(n):
+            return '"outcomes": {' + ids(n, lambda i: '"o%d": "complete"' % i) + "}"
+
+        def finals(n):
+            return ",".join(S(f"t{i}", ' "finally": true ') for i in range(n))
+
+        self.accepted("", results(16))
+        self.refused("1 to 16 values", "", results(17))
+        self.refused("routes holds at most 16", "", results(17))
+        self.accepted("", choices(6, "x" * 40))
+        self.refused("1 to 6 choices", "", choices(7))
+        self.refused("1 to 40 characters", "", choices(1, "x" * 41))
+        self.refused("1 to 6 choices", "", R("a", '"failed": {"ask": {"choices": {' + ids(7, lambda i: '"c%d": "retry"' % i) + "}}}"))
+        self.accepted(loop_set(8, 10), S("a"))
+        self.refused("at most 8", loop_set(9), S("a"))
+        self.refused("max is 1 to 10", loop_set(1, 11), S("a"))
+        self.refused("max is 1 to 10", loop_set(1, 0), S("a"))
+        self.accepted(end_set(16), S("a"))
+        self.refused("at most 16", end_set(17), S("a"))
+        self.accepted("", S("a"), finals(2))
+        self.refused("at most 2 stages may be finally", "", S("a"), finals(3))
+
+
+class FinallyStagesOnlyGoOn(Base):
+    def test(self):
+        self.accepted("", S("a"), R("t", ' "pass": "next", "failed": "next", "needs_approval": "next" ', ' "finally": true '))
+        self.refused("only goes to next", "", S("a"), R("t", ' "failed": "escalate" ', ' "finally": true '))
+        self.refused("cannot be a gate", "", S("a"), Gate("t", ' "finally": true '))
+        self.refused("either finally or only_on_fail", "", S("a"), S("t", ' "finally": true, "only_on_fail": true '))
+        self.refused("goto must not name it", "", R("a", ' "failed": {"goto": "t"} '), S("t", ' "finally": true '))
+
+
+class OnlyAPassAResultOrAPersonCompletesARun(Base):
+    def test(self):
+        self.accepted("", R("a", ' "failed": "next" '), S("b"))
+        self.accepted("", R("a", ' "failed": {"ask": {"choices": {"finish": "complete", "stop": "escalate"}}} '))
+        self.refused("may complete the run", "", R("a", ' "failed": "next" '))
+        self.refused("may complete the run", "", R("a", ' "blocked": "complete" '))
+        self.refused("may complete the run", "", Gate("g", ' "routes": {"timed_out": "complete"} '))
+        self.refused("not done", "", R("a", ' "needs_approval": "next" '), S("b"))
+
+
+class OldFieldsDoNotMixWithRoutes(Base):
+    def test(self):
+        rt = ' "routes": {"pass": "next"} '
+        self.accepted("", S("a", rt + ', "on_fail": {"goto": "u"} '), S("u", UNDO))
+        self.refused("either on_fail or routes.failed", "", S("a", ' "on_fail": {"goto": "u"} '), R("b", ' "failed": {"goto": "u"} '), S("u", UNDO))
+        self.refused("on_revise_stage cannot be used", "", S("a", rt), S("b", ' "on_revise_stage": "a" '))
+        self.refused("max_revise_rounds cannot be used", ' "max_revise_rounds": 3 ', S("a", rt))
+        for field in ("on_pass", "on_revise", "on_exhausted", "on_denied", "on_depth_limit"):
+            with self.subTest(field=field):
+                self.refused(f"{field} cannot be used", "", S("a", f'{rt}, "{field}": "retry"'))
+
+
+class OnFailGoesAtOnceSoANewVersionMayNotAlsoRetry(Base):
+    def test(self):
+        on_fail = ' "on_fail": {"goto": "u"}, "max_retries": 1 '
+        self.assertEqual(routes.validate(Flow("", S("a", on_fail), S("u", UNDO))), [], "without routes the R1 rules do not apply")
+        self.refused("max_retries must be 0", "", S("a", on_fail), S("u", UNDO), S("t", ' "finally": true '))
+        self.accepted("", R("a", ' "failed": {"goto": "u"} ', ' "max_retries": 1 '), S("u", UNDO))
+        # Left out, max_retries is 2.
+        self.refused("max_retries must be 0", "", S("a", ' "on_fail": {"goto": "u"}, "routes": {"pass": "next"} ').replace('"max_retries": 0, ', ""), S("u", UNDO))
+
+
+class TheExampleInTheReadmeIsValid(Base):
+    def test(self):
+        # flows/brain/README.md, "Routing (routes, engine 5)", at d00eed47.
+        self.assertEqual(routes.validate("""{
+          "loops": { "redo": { "max": 2 } },
+          "outcomes": { "declined": "escalate" },
+          "stages": [
+            { "stage_id": "draft", "title": "Draft", "role": "architect", "kind": "work", "result": ["ready", "unclear"],
+              "routes": { "ready": "next", "unclear": { "goto": "draft", "loop": "redo", "else": "ask" }, "failed": "ask" } },
+            { "stage_id": "confirm", "title": "Confirm", "role": "product_owner", "kind": "gate",
+              "choices": { "yes": "Go ahead", "edit": "Change the draft", "stop": "Stop" },
+              "routes": { "yes": "next", "edit": { "goto": "draft", "loop": "redo" }, "stop": { "end": "declined" } } },
+            { "stage_id": "tidy", "title": "Tidy up", "role": "developer", "kind": "work", "finally": true }
+          ]
+        }"""), [])
+
+
+CATALOG = {"engines": [{"engine": 3, "spec_fields_added": ["stages.reads_stages"]},
+                       {"engine": 4, "spec_fields_added": ["stages.on_fail", "stages.only_on_fail"]},
+                       {"engine": 5, "spec_fields_added": list(routes.R1_FIELDS)}]}
+
+
+class EveryNewFieldNeedsEngine5(Base):
+    def test(self):
+        table = routes.engine_fields(CATALOG)
+        for top, stage in ((' "loops": {"l": {"max": 1}} ', ""), (' "outcomes": {"x": "complete"} ', ""),
+                           ("", ' "routes": {"pass": "next"} '), ("", ' "result": ["x"], "routes": {"x": "next"} '),
+                           ("", ' "choices": {"x": "X"} '), ("", ' "finally": true ')):
+            with self.subTest(top=top, stage=stage):
+                self.assertEqual(routes.required_engine(json.loads(Flow(top, S("a", stage))), table), 5)
+        self.assertEqual(routes.required_engine(json.loads(Flow("", S("a", ' "finally": false '))), table), 1)
+        self.assertEqual(routes.required_engine(json.loads(Flow("", S("a", ' "reads_stages": ["b"] '), S("b"))), table), 3)
+
+
+def brain_file(spec, engine=">=5"):
+    return {"definitionId": "sample", "requires": {"engine": engine},
+            "customProperties": {"tamma:flowVersion": "1.0.0", "tamma:catalogSpec": json.loads(spec)}}
+
+
+class AVersionThatClaimsEngine4IsRefused(Base):
+    def test(self):
+        spec = Flow("", R("a", ' "pass": "next" '))
+        self.assertEqual(routes.findings(brain_file(spec)), [])
+        self.assertEqual(routes.findings(brain_file(spec), routes.engine_fields(CATALOG)), [])
+        found = routes.findings(brain_file(spec, ">=4"))
+        self.assertEqual(found, ["routes: requires.engine is >=4, but its catalog spec uses fields from engine 5"])
+
+    def test_a_spec_written_on_the_init_activity_counts_too(self):
+        spec = Flow("", R("a", ' "pass": "nope" '))
+        doc = {"definitionId": "sample", "requires": {"engine": ">=5"}, "customProperties": {"tamma:flowVersion": "1.0.0"},
+               "root": {"activities": [{"type": routes.INIT_CATALOG_FLOW, "specJson": {"expression": {"type": "Literal", "value": spec}}}]}}
+        self.assertTrue(any("not a route word" in f for f in routes.findings(doc)), routes.findings(doc))
+
+    def test_a_version_without_routes_has_no_findings_here(self):
+        self.assertEqual(routes.findings(brain_file(Flow("", S("a", ' "on_revise_stage": "x" ')), ">=1")), [])
+
+
+class TheCatalogDecidesTheEngine(Base):
+    def test(self):
+        self.assertEqual(routes.catalog_problems(CATALOG), [])
+        self.assertEqual(routes.catalog_problems({"engines": [{"engine": 4, "spec_fields_added": ["stages.on_fail"]}]}), [],
+                         "a tamma before R1 has nothing to compare")
+        moved = {"engines": [{"engine": 6, "spec_fields_added": list(routes.R1_FIELDS)}]}
+        self.assertEqual(len(routes.catalog_problems(moved)), len(routes.R1_FIELDS))
+
+
+class ShapesTammaCannotRead(Base):
+    def test(self):
+        for top, stage, why in (("", ' "finally": "yes" ', "finally"), ("", ' "choices": {"x": 1} ', "choices"),
+                                (' "loops": {"l": {"max": 1, "min": 0}} ', "", "loops"), (' "loops": {"l": {}} ', "", "loops"),
+                                ("", ' "max_retries": 1.5 ', "max_retries")):
+            with self.subTest(why=why):
+                found = problems(top, S("a", stage))
+                self.assertEqual(len(found), 1, found)
+                self.assertTrue(found[0].startswith("catalog spec JSON is invalid"), found)
+        self.assertEqual(routes.validate('{"loops": {}}'), ["catalog spec JSON is invalid: stages is required"])
+        self.assertEqual(routes.validate('{"stages": []}'), ["catalog spec must define at least one stage"])
+
+
+class CheckRunsItOnNewBrainVersions(Base):
+    def test(self):
+        import check
+        good = json.dumps(brain_file(Flow("", R("a", ' "pass": "next" ')))).encode()
+        bad = json.dumps(brain_file(Flow("", R("a", ' "pass": "back" ')))).encode()
+        base = {"brain/sample/1.0.0.json": bad}
+        self.assertEqual(check.route_problems(base, base), [], "a published version is not checked again")
+        self.assertEqual(check.route_problems({}, {"brain/sample/1.0.0.json": good}), [])
+        found = check.route_problems({}, {"brain/sample/1.0.0.json": bad})
+        self.assertEqual(len(found), 1, found)
+        self.assertTrue(found[0].startswith("brain/sample/1.0.0.json: routes: stage 1: routes.pass: not a route word"), found)
+
+
+class TheEngineFeatureTooling(Base):
+    """tools/features.py (engine-feature activation) with versions that use routes."""
+
+    def setUp(self):
+        import check
+        import features
+        self.cr, self.ft = check, features
+        self.reg = json.loads((Path(__file__).resolve().parent.parent / features.REGISTRY).read_text("utf-8"))
+
+    def doc(self, spec, needs=None, engine=">=5"):
+        d = brain_file(spec, engine)
+        if needs is not None:
+            d["customProperties"][self.ft.BRAIN_KEY] = needs
+        return json.dumps(d).encode()
+
+    def test_routes_is_a_desktop_feature_no_desktop_has_yet(self):
+        f = self.reg["features"]["routes"]
+        self.assertIsNone(f["desktop"], "Desktop reports result and answers choices from its next release")
+        self.assertEqual(f["detect"]["desktop"], [], "Local and shared flows take no routes yet")
+        spec = Flow("", S("a", ' "result": ["x"], "routes": {"x": "next"} '))
+        reg = json.dumps(self.reg).encode()
+        found = self.ft.problems({self.ft.REGISTRY: reg}, {self.ft.REGISTRY: reg, "brain/sample/1.0.0.json": self.doc(spec)}, self.cr.parts)
+        self.assertEqual(found, ["brain/sample/1.0.0.json: uses routes (stages.routes) but does not declare it in customProperties.tamma:needsEngine"])
+        head = {self.ft.REGISTRY: reg, "brain/sample/1.0.0.json": self.doc(spec, ["routes"])}
+        self.assertEqual(self.ft.problems({self.ft.REGISTRY: reg}, head, self.cr.parts), [])
+        # Stored, and held for the feature and, under a tamma pin older than engine 5, for tamma's engine too.
+        # The pin is set here so the test doesn't depend on engine-features.json's current brain pin.
+        old_pin = copy.deepcopy(self.reg)
+        old_pin["targets"]["brain"]["engine"] = "4"
+        why = self.ft.held("brain", "brain", "sample", "1.0.0", json.loads(head["brain/sample/1.0.0.json"]), old_pin, {})
+        self.assertEqual(why, {"waiting_for": ["routes"], "requires": {"engine": ">=5"}})
+        new_pin = copy.deepcopy(self.reg)
+        new_pin["targets"]["brain"]["engine"] = "12"
+        why = self.ft.held("brain", "brain", "sample", "1.0.0", json.loads(head["brain/sample/1.0.0.json"]), new_pin, {})
+        self.assertEqual(why, {"waiting_for": ["routes"], "requires": {}})
+
+    def test_the_reads_rules_of_a_version_without_routes_do_not_apply(self):
+        # Reading a later stage the run loops back from: fine with routes, refused by #791's rules without them.
+        spec = Flow(LOOPS, S("a"), S("b", ' "reads_stages": ["c"] '), R("c", ' "revise": {"goto": "b", "loop": "l"} '))
+        self.assertEqual(routes.validate(spec), [])
+        self.assertEqual(self.ft.reads_stages_problems(json.loads(spec)), [])
+        old = json.loads(spec)
+        old["stages"][2].pop("routes")
+        old.pop("loops")
+        self.assertEqual(len(self.ft.reads_stages_problems(old)), 1)
+
+    def test_a_field_left_null_or_false_needs_no_engine(self):
+        catalog = {"engines": [{"engine": 1, "spec_fields_added": []}, *CATALOG["engines"]]}
+        for stage, found in ((' "finally": false ', 0), (' "result": null ', 0), (' "reads_stages": null ', 0),
+                             (' "finally": true ', 1), (' "routes": {"pass": "next"} ', 1)):
+            with self.subTest(stage=stage):
+                got = self.ft.catalog_problems("brain", catalog, {"p": self.doc(Flow("", S("a", stage)), engine=">=1")})
+                self.assertEqual(len(got), found, got)
+                spec = json.loads(Flow("", S("a", stage)))
+                self.assertEqual(routes.required_engine(spec, routes.engine_fields(catalog)) > 1, bool(found))
+
+
+def through_check(doc):
+    """What check.py says about a new Brain version `doc` (a dict, or the file's text)."""
+    import check
+    text = doc.encode() if isinstance(doc, str) else json.dumps(doc).encode()
+    return [f.split(": ", 1)[1] for f in check.route_problems({}, {"brain/sample/1.0.0.json": text})]
+
+
+def string_spec(spec, engine=">=5"):
+    """A version whose catalog spec is written as a JSON string, as tamma also takes it."""
+    return {"definitionId": "sample", "requires": {"engine": engine},
+            "customProperties": {"tamma:flowVersion": "1.0.0", "tamma:catalogSpec": spec}}
+
+
+def literal_spec(value):
+    """A version whose spec is written on the InitCatalogFlow activity as a Literal."""
+    return {"definitionId": "sample", "requires": {"engine": ">=5"}, "customProperties": {"tamma:flowVersion": "1.0.0"},
+            "root": {"activities": [{"type": routes.INIT_CATALOG_FLOW, "specJson": {"expression": {"type": "Literal", "value": value}}}]}}
+
+
+STAGE_A = '"stage_id":"a","title":"A","role":"developer","kind":"work"'
+
+
+class ASpecTammaCannotReadIsAFinding(Base):
+    """tamma refuses a spec that does not deserialize, with or without routes, before any other rule."""
+
+    def test_the_review_example(self):
+        spec = '{"stages":[{' + STAGE_A + ',"routes":{},"max_retries":1.5,"reads_stages":["a"]}]}'
+        for doc in (brain_file(spec), string_spec(spec)):
+            found = through_check(doc)
+            self.assertEqual(len(found), 1, found)
+            self.assertTrue(found[0].startswith("routes: catalog spec JSON is invalid"), found)
+
+    def test_bad_loops_choices_and_fields_without_routes(self):
+        for spec in ('{"loops":{"l":{"max":1,"min":0}},"stages":[{' + STAGE_A + ',"routes":{"pass":"next"}}]}',
+                     '{"stages":[{"stage_id":"a","title":"A","role":"developer","kind":"gate","choices":{"x":1},"routes":{"x":"complete"}}]}',
+                     '{"stages":[{' + STAGE_A + ',"max_retries":1.5}]}',
+                     '{"stages":[{' + STAGE_A + ',"only_on_fail":"yes"}]}',
+                     '{"loops":{}}', "5", "not json"):
+            with self.subTest(spec=spec):
+                found = through_check(string_spec(spec))
+                self.assertEqual(len(found), 1, found)
+                self.assertTrue(found[0].startswith("routes: catalog spec JSON is invalid"), found)
+
+    def test_a_catalog_spec_that_is_neither_an_object_nor_a_string(self):
+        for value in (5, True, ["stages"]):
+            with self.subTest(value=value):
+                self.assertEqual(through_check(string_spec(value)),
+                                 ["routes: customProperties.tamma:catalogSpec must be an object or JSON string"])
+        self.assertEqual(through_check(string_spec(None)), [], "a null spec is no spec")
+
+
+class ALiteralSpecIsReadAsTammaReadsIt(Base):
+    """BrainFlowValidator.LiteralSpec takes the Literal value's ToString(): an object is checked as its JSON."""
+
+    def test_an_object_value(self):
+        spec = {"stages": [{"stage_id": "a", "title": "A", "role": "developer", "kind": "work",
+                            "routes": {"failed": "complete"}, "max_retries": 0}]}
+        self.assertEqual(through_check(literal_spec(spec)),
+                         ["routes: stage 1: routes.failed: only a pass, a result or a person's choice may complete the run"])
+        self.assertEqual(through_check(literal_spec(json.dumps(spec))), through_check(literal_spec(spec)))
+
+    def test_other_values(self):
+        self.assertEqual(through_check(literal_spec(None)), [])
+        self.assertEqual(through_check(literal_spec("  ")), [])
+        found = through_check(literal_spec(5))
+        self.assertEqual(len(found), 1, found)
+        self.assertTrue(found[0].startswith("routes: catalog spec JSON is invalid"), found)
+
+
+class ANullOnFailTargetIsRefused(Base):
+    def test(self):
+        spec = '{"stages":[{' + STAGE_A + ',"routes":{"pass":"next"},"on_fail":{"goto":null},"max_retries":0}]}'
+        self.assertEqual(through_check(string_spec(spec)), ["routes: stage 1: on_fail.goto does not match any stage_id"])
+        self.refused("either on_fail or routes.failed", "", R("a", ' "failed": "escalate" ', '"on_fail": {"goto": null}'))
+        self.refused("a finally stage cannot have on_fail", "", R("a", ' "pass": "next" '), S("f", ' "finally": true, "on_fail": {"goto": null} '))
+
+
+class OnFailRefusesOnlyRetriesAboveZero(Base):
+    def test(self):
+        undo = '{"stage_id":"u","title":"U","role":"developer","kind":"work","only_on_fail":true}'
+        for retries, found in (("-1", []), ("0", []),
+                               ("1", ["routes: stage 1: on_fail goes to the undo at once, so max_retries must be 0; use routes.failed to retry first"])):
+            with self.subTest(max_retries=retries):
+                spec = '{"stages":[{' + STAGE_A + ',"routes":{"pass":"next"},"on_fail":{"goto":"u"},"max_retries":' + retries + '},' + undo + ']}'
+                self.assertEqual(through_check(string_spec(spec)), found)
+
+
+class AFieldWrittenTwice(Base):
+    """System.Text.Json keeps the last of two fields with one name; tamma's route reader refuses them in a
+    route object, an ask, its choices and a retry."""
+
+    def test_refused_in_a_route(self):
+        twice = "routes: stage 1: routes.failed: a field is written twice"
+        for routes_ in ('{"failed":{"goto":"b","goto":"b"}}', '{"failed":{"ask":{"reason":"x","reason":"y"}}}',
+                        '{"failed":{"ask":{"choices":{"x":"retry","x":"escalate"}}}}', '{"failed":{"retry":{"attempts":1,"attempts":1}}}'):
+            with self.subTest(routes=routes_):
+                spec = ('{"stages":[{' + STAGE_A + ',"routes":' + routes_ + ',"max_retries":0},'
+                        '{"stage_id":"b","title":"B","role":"developer","kind":"work"}]}')
+                self.assertIn(twice, through_check(string_spec(spec)))
+
+    def test_the_last_one_counts_elsewhere(self):
+        for spec in ('{"stages":[{' + STAGE_A + ',"routes":{"pass":"next"},"max_retries":0,"max_retries":0}]}',
+                     '{"stages":[{' + STAGE_A + ',"routes":{"pass":"next","pass":"halt"},"max_retries":0}]}',
+                     '{"loops":{"l":{"max":1},"l":{"max":2}},"stages":[{' + STAGE_A + ',"routes":{"pass":"next"},"max_retries":0}]}',
+                     '{"stages":[{"stage_id":"a","title":"A","role":"developer","kind":"gate","choices":{"x":"X","x":"Y"},"routes":{"x":"complete"},"max_retries":0}]}'):
+            with self.subTest(spec=spec):
+                self.assertEqual(through_check(string_spec(spec)), [])
+
+
+class TheRoutesFeatureIsSeenOnlyOnStages(Base):
+    """features.py: routes, result and choices count when a catalog spec's stage sets them to a value."""
+
+    def setUp(self):
+        import check
+        import features
+        self.cr, self.ft = check, features
+        self.reg = json.dumps(json.loads((Path(__file__).resolve().parent.parent / features.REGISTRY).read_text("utf-8"))).encode()
+
+    def found(self, doc):
+        return self.ft.problems({self.ft.REGISTRY: self.reg},
+                                {self.ft.REGISTRY: self.reg, "brain/sample/1.0.0.json": json.dumps(doc).encode()}, self.cr.parts)
+
+    def test_null_fields(self):
+        spec = {"stages": [{"stage_id": "a", "title": "A", "role": "developer", "kind": "work",
+                            "routes": None, "result": None, "choices": None}]}
+        self.assertEqual(self.found(string_spec(spec, ">=1")), [])
+        self.assertEqual(self.found(string_spec(json.dumps(spec), ">=1")), [])
+
+    def test_a_field_of_that_name_outside_a_stage(self):
+        doc = string_spec({"stages": [{"stage_id": "a", "title": "A", "role": "developer", "kind": "work"}]}, ">=1")
+        doc["root"] = {"activities": [{"type": "Elsa.SetVariable", "result": {"x": 1}, "choices": {"y": "Y"}, "routes": {"z": 1}}]}
+        doc["customProperties"]["tamma:catalogSpec"]["routes"] = {"pass": "next"}
+        self.assertEqual(self.found(doc), [])
+
+    def test_a_stage_that_sets_one(self):
+        for field in ('"routes": {"pass": "next"}', '"result": ["x"], "routes": {"x": "next"}', '"choices": {"x": "X"}, "routes": {"x": "complete"}'):
+            with self.subTest(field=field):
+                kind = "gate" if "choices" in field else "work"
+                found = self.found(string_spec(Flow("", S("a", field, kind))))
+                self.assertEqual(len(found), 1, found)
+                self.assertTrue(found[0].startswith("brain/sample/1.0.0.json: uses routes (stages."), found)
+
+
+class FieldsFromLaterEnginesAreLeftToTamma(Base):
+    """This port covers engine 5. A spec that also uses a field of engine 6 to 11 is checked by tamma's own
+    checker in the product check, so check.py neither refuses nor passes it here."""
+
+    LATER = (' "loops": {"edits": {}} ', ' "inputs": {"size": {"values": ["s", "l"], "from_labels": {"*": "s"}}} ',
+             ' "hashes": ["draft"] ')
+    STAGE = (' "timeout": "none" ', ' "when": [{"input": "size", "in": ["l"]}] ', ' "output": {"report": {"n": {"count": true}}} ',
+             ' "hash": {"lock": "draft"} ', ' "binds": "draft" ', ' "sub_flow": {"workflow_id": "x", "version": "1.0.0"} ',
+             ' "for_each": {"from_stage": "a"} ', ' "routes": {"failed": {"ask": {"timeout": "none"}}} ',
+             ' "routes": {"failed": {"goto": "a", "loop": "l", "else": {"ask": {"timeout": "none"}}}} ',
+             ' "call": {"type": "git_action", "key": "push"} ', ' "after": [{"type": "git_action", "key": "commit"}] ',
+             ' "questions_from": {"stage": "a", "field": "q"} ', ' "brief": {"fill": "Fix {input.size}"} ',
+             ' "human_approval_question": {"fill": "Fix {a.n}?"} ',
+             ' "routes": {"failed": {"ask": {"questions_from": {"stage": "a", "field": "q"}}}} ',
+             ' "seats": ["tester", "reviewer"] ', ' "pass": "majority" ',
+             ' "routes": {"failed": {"end": "done", "next_flow": "x"}} ',
+             ' "routes": {"failed": {"ask": {"choices": {"go": {"end": "done", "next_flow": "x"}}}}} ')
+
+    def test_each_later_field(self):
+        for top in self.LATER:
+            with self.subTest(top=top):
+                self.assertEqual(through_check(string_spec(Flow(top, R("a", ' "pass": "next" ')))), [])
+                self.assertTrue(routes.later_fields(Flow(top, S("a"))), top)
+        for stage in self.STAGE:
+            with self.subTest(stage=stage):
+                spec = Flow(' "loops": {"l": {"max": 1}} ', S("a", stage), S("b", ' "routes": {"pass": "nope"} '))
+                self.assertEqual(through_check(string_spec(spec)), [])
+                self.assertTrue(routes.later_fields(spec), stage)
+
+    def test_a_field_left_null_is_not_used(self):
+        spec = Flow(' "inputs": null, "hashes": null ', R("a", ' "pass": "nope" ', '"timeout": null, "when": null'))
+        self.assertEqual(routes.later_fields(spec), [])
+        self.assertEqual(len(through_check(string_spec(spec))), 1)
+
+    def test_what_tamma_cannot_read(self):
+        self.assertEqual(len(through_check(string_spec('{"loops": {"edits": {}}, "stages": ['))), 1, "text that is not JSON")
+        spec = '{"loops": {"edits": {}}, "stages": [{' + STAGE_A + ', "max_retries": 1.5}]}'
+        self.assertEqual(through_check(string_spec(spec)), [], "a wrong type next to a later field: tamma's checker says so")
+
+
+class EngineEightNeedsDesktopFeatures(TheRoutesFeatureIsSeenOnlyOnStages):
+    """A Brain version whose steps report values, lock a hash or wait without a deadline needs a Desktop that
+    sends `report` and `hashes` and shows an open wait. No Desktop release has them yet."""
+
+    def test(self):
+        reg = json.loads(self.reg)["features"]
+        for feature, stage, kind in (("step-report", '"result": ["x"], "routes": {"x": "next"}, "output": {"report": {"v": {"enum": ["x"]}}, "result_from": "v"}', "work"),
+                                     ("hash-lock", '"routes": {"pass": "next"}, "hash": {"lock": "h"}', "work"),
+                                     ("hash-lock", '"choices": {"x": "X"}, "routes": {"x": "complete"}, "binds": "h"', "gate"),
+                                     ("open-wait", '"choices": {"x": "X"}, "routes": {"x": "complete"}, "timeout": "none"', "gate")):
+            with self.subTest(feature=feature, kind=kind):
+                self.assertIsNone(reg[feature]["desktop"])
+                self.assertEqual(reg[feature]["detect"]["desktop"], [])
+                doc = string_spec(Flow("", S("a", stage, kind)), ">=8")
+                doc["customProperties"]["tamma:needsEngine"] = ["routes"]
+                found = self.found(doc)
+                self.assertEqual(len(found), 1, found)
+                self.assertTrue(found[0].startswith("brain/sample/1.0.0.json: uses %s (stages." % feature), found)
+                doc["customProperties"]["tamma:needsEngine"] = ["routes", feature]
+                self.assertEqual(self.found(doc), [])
+        doc = string_spec(Flow("", S("a", '"routes": {"pass": "next"}, "timeout": null, "output": null')), ">=5")
+        doc["customProperties"]["tamma:needsEngine"] = ["routes"]
+        self.assertEqual(self.found(doc), [])
+
+
+class EngineNineNeedsDesktopFeatures(TheRoutesFeatureIsSeenOnlyOnStages):
+    """A Brain version with a call, a text the client fills or questions the client keeps needs a Desktop that
+    declares `calls_and_fill`. No Desktop release does yet."""
+
+    def test(self):
+        reg = json.loads(self.reg)["features"]
+        self.assertIsNone(reg["calls-and-fill"]["desktop"])
+        self.assertEqual(reg["calls-and-fill"]["detect"]["desktop"], [])
+        for stage, kind in (('"routes": {"pass": "next"}, "call": {"type": "git_action", "key": "push"}', "bookkeeping"),
+                            ('"routes": {"pass": "next"}, "after": [{"type": "git_action", "key": "commit"}]', "work"),
+                            ('"routes": {"pass": "next"}, "brief": {"fill": "Fix {input.size}"}', "work"),
+                            ('"routes": {"pass": "next"}, "human_approval_question": {"fill": "Go?"}', "gate"),
+                            ('"routes": {"pass": "next"}, "questions_from": {"stage": "a", "field": "q"}', "gate")):
+            with self.subTest(stage=stage):
+                doc = string_spec(Flow("", S("a", stage, kind)), ">=9")
+                doc["customProperties"]["tamma:needsEngine"] = ["routes"]
+                found = self.found(doc)
+                self.assertEqual(len(found), 1, found)
+                self.assertTrue(found[0].startswith("brain/sample/1.0.0.json: uses calls-and-fill (stages."), found)
+                doc["customProperties"]["tamma:needsEngine"] = ["routes", "calls-and-fill"]
+                self.assertEqual(self.found(doc), [])
+        doc = string_spec(Flow("", S("a", '"routes": {"pass": "next"}, "brief": "Fix it", "call": null')), ">=5")
+        doc["customProperties"]["tamma:needsEngine"] = ["routes"]
+        self.assertEqual(self.found(doc), [], "a plain brief and a call left null are not engine 9")
+
+
+class EnginesTenAndElevenNeedDesktopFeatures(TheRoutesFeatureIsSeenOnlyOnStages):
+    """A review by several seats needs a Desktop that declares `seats`; a child flow per target needs one that
+    declares `for_each_flows`. No Desktop release does yet. `next_flow` needs no capability."""
+
+    def test(self):
+        reg = json.loads(self.reg)["features"]
+        for feature, stage, kind in (("seats", '"routes": {"pass": "next"}, "seats": ["tester", "reviewer"], "pass": "all"', "review_vote"),
+                                     ("for-each-flows", '"routes": {"completed": "next"}, "for_each": {"from_stage": "a", "max": 2}, '
+                                                        '"sub_flow": {"workflow_id": "x", "version": "1.0.0"}', "work")):
+            with self.subTest(feature=feature):
+                self.assertIsNone(reg[feature]["desktop"])
+                self.assertEqual(reg[feature]["detect"]["desktop"], [])
+                doc = string_spec(Flow("", S("a", '"routes": {"pass": "next"}'), S("b", stage, kind)), ">=10")
+                doc["customProperties"]["tamma:needsEngine"] = ["routes", "for-each-target", "subflow-call"]
+                found = self.found(doc)
+                self.assertEqual(len(found), 1, found)
+                self.assertTrue(found[0].startswith("brain/sample/1.0.0.json: uses %s (stages." % feature), found)
+                doc["customProperties"]["tamma:needsEngine"] += [feature]
+                self.assertEqual(self.found(doc), [])
+        doc = string_spec(Flow("", S("a", '"routes": {"pass": "next"}, "for_each": {"from_stage": "a"}')), ">=7")
+        doc["customProperties"]["tamma:needsEngine"] = ["routes", "for-each-target"]
+        self.assertEqual(self.found(doc), [], "a step of its own per target is not engine 11")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class OfferedFlowsAreFoundOnEveryRoute(unittest.TestCase):
+    """check.py's dry run lets requires.flows list a flow an end only offers, which no run starts."""
+    def test(self):
+        spec = {"stages": [
+            {"stage_id": "a", "routes": {"pass": {"end": "done", "next_flow": "one"}}},
+            {"stage_id": "b", "routes": {"failed": {"goto": "a", "loop": "l", "else": {"end": "done", "next_flow": "two"}}}},
+            {"stage_id": "c", "routes": {"blocked": {"ask": {"choices": {"go": {"end": "done", "next_flow": "three"}}}}}},
+            {"stage_id": "d", "routes": {"pass": "next"}},
+        ]}
+        self.assertEqual(routes.offered_flows(spec), {"one", "two", "three"})
+        self.assertEqual(routes.offered_flows({}), set())
+
+
+class NoValueOfADefinitionIsPrinted(Base):
+    """CI logs are public: a message names a stage by its place and a field by its name, never a value it holds."""
+    M = "secret-marker"
+
+    def test(self):
+        m = self.M
+        top = f'"loops": {{"l": {{"max": 2}}}}, "outcomes": {{"{m}": "complete"}}'
+        specs = [
+            Flow("", S(m, f' "role": "{m}", "kind": "{m}", "proof_kind": "{m}", "recommended_tier": "{m}", "on_revise_stage": "{m}" '), S(m)),
+            Flow(top, S(m, f' "result": ["{m}", "failed", "x"], "routes": {{"x": {{"goto": "{m}", "loop": "{m}"}}, "{m}-2": "next", '
+                            f'"failed": {{"end": "{m}x"}}}}, "reads_stages": ["{m}", "{m}", "{m}!", "b"], "allowed_tools": ["edit"] '),
+                 S("b", f' "reads_stages": ["{m}"], "kind": "gate" '), S("c", f' "reads_stages": ["b"], "finally": true ')),
+            Flow("", Gate(m, f' "choices": {{"{m}": "Go", "y": "Y"}}, "routes": {{"{m}": "next"}} '), S("a")),
+            Flow("", R("a", f' "failed": "{m}", "pass": {{"goto": "a", "{m}": 1}} '), S("u", f' "only_on_fail": true, "reads_stages": ["a"] ')),
+        ]
+        for spec in specs:
+            with self.subTest(spec=spec):
+                found = routes.validate(spec) + through_check(brain_file(spec)) + through_check(string_spec(spec))
+                self.assertTrue(found)
+                self.assertFalse([f for f in found if m in f], found)

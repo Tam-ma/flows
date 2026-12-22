@@ -1,0 +1,916 @@
+"""Full's routing rules (engine 5, "R1"), as tamma's checker applies them to a catalog spec.
+
+A port of CatalogFlowPolicy.ValidateSpec for a version that uses routes (Tam-ma/tamma d00eed47:
+apps/tamma-elsa/src/Tamma.ElsaServer/BrainCell/CatalogFlowPolicy.cs, CatalogFlowPolicy.Routes.cs and
+CatalogRoutes.cs). A version uses routes when it has `loops`, `outcomes`, or a stage with `routes`, `result`,
+`choices` or `finally: true`. Such a version then follows only these rules: no `on_revise_stage`,
+`max_revise_rounds` or Lite-style `on_*` fields, closed route keys, a route for every result and choice,
+targets that exist, a `loop` on every way back, `reset` and `retry` only on a person's choice, undo stages
+reached only by `failed`, `denied` or `timed_out`, every stage reachable and able to end the run, no failure
+that completes the run unless a person picks it, and no stage that changes something reading a stage the run
+can skip. The messages are tamma's own, word for word, so a finding here reads the same as the product check.
+
+The point is to catch a mistake before the product check runs, and without .NET. The product check at tamma's
+main still runs the real code; tests/test_routes.py holds the cases of tamma's BrainCellRoutesCheckerTests.
+
+Engines: a field's engine comes from tamma's activity catalog (`engines[].spec_fields_added`). check.py reads
+it from the tamma clone with `engine_fields`; R1_FIELDS is only what this module expects engine 5 to add,
+and the product check fails when the catalog says otherwise.
+"""
+from __future__ import annotations
+
+import json
+import re
+import unicodedata
+
+# CatalogFlowPolicy.Routes.cs
+MAX_LOOPS, MAX_LOOP_COUNT, MAX_OUTCOMES, MAX_ROUTES, MAX_RESULTS = 8, 10, 16, 16, 16
+MAX_CHOICES, MAX_CHOICE_LABEL, MAX_ELSES, MAX_FINALLY = 6, 40, 3, 2
+# CatalogFlowPolicy.cs
+MAX_STAGES, MAX_READS, DEFAULT_MAX_RETRIES = 64, 8, 2
+COMPLETED = "completed"
+END = -1  # the end of the run in the graph
+
+PASS, REVISE, FAILED, BLOCKED, DENIED, NEEDS_APPROVAL, TIMED_OUT = (
+    "pass", "revise", "failed", "blocked", "denied", "needs_approval", "timed_out")
+HASH_CHANGED, DEPTH_LIMIT = "hash_changed", "depth_limit"
+RESERVED = frozenset({PASS, REVISE, FAILED, BLOCKED, DENIED, NEEDS_APPROVAL, TIMED_OUT, HASH_CHANGED, DEPTH_LIMIT})
+CHOICE = "choice"  # the key of a route a person picked
+
+ID = re.compile(r"[a-z][a-z0-9_-]{0,31}")
+KINDS = ("work", "review_vote", "gate", "bookkeeping")
+AI_KINDS = ("work", "review_vote")
+PROOF_KINDS = ("tests_passed", "lint_passed", "tests_and_lint", "review_approved", "document", "action_done")
+TIERS = ("fast", "balanced", "frontier")
+ROLES = frozenset({"orchestrator", "product_owner", "developer", "devops", "sre", "tester", "architect", "reviewer",
+                   "pentester", "tech_writer", "ux_designer", "researcher", "dba", "scrum_master", "support"})
+READ_ONLY_TOOLS = ("read", "grep", "glob")  # s_defaultAiTools
+REPLACED_STAGE_FIELDS = ("on_revise_stage", "on_pass", "on_revise", "on_exhausted", "on_denied", "on_depth_limit")
+INIT_CATALOG_FLOW = "Tamma.BrainCell.InitCatalogFlow"
+
+# What engine 5 adds to the catalog spec (activity-catalog.json at d00eed47). The catalog is the source.
+R1_ENGINE = 5
+R1_FIELDS = ("loops", "outcomes", "stages.result", "stages.routes", "stages.choices", "stages.finally")
+
+
+# --- reading a spec as tamma's System.Text.Json does --------------------------------------------------------
+
+class Invalid(ValueError):
+    """The spec does not deserialize: tamma says "catalog spec JSON is invalid"."""
+
+
+def _int(v) -> bool:
+    return type(v) is int and -2**31 <= v < 2**31
+
+
+def _str(v, null=True) -> bool:
+    return isinstance(v, str) or (null and v is None)
+
+
+def _strings(v) -> bool:
+    return v is None or (isinstance(v, list) and all(_str(x) for x in v))
+
+
+STAGE_SHAPE = {
+    **{k: _str for k in ("stage_id", "title", "role", "kind", "skill", "recommended_tier", "proof_kind",
+                         "human_approval_action", "human_approval_question", "on_revise_stage", "brief",
+                         "output_schema", "action_key")},
+    **{k: _strings for k in ("allowed_tools", "reads_stages", "acceptance_checks", "result")},
+    "on_fail": lambda v: v is None or (isinstance(v, dict) and "goto" in v and _str(v["goto"])),
+    "only_on_fail": lambda v: type(v) is bool,
+    "finally": lambda v: type(v) is bool,
+    "max_retries": _int,
+    "timeout_seconds": lambda v: v is None or _int(v),
+    "routes": lambda v: v is None or isinstance(v, dict),
+    "choices": lambda v: v is None or (isinstance(v, dict) and all(_str(x) for x in v.values())),
+}
+
+
+def _loops_shape(v) -> bool:
+    return v is None or (isinstance(v, dict) and all(
+        loop is None or (isinstance(loop, dict) and set(loop) == {"max"} and _int(loop["max"])) for loop in v.values()))
+
+
+SPEC_SHAPE = {
+    "workflow_id": _str,
+    "max_steps": _int,
+    "max_revise_rounds": lambda v: v is None or _int(v),
+    "loops": _loops_shape,
+    "outcomes": lambda v: v is None or (isinstance(v, dict) and all(_str(x) for x in v.values())),
+}
+
+
+class _Fields(dict):
+    """An object read from JSON text. `twice`: it had two fields with one name, and the last one was kept."""
+    twice = False
+
+
+def _keep_last(pairs) -> _Fields:
+    out = _Fields(pairs)
+    out.twice = len(out) < len(pairs)
+    return out
+
+
+def loads(text):
+    """json.loads, keeping the last of two fields with one name as System.Text.Json does, and marking the object."""
+    return json.loads(text, object_pairs_hook=_keep_last)
+
+
+def read(spec) -> dict:
+    """The spec as a dict, after the shape checks deserializing it in tamma makes. Raises Invalid."""
+    if isinstance(spec, (str, bytes)):
+        try:
+            spec = loads(spec)
+        except ValueError as e:
+            raise Invalid(str(e)) from None
+    if not isinstance(spec, dict):
+        raise Invalid("not an object")
+    for k, ok in SPEC_SHAPE.items():
+        if k in spec and not ok(spec[k]):
+            raise Invalid(k)
+    if "stages" not in spec:
+        raise Invalid("stages is required")
+    stages = spec["stages"]
+    if stages is not None and not isinstance(stages, list):
+        raise Invalid("stages")
+    for s in stages or []:
+        if not isinstance(s, dict) or not {"stage_id", "title", "role", "kind"} <= s.keys():
+            raise Invalid("a stage lacks a required field")
+        for k, ok in STAGE_SHAPE.items():
+            if k in s and not ok(s[k]):
+                raise Invalid(f"stages.{k}")
+    return spec
+
+
+LATER_SPEC = ("inputs", "hashes")
+LATER_STAGE = ("sub_flow", "for_each", "when", "output", "hash", "binds", "timeout", "call", "after", "questions_from",
+               "seats", "pass")
+FILLED = ("brief", "human_approval_question")
+
+
+def later_fields(spec) -> list[str]:
+    """The fields of engine 6 to 11 a spec uses (sub_flow, for_each, engine 8's values, conditions, locks and
+    open waits, engine 9's calls, filled texts and local questions, and engine 10's seats and next_flow). This
+    module does not check those; tamma's own checker does, in the product check."""
+    try:
+        spec = loads(spec) if isinstance(spec, (str, bytes)) else spec
+    except ValueError:
+        return []
+    if not isinstance(spec, dict):
+        return []
+    found = {k for k in LATER_SPEC if spec.get(k) is not None}
+    if isinstance(spec.get("loops"), dict) and any(isinstance(l, dict) and "max" not in l for l in spec["loops"].values()):
+        found.add("loops without max")
+
+    def asks(route, field) -> bool:
+        if not isinstance(route, dict):
+            return False
+        ask = route.get("ask")
+        return (isinstance(ask, dict) and field in ask) or asks(route.get("else"), field) or (
+            isinstance(ask, dict) and isinstance(ask.get("choices"), dict) and any(asks(r, field) for r in ask["choices"].values()))
+
+    def offers(route) -> bool:
+        if not isinstance(route, dict):
+            return False
+        ask = route.get("ask")
+        return "next_flow" in route or offers(route.get("else")) or (
+            isinstance(ask, dict) and isinstance(ask.get("choices"), dict) and any(offers(r) for r in ask["choices"].values()))
+
+    for st in spec.get("stages") or []:
+        if not isinstance(st, dict):
+            continue
+        found |= {f"stages.{k}" for k in LATER_STAGE if st.get(k) is not None}
+        found |= {f"stages.{k}.fill" for k in FILLED if isinstance(st.get(k), dict)}
+        for field in ("timeout", "questions_from"):
+            if isinstance(st.get("routes"), dict) and any(asks(r, field) for r in st["routes"].values()):
+                found.add(f"stages.routes.ask.{field}")
+        if isinstance(st.get("routes"), dict) and any(offers(r) for r in st["routes"].values()):
+            found.add("stages.routes.next_flow")
+    return sorted(found)
+
+
+def offered_flows(spec: dict) -> set[str]:
+    """The flows an end only offers (`next_flow`, engine 10): requires.flows lists them, but no run starts them."""
+    found: set[str] = set()
+
+    def walk(route) -> None:
+        if not isinstance(route, dict):
+            return
+        if isinstance(route.get("next_flow"), str):
+            found.add(route["next_flow"])
+        walk(route.get("else"))
+        ask = route.get("ask")
+        if isinstance(ask, dict) and isinstance(ask.get("choices"), dict):
+            for r in ask["choices"].values():
+                walk(r)
+
+    for st in spec.get("stages") or []:
+        if isinstance(st, dict) and isinstance(st.get("routes"), dict):
+            for r in st["routes"].values():
+                walk(r)
+    return found
+
+
+def uses_routes(spec: dict) -> bool:
+    """CatalogFlowSpec.UsesRoutes: a version that follows the routing rules."""
+    return (spec.get("loops") is not None or spec.get("outcomes") is not None
+            or any(isinstance(s, dict) and (s.get("routes") is not None or s.get("result") is not None
+                                            or s.get("choices") is not None or s.get("finally") is True)
+                   for s in spec.get("stages") or []))
+
+
+# --- routes (CatalogRoutes.cs, CatalogRouteConverter) ---------------------------------------------------------
+
+class Route:
+    """kind: next, goto, end, escalate, halt, ask, retry or invalid."""
+
+    def __init__(self, kind, target=None, loop=None, other=None, reset=None, ask=None, choices=None,
+                 reason=None, attempts=None, problem=None):
+        self.kind, self.target, self.loop, self.other, self.reset = kind, target, loop, other, reset
+        self.ask, self.choices, self.reason, self.attempts, self.problem = ask, choices, reason, attempts, problem
+
+
+WORDS = {"next": ("next", None), "complete": ("end", COMPLETED), "escalate": ("escalate", None), "halt": ("halt", None),
+         "ask": ("ask", None), "retry": ("retry", None)}
+
+
+def parse(e) -> Route:
+    try:
+        if isinstance(e, str):
+            if e not in WORDS:
+                raise ValueError("not a route word (next, complete, escalate, halt, ask or retry)")
+            kind, target = WORDS[e]
+            return Route(kind, target=target, ask=kind == "ask")
+        if isinstance(e, dict):
+            return _parse_object(e)
+        raise ValueError("a route is a word or an object")
+    except ValueError as x:
+        return Route("invalid", problem=str(x))
+
+
+def _fields(e) -> dict:
+    """CatalogRouteConverter.Fields: an object, each field once."""
+    if not isinstance(e, dict):
+        raise ValueError("an object is expected here")
+    if getattr(e, "twice", False):
+        raise ValueError("a field is written twice")
+    return e
+
+
+def _only(fields: dict, *known: str) -> None:
+    if any(k not in known for k in fields):
+        raise ValueError(f"only {', '.join(known)} may be used together here")
+
+
+def _text(fields: dict, name: str) -> str:
+    if not isinstance(fields[name], str):
+        raise ValueError(f"{name} is a string")
+    return fields[name]
+
+
+def _parse_object(e: dict) -> Route:
+    fields = _fields(e)
+    if "next_flow" in fields:
+        raise ValueError("next_flow is not supported by this engine yet")
+    if "goto" in fields:
+        _only(fields, "goto", "loop", "else", "reset")
+        target = _text(fields, "goto")
+        loop = _text(fields, "loop") if "loop" in fields else None
+        other = parse(fields["else"]) if "else" in fields else None
+        reset = None
+        if "reset" in fields:
+            r = fields["reset"]
+            if not (isinstance(r, list) and r and all(isinstance(x, str) for x in r)):
+                raise ValueError("reset is a list of loop names")
+            reset = list(r)
+        return Route("goto", target=target, loop=loop, other=other, reset=reset)
+    if "end" in fields:
+        _only(fields, "end")
+        return Route("end", target=_text(fields, "end"))
+    if "ask" in fields:
+        _only(fields, "ask")
+        ask = fields["ask"]
+        if not isinstance(ask, dict):
+            raise ValueError("ask is an object with choices and reason")
+        _fields(ask)
+        _only(ask, "choices", "reason")
+        choices = {k: parse(v) for k, v in _fields(ask["choices"]).items()} if "choices" in ask else None
+        reason = _text(ask, "reason") if "reason" in ask else None
+        return Route("ask", ask=True, choices=choices, reason=reason)
+    if "retry" in fields:
+        _only(fields, "retry")
+        inner = _fields(fields["retry"])
+        _only(inner, "attempts")
+        if inner.get("attempts") != 1 or type(inner.get("attempts")) is not int:
+            raise ValueError('retry takes only {"attempts": 1}')
+        return Route("retry", attempts=1)
+    raise ValueError("a route object holds goto, end, ask or retry")
+
+
+# --- the checker (CatalogFlowPolicy.ValidateSpec and ValidateRoutes) -----------------------------------------
+
+def _blank(v) -> bool:
+    return v is None or (isinstance(v, str) and not v.strip())
+
+
+def _is_id(v) -> bool:
+    return isinstance(v, str) and ID.fullmatch(v) is not None
+
+
+def _stage_id_ok(v) -> bool:
+    """SanitizeIdentifier(v) == v: letters (any script), digits, . _ - :, at most 64, no space around."""
+    if _blank(v) or v != v.strip() or len(v.encode("utf-16-le")) // 2 > 64:
+        return False
+    return all(c in "._-:" or (ord(c) <= 0xFFFF and (unicodedata.category(c).startswith("L") or unicodedata.category(c) == "Nd"))
+               for c in v)
+
+
+class Stage:
+    def __init__(self, raw: dict):
+        self.raw = raw
+        self.id = raw.get("stage_id")
+        self.kind = raw.get("kind")
+        self.gate = self.kind == "gate"
+        self.ai = self.kind in AI_KINDS
+        self.only_on_fail = raw.get("only_on_fail") is True
+        self.final = raw.get("finally") is True
+        self.result = raw.get("result")
+        self.choices = raw.get("choices")
+        self.routes = {k: parse(v) for k, v in raw["routes"].items()} if raw.get("routes") is not None else None
+        self.has_on_fail = isinstance(raw.get("on_fail"), dict)
+        self.on_fail = raw["on_fail"]["goto"] if self.has_on_fail else None
+        self.max_retries = raw.get("max_retries", DEFAULT_MAX_RETRIES)
+        self.reads = raw.get("reads_stages")
+        self.requires_approval = self.gate or not _blank(raw.get("human_approval_action"))
+        self.changes = (any(t not in READ_ONLY_TOOLS for t in raw.get("allowed_tools") or [])
+                        or not _blank(raw.get("action_key")) or not _blank(raw.get("human_approval_action")))
+
+    def route_for(self, key: str) -> Route | None:
+        """RouteFor: on_fail is another spelling of routes.failed."""
+        r = (self.routes or {}).get(key)
+        if r is None and key == FAILED and self.has_on_fail:
+            r = Route("goto", target=self.on_fail)
+        return r
+
+
+def validate(spec) -> list[str]:
+    """CatalogFlowPolicy.ValidateSpec, for any spec; the routing rules for one that uses routes. [] when valid.
+    The older rules (on_fail, reads_stages) of a version without routes are not ported here."""
+    try:
+        raw = read(spec)
+    except Invalid as e:
+        return [f"catalog spec JSON is invalid: {e}"]
+    errors: list[str] = []
+    if not raw.get("stages"):
+        return ["catalog spec must define at least one stage"]
+    if len(raw["stages"]) > MAX_STAGES:
+        errors.append(f"catalog spec exceeds maximum stage count ({MAX_STAGES})")
+    ids: set = set()
+    for n, s in enumerate(raw["stages"], 1):
+        sid = s.get("stage_id")
+        if _blank(sid):
+            errors.append(f"stage {n}: stage_id is required")
+        elif sid in ids:
+            errors.append(f"stage {n}: stage_id repeats an earlier one")
+        else:
+            ids.add(sid)
+        if _blank(s.get("title")):
+            errors.append(f"stage {n}: title is required")
+        role = s.get("role")
+        if _blank(role) or role.strip() not in ROLES:
+            errors.append(f"stage {n}: role is not one of the 15 canonical roles")
+        if s.get("kind") not in KINDS:
+            errors.append(f"stage {n}: kind is not one of {', '.join(KINDS)}")
+        if s.get("proof_kind") not in (None, "", *PROOF_KINDS):
+            errors.append(f"stage {n}: proof_kind is not a known proof kind")
+        tier = s.get("recommended_tier")
+        if tier is not None and tier.strip().lower() not in TIERS:
+            errors.append(f"stage {n}: recommended_tier is not a known tier")
+    for n, s in enumerate(raw["stages"], 1):
+        if not _blank(s.get("on_revise_stage")) and s["on_revise_stage"] not in ids:
+            errors.append(f"stage {n}: on_revise_stage does not match any stage_id")
+    if uses_routes(raw):
+        _validate_routes(raw, errors)
+    return errors
+
+
+def _index(stages: list[Stage], sid) -> int:
+    if _blank(sid):
+        return END
+    return next((i for i, s in enumerate(stages) if s.id == sid), END)
+
+
+def _next(stages: list[Stage], start: int, wanted) -> int:
+    return next((i for i in range(start + 1, len(stages)) if wanted(stages[i])), END)
+
+
+def next_normal(stages, start):
+    return _next(stages, start, lambda s: not s.only_on_fail and not s.final)
+
+
+def next_finally(stages, start):
+    return _next(stages, start, lambda s: s.final)
+
+
+def next_in_undo(stages, start):
+    n = _next(stages, start, lambda s: not s.final)
+    return n if n != END and stages[n].only_on_fail else END
+
+
+def _complete_outcome(raw: dict, outcome) -> bool:
+    return outcome == COMPLETED or (outcome is not None and (raw.get("outcomes") or {}).get(outcome) == "complete")
+
+
+def reserved_keys(stage: Stage) -> list[str]:
+    keys = [FAILED]
+    if stage.gate:
+        keys.append(TIMED_OUT)
+        if stage.choices is None:
+            keys += [PASS, DENIED]
+        return keys
+    if stage.result is None:
+        keys.append(PASS)
+    keys += [REVISE, BLOCKED, DENIED, NEEDS_APPROVAL]
+    if stage.requires_approval:
+        keys.append(TIMED_OUT)
+    return keys
+
+
+def declared_keys(stage: Stage) -> list:
+    return list(stage.result or []) + list(stage.choices or {})
+
+
+def _validate_routes(raw: dict, errors: list[str]) -> None:
+    if "max_revise_rounds" in raw:
+        errors.append("max_revise_rounds cannot be used with routes; name a loop instead")
+    for n, s in enumerate(raw["stages"], 1):
+        for f in REPLACED_STAGE_FIELDS:
+            if f in s:
+                errors.append(f"stage {n}: {f} cannot be used with routes")
+    loops = raw.get("loops")
+    if loops is not None:
+        if len(loops) > MAX_LOOPS:
+            errors.append(f"loops: at most {MAX_LOOPS}")
+        for name, loop in loops.items():
+            if not _is_id(name):
+                errors.append("loops: a name is lower-case letters, digits, _ and -, at most 32, starting with a letter")
+            if not (isinstance(loop, dict) and 1 <= loop["max"] <= MAX_LOOP_COUNT):
+                errors.append(f"loops: max is 1 to {MAX_LOOP_COUNT}")
+    outcomes = raw.get("outcomes")
+    if outcomes is not None:
+        if len(outcomes) > MAX_OUTCOMES:
+            errors.append(f"outcomes: at most {MAX_OUTCOMES}")
+        for name, end in outcomes.items():
+            if not _is_id(name):
+                errors.append("outcomes: a name is lower-case letters, digits, _ and -, at most 32, starting with a letter")
+            if end not in ("complete", "escalate"):
+                errors.append("outcomes: each is complete or escalate")
+            if name == COMPLETED and end != "complete":
+                errors.append(f"outcomes: {COMPLETED} is always complete")
+
+    stages = [Stage(s) for s in raw["stages"]]
+    if sum(s.final for s in stages) > MAX_FINALLY:
+        errors.append(f"at most {MAX_FINALLY} stages may be finally")
+    if next_normal(stages, -1) == END:
+        errors.append("catalog spec needs at least one stage without only_on_fail or finally")
+    if any(s.has_on_fail for s in stages) and any(FAILED in (s.routes or {}) for s in stages):
+        errors.append("a version uses either on_fail or routes.failed, not both")
+    for i in range(len(stages)):
+        _validate_stage(raw, stages, i, errors)
+    if errors:  # the graph checks need every target to exist
+        return
+    _validate_graph(raw, stages, errors)
+
+
+def _key_name(stage: Stage, key: str) -> str:
+    """A route key by where the stage declares it, as a definition's own values never go into a message."""
+    if key in RESERVED:
+        return key
+    if key in (stage.result or []):
+        return f"result {list(stage.result).index(key) + 1}"
+    return f"choice {list(stage.choices or {}).index(key) + 1}"
+
+
+def _validate_stage(raw: dict, stages: list[Stage], index: int, errors: list[str]) -> None:
+    stage = stages[index]
+    loops = raw.get("loops") or {}
+
+    def error(text: str) -> None:
+        errors.append(f"stage {index + 1}: {text}")
+
+    def check_ids(field: str, values) -> None:
+        for n, v in enumerate(values, 1):
+            if not _is_id(v):
+                error(f"{field}: an id is lower-case letters, digits, _ and -, at most 32, starting with a letter")
+            elif v in RESERVED:
+                error(f"{field}: value {n} is a reserved key")
+
+    if stage.result is not None:
+        results = stage.result
+        if stage.gate:
+            error("a gate has choices, not a result")
+        if not 0 < len(results) <= MAX_RESULTS:
+            error(f"result lists 1 to {MAX_RESULTS} values")
+        if len(set(results)) != len(results):
+            error("result repeats a value")
+        check_ids("result", results)
+    if stage.choices is not None:
+        choices = stage.choices
+        if not stage.gate:
+            error("choices are only allowed on a gate")
+        if stage.only_on_fail:
+            error("an only_on_fail gate has no choices of its own; it is approved or declined")
+        if not 0 < len(choices) <= MAX_CHOICES:
+            error(f"choices lists 1 to {MAX_CHOICES} choices")
+        if any(_blank(label) or len(label.encode("utf-16-le")) // 2 > MAX_CHOICE_LABEL
+               or any(unicodedata.category(c) == "Cc" for c in label) for label in choices.values()):
+            error(f"a choice label is one line of 1 to {MAX_CHOICE_LABEL} characters")
+        check_ids("choices", choices)
+    if stage.final:
+        if stage.gate:
+            error("a finally stage cannot be a gate")
+        if stage.only_on_fail:
+            error("a stage is either finally or only_on_fail")
+        if stage.has_on_fail:
+            error("a finally stage cannot have on_fail")
+    if stage.has_on_fail:
+        if stage.max_retries > 0:
+            error("on_fail goes to the undo at once, so max_retries must be 0; use routes.failed to retry first")
+        target = _index(stages, stage.on_fail)
+        if stage.only_on_fail:
+            error("an only_on_fail stage cannot have on_fail; a failed undo stops the run")
+        elif target < 0:
+            error("on_fail.goto does not match any stage_id")
+        elif not stages[target].only_on_fail:
+            error("on_fail.goto must name a stage with only_on_fail")
+        elif target <= index:
+            error("on_fail.goto must name a later stage")
+
+    routes = stage.routes or {}
+    if len(routes) > MAX_ROUTES:
+        error(f"routes holds at most {MAX_ROUTES}")
+    declared = declared_keys(stage)
+    for missing in dict.fromkeys(declared):
+        if missing not in routes:
+            error(f"routes has no route for {_key_name(stage, missing)}")
+    reserved = reserved_keys(stage)
+
+    def check_route(route: Route | None, key: str, by_person: bool, elses: int) -> None:
+        at = f"routes.{key}" if key in RESERVED else f"the route of {_key_name(stage, key)}"
+        if route is None or route.kind == "invalid":
+            error(f"{at}: {route.problem if route and route.problem else 'a route is a word or an object'}")
+            return
+        if stage.final and route.kind != "next":
+            error(f"{at}: a finally stage only goes to next")
+            return
+        if stage.only_on_fail and route.kind not in ("next", "escalate", "halt"):
+            error(f"{at}: an only_on_fail stage only goes to next, escalate or halt")
+            return
+        # A step that did not succeed must not become a finished run without a person's say.
+        completes = (_complete_outcome(raw, route.target) if route.kind == "end"
+                     else route.kind == "next" and next_normal(stages, index) == END)
+        if completes and not by_person and not stage.final and not stage.only_on_fail and key in RESERVED and key != PASS:
+            error(f"{at}: only a pass, a result or a person's choice may complete the run")
+        if key == NEEDS_APPROVAL and route.kind == "next" and not by_person and not stage.final:
+            error(f"{at}: an action that still needs approval is not done, so the run cannot go on to next")
+        if route.kind == "goto":
+            check_goto(route, key, at, by_person, elses)
+        elif route.kind == "end":
+            if route.target != COMPLETED and route.target not in (raw.get("outcomes") or {}):
+                error(f"{at}: end does not name a declared outcome")
+        elif route.kind == "retry" and not by_person:
+            error(f"{at}: retry is only for a person's choice; use max_retries")
+        elif route.kind == "ask":
+            if route.reason is not None and not _is_id(route.reason):
+                error(f"{at}: the ask reason is not an id")
+            if route.choices is None:
+                return
+            if not 0 < len(route.choices) <= MAX_CHOICES:
+                error(f"{at}: an ask has 1 to {MAX_CHOICES} choices")
+            for cid, choice in route.choices.items():
+                if not _is_id(cid):
+                    error(f"{at}: a choice is not an id")
+                check_route(choice, key, True, 0)
+
+    def check_goto(route: Route, key: str, at: str, by_person: bool, elses: int) -> None:
+        target = _index(stages, route.target)
+        if target < 0:
+            error(f"{at}: goto does not match any stage_id")
+        elif stages[target].final:
+            error(f"{at}: a finally stage runs by itself, so goto must not name it")
+        elif stages[target].only_on_fail:
+            if key not in (FAILED, DENIED, TIMED_OUT):
+                error(f"{at}: only failed, denied and timed_out may go to an only_on_fail stage")
+            elif target <= index:
+                error(f"{at}: an only_on_fail stage must come later than the stage it undoes")
+        elif target <= index and route.loop is None:
+            error(f"{at}: going back needs a loop")
+        if route.loop is not None and route.loop not in loops:
+            error(f"{at}: loop is not declared")
+        if route.reset is not None:
+            if not by_person:
+                error(f"{at}: only a person's choice may reset a loop")
+            if any(r not in loops for r in route.reset):
+                error(f"{at}: reset names a loop that is not declared")
+        if route.other is None:
+            return
+        if route.loop is None:
+            error(f"{at}: else needs a loop")
+        elif route.other.loop == route.loop:
+            error(f"{at}: else must not use the same loop")
+        if elses >= MAX_ELSES:
+            error(f"{at}: at most {MAX_ELSES} elses")
+        else:
+            check_route(route.other, key, by_person, elses + 1)
+
+    for key, route in routes.items():
+        if key in (HASH_CHANGED, DEPTH_LIMIT):
+            error(f"routes.{key} is not supported by this engine yet")
+        elif key not in declared and key not in reserved:
+            error(f"routes.{key} cannot fire on this stage" if key in RESERVED
+                  else "routes has a key that is not a reserved key, a declared result or a choice")
+        else:
+            check_route(route, key, stage.choices is not None and key in stage.choices, 0)
+
+
+def undo_of(stages: list[Stage], stage: Stage) -> int:
+    """The first undo stage a stage's failed route can lead to."""
+    def find(route: Route | None) -> int:
+        if route is None:
+            return END
+        if route.kind == "goto":
+            t = _index(stages, route.target)
+            if t >= 0 and stages[t].only_on_fail:
+                return t
+        other = find(route.other)
+        if other != END:
+            return other
+        for choice in (route.choices or {}).values():
+            found = find(choice)
+            if found != END:
+                return found
+        return END
+    return find(stage.route_for(FAILED))
+
+
+def edges_of(stages: list[Stage], index: int) -> tuple[set, set]:
+    """(after a step that ran, after an approval that kept it from starting): every stage the run can go to, and END."""
+    stage = stages[index]
+    ran_edges: set = set()
+    not_ran: set = set()
+    if stage.final:
+        return {END}, set()
+    fired: set = set()
+
+    def to(target: int, ran: bool) -> None:
+        (ran_edges if ran else not_ran).add(target)
+
+    def falls_back_on_failed(key: str) -> bool:
+        return key == REVISE or (stage.gate and (key == TIMED_OUT or (key == DENIED and stage.route_for(FAILED) is not None)))
+
+    def fire(key: str, ran: bool) -> None:
+        if (key, ran) in fired:
+            return
+        fired.add((key, ran))
+        route = stage.route_for(key)
+        if route is not None:
+            add(route, key, ran)
+        elif key == PASS:
+            add(Route("next"), key, ran)
+        elif key == NEEDS_APPROVAL and not stage.only_on_fail:
+            fire(DENIED, ran)
+        elif falls_back_on_failed(key):
+            fire(FAILED, ran)
+        else:
+            to(END, ran)
+
+    def add(route: Route, key: str, ran: bool) -> None:
+        if route.kind == "next":
+            to(next_in_undo(stages, index) if stage.only_on_fail else next_normal(stages, index), ran)
+        elif route.kind == "goto":
+            to(_index(stages, route.target), ran)
+            if route.other is not None:
+                add(route.other, key, ran)
+            elif route.loop is None:
+                pass
+            elif key == FAILED:
+                to(END, ran)
+            else:
+                fire(FAILED, ran)
+        elif route.kind == "ask":
+            if route.choices is not None:
+                for choice in route.choices.values():
+                    add(choice, CHOICE, ran)
+            else:
+                to(END, ran)
+            undo = undo_of(stages, stage)
+            if ran and undo != END:  # unanswered, it leads to the undo of the failed route
+                to(undo, ran)
+        elif route.kind == "retry":
+            pass
+        else:
+            to(END, ran)
+
+    for key in reserved_keys(stage) + declared_keys(stage):
+        if stage.gate and key == FAILED:  # a gate fails only where another key falls back on failed
+            continue
+        fire(key, True)
+        if not stage.gate and stage.requires_approval and key in (DENIED, TIMED_OUT):
+            fire(key, False)
+    return ran_edges, not_ran
+
+
+def _walk(start: int, nxt) -> set:
+    seen = {start}
+    queue = [start]
+    while queue:
+        at = queue.pop(0)
+        if at == END:
+            continue
+        for t in nxt(at):
+            if t not in seen:
+                seen.add(t)
+                queue.append(t)
+    return seen
+
+
+def _validate_graph(raw: dict, stages: list[Stage], errors: list[str]) -> None:
+    split = [edges_of(stages, i) for i in range(len(stages))]
+    edges = [ran | not_ran for ran, not_ran in split]
+    entry = next_normal(stages, -1)
+
+    def reach(start: int) -> set:
+        return _walk(start, lambda at: edges[at])
+
+    reached = reach(entry)
+    for i, s in enumerate(stages):
+        if s.final or i in reached:
+            continue
+        errors.append(f"stage {i + 1}: only_on_fail, but no failed, denied or timed_out route leads to it" if s.only_on_fail
+                      else f"stage {i + 1}: no route leads to it")
+    ends = {END}
+    while True:
+        more = [i for i in range(len(stages)) if i not in ends and edges[i] & ends]
+        if not more:
+            break
+        ends.update(more)
+    for stuck in sorted(i for i in reached if i != END and i not in ends):
+        errors.append(f"stage {stuck + 1}: none of its routes ever ends the run")
+
+    _validate_reads(stages, errors, lambda a, b: stages[b].final or any(e != END and b in reach(e) for e in edges[a]))
+
+    def can_skip(read: int, reader: int) -> bool:
+        """True when some way to the reader has no output of the stage it reads."""
+        if stages[read].final:  # finally stages all run in turn; only an approval of its own stops one
+            return stages[read].requires_approval
+        # The budget can send a run from a gate to the undo of its failed route.
+        seen = _walk(entry, lambda at: split[at][1] if at == read
+                     else edges[at] | {undo_of(stages, stages[at])} if stages[at].gate else edges[at])
+        # The budget can end a run after any step, and then the finally stages come next.
+        if stages[reader].final:
+            return any(at == END or (at != read and not stages[at].gate) for at in seen)
+        return reader in seen
+
+    for i, s in enumerate(stages):
+        if not s.changes:
+            continue
+        for k, r in enumerate(s.reads or [], 1):
+            j = _index(stages, r)
+            if j >= 0 and j != i and can_skip(j, i):
+                errors.append(f"stage {i + 1}: reads_stages {k} names stage {j + 1}, which can be skipped on the way here, and this stage changes something")
+
+
+def _validate_reads(stages: list[Stage], errors: list[str], can_run_before) -> None:
+    """ValidateReadsStages, with the routing graph's idea of which stage can run before which."""
+    for i, s in enumerate(stages):
+        reads = s.reads
+        if not reads:
+            continue
+        if not s.ai:
+            errors.append(f"stage {i + 1}: reads_stages is only allowed on work and review_vote stages")
+        if len(reads) > MAX_READS:
+            errors.append(f"stage {i + 1}: reads_stages names more than {MAX_READS} stages")
+            continue
+        seen: set = set()
+        for k, r in enumerate(reads, 1):
+            if r is None or not _stage_id_ok(r):
+                errors.append(f"stage {i + 1}: reads_stages holds a value that is not a stage id (letters, digits, . _ - :, at most 64)")
+                continue
+            if r in seen:
+                errors.append(f"stage {i + 1}: reads_stages {k} repeats an earlier one")
+                continue
+            seen.add(r)
+            j = _index(stages, r)
+            if j < 0:
+                errors.append(f"stage {i + 1}: reads_stages {k} does not match any stage_id")
+            elif j == i:
+                errors.append(f"stage {i + 1}: reads_stages must not name the stage itself")
+            elif stages[j].gate:
+                errors.append(f"stage {i + 1}: reads_stages {k} names stage {j + 1}, which is a gate and has no output")
+            elif stages[j].only_on_fail and not s.only_on_fail and not s.final:
+                errors.append(f"stage {i + 1}: reads_stages {k} names stage {j + 1}, which runs only after a failure")
+            elif stages[j].only_on_fail and not s.final and not all(
+                    x.only_on_fail or x.final for x in stages[min(i, j):max(i, j) + 1]):
+                errors.append(f"stage {i + 1}: reads_stages {k} names stage {j + 1}, which belongs to another undo")
+            elif stages[j].final and not (s.final and j < i):
+                errors.append(f"stage {i + 1}: reads_stages {k} names stage {j + 1}, which runs only at the end")
+            elif not can_run_before(j, i):
+                errors.append(f"stage {i + 1}: reads_stages {k} names stage {j + 1}, which always runs later")
+
+
+# --- engines (CatalogFlowPolicy.RequiredEngine, activity-catalog.json) --------------------------------------
+
+def engine_fields(catalog: dict) -> dict[str, int]:
+    """{"stages.routes": 5, ...}: the engine that added each catalog spec field, from tamma's activity catalog."""
+    out = {}
+    for e in catalog.get("engines") or []:
+        for f in e.get("spec_fields_added") or []:
+            out.setdefault(f, e["engine"])
+    return out
+
+
+def fields_used(spec: dict) -> set[str]:
+    """The catalog spec fields RequiredEngine counts: a top field when not null, a stage field as tamma reads it."""
+    used = {f for f in ("loops", "outcomes") if spec.get(f) is not None}
+    for s in spec.get("stages") or []:
+        if not isinstance(s, dict):
+            continue
+        for f in ("reads_stages", "on_fail", "result", "routes", "choices"):
+            if s.get(f) is not None:
+                used.add(f"stages.{f}")
+        for f in ("only_on_fail", "finally"):
+            if s.get(f) is True:
+                used.add(f"stages.{f}")
+    return used
+
+
+def required_engine(spec: dict, table: dict[str, int]) -> int:
+    return max([1, *(table[f] for f in fields_used(spec) if f in table)])
+
+
+# --- in a flow file ------------------------------------------------------------------------------------------
+
+def _objects(node):
+    if isinstance(node, dict):
+        yield node
+        for v in node.values():
+            yield from _objects(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _objects(v)
+
+
+def catalog_specs(doc: dict) -> list:
+    """customProperties["tamma:catalogSpec"] and a literal spec on an InitCatalogFlow activity, as tamma reads them."""
+    found = [(doc.get("customProperties") or {}).get("tamma:catalogSpec")]
+    for o in _objects(doc.get("root")):
+        if o.get("type") == INIT_CATALOG_FLOW and isinstance(o.get("specJson"), dict):
+            e = o["specJson"].get("expression")
+            if isinstance(e, dict) and e.get("type") == "Literal" and e.get("value") is not None:
+                # LiteralSpec: expression["value"]?.ToString(), so an object or a number is read as its JSON.
+                v = e["value"]
+                v = v if isinstance(v, str) else json.dumps(v)
+                if v.strip():
+                    found.append(v)
+    return [s for s in found if s is not None]
+
+
+def declared_engine(doc: dict) -> int | None:
+    m = re.fullmatch(r">=\s*([0-9]+)", str((doc.get("requires") or {}).get("engine", ">=1")).strip())
+    return int(m[1]) if m else None
+
+
+def findings(doc: dict, table: dict[str, int] | None = None) -> list[str]:
+    """What tamma's checker refuses in a Brain flow version that uses routes, and a catalog spec it cannot read at
+    all; [] for a readable one without routes (the older rules are checked elsewhere). With `table` (engine_fields of tamma's catalog), also a `requires.engine` below what its fields need."""
+    out = []
+    if not isinstance((doc.get("customProperties") or {}).get("tamma:catalogSpec"), (dict, str, type(None))):
+        # BrainFlowCatalog does not load such a file.
+        out.append("routes: customProperties.tamma:catalogSpec must be an object or JSON string")
+    for spec in catalog_specs(doc):
+        if not isinstance(spec, (dict, str)):
+            continue
+        if later_fields(spec):
+            continue  # fields of engine 6 to 8: only tamma's checker, in the product check
+        try:
+            parsed = read(spec)
+        except Invalid as e:
+            out.append(f"routes: catalog spec JSON is invalid: {e}")  # tamma's first error, with or without routes
+            continue
+        if not uses_routes(parsed):
+            continue  # the older rules are checked elsewhere
+        out += [f"routes: {e}" for e in validate(parsed)]
+        need = required_engine(parsed, table or {f: R1_ENGINE for f in R1_FIELDS})
+        have = declared_engine(doc)
+        if have is not None and have < need:
+            out.append(f"routes: requires.engine is >={have}, but its catalog spec uses fields from engine {need}")
+    return out
+
+
+def catalog_problems(catalog: dict) -> list[str]:
+    """What is wrong with the engine this module expects the R1 fields to have, by tamma's own catalog."""
+    table = engine_fields(catalog)
+    if not any(f in table for f in R1_FIELDS):
+        return []  # a tamma before R1: nothing to compare
+    return [f"tamma's catalog puts {f} at engine {table.get(f)}, not {R1_ENGINE}; update tools/routes.py"
+            for f in R1_FIELDS if table.get(f) != R1_ENGINE]
