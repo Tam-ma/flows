@@ -242,8 +242,14 @@ class ResultsDiffer(subprocess.CalledProcessError):
     """Nothing is wrong except that expected results are missing or different."""
 
 
+# tamma pins its .NET SDK in this folder's global.json. dotnet looks for that file only in the folder it runs in and
+# the folders above, so every build and test runs from here; elsewhere the newest SDK on the machine would be used.
+ELSA = "apps/tamma-elsa"
+
+
 def build_runner(clone: Path) -> None:
-    run(["dotnet", "build", "apps/tamma-elsa/tools/Tamma.FlowRunner", "--nologo", "-v", "quiet", "-c", "Release", "-o", str(clone / "runner")], clone)
+    run(["dotnet", "build", "tools/Tamma.FlowRunner", "--nologo", "-v", "quiet", "-c", "Release", "-o", str(clone / "runner")],
+        clone / ELSA)
 
 
 def check_brain(clone: Path, base: Tree, head: Tree, released: bool, record: bool = False, part: str = "") -> None:
@@ -254,8 +260,9 @@ def check_brain(clone: Path, base: Tree, head: Tree, released: bool, record: boo
         build_runner(clone)
         return check_brain_results(clone, definitions, record, part)
     # The update switch only rewrites files generated from the flows; every rule still runs.
-    run(["dotnet", "test", "apps/tamma-elsa/tests/Tamma.Activities.Tests", "--nologo", "--filter",
-         "FullyQualifiedName~Tamma.Activities.Tests.BrainCell.BrainFlows"], clone,
+    run(["dotnet", "--version"], clone / ELSA)  # in the log: the SDK the pin chose
+    run(["dotnet", "test", "tests/Tamma.Activities.Tests", "--nologo", "--filter",
+         "FullyQualifiedName~Tamma.Activities.Tests.BrainCell.BrainFlows"], clone / ELSA,
         TAMMA_UPDATE_BRAIN_FLOWS="1", TAMMA_FLOW_DEFINITIONS=str(definitions))  # named, the folder has to have flows
     runner = clone / "apps/tamma-elsa/tools/Tamma.FlowRunner"
     if released and not runner.is_dir():

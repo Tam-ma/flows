@@ -410,3 +410,23 @@ class CheckRepo(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DotnetPin(unittest.TestCase):
+    """tamma pins its .NET SDK in apps/tamma-elsa/global.json; dotnet finds that file only from that folder down."""
+
+    def test_builds_and_tests_run_where_the_sdk_pin_is_seen(self):
+        calls = []
+        with tempfile.TemporaryDirectory() as tmp, \
+                unittest.mock.patch.object(cr, "run", lambda cmd, cwd, **env: calls.append((cmd, cwd))):
+            clone = Path(tmp)
+            (clone / "apps/tamma-elsa/flows/brain").mkdir(parents=True)
+            cr.check_brain(clone, {}, {}, released=True)  # a release with no flow runner stops after the tests
+            cr.build_runner(clone)
+        elsa = clone / "apps/tamma-elsa"
+        dotnet = [(cmd, cwd) for cmd, cwd in calls if cmd[0] == "dotnet"]
+        self.assertTrue(dotnet)
+        for cmd, cwd in dotnet:
+            self.assertEqual(cwd, elsa, cmd)
+            self.assertFalse(any(a.startswith("apps/") for a in cmd), cmd)
+        self.assertIn(["dotnet", "--version"], [cmd for cmd, _ in dotnet])
