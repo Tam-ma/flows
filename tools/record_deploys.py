@@ -11,6 +11,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from layout import clean_env  # noqa: E402
+
 
 def deployments(report: dict, run_url: str) -> list[tuple[dict, dict]]:
     """(deployment, status) request bodies. A skipped channel was not deployed to, so it gets none."""
@@ -32,7 +35,7 @@ def deployments(report: dict, run_url: str) -> list[tuple[dict, dict]]:
 
 def post(path: str, body: dict) -> dict:
     r = subprocess.run(["gh", "api", "-X", "POST", path, "--input", "-"], input=json.dumps(body).encode(),
-                       capture_output=True, check=False)
+                       env=clean_env(), capture_output=True, check=False)
     if r.returncode:
         raise SystemExit(f"{path}: {r.stderr.decode(errors='replace').strip()}")
     return json.loads(r.stdout)
