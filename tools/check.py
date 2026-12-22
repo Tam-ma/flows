@@ -21,6 +21,9 @@ CI splits the checks into the jobs that --jobs lists, each with --only, --produc
    with no reading in review/step-reads.json; the newest published versions are counted. Brain's
    dry runs note the same for the order their steps really ran in. Notes fail nothing until Desktop
    forwards reads_stages: then step_outputs.READS_STAGES is set, and a new version's findings fail.
+5. Verdicts (tools/verdicts.py): a review stage of a new Lite version that sends a rejection back to rework
+   has a reviewer turn and requires its review document, or Desktop reports no verdict for it and every run
+   waits for the person. The newest published versions that break this are a note.
 
 --record rewrites the expected results of the Brain flows (expected/brain/) from
 runs at tamma's main. Review that difference like code.
@@ -46,6 +49,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import approvals  # noqa: E402
 import step_outputs  # noqa: E402
+import verdicts  # noqa: E402
 import brain_scenarios  # noqa: E402
 import deploy  # noqa: E402
 from layout import (  # noqa: E402
@@ -178,6 +182,29 @@ def step_output_problems(base: Tree, head: Tree, readings: dict) -> tuple[list[s
     if any(published.values()):
         notes.append(f"{published['brain']} newest published Brain versions and {published['lite']} Lite playbooks have a step "
                      "that reads an earlier step's output a real Desktop does not pass it")
+    return failed, notes
+
+
+def verdict_problems(base: Tree, head: Tree) -> tuple[list[str], list[str]]:
+    """(failures of new Lite versions, notes on the newest published one): review stages that route on a verdict
+    a real Desktop never reports for them."""
+    failed, notes = [], []
+    lite = [p for p in head if parts(p) and parts(p)[0] == "lite"]
+    newest = {}
+    for path in lite:
+        flow = parts(path)[1]
+        if flow not in newest or parts(path)[2] > parts(newest[flow])[2]:
+            newest[flow] = path
+    for path in sorted(p for p in lite if p not in base or p in newest.values()):
+        if path in base and any(q not in base and parts(q)[1] == parts(path)[1] for q in lite):
+            continue  # a new version of it is checked instead
+        try:
+            found = verdicts.findings(json.loads(head[path]))
+        except ValueError:
+            continue  # not JSON: problems() says so
+        except (AttributeError, TypeError, KeyError):
+            found = ["its shape is not one this check can read"]
+        (notes if path in base else failed).extend(f"{path}{' (published)' if path in base else ''}: {f}" for f in found)
     return failed, notes
 
 
@@ -616,6 +643,10 @@ def main(argv: list[str] | None = None) -> int:
         found += failed
         for n in notes:
             print(f"note  {n}", file=sys.stderr)
+    failed, notes = verdict_problems(base, head)
+    found += failed
+    for n in notes:
+        print(f"note  verdicts: {n}", file=sys.stderr)
     failed, step_notes = step_output_problems(base, head, step_outputs.load_readings())
     found += failed
     for n in step_notes:

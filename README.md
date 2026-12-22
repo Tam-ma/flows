@@ -76,6 +76,12 @@ deploys or announces something is a bookkeeping step with that action key, or an
 run as `not_delivered`; nothing runs after it. A key the matrix lacks is a warning, and fails on a gate. The newest
 published version of a flow that breaks these rules is listed as a note.
 
+A Lite review stage routes on a verdict only when its turn's role is `reviewer`: Desktop reports `review_approved`
+for no other role, so any other review stage waits for the person on every run. A review stage of a new Lite version
+that sends a rejection back to rework (`on_revise` is a goto) therefore has the role `reviewer`, a reviewer turn, and
+requires the `review` document that turn reports (`tools/verdicts.py`); the newest published version that breaks this
+is a note.
+
 A step sees an earlier step's output only when Desktop passes it, and today Desktop passes only the issue cycle's: the
 plan to tester, implementer, repairer and reviewer steps, the test spec to implementer steps, and the last review to
 the implementer that answers it and to the next review (`tools/step_outputs.py` has the exact rule). Any other step
