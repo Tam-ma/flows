@@ -338,9 +338,15 @@ class CheckRepo(unittest.TestCase):
                              ["README.md", "brain/alpha/1.0.0.json", "vendor/foo"])
 
     def test_jobs(self):
-        # One job a tier: it builds the product once and runs every check of that tier from the build.
-        self.assertEqual(cr.ci_jobs(["brain", "lite"], {"brain": "b", "lite": "l"}),
-                         [{"n": 0, "tier": "brain", "main": "b"}, {"n": 1, "tier": "lite", "main": "l"}])
+        # One job a tier: it builds the product once and runs every check of that tier from the build. Brain's is
+        # split: its tests at each commit in one part, and its versions over shards that run side by side.
+        self.assertEqual(cr.ci_jobs(["brain", "lite"], {"brain": "b", "lite": "l"}, shards=2),
+                         [{"n": 0, "tier": "brain", "main": "b", "part": "tests"},
+                          {"n": 1, "tier": "brain", "main": "b", "part": "0/2", "shard": 0},
+                          {"n": 2, "tier": "brain", "main": "b", "part": "1/2", "shard": 1},
+                          {"n": 3, "tier": "lite", "main": "l"}])
+        self.assertEqual([j["part"] for j in cr.ci_jobs(["brain"], {"brain": "b"})],
+                         ["tests", *(f"{k}/{cr.SHARDS}" for k in range(cr.SHARDS))])
         self.assertEqual(cr.ci_jobs([], {}), [])
 
     def test_different_results_are_reported_apart_from_failures(self):
@@ -354,6 +360,10 @@ class CheckRepo(unittest.TestCase):
         self.assertEqual(cr.changed_tiers(base, {**base, "lite/pack/1.0.0.json": lite()}), ["lite"])
         self.assertEqual(cr.changed_tiers(base, {**base, "expected/brain/alpha/1.0.0.json": b""}), ["brain"])
         self.assertEqual(cr.changed_tiers(base, {**base, "docs/x.md": b""}), [])
+        # No flow names a prompt yet: a change only under prompts/ runs no product check, and no Brain version.
+        prompts = {**base, "prompts/brain/review.md": b"x", "prompts/README.md": b"x"}
+        self.assertEqual(cr.changed_tiers(base, prompts, ("brain", "lite", "shared", "local")), [])
+        self.assertEqual(cr.brain_versions(base, prompts), set())
         # Tooling that is not part of the product checks, and the tests, run no product build.
         for other in ("tools/flow_review.py", "tools/ci_report.py", "tests/test_check.py", "review/x.html", "README.md",
                       ".github/workflows/deploy.yml"):
@@ -474,6 +484,180 @@ class CheckRepo(unittest.TestCase):
              unittest.mock.patch.object(cr, "problems", return_value=[]), unittest.mock.patch.object(cr, "changed_modes", return_value={}):
             self.assertEqual(cr.main(["--only", "local", "--product", "released", "--tooling", "local=x", "--main", "m"]), 0)
             self.assertEqual(pc.call_args[0][0], "local")
+
+
+class BrainShards(unittest.TestCase):
+    """CI splits Brain's check into its tests and shards of its versions. Together they are the one check."""
+
+    @staticmethod
+    def head() -> dict:
+        head = {}
+        for i in range(40):
+            for v in ("1.0.0", "1.1.0", "2.0.0")[: 1 + i % 3]:
+                head[f"brain/f{i:02}/{v}.json"] = brain(f"f{i:02}", v)
+        return head
+
+    def test_each_version_is_in_exactly_one_shard_by_its_name_alone(self):
+        names = sorted({f"{m[2]}@{m[3]}" for p in [*cr.work_tree(cr.ROOT), *self.head()]
+                        if (m := cr.FLOW_PATH.fullmatch(p)) and m[1] == "brain"})
+        self.assertGreater(len(names), 50)
+        for shards in (1, 2, cr.SHARDS):
+            parts = [{v for v in names if cr.shard_of(v, shards) == k} for k in range(shards)]
+            self.assertEqual(sum(map(len, parts)), len(names), "disjoint")
+            self.assertEqual(set().union(*parts), set(names), "every version")
+        # The same shard whatever else runs, so a shard's kept runs are the ones it runs again.
+        self.assertEqual([cr.shard_of(n) for n in names], [cr.shard_of(n) for n in reversed(names)][::-1])
+        self.assertTrue(all(sum(cr.shard_of(n) == k for n in names) for k in range(cr.SHARDS)), "no shard is empty")
+
+    def parts_of(self, part, versions, released=False):
+        """What check_brain does as one part: (commands it runs, dry runs, (versions, whole) of the scenario check)."""
+        ran, dry, scenarios = [], [], []
+        base = {}
+        with tempfile.TemporaryDirectory() as tmp, \
+                unittest.mock.patch.object(cr, "run", lambda cmd, cwd, **env: ran.append(tuple(cmd))), \
+                unittest.mock.patch.object(cr, "build_runner", lambda clone: ran.append(("build",))), \
+                unittest.mock.patch.object(cr, "dry_run", lambda clone, definitions, old, new: dry.append((old, new))), \
+                unittest.mock.patch.object(cr, "check_brain_results",
+                                           lambda clone, definitions, record, chosen, whole=True:
+                                           scenarios.append((None if chosen is None else sorted(chosen), whole))):
+            clone = Path(tmp)
+            (clone / "apps/tamma-elsa/tools/Tamma.FlowRunner").mkdir(parents=True)
+            cr.check_brain(clone, base, self.head(), released, versions=versions, part=part)
+        return ran, dry, scenarios
+
+    def test_the_parts_run_exactly_what_one_check_runs(self):
+        everything = sorted(f"f{i:02}@{v}" for i in range(40) for v in ("1.0.0", "1.1.0", "2.0.0")[: 1 + i % 3])
+        for versions in (None, {"f01@1.0.0", "f01@1.1.0", "f07@1.0.0", "f29@2.0.0"}):
+            self.assertLessEqual(versions or set(), set(everything), "a subset of versions there are")
+            for released in (False, True):
+                with self.subTest(versions=versions, released=released):
+                    ran, dry, scenarios = self.parts_of(None, versions, released)
+                    parts = [self.parts_of(p, versions, released) for p in ("tests", *(f"{k}/{cr.SHARDS}" for k in range(cr.SHARDS)))]
+                    tests = [c for r, _, _ in parts for c in r if c[:2] == ("dotnet", "test")]
+                    self.assertEqual(tests, [c for c in ran if c[:2] == ("dotnet", "test")])
+                    self.assertEqual(len(tests), 1, "the tests run once, in the tests part")
+                    self.assertEqual([c for c in parts[0][0] if c[:2] == ("dotnet", "test")], tests)
+                    self.assertNotIn(("build",), parts[0][0], "the tests part needs no runner")
+                    shard_dry = [d for _, ds, _ in parts[1:] for d in ds]
+                    self.assertEqual(sorted(shard_dry, key=str), sorted(dry, key=str), "every dry run, once")
+                    self.assertTrue(dry)
+                    self.assertEqual(len(set(shard_dry)), len(shard_dry))
+                    self.assertEqual(parts[0][1], [])
+                    if released:  # the expected results are main's: no scenarios at the released commit
+                        self.assertEqual([s for _, _, ss in parts for s in ss], [])
+                        continue
+                    self.assertEqual(len(scenarios), 1)
+                    want = everything if versions is None else sorted(versions)
+                    got = [v for _, _, ss in parts[1:] for chosen, _ in ss for v in chosen]
+                    self.assertEqual(sorted(got), want, "every version's scenarios, once")
+                    self.assertEqual(len(got), len(set(got)))
+                    self.assertEqual([whole for _, _, ss in parts[1:] for _, whole in ss],
+                                     [True] + [False] * (cr.SHARDS - 1), "the whole-tier files: in shard 0 alone")
+
+    def test_the_shards_of_the_scenario_check_find_what_the_whole_finds(self):
+        """The real brain_scenarios.check, with a runner's manifest and run_version standing in for the runs."""
+        import brain_scenarios as b
+        runner_py = (
+            "import json, pathlib, sys\n"
+            "d = pathlib.Path(sys.argv[sys.argv.index('--flows') + 1])\n"
+            "docs = {(f.parent.name, f.stem): json.loads(f.read_text()) for f in sorted(d.glob('*/*.json'))}\n"
+            "flows = [{'flow_id': f, 'version': v, 'pools': ['desktop']} for (f, v), doc in docs.items() if not doc.get('unlisted')]\n"
+            "names = sorted({f for (f, _), doc in docs.items() if not doc.get('child') and not doc.get('orphan')})\n"
+            "roots = [{'workflow_id': n, 'flow_id': n} for n in names] + [{'workflow_id': 'w', 'flow_id': 'ghost'}]\n"
+            "children = [{'workflow_id': f, 'flow_id': f} for (f, _), doc in docs.items() if doc.get('child')]\n"
+            "print(json.dumps({'flows': flows, 'roots': roots, 'children': children}))\n")
+
+        def run_version(runner, definitions, flow, version, cases, pool, readings=None, memo=None, known=None):
+            if flow == "broken":
+                raise b.Broken("it broke")
+            name = f"{flow}@{version}"
+            refusals = [("odd_call", f"{name}: refused odd_call")] if flow in ("caller", "held") else []
+            return ({"directives": {}, "receipts": {}, "runs": {"v3, pass": [name, json.dumps(cases, sort_keys=True)]}},
+                    [f"{name}: reads an output"] if version == "1.0.0" else [], refusals)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            definitions, expected = root / "definitions", root / "expected"
+            (root / "runner.py").write_text(runner_py)
+            runner = [sys.executable, str(root / "runner.py")]
+
+            def put(flow, version, **doc):
+                f = definitions / flow / f"{version}.json"
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text(json.dumps(doc))
+            for i in range(24):
+                for v in ("1.0.0", "1.1.0")[: 1 + i % 2]:
+                    put(f"f{i:02}", v)
+            put("kid", "1.0.0", child=True)          # only other flows start it
+            put("orphan", "1.0.0", orphan=True)      # nothing starts it: wrong
+            put("unlisted", "1.0.0", unlisted=True)  # the runner does not list it: wrong
+            put("broken", "1.0.0")                   # its runs fail
+            put("caller", "1.0.0")                   # a refused call: wrong
+            put("held", "1.0.0")                     # a refused call of a disabled flow: a note
+            put("badcases", "1.0.0")
+            for name, text in (("f01/cases.json", '{"build": {"receipt": {"x": 1}}}'),
+                               ("f03/cases/1.1.0.json", '{"build": {"receipt": {"y": 2}}}'),
+                               ("badcases/cases.json", "{not json")):
+                (expected / name).parent.mkdir(parents=True, exist_ok=True)
+                (expected / name).write_text(text)
+
+            def check(only=None, whole=True, record=False):
+                actual = root / "actual"
+                wrong, different, notes = b.check(runner, definitions, expected, actual, record, only, held={"held"},
+                                                  calls=set(), whole=whole)
+                got = {f.relative_to(actual).as_posix(): f.read_bytes() for f in actual.rglob("*.json")}
+                return sorted(wrong), sorted(different), sorted(notes), got
+
+            with unittest.mock.patch.object(b, "run_version", run_version), \
+                    unittest.mock.patch("sys.stderr", new=unittest.mock.MagicMock()):
+                check(record=True)
+                (expected / "f05/1.0.0.json").write_text("{}\n")    # differs
+                (expected / "f06/1.0.0.json").unlink()               # missing
+                (expected / "f07/0.1.0.json").write_text("{}\n")    # of no version
+                (expected / "pools.json").write_text("{}\n")        # differs
+                whole = check()
+                self.assertTrue(all(whole[:3]), "the fixture finds something wrong, different and noted")
+                for text in ("ghost", "orphan@1.0.0", "unlisted@1.0.0", "broken@1.0.0", "caller@1.0.0",
+                             "badcases@1.0.0", "f07/0.1.0.json"):
+                    self.assertTrue(any(text in w for w in whole[0]), text)
+                for versions in (None, {"f01@1.0.0", "f03@1.1.0", "f05@1.0.0", "kid@1.0.0", "broken@1.0.0"}):
+                    with self.subTest(versions=versions):
+                        want = whole if versions is None else check(sorted(versions))
+                        parts = [check(sorted(cr.shard_versions(definitions, versions, (k, cr.SHARDS))), whole=k == 0)
+                                 for k in range(cr.SHARDS)]
+                        for i in range(3):
+                            self.assertEqual(sorted(x for p in parts for x in p[i]), want[i])
+                        files = [f for p in parts for f in p[3]]
+                        self.assertEqual(len(files), len(set(files)), "each result file from one part")
+                        self.assertEqual({f: c for p in parts for f, c in p[3].items()}, want[3])
+
+    def test_a_part_is_brain_and_well_formed(self):
+        for wrong in (["--part", "tests"], ["--only", "lite", "--part", "0/6"], ["--only", "brain", "--part", "6/6"],
+                      ["--only", "brain", "--part", "x"], ["--only", "brain", "--part", "0/0"]):
+            with self.subTest(wrong), self.assertRaises(SystemExit), \
+                    unittest.mock.patch("sys.stderr", new=unittest.mock.MagicMock()):
+                cr.main(wrong)
+
+    def test_a_kept_runner_is_named_by_its_commit_and_how_it_is_built(self):
+        name = cr.runner_name("c" * 40)
+        self.assertTrue(name.startswith("c" * 40 + "-"))
+        with unittest.mock.patch.object(cr, "RUNNER_BUILD", [*cr.RUNNER_BUILD, "-p:Other=true"]):
+            self.assertNotEqual(cr.runner_name("c" * 40), name)
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(cr, "CACHE", tmp), \
+                unittest.mock.patch.object(cr, "git", return_value=b"c" * 40 + b"\n"), \
+                unittest.mock.patch.object(cr, "run") as run:
+            kept = Path(tmp) / "runners" / name
+            kept.mkdir(parents=True)
+            (kept / "Tamma.FlowRunner.dll").write_text("x")
+            clone = Path(tmp) / "clone"
+            cr.build_runner(clone)
+            run.assert_not_called()
+            self.assertTrue((clone / "runner/Tamma.FlowRunner.dll").is_file())
+            (kept / "Tamma.FlowRunner.dll").unlink()  # another recipe's runner is never used
+            (Path(tmp) / "runners" / ("c" * 40) / "Tamma.FlowRunner.dll").parent.mkdir()
+            (Path(tmp) / "runners" / ("c" * 40) / "Tamma.FlowRunner.dll").write_text("old")
+            cr.build_runner(clone)
+            run.assert_called_once()
 
 
 class DotnetPin(unittest.TestCase):
