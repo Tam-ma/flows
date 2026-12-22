@@ -194,8 +194,10 @@ def build_flows(tree: Tree, sources, target: str | None = None) -> tuple[dict, d
 
     With `target`, a flow's `active` is its newest version that target's pinned release can run: it has the
     Desktop features the version declares and meets its `requires` (tools/features.py), and so does every
-    sub-flow version it pins in subflows/lock.json, and theirs. A newer one is stored and listed, but held back:
-    products start runs only on a version at or below `active`, and a sub-flow run on the exact version pinned.
+    sub-flow version it pins in subflows/lock.json, and theirs. For the Desktop index that release is the floor,
+    the oldest Desktop it serves. A newer one is stored and listed, but held back: products start runs only on a
+    version at or below `active`, except a Desktop that picks by `min_desktop`, which each version of the Desktop
+    index has, and a sub-flow run on the exact version pinned.
     A flow none of whose versions can be active yet is left out of the index; its versions are stored all the same.
     A caller declares at least what every version it pins needs (tools/subflows.py, floor_problems), so a caller
     that pins a held sub-flow is held by the same rule, and a product that cannot run the sub-flow skips it.
@@ -227,8 +229,12 @@ def build_flows(tree: Tree, sources, target: str | None = None) -> tuple[dict, d
         needed = features.declared(source, flow, version, doc, needs)  # Desktop features; none for Lite
         if needed:
             entry["versions"][version]["features"] = needed
+        oldest = features.min_desktop(source, flow, version, doc, reg, needs)  # shared and Local only
+        if oldest:
+            entry["versions"][version]["min_desktop"] = oldest
         own[flow, version] = (target and features.held(target, source, flow, version, doc, reg, needs)) or None
         objects[path] = data
+    sub_flow_min_desktop(flows)
     blocked = held_sub_flows(flows, own)
     for flow, entry in flows.items():
         for version in sorted(entry["versions"], key=semver):  # the newest it can be: a rollback is a new version
@@ -255,6 +261,21 @@ def build_flows(tree: Tree, sources, target: str | None = None) -> tuple[dict, d
     if wrong:
         raise Failed("; ".join(wrong))
     return flows, objects, held
+
+
+def sub_flow_min_desktop(flows: dict) -> None:
+    """A caller's min_desktop is at least that of every version it pins, and theirs: a Desktop that picks by
+    min_desktop must be able to run the whole run. Raised until nothing changes, so a cycle settles too."""
+    grew = True
+    while grew:
+        grew = False
+        for entry in flows.values():
+            for v in entry["versions"].values():
+                for child, pin in v.get("calls", {}).items():
+                    need = flows.get(child, {}).get("versions", {}).get(pin, {}).get("min_desktop")
+                    if need and "min_desktop" in v and semver(need) > semver(v["min_desktop"]):
+                        v["min_desktop"] = need
+                        grew = True
 
 
 def held_sub_flows(flows: dict, own: dict) -> dict[tuple[str, str], list[str]]:
@@ -317,14 +338,19 @@ def key_ids(data: bytes) -> list[str]:
     return sorted(s["key_id"] for s in json.loads(data)["signatures"])
 
 
-def choose(flow: dict, product: dict[str, str], refused=frozenset(), has=frozenset()) -> str | None:
+def choose(flow: dict, product: dict[str, str], refused=frozenset(), has=frozenset(), desktop: str | None = None) -> str | None:
     """The version a product starts new runs on: the reference for docs/STORE.md, "Choosing a version".
 
     `product` is what it offers, e.g. {"engine": "3", "gateway": "0.2.0"}; `refused` holds versions it could not load;
-    `has` the engine features it has (a version's `features` must all be among them).
+    `has` the engine features it has (a version's `features` must all be among them). `desktop`: the version of a
+    Desktop that picks by `min_desktop` instead of `active`; a version without min_desktop is bounded by `active`.
     """
+    def allowed(v: str, d: dict) -> bool:
+        if desktop and "min_desktop" in d:
+            return semver(d["min_desktop"]) <= semver(desktop)
+        return semver(v) <= semver(flow["active"])
     fits = [v for v, d in flow["versions"].items()
-            if v not in refused and semver(v) <= semver(flow["active"])
+            if v not in refused and allowed(v, d)
             and meets(product, d["requires"]) and set(d.get("features", ())) <= set(has)]
     return max(fits, key=semver, default=None)
 
