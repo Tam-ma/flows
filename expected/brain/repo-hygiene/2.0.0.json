@@ -1,0 +1,1874 @@
+{
+ "directives": {
+  "hygiene-check #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "hygiene-check",
+    "role": "orchestrator",
+    "recommended_tier": "fast",
+    "brief": "Run the shared secret-path check over the repository and the staged paths. Report counts only. Needs: the run's repository. Produces: the outcome clean, gaps-found, secret-staged or secret-tracked, and the secret, generated and local file counts. Changes nothing. Done when the call reports the outcome and the counts.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "git_action",
+      "action_key": "hygiene-check"
+     }
+    ],
+    "max_retries": 0,
+    "output": {
+     "report": {
+      "outcome": {
+       "enum": [
+        "clean",
+        "gaps-found",
+        "secret-staged",
+        "secret-tracked"
+       ]
+      },
+      "secret": {
+       "count": true
+      },
+      "generated": {
+       "count": true
+      },
+      "local": {
+       "count": true
+      }
+     },
+     "result_from": "outcome"
+    }
+   }
+  },
+  "propose #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "propose",
+    "role": "orchestrator",
+    "recommended_tier": "fast",
+    "brief": "Propose .gitignore additions and files to untrack. Report counts only. Needs: the check from hygiene-check. Produces: a proposal kept on the computer, and the outcome proposed or nothing-to-propose. Changes nothing. Done when the call reports the outcome.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "git_action",
+      "action_key": "propose"
+     }
+    ],
+    "max_retries": 0,
+    "output": {
+     "report": {
+      "outcome": {
+       "enum": [
+        "proposed",
+        "nothing-to-propose"
+       ]
+      }
+     },
+     "result_from": "outcome"
+    }
+   }
+  },
+  "approve #1": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve-1",
+    "stage_id": "approve",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve 'Approve the fixes' (repo-hygiene)?",
+    "question_fill": {
+     "fill": "Apply the proposed .gitignore rules and untrack the proposed files? Check found {hygiene-check.secret} secret, {hygiene-check.generated} generated and {hygiene-check.local} local files."
+    },
+    "reads_stages": [
+     "hygiene-check"
+    ],
+    "options": [
+     {
+      "id": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "decline",
+      "label": "Decline"
+     }
+    ],
+    "action_key": "repo-hygiene",
+    "expires": "after 3600 s"
+   }
+  },
+  "apply #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "apply",
+    "role": "orchestrator",
+    "recommended_tier": "fast",
+    "brief": "Apply the approved .gitignore additions and untrack the approved files. Do not rewrite history. Needs: the proposal the person approved. Produces: the new .gitignore rules and the untracked files, and the outcome applied, skipped or proposal-changed with the rules_added and files_untracked counts. If the proposal changed since the approval, change nothing and report proposal-changed. Done when the call reports the outcome.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "git_action",
+      "action_key": "apply"
+     }
+    ],
+    "max_retries": 0,
+    "output": {
+     "report": {
+      "outcome": {
+       "enum": [
+        "applied",
+        "skipped",
+        "proposal-changed"
+       ]
+      },
+      "rules_added": {
+       "count": true
+      },
+      "files_untracked": {
+       "count": true
+      }
+     },
+     "result_from": "outcome"
+    }
+   }
+  },
+  "complete #1": {
+   "kind": "complete"
+  },
+  "hygiene-check #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "hygiene-check",
+    "reason_code": "stage_failed",
+    "message": "Stage 'hygiene-check' failed."
+   }
+  },
+  "hygiene-check #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "hygiene-check",
+    "reason_code": "blocked",
+    "message": "Stage 'hygiene-check' reported blocked."
+   }
+  },
+  "hygiene-check #4": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "hygiene-check",
+    "reason_code": "blocked",
+    "message": "The action of stage 'hygiene-check' was refused."
+   }
+  },
+  "hygiene-check #5": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "hygiene-check",
+    "reason_code": "needs_revision",
+    "message": "Stage 'hygiene-check' requested revision past its retry cap."
+   }
+  },
+  "propose-tracked #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "propose-tracked",
+    "role": "orchestrator",
+    "recommended_tier": "fast",
+    "brief": "Propose .gitignore additions and files to untrack. Report counts only. Needs: the check from hygiene-check. Produces: a proposal kept on the computer, and the outcome proposed or nothing-to-propose. Changes nothing. Done when the call reports the outcome.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "git_action",
+      "action_key": "propose"
+     }
+    ],
+    "max_retries": 0,
+    "output": {
+     "report": {
+      "outcome": {
+       "enum": [
+        "proposed",
+        "nothing-to-propose"
+       ]
+      }
+     },
+     "result_from": "outcome"
+    }
+   }
+  },
+  "approve-tracked #1": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve-tracked-1",
+    "stage_id": "approve-tracked",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve 'Approve the fixes' (repo-hygiene)?",
+    "question_fill": {
+     "fill": "Apply the proposed .gitignore rules and untrack the proposed files? Check found {hygiene-check.secret} secret, {hygiene-check.generated} generated and {hygiene-check.local} local files."
+    },
+    "reads_stages": [
+     "hygiene-check"
+    ],
+    "options": [
+     {
+      "id": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "decline",
+      "label": "Decline"
+     }
+    ],
+    "action_key": "repo-hygiene",
+    "expires": "after 3600 s"
+   }
+  },
+  "apply-tracked #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "apply-tracked",
+    "role": "orchestrator",
+    "recommended_tier": "fast",
+    "brief": "Apply the approved .gitignore additions and untrack the approved files. Do not rewrite history. Needs: the proposal the person approved. Produces: the new .gitignore rules and the untracked files, and the outcome applied, skipped or proposal-changed with the rules_added and files_untracked counts. If the proposal changed since the approval, change nothing and report proposal-changed. Done when the call reports the outcome.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "git_action",
+      "action_key": "apply"
+     }
+    ],
+    "max_retries": 0,
+    "output": {
+     "report": {
+      "outcome": {
+       "enum": [
+        "applied",
+        "skipped",
+        "proposal-changed"
+       ]
+      },
+      "rules_added": {
+       "count": true
+      },
+      "files_untracked": {
+       "count": true
+      }
+     },
+     "result_from": "outcome"
+    }
+   }
+  },
+  "apply-tracked #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "apply-tracked",
+    "reason_code": "secret-tracked-rotate",
+    "message": "The run ended as 'secret-tracked-rotate'."
+   }
+  },
+  "propose #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "propose",
+    "reason_code": "needs-you",
+    "message": "The run ended as 'needs-you'."
+   }
+  },
+  "apply #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "apply",
+    "reason_code": "needs-you",
+    "message": "The run ended as 'needs-you'."
+   }
+  },
+  "apply #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-apply-2",
+    "stage_id": "apply",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Apply the fixes' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "propose-again",
+      "label": "Propose again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "after 3600 s"
+   }
+  },
+  "approve #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve-3",
+    "stage_id": "approve",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve 'Approve the fixes' (repo-hygiene)?",
+    "question_fill": {
+     "fill": "Apply the proposed .gitignore rules and untrack the proposed files? Check found {hygiene-check.secret} secret, {hygiene-check.generated} generated and {hygiene-check.local} local files."
+    },
+    "reads_stages": [
+     "hygiene-check"
+    ],
+    "options": [
+     {
+      "id": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "decline",
+      "label": "Decline"
+     }
+    ],
+    "action_key": "repo-hygiene",
+    "expires": "after 3600 s"
+   }
+  },
+  "propose-tracked #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "propose-tracked",
+    "reason_code": "secret-tracked-rotate",
+    "message": "The run ended as 'secret-tracked-rotate'."
+   }
+  },
+  "apply-tracked #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-apply-tracked-2",
+    "stage_id": "apply-tracked",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Apply the fixes' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "propose-again",
+      "label": "Propose again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "after 3600 s"
+   }
+  },
+  "approve-tracked #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve-tracked-3",
+    "stage_id": "approve-tracked",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve 'Approve the fixes' (repo-hygiene)?",
+    "question_fill": {
+     "fill": "Apply the proposed .gitignore rules and untrack the proposed files? Check found {hygiene-check.secret} secret, {hygiene-check.generated} generated and {hygiene-check.local} local files."
+    },
+    "reads_stages": [
+     "hygiene-check"
+    ],
+    "options": [
+     {
+      "id": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "decline",
+      "label": "Decline"
+     }
+    ],
+    "action_key": "repo-hygiene",
+    "expires": "after 3600 s"
+   }
+  },
+  "propose #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "propose",
+    "reason_code": "stage_failed",
+    "message": "Stage 'propose' failed."
+   }
+  },
+  "apply #4": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "apply",
+    "reason_code": "stage_failed",
+    "message": "Stage 'apply' failed."
+   }
+  },
+  "not_delivered #1": {
+   "kind": "not_delivered"
+  },
+  "approve #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "approve",
+    "reason_code": "needs-you",
+    "message": "The run ended as 'needs-you'."
+   }
+  },
+  "approve-tracked #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "approve-tracked",
+    "reason_code": "secret-tracked-rotate",
+    "message": "The run ended as 'secret-tracked-rotate'."
+   }
+  },
+  "halt #1": {
+   "kind": "halt",
+   "body": {
+    "code": "wait_expired",
+    "message": "The wait at stage 'apply' was not answered in time."
+   }
+  },
+  "halt #2": {
+   "kind": "halt",
+   "body": {
+    "code": "wait_expired",
+    "message": "The wait at stage 'apply-tracked' was not answered in time."
+   }
+  }
+ },
+ "receipts": {
+  "hygiene-check succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "gaps-found",
+    "secret": 1,
+    "generated": 1,
+    "local": 1
+   }
+  },
+  "propose succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "proposed"
+   }
+  },
+  "apply succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "applied",
+    "rules_added": 1,
+    "files_untracked": 1
+   }
+  },
+  "hygiene-check failed #1": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "report": {
+    "outcome": "gaps-found",
+    "secret": 1,
+    "generated": 1,
+    "local": 1
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   }
+  },
+  "hygiene-check blocked #1": {
+   "status": "blocked",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "report": {
+    "outcome": "gaps-found",
+    "secret": 1,
+    "generated": 1,
+    "local": 1
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   }
+  },
+  "hygiene-check failed #2": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "denied",
+   "changed": false,
+   "report": {
+    "outcome": "gaps-found",
+    "secret": 1,
+    "generated": 1,
+    "local": 1
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   }
+  },
+  "hygiene-check needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "report": {
+    "outcome": "gaps-found",
+    "secret": 1,
+    "generated": 1,
+    "local": 1
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   }
+  },
+  "hygiene-check succeeded #2": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "clean",
+    "secret": 0,
+    "generated": 0,
+    "local": 0
+   }
+  },
+  "hygiene-check succeeded #3": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "gaps-found",
+    "secret": 0,
+    "generated": 2,
+    "local": 1
+   }
+  },
+  "hygiene-check succeeded #4": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "secret-staged",
+    "secret": 1,
+    "generated": 0,
+    "local": 0
+   }
+  },
+  "hygiene-check succeeded #5": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "secret-tracked",
+    "secret": 1,
+    "generated": 0,
+    "local": 0
+   }
+  },
+  "propose-tracked succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "proposed"
+   }
+  },
+  "apply-tracked succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "applied",
+    "rules_added": 1,
+    "files_untracked": 1
+   }
+  },
+  "propose succeeded #2": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "nothing-to-propose"
+   }
+  },
+  "apply succeeded #2": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "skipped",
+    "rules_added": 0,
+    "files_untracked": 0
+   }
+  },
+  "apply succeeded #3": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "proposal-changed",
+    "rules_added": 0,
+    "files_untracked": 0
+   }
+  },
+  "apply succeeded #4": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "applied",
+    "rules_added": 2,
+    "files_untracked": 1
+   }
+  },
+  "apply-tracked succeeded #2": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "applied",
+    "rules_added": 2,
+    "files_untracked": 1
+   }
+  },
+  "propose-tracked succeeded #2": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "nothing-to-propose"
+   }
+  },
+  "apply-tracked succeeded #3": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "skipped",
+    "rules_added": 0,
+    "files_untracked": 0
+   }
+  },
+  "apply-tracked succeeded #4": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "report": {
+    "outcome": "proposal-changed",
+    "rules_added": 0,
+    "files_untracked": 0
+   }
+  },
+  "propose failed #1": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "report": {
+    "outcome": "proposed"
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   }
+  },
+  "apply failed #1": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "report": {
+    "outcome": "applied",
+    "rules_added": 1,
+    "files_untracked": 1
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   }
+  }
+ },
+ "runs": {
+  "v1, pass": [
+   "started as v1",
+   {
+    "error": {
+     "status": 422,
+     "code": "protocol_v2_required",
+     "required_engine": null
+    }
+   },
+   "bridge_error: 422 protocol_v2_required"
+  ],
+  "v1, fail": [
+   "started as v1",
+   {
+    "error": {
+     "status": 422,
+     "code": "protocol_v2_required",
+     "required_engine": null
+    }
+   },
+   "bridge_error: 422 protocol_v2_required"
+  ],
+  "v1, blocked": [
+   "started as v1",
+   {
+    "error": {
+     "status": 422,
+     "code": "protocol_v2_required",
+     "required_engine": null
+    }
+   },
+   "bridge_error: 422 protocol_v2_required"
+  ],
+  "v1, denied": [
+   "started as v1",
+   {
+    "error": {
+     "status": 422,
+     "code": "protocol_v2_required",
+     "required_engine": null
+    }
+   },
+   "bridge_error: 422 protocol_v2_required"
+  ],
+  "v1, recover": [
+   "started as v1",
+   {
+    "error": {
+     "status": 422,
+     "code": "protocol_v2_required",
+     "required_engine": null
+    }
+   },
+   "bridge_error: 422 protocol_v2_required"
+  ],
+  "v2, pass": [
+   "started as v2",
+   "hygiene-check #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "repo-hygiene",
+       "stage_id": "hygiene-check",
+       "stage_label": "hygiene-check",
+       "waiting_for": "step",
+       "decision": "hygiene-check #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> hygiene-check succeeded #1",
+   "propose #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "repo-hygiene",
+       "stage_id": "propose",
+       "stage_label": "propose",
+       "waiting_for": "step",
+       "decision": "propose #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> propose succeeded #1",
+   "approve #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "repo-hygiene",
+       "stage_id": "approve",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "approve #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "apply #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "repo-hygiene",
+       "stage_id": "apply",
+       "stage_label": "apply",
+       "waiting_for": "step",
+       "decision": "apply #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> apply succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "repo-hygiene",
+     "flow_version": "2.0.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "kind": "run.started",
+       "stage_id": "hygiene-check"
+      },
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "kind": "stage.changed",
+       "stage_id": "hygiene-check",
+       "to_stage": "hygiene-check"
+      },
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "kind": "action.outcome",
+       "stage_id": "hygiene-check",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "kind": "stage.changed",
+       "stage_id": "propose",
+       "from_stage": "hygiene-check",
+       "to_stage": "propose"
+      },
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "kind": "action.outcome",
+       "stage_id": "propose",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "kind": "stage.changed",
+       "stage_id": "approve",
+       "from_stage": "propose",
+       "to_stage": "approve"
+      },
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "approve",
+       "action_key": "repo-hygiene",
+       "wait_id": "approve-approve-1"
+      },
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "kind": "run.resumed",
+       "stage_id": "approve",
+       "wait_id": "approve-approve-1",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "kind": "stage.changed",
+       "stage_id": "apply",
+       "from_stage": "approve",
+       "to_stage": "apply"
+      },
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "kind": "action.outcome",
+       "stage_id": "apply",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "kind": "run.finished",
+       "stage_id": "apply",
+       "outcome": "completed",
+       "reason_code": "fixed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v2, fail": [
+   "started as v2",
+   "hygiene-check #1",
+   "  -> hygiene-check failed #1",
+   "hygiene-check #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v2, blocked": [
+   "started as v2",
+   "hygiene-check #1",
+   "  -> hygiene-check blocked #1",
+   "hygiene-check #3",
+   "finished: escalate:blocked"
+  ],
+  "v2, denied": [
+   "started as v2",
+   "hygiene-check #1",
+   "  -> hygiene-check failed #2",
+   "hygiene-check #4",
+   "finished: escalate:blocked"
+  ],
+  "v2, recover": [
+   "started as v2",
+   "hygiene-check #1",
+   "  -> hygiene-check needs_revision #1",
+   "hygiene-check #5",
+   "finished: escalate:needs_revision"
+  ],
+  "v3, pass": [
+   "started as v3",
+   "hygiene-check #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "repo-hygiene",
+       "stage_id": "hygiene-check",
+       "stage_label": "hygiene-check",
+       "waiting_for": "step",
+       "decision": "hygiene-check #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> hygiene-check succeeded #1",
+   "propose #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "repo-hygiene",
+       "stage_id": "propose",
+       "stage_label": "propose",
+       "waiting_for": "step",
+       "decision": "propose #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> propose succeeded #1",
+   "approve #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "repo-hygiene",
+       "stage_id": "approve",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "approve #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "apply #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "repo-hygiene",
+       "stage_id": "apply",
+       "stage_label": "apply",
+       "waiting_for": "step",
+       "decision": "apply #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> apply succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "repo-hygiene",
+     "flow_version": "2.0.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "kind": "run.started",
+       "stage_id": "hygiene-check"
+      },
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "kind": "stage.changed",
+       "stage_id": "hygiene-check",
+       "to_stage": "hygiene-check"
+      },
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "kind": "action.outcome",
+       "stage_id": "hygiene-check",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "kind": "stage.changed",
+       "stage_id": "propose",
+       "from_stage": "hygiene-check",
+       "to_stage": "propose"
+      },
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "kind": "action.outcome",
+       "stage_id": "propose",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "kind": "stage.changed",
+       "stage_id": "approve",
+       "from_stage": "propose",
+       "to_stage": "approve"
+      },
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "approve",
+       "action_key": "repo-hygiene",
+       "wait_id": "approve-approve-1"
+      },
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "kind": "run.resumed",
+       "stage_id": "approve",
+       "wait_id": "approve-approve-1",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "kind": "stage.changed",
+       "stage_id": "apply",
+       "from_stage": "approve",
+       "to_stage": "apply"
+      },
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "kind": "action.outcome",
+       "stage_id": "apply",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "repo-hygiene",
+       "flow_version": "2.0.0",
+       "kind": "run.finished",
+       "stage_id": "apply",
+       "outcome": "completed",
+       "reason_code": "fixed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v3, fail": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check failed #1",
+   "hygiene-check #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, blocked": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check blocked #1",
+   "hygiene-check #3",
+   "finished: escalate:blocked"
+  ],
+  "v3, denied": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check failed #2",
+   "hygiene-check #4",
+   "finished: escalate:blocked"
+  ],
+  "v3, recover": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check needs_revision #1",
+   "hygiene-check #5",
+   "finished: escalate:needs_revision"
+  ],
+  "v3, the repository is clean": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #2",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, gaps in the ignore rules": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #3",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #1",
+   "  -> approve",
+   "apply #1",
+   "  -> apply succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, a secret is staged": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #4",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #1",
+   "  -> approve",
+   "apply #1",
+   "  -> apply succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, a secret is tracked": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #5",
+   "propose-tracked #1",
+   "  -> propose-tracked succeeded #1",
+   "approve-tracked #1",
+   "  -> approve",
+   "apply-tracked #1",
+   "  -> apply-tracked succeeded #1",
+   "apply-tracked #2",
+   "finished: escalate:secret-tracked-rotate"
+  ],
+  "v3, nothing to propose": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #3",
+   "propose #1",
+   "  -> propose succeeded #2",
+   "propose #2",
+   "finished: escalate:needs-you"
+  ],
+  "v3, the apply is skipped": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #3",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #1",
+   "  -> approve",
+   "apply #1",
+   "  -> apply succeeded #2",
+   "apply #2",
+   "finished: escalate:needs-you"
+  ],
+  "v3, the proposal changed": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #3",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #1",
+   "  -> approve",
+   "apply #1",
+   "  -> apply succeeded #3",
+   "apply #3",
+   "  -> propose-again",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #2",
+   "  -> approve",
+   "apply #1",
+   "  -> apply succeeded #4",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the proposal changed, stop": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #3",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #1",
+   "  -> approve",
+   "apply #1",
+   "  -> apply succeeded #3",
+   "apply #3",
+   "  -> stop",
+   "apply #2",
+   "finished: escalate:needs-you"
+  ],
+  "v3, a tracked secret, applied": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #5",
+   "propose-tracked #1",
+   "  -> propose-tracked succeeded #1",
+   "approve-tracked #1",
+   "  -> approve",
+   "apply-tracked #1",
+   "  -> apply-tracked succeeded #2",
+   "apply-tracked #2",
+   "finished: escalate:secret-tracked-rotate"
+  ],
+  "v3, a tracked secret, nothing to propose": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #5",
+   "propose-tracked #1",
+   "  -> propose-tracked succeeded #2",
+   "propose-tracked #2",
+   "finished: escalate:secret-tracked-rotate"
+  ],
+  "v3, a tracked secret, the apply is skipped": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #5",
+   "propose-tracked #1",
+   "  -> propose-tracked succeeded #1",
+   "approve-tracked #1",
+   "  -> approve",
+   "apply-tracked #1",
+   "  -> apply-tracked succeeded #3",
+   "apply-tracked #2",
+   "finished: escalate:secret-tracked-rotate"
+  ],
+  "v3, a tracked secret, the proposal changed": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #5",
+   "propose-tracked #1",
+   "  -> propose-tracked succeeded #1",
+   "approve-tracked #1",
+   "  -> approve",
+   "apply-tracked #1",
+   "  -> apply-tracked succeeded #4",
+   "apply-tracked #3",
+   "  -> propose-again",
+   "propose-tracked #1",
+   "  -> propose-tracked succeeded #1",
+   "approve-tracked #2",
+   "  -> approve",
+   "apply-tracked #1",
+   "  -> apply-tracked succeeded #2",
+   "apply-tracked #2",
+   "finished: escalate:secret-tracked-rotate"
+  ],
+  "v3, hygiene-check fails": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check failed #1",
+   "hygiene-check #2",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, propose fails": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "propose #1",
+   "  -> propose failed #1",
+   "propose #3",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, apply fails": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #1",
+   "  -> approve",
+   "apply #1",
+   "  -> apply failed #1",
+   "apply #4",
+   "finished: escalate:stage_failed"
+  ],
+  "v3, pass, approve answered decline": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, pass, approve expired": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #1",
+   "  -> expired",
+   "approve #3",
+   "finished: escalate:needs-you"
+  ],
+  "v3, gaps in the ignore rules, approve answered decline": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #3",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, gaps in the ignore rules, approve expired": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #3",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #1",
+   "  -> expired",
+   "approve #3",
+   "finished: escalate:needs-you"
+  ],
+  "v3, a secret is staged, approve answered decline": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #4",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, a secret is staged, approve expired": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #4",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #1",
+   "  -> expired",
+   "approve #3",
+   "finished: escalate:needs-you"
+  ],
+  "v3, a secret is tracked, approve-tracked answered decline": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #5",
+   "propose-tracked #1",
+   "  -> propose-tracked succeeded #1",
+   "approve-tracked #1",
+   "  -> decline",
+   "approve-tracked #3",
+   "finished: escalate:secret-tracked-rotate"
+  ],
+  "v3, a secret is tracked, approve-tracked expired": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #5",
+   "propose-tracked #1",
+   "  -> propose-tracked succeeded #1",
+   "approve-tracked #1",
+   "  -> expired",
+   "approve-tracked #3",
+   "finished: escalate:secret-tracked-rotate"
+  ],
+  "v3, the apply is skipped, approve answered decline": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #3",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, the apply is skipped, approve expired": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #3",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #1",
+   "  -> expired",
+   "approve #3",
+   "finished: escalate:needs-you"
+  ],
+  "v3, the proposal changed, approve answered decline": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #3",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, the proposal changed, approve expired": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #3",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #1",
+   "  -> expired",
+   "approve #3",
+   "finished: escalate:needs-you"
+  ],
+  "v3, the proposal changed, apply answered stop": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #3",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #1",
+   "  -> approve",
+   "apply #1",
+   "  -> apply succeeded #3",
+   "apply #3",
+   "  -> stop",
+   "apply #2",
+   "finished: escalate:needs-you"
+  ],
+  "v3, the proposal changed, apply expired": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #3",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #1",
+   "  -> approve",
+   "apply #1",
+   "  -> apply succeeded #3",
+   "apply #3",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, the proposal changed, approve (time 2) answered decline": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #3",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #1",
+   "  -> approve",
+   "apply #1",
+   "  -> apply succeeded #3",
+   "apply #3",
+   "  -> propose-again",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #2",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, the proposal changed, approve (time 2) expired": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #3",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #1",
+   "  -> approve",
+   "apply #1",
+   "  -> apply succeeded #3",
+   "apply #3",
+   "  -> propose-again",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #2",
+   "  -> expired",
+   "approve #3",
+   "finished: escalate:needs-you"
+  ],
+  "v3, the proposal changed, stop, approve answered decline": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #3",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, the proposal changed, stop, approve expired": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #3",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #1",
+   "  -> expired",
+   "approve #3",
+   "finished: escalate:needs-you"
+  ],
+  "v3, the proposal changed, stop, apply answered propose-again": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #3",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #1",
+   "  -> approve",
+   "apply #1",
+   "  -> apply succeeded #3",
+   "apply #3",
+   "  -> propose-again",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #2",
+   "  -> approve",
+   "apply #1",
+   "  -> apply succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the proposal changed, stop, apply expired": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #3",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #1",
+   "  -> approve",
+   "apply #1",
+   "  -> apply succeeded #3",
+   "apply #3",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, a tracked secret, applied, approve-tracked answered decline": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #5",
+   "propose-tracked #1",
+   "  -> propose-tracked succeeded #1",
+   "approve-tracked #1",
+   "  -> decline",
+   "approve-tracked #3",
+   "finished: escalate:secret-tracked-rotate"
+  ],
+  "v3, a tracked secret, applied, approve-tracked expired": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #5",
+   "propose-tracked #1",
+   "  -> propose-tracked succeeded #1",
+   "approve-tracked #1",
+   "  -> expired",
+   "approve-tracked #3",
+   "finished: escalate:secret-tracked-rotate"
+  ],
+  "v3, a tracked secret, the apply is skipped, approve-tracked answered decline": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #5",
+   "propose-tracked #1",
+   "  -> propose-tracked succeeded #1",
+   "approve-tracked #1",
+   "  -> decline",
+   "approve-tracked #3",
+   "finished: escalate:secret-tracked-rotate"
+  ],
+  "v3, a tracked secret, the apply is skipped, approve-tracked expired": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #5",
+   "propose-tracked #1",
+   "  -> propose-tracked succeeded #1",
+   "approve-tracked #1",
+   "  -> expired",
+   "approve-tracked #3",
+   "finished: escalate:secret-tracked-rotate"
+  ],
+  "v3, a tracked secret, the proposal changed, approve-tracked answered decline": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #5",
+   "propose-tracked #1",
+   "  -> propose-tracked succeeded #1",
+   "approve-tracked #1",
+   "  -> decline",
+   "approve-tracked #3",
+   "finished: escalate:secret-tracked-rotate"
+  ],
+  "v3, a tracked secret, the proposal changed, approve-tracked expired": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #5",
+   "propose-tracked #1",
+   "  -> propose-tracked succeeded #1",
+   "approve-tracked #1",
+   "  -> expired",
+   "approve-tracked #3",
+   "finished: escalate:secret-tracked-rotate"
+  ],
+  "v3, a tracked secret, the proposal changed, apply-tracked answered stop": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #5",
+   "propose-tracked #1",
+   "  -> propose-tracked succeeded #1",
+   "approve-tracked #1",
+   "  -> approve",
+   "apply-tracked #1",
+   "  -> apply-tracked succeeded #4",
+   "apply-tracked #3",
+   "  -> stop",
+   "apply-tracked #2",
+   "finished: escalate:secret-tracked-rotate"
+  ],
+  "v3, a tracked secret, the proposal changed, apply-tracked expired": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #5",
+   "propose-tracked #1",
+   "  -> propose-tracked succeeded #1",
+   "approve-tracked #1",
+   "  -> approve",
+   "apply-tracked #1",
+   "  -> apply-tracked succeeded #4",
+   "apply-tracked #3",
+   "  -> expired",
+   "halt #2",
+   "finished: halt:wait_expired"
+  ],
+  "v3, a tracked secret, the proposal changed, approve-tracked (time 2) answered decline": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #5",
+   "propose-tracked #1",
+   "  -> propose-tracked succeeded #1",
+   "approve-tracked #1",
+   "  -> approve",
+   "apply-tracked #1",
+   "  -> apply-tracked succeeded #4",
+   "apply-tracked #3",
+   "  -> propose-again",
+   "propose-tracked #1",
+   "  -> propose-tracked succeeded #1",
+   "approve-tracked #2",
+   "  -> decline",
+   "approve-tracked #3",
+   "finished: escalate:secret-tracked-rotate"
+  ],
+  "v3, a tracked secret, the proposal changed, approve-tracked (time 2) expired": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #5",
+   "propose-tracked #1",
+   "  -> propose-tracked succeeded #1",
+   "approve-tracked #1",
+   "  -> approve",
+   "apply-tracked #1",
+   "  -> apply-tracked succeeded #4",
+   "apply-tracked #3",
+   "  -> propose-again",
+   "propose-tracked #1",
+   "  -> propose-tracked succeeded #1",
+   "approve-tracked #2",
+   "  -> expired",
+   "approve-tracked #3",
+   "finished: escalate:secret-tracked-rotate"
+  ],
+  "v3, apply fails, approve answered decline": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, apply fails, approve expired": [
+   "started as v3",
+   "hygiene-check #1",
+   "  -> hygiene-check succeeded #1",
+   "propose #1",
+   "  -> propose succeeded #1",
+   "approve #1",
+   "  -> expired",
+   "approve #3",
+   "finished: escalate:needs-you"
+  ]
+ }
+}

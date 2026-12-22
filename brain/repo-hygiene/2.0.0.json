@@ -1,0 +1,863 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "repo-hygiene",
+  "name": "Repo Hygiene",
+  "description": "Checks a repository for secret, generated and local files, proposes .gitignore rules and files to untrack, and applies them after a person's approval. A tracked secret also ends the run asking the person to rotate it.",
+  "version": 2,
+  "requires": {
+    "engine": ">=9"
+  },
+  "customProperties": {
+    "tamma:flowVersion": "2.0.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:needsEngine": [
+      "routes",
+      "step-outputs",
+      "step-report",
+      "calls-and-fill"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "repo-hygiene",
+      "max_steps": 20,
+      "loops": {
+        "proposals": {
+          "max": 2
+        },
+        "tracked-proposals": {
+          "max": 2
+        }
+      },
+      "outcomes": {
+        "clean": "complete",
+        "fixed": "complete",
+        "needs-you": "escalate",
+        "secret-tracked-rotate": "escalate"
+      },
+      "stages": [
+        {
+          "stage_id": "hygiene-check",
+          "title": "Check the repository",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Run the shared secret-path check over the repository and the staged paths. Report counts only. Needs: the run's repository. Produces: the outcome clean, gaps-found, secret-staged or secret-tracked, and the secret, generated and local file counts. Changes nothing. Done when the call reports the outcome and the counts.",
+          "call": {
+            "type": "git_action",
+            "key": "hygiene-check"
+          },
+          "result": [
+            "clean",
+            "gaps-found",
+            "secret-staged",
+            "secret-tracked"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "clean",
+                  "gaps-found",
+                  "secret-staged",
+                  "secret-tracked"
+                ]
+              },
+              "secret": {
+                "count": true
+              },
+              "generated": {
+                "count": true
+              },
+              "local": {
+                "count": true
+              }
+            },
+            "result_from": "outcome"
+          },
+          "routes": {
+            "clean": {
+              "end": "clean"
+            },
+            "gaps-found": "next",
+            "secret-staged": "next",
+            "secret-tracked": {
+              "goto": "propose-tracked"
+            },
+            "blocked": "escalate"
+          }
+        },
+        {
+          "stage_id": "propose",
+          "title": "Propose fixes",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Propose .gitignore additions and files to untrack. Report counts only. Needs: the check from hygiene-check. Produces: a proposal kept on the computer, and the outcome proposed or nothing-to-propose. Changes nothing. Done when the call reports the outcome.",
+          "call": {
+            "type": "git_action",
+            "key": "propose"
+          },
+          "result": [
+            "proposed",
+            "nothing-to-propose"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "proposed",
+                  "nothing-to-propose"
+                ]
+              }
+            },
+            "result_from": "outcome"
+          },
+          "routes": {
+            "proposed": "next",
+            "nothing-to-propose": {
+              "end": "needs-you"
+            },
+            "blocked": "escalate"
+          }
+        },
+        {
+          "stage_id": "approve",
+          "title": "Approve the fixes",
+          "role": "orchestrator",
+          "kind": "gate",
+          "max_retries": 0,
+          "timeout_seconds": 3600,
+          "reads_stages": [
+            "hygiene-check"
+          ],
+          "human_approval_action": "repo-hygiene",
+          "human_approval_question": {
+            "fill": "Apply the proposed .gitignore rules and untrack the proposed files? Check found {hygiene-check.secret} secret, {hygiene-check.generated} generated and {hygiene-check.local} local files."
+          },
+          "routes": {
+            "timed_out": {
+              "end": "needs-you"
+            }
+          }
+        },
+        {
+          "stage_id": "apply",
+          "title": "Apply the fixes",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Apply the approved .gitignore additions and untrack the approved files. Do not rewrite history. Needs: the proposal the person approved. Produces: the new .gitignore rules and the untracked files, and the outcome applied, skipped or proposal-changed with the rules_added and files_untracked counts. If the proposal changed since the approval, change nothing and report proposal-changed. Done when the call reports the outcome.",
+          "call": {
+            "type": "git_action",
+            "key": "apply"
+          },
+          "result": [
+            "applied",
+            "skipped",
+            "proposal-changed"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "applied",
+                  "skipped",
+                  "proposal-changed"
+                ]
+              },
+              "rules_added": {
+                "count": true
+              },
+              "files_untracked": {
+                "count": true
+              }
+            },
+            "result_from": "outcome"
+          },
+          "routes": {
+            "applied": {
+              "end": "fixed"
+            },
+            "skipped": {
+              "end": "needs-you"
+            },
+            "proposal-changed": {
+              "ask": {
+                "choices": {
+                  "propose-again": {
+                    "goto": "propose",
+                    "loop": "proposals"
+                  },
+                  "stop": {
+                    "end": "needs-you"
+                  }
+                }
+              }
+            },
+            "blocked": "escalate"
+          }
+        },
+        {
+          "stage_id": "propose-tracked",
+          "title": "Propose fixes for a tracked secret",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Propose .gitignore additions and files to untrack. Report counts only. Needs: the check from hygiene-check. Produces: a proposal kept on the computer, and the outcome proposed or nothing-to-propose. Changes nothing. Done when the call reports the outcome.",
+          "call": {
+            "type": "git_action",
+            "key": "propose"
+          },
+          "result": [
+            "proposed",
+            "nothing-to-propose"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "proposed",
+                  "nothing-to-propose"
+                ]
+              }
+            },
+            "result_from": "outcome"
+          },
+          "routes": {
+            "proposed": "next",
+            "nothing-to-propose": {
+              "end": "secret-tracked-rotate"
+            },
+            "blocked": "escalate"
+          }
+        },
+        {
+          "stage_id": "approve-tracked",
+          "title": "Approve the fixes",
+          "role": "orchestrator",
+          "kind": "gate",
+          "max_retries": 0,
+          "timeout_seconds": 3600,
+          "reads_stages": [
+            "hygiene-check"
+          ],
+          "human_approval_action": "repo-hygiene",
+          "human_approval_question": {
+            "fill": "Apply the proposed .gitignore rules and untrack the proposed files? Check found {hygiene-check.secret} secret, {hygiene-check.generated} generated and {hygiene-check.local} local files."
+          },
+          "routes": {
+            "timed_out": {
+              "end": "secret-tracked-rotate"
+            },
+            "denied": {
+              "end": "secret-tracked-rotate"
+            }
+          }
+        },
+        {
+          "stage_id": "apply-tracked",
+          "title": "Apply the fixes",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "brief": "Apply the approved .gitignore additions and untrack the approved files. Do not rewrite history. Needs: the proposal the person approved. Produces: the new .gitignore rules and the untracked files, and the outcome applied, skipped or proposal-changed with the rules_added and files_untracked counts. If the proposal changed since the approval, change nothing and report proposal-changed. Done when the call reports the outcome.",
+          "call": {
+            "type": "git_action",
+            "key": "apply"
+          },
+          "result": [
+            "applied",
+            "skipped",
+            "proposal-changed"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "applied",
+                  "skipped",
+                  "proposal-changed"
+                ]
+              },
+              "rules_added": {
+                "count": true
+              },
+              "files_untracked": {
+                "count": true
+              }
+            },
+            "result_from": "outcome"
+          },
+          "routes": {
+            "applied": {
+              "end": "secret-tracked-rotate"
+            },
+            "skipped": {
+              "end": "secret-tracked-rotate"
+            },
+            "proposal-changed": {
+              "ask": {
+                "choices": {
+                  "propose-again": {
+                    "goto": "propose-tracked",
+                    "loop": "tracked-proposals"
+                  },
+                  "stop": {
+                    "end": "secret-tracked-rotate"
+                  }
+                }
+              }
+            },
+            "blocked": "escalate"
+          }
+        }
+      ]
+    }
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}
