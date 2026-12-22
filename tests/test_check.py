@@ -769,6 +769,16 @@ class HeldBrainVersions(unittest.TestCase):
         self.assertEqual(cr.held_brain({**self.tree(), "brain/alpha/1.1.0.json": b"["}),
                          {"alpha@1.2.0": ["file-issue"], "alpha@1.3.0": ["engine >=12"]})
 
+    def test_the_brain_check_fails_when_tammas_coded_flows_cannot_be_read(self):
+        with unittest.mock.patch.object(cr, "work_tree", return_value=self.tree()), \
+                unittest.mock.patch.object(cr.brain_scenarios, "check", side_effect=AssertionError("ran")), \
+                unittest.mock.patch.object(cr.action_keys, "coded_in_tamma", return_value=None), \
+                unittest.mock.patch.object(cr, "CACHE", None), \
+                unittest.mock.patch("sys.stderr", new_callable=__import__("io").StringIO) as err:
+            with self.assertRaises(subprocess.CalledProcessError):
+                cr.check_brain_results(Path("clone"), Path("definitions"), False, None)
+        self.assertIn("coded workflows", err.getvalue())
+
     def test_the_brain_check_passes_the_held_versions_of_this_tree(self):
         got = {}
 
@@ -778,8 +788,10 @@ class HeldBrainVersions(unittest.TestCase):
         with unittest.mock.patch.object(cr, "work_tree", return_value=self.tree()), \
                 unittest.mock.patch.object(cr.brain_scenarios, "check", check), \
                 unittest.mock.patch.object(cr.brain_scenarios, "known_calls", return_value=set()), \
+                unittest.mock.patch.object(cr.action_keys, "coded_in_tamma", return_value={"desktop-coding"}), \
                 unittest.mock.patch.object(cr, "CACHE", None):
             cr.check_brain_results(Path("clone"), Path("definitions"), False, None)
         self.assertEqual(got["waiting"], cr.held_brain(self.tree()))
+        self.assertEqual(got["coded"], {"desktop-coding"}, "the coded flows of the tamma the runner is built from")
         self.assertNotIn("pool_list", got, "pools come from each flow's own file (tamma#817): no list of tamma's is read")
         self.assertEqual(got["excused"], cr.brain_scenarios.EXCUSED, "EXCUSED is passed as before")
