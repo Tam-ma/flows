@@ -528,9 +528,9 @@ class CodedList(unittest.TestCase):
         (d / "BrainCellBridgeService.cs").write_text(
             "class S {\n public static readonly IReadOnlyDictionary<string, string> RootWorkflows = new Dictionary<string, string>(StringComparer.Ordinal)\n"
             f" {{\n{roots}\n }};\n public static readonly IReadOnlyDictionary<string, string> ChildWorkflows = new Dictionary<string, string>(StringComparer.Ordinal)\n"
-            f" {{\n{children}\n }};\n}}\n")
+            f" {{\n{children}\n }};\n}}\n", encoding="utf-8")
         (d / "RepoGitPolicy.cs").write_text('class RepoGitPolicy {\n    public const string GitCommitPushId = "git-commit-push";\n'
-                                            '    public const string RepoHygieneId = "repo-hygiene";\n}\n')
+                                            '    public const string RepoHygieneId = "repo-hygiene";\n}\n', encoding="utf-8")
         return tmp
 
     def test_the_coded_list_is_tamma_s_coded_workflows(self):
@@ -555,8 +555,8 @@ class CodedList(unittest.TestCase):
             self.assertTrue(ak.coded_problems(BASE, Path(tmp)))
 
     def test_the_coded_list_covers_review_s_coded_flows(self):
-        listed = set(json.loads((ROOT / ak.FILE).read_text())["coded_flows"]["flows"])
-        review = {f["flow_id"] for f in json.loads((ROOT / "review/standard/coded-flows.json").read_text())["flows"]}
+        listed = set(json.loads((ROOT / ak.FILE).read_text(encoding="utf-8"))["coded_flows"]["flows"])
+        review = {f["flow_id"] for f in json.loads((ROOT / "review/standard/coded-flows.json").read_text(encoding="utf-8"))["flows"]}
         self.assertLessEqual(review, listed)
 
     def test_the_coded_list_matches_tamma_at_the_released_commit(self):
@@ -564,7 +564,7 @@ class CodedList(unittest.TestCase):
         tamma = os.environ.get("TAMMA_DIR")
         if not tamma:
             self.skipTest("TAMMA_DIR names no tamma clone")
-        released = json.loads((ROOT / "flows.json").read_text())["sources"]["brain"]["tooling"]["released"]
+        released = json.loads((ROOT / "flows.json").read_text(encoding="utf-8"))["sources"]["brain"]["tooling"]["released"]
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
             for name in ("BrainCellBridgeService", "RepoGitPolicy", "DesktopCyclePolicy", "DesktopTriagePolicy",

@@ -2,7 +2,7 @@
 variables: workItemJson, planJson, conventions
 enableTools: true
 maxTokens: 16384
-version: 3
+version: 4
 ---
 Plan production logging, tracing and metrics for this project. This step plans only: change no application code, infrastructure or hosting.
 
@@ -18,11 +18,11 @@ Plan production logging, tracing and metrics for this project. This step plans o
 {{conventions}}
 [/conventions]
 
-`[plan]` says what the plan has to cover (`cover`), how to choose the backend (`decide`), and what a log may carry (`dataRules`).
+`[plan]` says what the plan has to cover (`cover`), how to choose the backend (`decide`), and what a log may carry (`dataRules`). When it is empty or leaves one out, use the steps below, which cover the same.
 
 1. Read the code, the deploy configuration and the docs first. Choose the backend from what the project, its host and its environments already use. If they use none, choose the simplest fit for the host and say why. Do not assume a particular product.
 2. Plan redaction in two places: at the source (the logger configuration) and in the pipeline. Logs carry no secrets, tokens, passwords, keys, connection strings, user data, or request and response bodies.
-3. Plan retention for each environment, alerts on errors, latency and saturation, and one dashboard per service. Estimate the running cost and say what the estimate rests on.
+3. Plan retention for each environment. If the project sets no retention, plan production 30 days of logs and 7 of traces, other environments 7 days, and say in the plan that these are defaults. Plan alerts on errors, latency and saturation, and one dashboard per service. Estimate the expected running cost and say what the estimate rests on.
 4. Write the plan as a document where the project keeps its docs. That document is the only file you add or change. Do not commit or push; the runner does that.
 
 Then write `.tamma/report.json` as one JSON object and nothing else:

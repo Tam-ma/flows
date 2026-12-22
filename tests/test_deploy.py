@@ -135,7 +135,7 @@ class Deploy(unittest.TestCase):
         f = self.dir / "staging/index.json"
         doc = json.loads(f.read_bytes())
         doc["signatures"][0]["sig"] = "A" * 86
-        f.write_text(json.dumps(doc))
+        f.write_text(json.dumps(doc), encoding="utf-8")
         self.assertEqual(self.deploy(seq=2)[0]["status"], "failed")
 
     def test_a_write_that_did_not_stick_fails(self):
@@ -169,7 +169,7 @@ class Deploy(unittest.TestCase):
             return old(root)
         dp.FolderStore = make
         code = dp.main(["--report", str(report), "--folder", str(self.dir / "s"), "--keys", str(KEYS)])
-        got = json.loads(report.read_text())
+        got = json.loads(report.read_text(encoding="utf-8"))
         self.assertEqual((code, got["ok"]), (1, False))
         self.assertEqual(len(made), 3)
         by = {(r["target"], r["channel"]): r["status"] for r in got["targets"]}
@@ -281,7 +281,7 @@ class Deploy(unittest.TestCase):
         self.assertEqual(calls, ["head", "create"])
 
     def test_the_client_is_pinned_with_hashes(self):
-        req = (ROOT / "tools/requirements-deploy.txt").read_text()
+        req = (ROOT / "tools/requirements-deploy.txt").read_text(encoding="utf-8")
         pins = [l for l in req.splitlines() if l and not l.startswith((" ", "#"))]
         self.assertTrue(pins)
         for line in pins:
@@ -289,7 +289,7 @@ class Deploy(unittest.TestCase):
         self.assertEqual(req.count("==") , len(pins))
         self.assertGreaterEqual(req.count("--hash=sha256:"), len(pins))
         self.assertIn("boto3==", req)
-        deploy = (ROOT / ".github/workflows/deploy.yml").read_text()
+        deploy = (ROOT / ".github/workflows/deploy.yml").read_text(encoding="utf-8")
         self.assertIn("--require-hashes --no-deps -r tools/requirements-deploy.txt", deploy)
 
     def test_sizes_readers_rely_on(self):
