@@ -149,7 +149,7 @@ while there is none):
 |---|---|---|
 | `step-outputs` | a step reads earlier steps' outputs | `reads_stages` |
 | `plan-approval` | an approval shows the full plan, bound to its hash | (no field yet: declare it) |
-| `subflow-call` | a step calls a sub-flow by id and exact version | `workflow_id` with `version` (Brain: also `sub_flow`, or a shared flow in `requires.flows`) |
+| `subflow-call` | a step calls a sub-flow by id and exact version, passes it inputs, and later steps read its output (no Desktop release has all of it yet) | `workflow_id` with `version` (Brain: also `sub_flow`, or a shared flow in `requires.flows`) |
 | `for-each-target` | a step repeats per target | `for_each` |
 | `on-fail-route` | a failed step goes to another; undo stages | `on_fail`, `only_on_fail` |
 | `routes` | Full's routing: a step reports a declared result, a person picks a named choice | `routes`, `result`, `choices` on a catalog spec's stage (Brain only; Local and shared take no routes yet) |
