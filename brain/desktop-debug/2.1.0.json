@@ -2,7 +2,7 @@
   "$schema": "../../schema/brain-flow.schema.json",
   "definitionId": "desktop-debug",
   "name": "Desktop Debug",
-  "description": "Finds the root cause of a bug before fixing it: bug report, evidence, reproduction, hypotheses and experiments, a reviewed root cause, then a fix. Tamma's own checks (build, tests, lint) run without a model, and one review reports every problem at once; its findings go back to the fix, or to the hypotheses when the cause was wrong. Committed, also when its open findings are deferred; those are filed as an issue. A stuck review is settled by the Orchestrator or a person.",
+  "description": "Finds the root cause of a bug before fixing it: bug report, evidence, reproduction, hypotheses and experiments, a reviewed root cause, then a fix. Tamma's own checks (build, tests, lint) run without a model, and one review reports every problem at once; its findings go back to the fix, or to the hypotheses when the cause was wrong. Committed, also when its open findings are deferred; those are filed as an issue, or listed when they can't be. A stuck review is settled by the Orchestrator or a person.",
   "version": 2,
   "requires": {
     "engine": ">=13"
@@ -48,13 +48,11 @@
       },
       "outcomes": {
         "fixed": "complete",
-        "tech_debt": "complete",
-        "known_issue": "complete",
+        "deferred": "complete",
         "needs_person": "escalate",
         "root_cause_rejected": "escalate",
         "fix_rejected": "escalate",
-        "action_denied": "escalate",
-        "not_filed": "escalate"
+        "action_denied": "escalate"
       },
       "stages": [
         {
@@ -1137,16 +1135,16 @@
           ],
           "routes": {
             "pass": {
-              "end": "tech_debt"
+              "goto": "report_deferral"
             },
             "denied": {
-              "end": "not_filed"
+              "goto": "report_deferral"
             },
             "blocked": {
-              "end": "not_filed"
+              "goto": "report_deferral"
             },
             "failed": {
-              "end": "not_filed"
+              "goto": "report_deferral"
             }
           }
         },
@@ -1209,19 +1207,46 @@
             "settle_orchestrator"
           ],
           "routes": {
+            "pass": "next",
+            "denied": "next",
+            "blocked": "next",
+            "failed": "next"
+          }
+        },
+        {
+          "stage_id": "report_deferral",
+          "title": "Report the deferral",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "tracker_read"
+          ],
+          "recommended_tier": "fast",
+          "max_retries": 1,
+          "brief": "Write the deferral's final result. The change itself is done: only the filing of its deferred work may have failed. Look on the tracker for the open issue whose title ends with the deferred work's issue title. When it is there, the deferred work was filed: give the issue's reference. When it is not, because the app refused the filing, a person declined it, or it failed, say plainly in the summary that the deferred work was not filed, and list each deferral with its issue title and its full text, so that nothing is lost. Change no files and write nothing on the tracker. Reply data: `filed` (true or false): always present; `issue` (string): the filed issue's reference; empty when it was not filed; `unfiled` (list of (title, text)): each deferral that was not filed, with its issue title and full text; empty when it was filed; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: none. Do not return `blocked`. Return `failed` only when the deferred work's issue title and text cannot be read. Otherwise return `succeeded`. Reads from `settle_orchestrator`: `issue_title`, `issue_body` (the deferred work's issue title and text, on this computer), and `ratings`.",
+          "acceptance_checks": [
+            "The result says plainly whether the deferred work was filed",
+            "When it was not filed, each deferral is listed with its issue title and full text",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "routes": {
             "pass": {
-              "end": "known_issue"
-            },
-            "denied": {
-              "end": "not_filed"
-            },
-            "blocked": {
-              "end": "not_filed"
+              "end": "deferred"
             },
             "failed": {
-              "end": "not_filed"
+              "ask": {
+                "timeout": "none"
+              }
             }
-          }
+          },
+          "reads_stages": [
+            "settle_orchestrator"
+          ],
+          "proof_kind": "document"
         }
       ]
     }
