@@ -1,0 +1,877 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "host-maintenance",
+  "name": "Host maintenance: understand the hosts, plan, approve, canary, then one by one",
+  "description": "Understand each host (where it is, its OS, access, docs and how to control it), check its state read-only, write an exact patch plan, then patch one canary host and the rest one at a time after approvals that name the plan's sections, with health checks, rollback on failure and a report per host.",
+  "version": 4,
+  "requires": {
+    "engine": ">=2",
+    "features": [
+      "step-outputs",
+      "plan-approval",
+      "subflow-call",
+      "for-each-target",
+      "on-fail-route"
+    ],
+    "flows": {
+      "understand-target": "^1.0.0"
+    }
+  },
+  "customProperties": {
+    "tamma:flowVersion": "1.3.0",
+    "tamma:pools": [
+      "saas"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "host-maintenance",
+      "max_steps": 120,
+      "max_revise_rounds": 3,
+      "stages": [
+        {
+          "stage_id": "understand_hosts",
+          "title": "Understand the hosts",
+          "role": "orchestrator",
+          "kind": "fanout",
+          "max_retries": 0,
+          "spawn": [
+            {
+              "workflow_id": "understand-target",
+              "version": "^1.0.0",
+              "role": "devops",
+              "label": "hosts",
+              "inputs": {
+                "job": "host-maintenance",
+                "operations": "read state, snapshot or backup, patch, reboot, roll back"
+              }
+            }
+          ]
+        },
+        {
+          "stage_id": "check_host_state",
+          "title": "Check the host's state, read-only",
+          "role": "sre",
+          "kind": "work",
+          "allowed_tools": [
+            "host_read_nonprod",
+            "host_read_production",
+            "cloud_read_nonprod",
+            "cloud_read_production",
+            "env_observe_read",
+            "browser_open_panel"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "For this host, using the read method in its target profile: the pending updates (security ones marked), whether a reboot is already needed, free disk space, the age of the last backup or snapshot, and health (services, endpoints, error rates). Change nothing. Mark every value that could not be read as unknown.",
+          "reads_stages": [
+            "understand_hosts"
+          ],
+          "for_each": {
+            "from_stage": "understand_hosts",
+            "max": 32,
+            "mode": "sequential",
+            "on_error": "continue"
+          }
+        },
+        {
+          "stage_id": "write_patch_plan",
+          "title": "Write the patch plan",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Write the patch plan; the approvals point to it. Sections: 'Hosts' (each host and its environment); 'Canary' (the one lowest-risk host, non-production if there is one); 'Waves' (the rest, one item per host, in order, production last); for every host the exact commands or panel clicks, the snapshot or backup taken first, whether it reboots, and the expected downtime; 'Health checks' (what each check reads and the value that counts as healthy); 'Rollback' (the exact steps per host). A host whose backup is unknown or old gets a snapshot first, or is left out with the reason. This step changes nothing.",
+          "reads_stages": [
+            "understand_hosts",
+            "check_host_state",
+            "review_patch_plan"
+          ]
+        },
+        {
+          "stage_id": "review_patch_plan",
+          "title": "Check the patch plan",
+          "role": "reviewer",
+          "kind": "review_vote",
+          "allowed_tools": [],
+          "recommended_tier": "balanced",
+          "proof_kind": "review_approved",
+          "max_retries": 2,
+          "brief": "Approve the patch plan only if every host has exact commands or clicks, a snapshot or recent backup, a health check with a healthy value, and a rollback; the canary is the lowest-risk host; production comes last; and no host is outside the target profile. Otherwise ask for a revision and say what is missing.",
+          "reads_stages": [
+            "understand_hosts",
+            "check_host_state",
+            "write_patch_plan"
+          ],
+          "on_revise_stage": "write_patch_plan"
+        },
+        {
+          "stage_id": "patch_canary",
+          "title": "Patch the canary host",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "host_read_nonprod",
+            "host_read_production",
+            "cloud_read_nonprod",
+            "cloud_read_production",
+            "host_snapshot_create",
+            "host_patch_nonprod",
+            "host_patch_production",
+            "browser_open_panel",
+            "browser_input_panel"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Patch only the host in the patch plan's 'Canary' section, exactly as the plan says: take its snapshot or confirm its backup, run the commands or clicks, reboot only if planned, then run its health checks and record the results against the healthy values. On a web panel: take a screenshot before and after each change, and stop if the page is not the one the plan describes. Change no other host.",
+          "reads_stages": [
+            "write_patch_plan",
+            "check_host_state"
+          ],
+          "human_approval_action": "host.patch.production",
+          "human_approval_question": "Patch the canary host? Approve the 'Canary' section of the patch plan from the step 'Write the patch plan': that one host, its snapshot, its commands or panel clicks, its reboot and downtime. Only that host changes. Declining ends the run with no host patched.",
+          "on_fail": {
+            "goto": "undo_canary"
+          }
+        },
+        {
+          "stage_id": "check_canary",
+          "title": "Check the canary",
+          "role": "tester",
+          "kind": "review_vote",
+          "allowed_tools": [
+            "host_read_nonprod",
+            "host_read_production",
+            "cloud_read_nonprod",
+            "cloud_read_production",
+            "env_observe_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "review_approved",
+          "max_retries": 0,
+          "brief": "Read the canary host's health now and compare it with the patch plan's healthy values. Approve only if every check is healthy and the planned updates are installed; otherwise reject, which undoes the canary and ends the run.",
+          "reads_stages": [
+            "write_patch_plan",
+            "patch_canary"
+          ],
+          "on_fail": {
+            "goto": "undo_canary"
+          }
+        },
+        {
+          "stage_id": "patch_waves",
+          "title": "Patch the remaining hosts one by one",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "host_read_nonprod",
+            "host_read_production",
+            "cloud_read_nonprod",
+            "cloud_read_production",
+            "host_snapshot_create",
+            "host_patch_nonprod",
+            "host_patch_production",
+            "browser_open_panel",
+            "browser_input_panel"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Patch this host from the patch plan's 'Waves' section exactly as the plan says: snapshot or confirm the backup, run the commands or clicks, reboot only if planned, then run its health checks. Report the host failed if any check is unhealthy; the hosts after it are then not patched. On a web panel: take a screenshot before and after each change, and stop if the page is not the one the plan describes.",
+          "reads_stages": [
+            "write_patch_plan",
+            "check_host_state",
+            "check_canary"
+          ],
+          "human_approval_action": "host.patch.production",
+          "human_approval_question": "Patch the remaining hosts? Approve the 'Waves' section of the patch plan from the step 'Write the patch plan': those hosts, one at a time in that order, with their snapshots, commands or panel clicks, reboots and downtime. Patching stops at the first unhealthy host, which is then rolled back. Declining ends the run with only the canary patched.",
+          "for_each": {
+            "from_stage": "write_patch_plan",
+            "max": 32,
+            "mode": "sequential",
+            "on_error": "stop"
+          },
+          "on_fail": {
+            "goto": "undo_waves"
+          }
+        },
+        {
+          "stage_id": "check_waves",
+          "title": "Check the patched hosts",
+          "role": "tester",
+          "kind": "review_vote",
+          "allowed_tools": [
+            "host_read_nonprod",
+            "host_read_production",
+            "cloud_read_nonprod",
+            "cloud_read_production",
+            "env_observe_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "review_approved",
+          "max_retries": 0,
+          "brief": "Read the health of every host patched in the waves now and compare it with the patch plan's healthy values. Approve only if all are healthy and every planned host was patched; otherwise reject, which rolls back the wave hosts and ends the run.",
+          "reads_stages": [
+            "write_patch_plan",
+            "patch_waves"
+          ],
+          "on_fail": {
+            "goto": "undo_waves"
+          }
+        },
+        {
+          "stage_id": "final_host_check",
+          "title": "Check the host after patching, read-only",
+          "role": "sre",
+          "kind": "work",
+          "allowed_tools": [
+            "host_read_nonprod",
+            "host_read_production",
+            "cloud_read_nonprod",
+            "cloud_read_production",
+            "env_observe_read",
+            "browser_open_panel"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read this host's state again, as in the first state check: installed versions, pending updates, whether a reboot is still needed, disk, and health. Change nothing.",
+          "reads_stages": [
+            "check_host_state",
+            "write_patch_plan",
+            "patch_canary",
+            "patch_waves"
+          ],
+          "for_each": {
+            "from_stage": "write_patch_plan",
+            "max": 32,
+            "mode": "sequential",
+            "on_error": "continue"
+          }
+        },
+        {
+          "stage_id": "write_host_report",
+          "title": "Write the report per host",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Write one entry per host: patched, left out or not reached, and why; versions before and after; the snapshot or backup taken; reboot and actual downtime; health before and after; the screenshots taken on a web panel. Then list what was not done. Call a host patched only if the final check shows it.",
+          "reads_stages": [
+            "understand_hosts",
+            "check_host_state",
+            "write_patch_plan",
+            "patch_canary",
+            "check_canary",
+            "patch_waves",
+            "check_waves",
+            "final_host_check"
+          ]
+        },
+        {
+          "stage_id": "undo_canary",
+          "title": "Roll back the canary",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "host_read_nonprod",
+            "host_read_production",
+            "cloud_read_nonprod",
+            "cloud_read_production",
+            "host_rollback",
+            "browser_open_panel",
+            "browser_input_panel"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "The canary failed. Undo its patch exactly as the patch plan's 'Rollback' section says, check its health again, and report each host's real state: rolled back, still patched, or unknown. On a web panel: take a screenshot before and after each change, and stop if the page is not the one the plan describes.",
+          "reads_stages": [
+            "write_patch_plan",
+            "patch_canary",
+            "check_canary"
+          ],
+          "human_approval_action": "host.rollback",
+          "human_approval_question": "The canary host failed after patching. Roll it back exactly as the 'Rollback' section of the patch plan from the step 'Write the patch plan' says? Declining leaves it as it is, for you to handle; the run ends either way and no other host is patched.",
+          "only_on_fail": true
+        },
+        {
+          "stage_id": "undo_waves",
+          "title": "Roll back the wave hosts",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "host_read_nonprod",
+            "host_read_production",
+            "cloud_read_nonprod",
+            "cloud_read_production",
+            "host_rollback",
+            "browser_open_panel",
+            "browser_input_panel"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "A wave host failed. Undo the patch on this host exactly as the patch plan's 'Rollback' section says, then check its health again. Only hosts that were changed, or whose state is unknown, are touched. Stop at the first rollback that fails and report the real state of every host. On a web panel: take a screenshot before and after each change, and stop if the page is not the one the plan describes.",
+          "reads_stages": [
+            "write_patch_plan",
+            "patch_waves",
+            "check_waves"
+          ],
+          "human_approval_action": "host.rollback",
+          "human_approval_question": "A host failed after patching. Roll back the wave hosts that were changed (or whose state is unknown), exactly as the 'Rollback' section of the patch plan from the step 'Write the patch plan' says? The canary stays patched. Declining leaves the hosts as they are, for you to handle.",
+          "for_each": {
+            "from_stage": "patch_waves",
+            "max": 32,
+            "mode": "sequential",
+            "on_error": "stop"
+          },
+          "only_on_fail": true
+        }
+      ]
+    }
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}
