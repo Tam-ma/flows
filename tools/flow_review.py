@@ -1,45 +1,49 @@
 #!/usr/bin/env python3
-"""Owner review of the flow catalog in Lawh: one page section and one decision per job.
+"""Owner review of the flow catalog in Lawh, in plain words, with one decision on the hub.
 
-Moved from Tam-ma/tamma-desktop (scripts/flow-review-publish, epic D15, story D15-25).
+Moved from Tam-ma/tamma-desktop (scripts/flow-review-publish).
 
 Reads:
   - From a clone of Tam-ma/tamma-desktop (--desktop):
       * schemas/flow-catalog.v1.json (120 jobs across 6 areas, 15 canonical roles, unified terminal ends)
-      * crates/tamma-decide/src/matrix/action-matrix-v2.toml (shipped action keys & levels)
+      * crates/tamma-decide/src/matrix/action-matrix-v2.toml (shipped action keys, levels and what each does)
       * Local definitions (17): crates/tamma-workflows/src/{engine.rs,local_catalog.rs,repo_hygiene.rs,
         git_commit_push.rs,status_answer.rs}. They are not in this repository yet.
   - From this repository at HEAD (or --flows-repo / --flows-ref), by `git show`:
-      * Lite definitions (40): lite/reference/1.3.0.json
+      * Lite definitions (40): the newest lite/reference/<version>.json
       * Full definitions (120): brain/<id>/<newest version>.json
   - Dry runs, shown on the pages and labelled as dry runs (a stubbed client; nothing was executed):
       * Full: expected/brain/<id>/<the same version>.json, recordings of tamma's Tamma.FlowRunner with a
         stubbed client (`dry_run_elsa_runner`).
       * Lite: --lite-dry-runs <dir>/<workflow_id>.jsonl, the output of
-        `tamma-brain-flows run dry-run --definition lite/reference/1.3.0.json --workflow <id>`
+        `tamma-brain-flows run dry-run --definition lite/reference/<newest>.json --workflow <id>`
         (`dry_run_lite_runner`).
   - Real runs: optional --captured-traces-dir (<dir>/{local,lite,full}/<definition_id>.json) from
     tamma-workflows, tamma-brain-flows, or Tamma.FlowRunner. None exist yet.
     NEVER manufactures synthetic/mocked receipts or executed_role values from static definitions.
     A dry run is not real evidence. Any tier entry without a real run counts as pending a real run (with a dry
     run, or with `trace_source: "pending_real_run"` and `trace: null`), which blocks `epic_exit_ready`.
+  - review/product-decisions.json (--product-decisions): extra product decisions, each bookmarking one flow.
+  - Optionally --since-ref: the commit of the last review, to mark the flows whose newest version changed.
 
 Outputs:
   - Trace bundle (--capture-traces, by default review/out/trace-bundle.v1.json, not committed) covering all
     177 tier entries (17 Local + 40 Lite + 120 Full), counting real runs, dry runs and pending real runs
     apart.
-  - Self-contained Lawh review bundle (index.html with strictly 120 <section id="job-<job_id>"> sections,
-    dark/light data-lawh-mode support, zero external CDNs, full HTML escaping; decisions.json with strictly
-    120 1-per-job decisions).
-  - Optional 6-area split bundle (16+14+14+27+26+23 = 120 decisions, each <= 50 for Lawh's per-page limit)
-    plus master hub page linking all 6 area pages.
+  - Self-contained Lawh pages (no external assets, light and dark via data-lawh-mode and the lawh:theme
+    message, readable on a phone). Each flow is a <section id="job-<job_id>"> whose visible part is in plain
+    words; the technical facts and the dry runs are in its closed "Details". No text is cut short.
+      * --split-by-area: the hub (index.html, every flow in one line linking to its area page, and the one
+        decision "Use these flows as designed?") and 6 area pages with the flows in full and only their
+        product decisions.
+      * otherwise: one page with the hub's list and decision and every flow in full.
   - Per-job status tracker sync (review/status.yaml) recomputing EVERY job's status
     strictly from verified Lawh decision records (`status == "answered"` and `answer.decides == True`) and
     real runs (never dry runs, never trusting previously persisted `done` rows).
 
 The Lawh project (`tamma`), the hub slug (`flow-catalog-review`), the area slugs
-(`flow-catalog-review-<area slug>`) and the decision keys (`job-<job_id>`) must not change: the answers
-already given in Lawh are keyed by them.
+(`flow-catalog-review-<area slug>`) and the hub decision key (`use-flows-as-designed`) must not change: the
+answers given in Lawh are keyed by them. Answers to the older per-job decisions (`job-<job_id>`) still count.
 """
 from __future__ import annotations
 
@@ -829,6 +833,7 @@ def build_lite_entry(
     matrix: dict[str, dict[str, Any]],
     captured_dir: Path | None = None,
     lite_dry_runs: Path | None = None,
+    pack_path: str = "lite/reference/1.3.0.json",
 ) -> dict[str, Any]:
     """A Lite playbook. Its trace is a real run from captured_dir if there is one, else its dry run from
     <lite_dry_runs>/<workflow_id>.jsonl if there is one, else pending."""
@@ -878,7 +883,7 @@ def build_lite_entry(
             "human_approval_action": ha,
             "human_approval_question": f"Lite gate at {st['stage_id']}" if ha else None,
             "proof_kind": "acceptance_checks" if st.get("acceptance_checks") else "receipt",
-            "brief": (st.get("template") or "").strip().splitlines()[0][:240] if st.get("template") else st.get("title", ""),
+            "brief": (st.get("template") or "").strip().splitlines()[0] if st.get("template") else st.get("title", ""),
         }
         st_obj["action_keys"] = _collect_stage_actions(st_obj, matrix)
         stages_out.append(st_obj)
@@ -896,7 +901,8 @@ def build_lite_entry(
         "definition_id": wf["workflow_id"],
         "title": wf.get("title") or wf["workflow_id"],
         "description": wf.get("changelog") or wf.get("title") or "",
-        "source": f"flows@{flows_sha[:7]}:lite/reference/1.3.0.json",
+        "source": f"flows@{flows_sha[:7]}:{pack_path}",
+        "version": wf.get("version"),
         "trace_source": trace_source,
         "trace_file": trace_file,
         "pools": ["desktop"],
@@ -1136,7 +1142,7 @@ def build_full_entry_from_expected(
             human_gates.append({"stage_id": sid, "action": ha, "question": hq})
 
         brief_lines = [ln.strip() for ln in (body.get("brief") or "").splitlines() if ln.strip() and not ln.strip().startswith("#")]
-        brief = brief_lines[0][:240] if brief_lines else f"{kind}: {sid}"
+        brief = brief_lines[0] if brief_lines else f"{kind}: {sid}"
 
         st_obj = {
             "stage_id": sid,
@@ -1283,6 +1289,20 @@ def pick_full_versions(paths: list[str]) -> dict[str, dict[str, Any]]:
         newest = ".".join(str(x) for x in max(vs))
         out[fid] = {"version": newest, "recording": (fid, newest) in recordings}
     return out
+
+
+def newest_lite_pack(paths: list[str]) -> str | None:
+    """The newest lite/reference/<semver>.json among repository `paths`, or None."""
+    best: tuple[tuple[int, int, int], str] | None = None
+    for path in paths:
+        parts = path.split("/")
+        if len(parts) == 3 and parts[:2] == ["lite", "reference"] and parts[2].endswith(".json"):
+            m = SEMVER_RE.match(parts[2][: -len(".json")])
+            if m:
+                key = tuple(int(x) for x in m.groups())
+                if best is None or key > best[0]:
+                    best = (key, path)  # type: ignore[assignment]
+    return best[1] if best else None
 
 
 def _git_ls_files(repo: Path, ref: str, *prefixes: str) -> list[str]:
@@ -1440,7 +1460,10 @@ def capture_trace_bundle(
 ) -> dict[str, Any]:
     flows_sha = _git_rev_parse(flows_repo, flows_ref)
     local_defs = load_all_local_definitions(desktop_dir)
-    lite_pack = json.loads(_git_show(flows_repo, flows_ref, "lite/reference/1.3.0.json"))
+    lite_pack_path = newest_lite_pack(_git_ls_files(flows_repo, flows_ref, "lite/reference/"))
+    if lite_pack_path is None:
+        raise RuntimeError("No Lite pack lite/reference/<version>.json at " + flows_ref)
+    lite_pack = json.loads(_git_show(flows_repo, flows_ref, lite_pack_path))
     lite_by_id = {w["workflow_id"]: w for w in lite_pack.get("workflows", [])}
     pools_doc = json.loads(_git_show(flows_repo, flows_ref, "expected/brain/pools.json"))
     full_versions = pick_full_versions(_git_ls_files(flows_repo, flows_ref, "brain/", "expected/brain/"))
@@ -1471,9 +1494,10 @@ def capture_trace_bundle(
         if "lite" in tiers:
             lit = job["lite_id"]
             if lit not in lite_by_id:
-                raise RuntimeError(f"Lite playbook {lit!r} missing from lite/reference/1.3.0.json")
+                raise RuntimeError(f"Lite playbook {lit!r} missing from {lite_pack_path}")
             entry = build_lite_entry(
-                job, lite_by_id[lit], flows_sha, matrix, captured_dir=captured_dir, lite_dry_runs=lite_dry_runs
+                job, lite_by_id[lit], flows_sha, matrix, captured_dir=captured_dir, lite_dry_runs=lite_dry_runs,
+                pack_path=lite_pack_path,
             )
             entries[f"lite:{lit}"] = entry
             counts["lite"] += 1
@@ -1861,54 +1885,511 @@ def _compute_tier_additions(tier_entries: list[dict[str, Any]]) -> list[str]:
     return notes
 
 
-def build_decisions_for_jobs(jobs: list[dict[str, Any]], bundle: dict[str, Any]) -> list[dict[str, Any]]:
-    decisions: list[dict[str, Any]] = []
-    for job in jobs:
-        jid = job["job_id"]
-        tier_entries = _tier_entries_for_job(job, bundle)
-        tier_names = " / ".join(t["tier"].title() for t in tier_entries)
-        all_roles = sorted({r for t in tier_entries for r in _roles_for_entry(t)})
-        real_ct = sum(1 for t in tier_entries if entry_trace_kind(t) == "real")
-        dry_ct = sum(1 for t in tier_entries if entry_trace_kind(t) == "dry")
-        max_lvl = 0
-        for t in tier_entries:
-            for st in t["stages"]:
-                for ak in st.get("action_keys") or []:
-                    if ak["level"] > max_lvl:
-                        max_lvl = ak["level"]
-        reach_str = "/".join(job.get("reach") or [])
-        context = (
-            f"{job['title']} · Area: {AREA_META[job['area']]['title']} · "
-            f"Tiers: {tier_names} · Pool: {job['pool']} · Reach: {reach_str} · "
-            f"AI roles: {', '.join(all_roles) if all_roles else 'bookkeeping-only'} · "
-            f"Real runs: {real_ct}/{len(tier_entries)} · Dry runs: {dry_ct}/{len(tier_entries)} · Max action level: {max_lvl}"
+# ---------------------------------------------------------------------------
+# Plain words for the owner
+# ---------------------------------------------------------------------------
+# The owner reads the pages to decide whether to use the flows. What each flow does, when it runs, its steps, what
+# it asks first, what it never does by itself and how it can end are shown in plain words; keys, levels, roles,
+# versions, pools, stage ids and the dry-run traces sit in a closed "Details" block per flow. Nothing is cut short:
+# text is shortened by whole sentences only.
+
+STAND_IN_LINE = "Checked with a stand-in for Desktop. Not yet run on the real app."
+HUB_DECISION_KEY = "use-flows-as-designed"
+HUB_DECISION_SECTION = "use-flows"
+HUB_OPTION_USE_ALL = "use-all"
+HUB_OPTION_CHANGE_SOME = "change-some"
+HUB_SLUG = "flow-catalog-review"
+DEFAULT_PRODUCT_DECISIONS = REPO_ROOT / "review" / "product-decisions.json"
+LAWH_DECISIONS_PER_PAGE = 50
+LAWH_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$")
+
+REACH_PLAIN: dict[str, str] = {
+    "O": "When you ask for it in chat.",
+    "M": "When someone starts it by hand in the app.",
+    "S": "On its own: on a schedule, when something happens (such as a new issue or pull request), or as part of another flow.",
+    "D": "In the Desktop app, on your own computer.",
+    "A": "From Admin Studio.",
+}
+END_PLAIN: dict[str, str] = {
+    "completed": "Finished: the job is done.",
+    "paused": "Waiting: it stops at a question until someone answers.",
+    "cancelled": "Stopped: someone said no, or cancelled it.",
+    "halted": "Needs a person: it stops and hands the job to someone.",
+    "failed": "Failed: something went wrong; it stops and says so.",
+}
+END_ORDER: tuple[str, ...] = ("completed", "paused", "cancelled", "halted", "failed")
+POOL_PLAIN: dict[str, str] = {"desktop": "on your computer", "saas": "in the cloud"}
+TIER_TITLE: dict[str, str] = {"local": "Local", "lite": "Lite", "full": "Full"}
+WORD_PLAIN: dict[str, str] = {
+    "pr": "pull request", "prs": "pull requests", "ac": "acceptance criteria", "adr": "decision record",
+    "ci": "CI", "db": "database", "ux": "UX", "ui": "UI", "api": "API", "iac": "infrastructure code",
+    "slo": "SLO", "dns": "DNS", "tls": "TLS", "sha": "commit", "url": "address",
+}
+# A lower-case word.word or word_word token is a key, not a word: shown as words. File names keep their dot.
+FILE_EXTS = frozenset(
+    {"json", "md", "yaml", "yml", "toml", "rs", "py", "ts", "js", "mjs", "lock", "txt", "sh", "html", "css", "cs",
+     "go", "java", "sql", "tf", "xml", "csv", "log", "env", "lst"}
+)
+KEY_TOKEN_RE = re.compile(r"(?<![\w/.-])[a-z][a-z0-9]*(?:[._][a-z0-9]+)+(?![\w/-])")
+PLACEHOLDER_RE = re.compile(r"\{\{\s*([^{}]*?)\s*\}\}")
+ARROW_RE = re.compile(r"\s*(?:→|->|⇄|<->)\s*")
+# Internal ticket references such as "(D15-26)" or "(Lawh D-1 Option A)" mean nothing to the owner.
+TICKET_REF_RE = re.compile(r"\s*\((?:[^()]*\bD\d+(?:-\d+)?\b[^()]*|[^()]*\bLawh\b[^()]*)\)")
+# Sentences that say what a step does not do, only drafts, or what was not done: kept on the step's line.
+NOTE_RE = re.compile(
+    r"(?i)\b(?:runs? nothing|deletes? nothing|changes? nothing|sends? nothing|sends? no\b|writes? nothing|"
+    r"nothing is|no scanners?\b|without (?:a |any )?scanners?|not (?:yet )?(?:run|tested|executed|signed|scanned|"
+    r"applied|sent|pushed|merged|published|deployed|revoked)\b|unsigned|only (?:drafts?|lists?|plans?|proposes?|reads?)\b|"
+    r"drafts? only|read-only|never\b|do not\b|does not\b|must not\b|is not\b|are not\b)"
+)
+MACHINE_QUESTION_RE = re.compile(r"(?i)^(?:lite gate at|approve governed|human decision at stage)")
+SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"“(])")
+
+
+def _upper_first(text: str) -> str:
+    return text[0].upper() + text[1:] if text else ""
+
+
+def humanize_id(raw: str) -> str:
+    words = [w for w in re.split(r"[._:\-\s]+", str(raw or "")) if w]
+    words = [WORD_PLAIN.get(w.lower(), w) for w in words]
+    text = " ".join(words)
+    return _upper_first(text)
+
+
+def _placeholder_words(match: re.Match[str]) -> str:
+    parts = [p for p in re.split(r"[.\s]+", match.group(1)) if p]
+    if not parts:
+        return "it"
+    if parts[0] == "issue":
+        return "the issue"
+    last = parts[-1]
+    if last in ("title", "body", "id", "url", "number", "name", "text") and len(parts) > 1:
+        last = parts[-2]
+    if parts[0] == "prior":
+        return "the earlier " + humanize_id(last).lower()
+    return "the " + humanize_id(last).lower()
+
+
+def _key_words(match: re.Match[str]) -> str:
+    token = match.group(0)
+    if token in ("e.g", "i.e"):
+        return token
+    if "." in token and token.rsplit(".", 1)[1] in FILE_EXTS:
+        return token
+    return " ".join(WORD_PLAIN.get(w, w) for w in re.split(r"[._]", token))
+
+
+# "AC-1, AC-2, ..." in a source text is an "and so on", never a cut; "base...HEAD" is a git range and stays.
+ELLIPSIS_RE = re.compile(r"\s*(?:(?<![\w.])\.{3}(?![\w.])|…)")
+
+
+def fill_placeholders(text: Any) -> str:
+    """Template placeholders such as {{issue.title}} in words ("the issue"), and an ellipsis as "and so on"."""
+    s = PLACEHOLDER_RE.sub(_placeholder_words, "" if text is None else str(text))
+    return ELLIPSIS_RE.sub(" and so on", s)
+
+
+def plain_text(text: Any) -> str:
+    """Text for the visible part of a page: no placeholders, code marks, keys or ticket references."""
+    s = fill_placeholders(text)
+    s = re.sub(r"\s*\(`[^`]*`\)", "", s)
+    s = s.replace("`", "")
+    s = TICKET_REF_RE.sub("", s)
+    s = ARROW_RE.sub(" then ", s)
+    s = KEY_TOKEN_RE.sub(_key_words, s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def sentences(text: str) -> list[str]:
+    return [t.strip() for t in SENTENCE_SPLIT_RE.split(text.strip()) if t.strip()]
+
+
+def _end_sentence(text: str) -> str:
+    text = text.rstrip()
+    return text if not text or text[-1] in ".!?:" else text + "."
+
+
+def _lower_first(text: str) -> str:
+    """Lower-case the first letter, unless the text starts with an acronym ("CI", "DNS")."""
+    if not text or (len(text) > 1 and text[0].isupper() and text[1].isupper()):
+        return text
+    return text[0].lower() + text[1:]
+
+
+def _is_arrow_chain(desc: str) -> bool:
+    """A description that is only a list of stage names joined by arrows ("mark → context → split")."""
+    body = desc.split(":", 1)[1] if ":" in desc.split("→")[0].split("->")[0] else desc
+    parts = [p for p in ARROW_RE.split(body) if p.strip()]
+    if len(parts) < 3:
+        return False
+    return sum(1 for p in parts if len(p.split()) <= 4) >= len(parts) - 1
+
+
+def _usable_description(desc: Any, job_title: str, *, allow_chain: bool = False) -> bool:
+    d = str(desc or "").strip()
+    if not d or d.lower() == job_title.lower():
+        return False
+    if d.lower().startswith(("tamma-brain", "add lite-")) or "::" in d:
+        return False
+    return allow_chain or not _is_arrow_chain(d)
+
+
+def plain_summary(job: dict[str, Any], tier_entries: list[dict[str, Any]]) -> tuple[str, bool]:
+    """What the flow does, in one to three whole sentences; True if only the job's title could be used."""
+    by_tier = {t["tier"]: t for t in tier_entries}
+    # A description that is a list of step names joined by arrows comes second: "then" joins them.
+    for chains in (False, True):
+        for tier in ("full", "local"):
+            entry = by_tier.get(tier)
+            if entry and _usable_description(entry.get("description"), job["title"], allow_chain=chains):
+                text = plain_text(entry["description"])
+                # "Solution design: NFRs, components, ..." under the heading "Solution design": drop the label.
+                label, sep, rest = text.partition(": ")
+                if sep and rest and "(" not in label and len(label.split()) <= 6:
+                    text = _upper_first(rest)
+                sents = sentences(text)
+                # The first two sentences, and any later one that says what it does not do: whole sentences only.
+                keep = [x for i, x in enumerate(sents) if i < 2 or NOTE_RE.search(x)]
+                return " ".join(_end_sentence(_upper_first(x)) for x in keep), False
+    return _end_sentence(job["title"]), True
+
+
+def _brief_is_unusable(brief: str) -> bool:
+    b = brief.strip()
+    return (
+        not b
+        or b.startswith("#")
+        or "::" in b
+        or b.startswith("Constant ")
+        or b.lower().startswith(("governed effect", "spawn_sub_workflows", "await_human:", "execute:"))
+        or bool(re.search(r"\.rs\b", b))
+        or len(b.split()) < 3
+    )
+
+
+PROMPT_SENTENCE_RE = re.compile(r"^Use the .*\bprompt\b")
+
+
+def brief_sentences(brief: str) -> list[str]:
+    """A brief's sentences in plain words, without the "Use the <role> <name> prompt ..." line that opens some."""
+    if _brief_is_unusable(brief):
+        return []
+    return [x for x in sentences(plain_text(brief)) if not PROMPT_SENTENCE_RE.match(x)]
+
+
+def _title_is_raw(title: str, stage_id: str) -> bool:
+    t = (title or "").strip()
+    if not t or t == stage_id:
+        return True
+    if re.fullmatch(r"[\w.:\-]+(?:\s*\([\w: ]+\))?", t):
+        return bool(re.search(r"[._:]", t.split(" (")[0]) or "(" in t or t.islower())
+    return False
+
+
+def plain_about(action: str | None, matrix: dict[str, dict[str, Any]]) -> str:
+    """What an action does, from the action matrix's own words, as a phrase without a final period."""
+    if not action:
+        return ""
+    about = (matrix.get(action) or {}).get("about")
+    if about:
+        first = sentences(plain_text(about))[0]
+        return first.rstrip(".")
+    fallback = {
+        "forge.pr.merge": "Merge a pull request",
+        "doc.accept.requirements": "Accept the requirements",
+    }
+    return fallback.get(action) or humanize_id(action)
+
+
+def plain_step_head(stage: dict[str, Any], matrix: dict[str, dict[str, Any]]) -> str:
+    """A step's short name: its title, or the first sentence of its brief, or what its action does."""
+    title = stage.get("title") or ""
+    if not _title_is_raw(title, stage.get("stage_id") or ""):
+        return plain_text(title)
+    sents = [x for x in brief_sentences(stage.get("brief") or "") if not x.startswith("Report ")]
+    if sents:
+        return sents[0].rstrip(".")
+    action = stage.get("human_approval_action")
+    if not action:
+        keys = [ak["key"] for ak in stage.get("action_keys") or [] if ak.get("level", 0) >= 20]
+        action = keys[0] if len(keys) == 1 else None
+    return plain_about(action, matrix) if action else humanize_id(stage.get("stage_id") or "")
+
+
+def plain_step(stage: dict[str, Any], matrix: dict[str, dict[str, Any]]) -> str:
+    """A step's plain line: its short name, plus every whole sentence of its brief that says what it does not do."""
+    head = plain_step_head(stage, matrix)
+    notes: list[str] = []
+    for sent in brief_sentences(stage.get("brief") or ""):
+        if NOTE_RE.search(sent) and sent.rstrip(".") != head and sent not in notes:
+            notes.append(sent)
+    return " ".join([_end_sentence(head), *(_end_sentence(n) for n in notes)]) if notes else head
+
+
+def plain_question(gate: dict[str, Any], matrix: dict[str, dict[str, Any]]) -> str:
+    q = gate.get("question") or ""
+    if q and not MACHINE_QUESTION_RE.search(q) and not re.search(r"\b[a-z_]+\.[a-z_.]+\?$", q):
+        return plain_text(q)
+    action = gate.get("action") or ""
+    about = plain_about(action, matrix)
+    if action.startswith("doc.accept.") or action.endswith((".accept", ".confirm", ".ack")) or ".approve" in action:
+        return f"Do you {_lower_first(about)}?"
+    return f"May it {_lower_first(about)}?"
+
+
+APPROVAL_ONLY_KINDS = frozenset({"gate", "await_human", "wait"})
+
+
+def _is_approval_only(stage: dict[str, Any]) -> bool:
+    sid = stage.get("stage_id") or ""
+    return stage.get("kind") in APPROVAL_ONLY_KINDS or sid in ("approve", "wait") or sid.startswith(("approve", "accept", "confirm"))
+
+
+def plain_asks(entry: dict[str, Any], matrix: dict[str, dict[str, Any]]) -> list[str]:
+    """Every approval question of a tier, in step order, with the step it comes before."""
+    stages = entry.get("stages") or []
+    n = len(stages)
+    index = {st.get("stage_id"): i for i, st in enumerate(stages)}
+    out: list[str] = []
+    for gate in sorted(entry.get("human_gates") or [], key=lambda g: index.get(g.get("stage_id"), n)):
+        i = index.get(gate.get("stage_id"))
+        if i is None:
+            line = f"It asks: {plain_question(gate, matrix)}"
+        else:
+            target = i + 1 if _is_approval_only(stages[i]) and i + 1 < n else i
+            last = ", the last step" if target == n - 1 else ""
+            head = plain_step_head(stages[target], matrix)
+            line = f"Before step {target + 1} of {n}{last} ({head}), it asks: {plain_question(gate, matrix)}"
+        if line not in out:
+            out.append(line)
+    return out
+
+
+TIER_ORDER: dict[str, int] = {"full": 0, "lite": 1, "local": 2}
+
+
+def plain_job_asks(tier_entries: list[dict[str, Any]], matrix: dict[str, dict[str, Any]]) -> list[str]:
+    """Every approval question of a job: Full's first, then Lite's and Local's, each in step order."""
+    ordered = sorted(tier_entries, key=lambda t: TIER_ORDER.get(t["tier"], 3))
+    out: list[str] = []
+    for entry in ordered:
+        prefix = f"{TIER_TITLE.get(entry['tier'], entry['tier'])}: " if len(tier_entries) > 1 else ""
+        out.extend(prefix + line for line in plain_asks(entry, matrix))
+    return out
+
+
+def plain_never_alone(tier_entries: list[dict[str, Any]], matrix: dict[str, dict[str, Any]], *, mark_tiers: bool = True) -> list[str]:
+    """The actions a flow only takes after someone approves, from its approval steps; marked with the versions
+    that hold them back when not all do."""
+    ordered = sorted(tier_entries, key=lambda t: TIER_ORDER.get(t["tier"], 3))
+    held: dict[str, list[str]] = {}
+    for entry in ordered:
+        for gate in entry.get("human_gates") or []:
+            text = plain_about(gate.get("action"), matrix)
+            if text and entry["tier"] not in held.setdefault(text, []):
+                held[text].append(entry["tier"])
+    out = []
+    for text, tiers in held.items():
+        if mark_tiers and len(tier_entries) > 1 and len(tiers) < len(tier_entries):
+            text += " (" + " and ".join(TIER_TITLE.get(t, t) for t in tiers) + " only)"
+        out.append(text)
+    return out
+
+
+def plain_ends(tier_entries: list[dict[str, Any]]) -> list[str]:
+    ends = {e for t in tier_entries for e in (t.get("possible_ends") or TERMINAL_ENDS)}
+    return [END_PLAIN[e] for e in END_ORDER if e in ends]
+
+
+def plain_when(job: dict[str, Any]) -> list[str]:
+    return [REACH_PLAIN[r] for r in job.get("reach") or [] if r in REACH_PLAIN]
+
+
+def _plain_where(entry: dict[str, Any]) -> str:
+    places = [POOL_PLAIN[p] for p in entry.get("pools") or [] if p in POOL_PLAIN]
+    return "runs " + " or ".join(dict.fromkeys(places)) if places else "runs on your computer"
+
+
+def plain_tiers(tier_entries: list[dict[str, Any]], matrix: dict[str, dict[str, Any]]) -> list[str]:
+    """How Local, Lite and Full differ, if the job has more than one."""
+    if len(tier_entries) < 2:
+        return []
+    full = next((t for t in tier_entries if t["tier"] == "full"), None)
+    lines: list[str] = []
+    for t in tier_entries:
+        name = TIER_TITLE.get(t["tier"], t["tier"].title())
+        n = len(t["stages"])
+        asks = len(t.get("human_gates") or [])
+        ask_text = "it does not stop to ask you anything" if not asks else (
+            "it asks you once" if asks == 1 else f"it asks you {asks} times"
         )
-        decisions.append(
+        if t is full:
+            lines.append(f"{name}: {n} steps (the ones above), {_plain_where(t)}; {ask_text}.")
+            continue
+        steps = "; ".join(plain_step_head(st, matrix) for st in t["stages"])
+        lines.append(f"{name}: {n} steps, {_plain_where(t)}; {ask_text}. Its steps: {steps}.")
+        if full is not None:
+            ids = {st["stage_id"] for st in t["stages"]}
+            shared = [st for st in full["stages"] if st["stage_id"] in ids]
+            # Only when Full builds on the same steps; flows written apart share few step names by chance.
+            if ids and len(shared) * 2 >= len(ids):
+                added = [plain_step_head(st, matrix) for st in full["stages"] if st["stage_id"] not in ids]
+                if added:
+                    lines.append(f"Full adds to {name}: " + "; ".join(added) + ".")
+            mine = plain_never_alone([t], matrix, mark_tiers=False)
+            only_full = [a for a in plain_never_alone([full], matrix, mark_tiers=False) if a not in mine]
+            if only_full:
+                lines.append(f"Only Full asks you before it does these: " + "; ".join(_lower_first(a) for a in only_full) + ".")
+    return lines
+
+
+def plain_tested(tier_entries: list[dict[str, Any]]) -> str:
+    parts = []
+    for t in tier_entries:
+        kind = entry_trace_kind(t)
+        what = {"real": "run for real", "dry": "dry run only"}.get(kind, "not run yet")
+        parts.append(f"{TIER_TITLE.get(t['tier'], t['tier'].title())}: {what}")
+    real = any(entry_trace_kind(t) == "real" for t in tier_entries)
+    return "Tried so far: " + "; ".join(parts) + ("." if real else ". No real run yet.")
+
+
+def change_label(changes: list[dict[str, Any]] | None, reason: str | None = None) -> str:
+    if not changes:
+        return ""
+    parts = []
+    for ch in changes:
+        tier = TIER_TITLE.get(ch["tier"], ch["tier"].title())
+        parts.append(f"{tier} new at {ch['to']}" if not ch.get("from") else f"{tier} {ch['from']} → {ch['to']}")
+    text = "Changed since last review: " + ", ".join(parts) + "."
+    if reason:
+        text += " " + _end_sentence(plain_text(reason))
+    return text
+
+
+# ---------------------------------------------------------------------------
+# Versions since an earlier review (--since-ref)
+# ---------------------------------------------------------------------------
+
+def flow_versions_at(repo: Path, ref: str) -> dict[str, dict[str, str]]:
+    """{"full": {flow_id: newest version}, "lite": {workflow_id: version in the newest pack}} at `ref`."""
+    full = {fid: v["version"] for fid, v in pick_full_versions(_git_ls_files(repo, ref, "brain/")).items()}
+    lite: dict[str, str] = {}
+    pack = newest_lite_pack(_git_ls_files(repo, ref, "lite/reference/"))
+    if pack:
+        for wf in json.loads(_git_show(repo, ref, pack)).get("workflows", []):
+            if isinstance(wf, dict) and wf.get("workflow_id"):
+                lite[wf["workflow_id"]] = str(wf.get("version") or "")
+    return {"full": full, "lite": lite}
+
+
+def changes_since(repo: Path, since_ref: str, flows_ref: str, bundle: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    """Per job, each Full or Lite flow whose newest version at `flows_ref` differs from the one at `since_ref`."""
+    try:
+        old = flow_versions_at(repo, since_ref)
+    except subprocess.CalledProcessError:
+        raise ValueError(f"--since-ref {since_ref!r} is not a commit of {repo.name}") from None
+    new = flow_versions_at(repo, flows_ref)
+    out: dict[str, list[dict[str, Any]]] = {}
+    for entry in (bundle.get("entries") or {}).values():
+        tier = entry.get("tier")
+        if tier not in ("full", "lite"):
+            continue
+        def_id = entry.get("definition_id")
+        now, then = new[tier].get(def_id), old[tier].get(def_id)
+        if now and now != then:
+            out.setdefault(entry["job_id"], []).append({"tier": tier, "from": then, "to": now})
+    for changes in out.values():
+        changes.sort(key=lambda c: 0 if c["tier"] == "full" else 1)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Lawh decisions: one on the hub, and the product decisions from review/product-decisions.json
+# ---------------------------------------------------------------------------
+
+def build_hub_decision(job_count: int) -> dict[str, Any]:
+    return {
+        "key": HUB_DECISION_KEY,
+        "section": HUB_DECISION_SECTION,
+        "question": "Use these flows as designed?",
+        "context": (
+            f"The {job_count} flows are listed on this page by area. Each one links to its page, which says what it "
+            "does, when it runs, its steps, what it asks you first and how it can end. To change some of them, "
+            "comment on those flows and choose the second option."
+        ),
+        "options": [
             {
-                "key": f"job-{jid}",
-                "section": f"job-{jid}",
-                "question": f"{jid}: approve this flow across its tiers?",
-                "context": context[:3900],
-                "options": [
-                    {
-                        "id": "approve",
-                        "label": "Approve as designed (all tiers)",
-                        "detail": f"Signs off {jid} ({tier_names}) including stages, roles, actions, dry runs, and real-run status.",
-                    },
-                    {
-                        "id": "approve-move-tier",
-                        "label": "Approve with tier adjustment (specify in notes)",
-                        "detail": f"Approves {jid} with a requested tier-split placement change noted in comments.",
-                    },
-                    {
-                        "id": "request-changes",
-                        "label": "Request changes (specify in notes)",
-                        "detail": f"Holds sign-off on {jid} until requested stage, role, gate, or action updates land.",
-                    },
-                ],
+                "id": HUB_OPTION_USE_ALL,
+                "label": "Yes, use them all",
+                "detail": "Use every flow as it is described. Each still needs a real run before it counts as done.",
+            },
+            {
+                "id": HUB_OPTION_CHANGE_SOME,
+                "label": "Change some of them (comment on those flows)",
+                "detail": "Say what to change in a comment on each flow you want changed.",
+            },
+        ],
+    }
+
+
+def load_product_decisions(path: Path | None, jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The product decisions in `path` (a JSON list; none if the file is absent), checked.
+
+    Each: {"key", "question", "context", "options": [{"id", "label", "detail"?}, ...] (recommended first),
+    "section": "job-<job_id>"}.
+    """
+    if path is None or not path.is_file():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as err:
+        raise ValueError(f"{path.name} is not JSON: {err}") from None
+    if not isinstance(data, list):
+        raise ValueError(f"{path.name} must hold a JSON list")
+    sections = {f"job-{j['job_id']}" for j in jobs}
+    keys: set[str] = {HUB_DECISION_KEY}
+    out = []
+    for n, dec in enumerate(data, 1):
+        where = f"{path.name} entry {n}"
+        if not isinstance(dec, dict):
+            raise ValueError(f"{where} is not an object")
+        key = dec.get("key")
+        if not isinstance(key, str) or not LAWH_KEY_RE.match(key) or key.startswith("job-"):
+            raise ValueError(f"{where}: key must be 1-40 letters, digits, '.', '_' or '-', and not start with 'job-'")
+        if key in keys:
+            raise ValueError(f"{where}: key {key!r} is used twice")
+        keys.add(key)
+        for field in ("question", "context"):
+            if not isinstance(dec.get(field), str) or not dec[field].strip():
+                raise ValueError(f"{where}: {field} is missing")
+        if dec.get("section") not in sections:
+            raise ValueError(f"{where}: section must be job-<job_id> of a flow in the catalog")
+        options = dec.get("options")
+        if not isinstance(options, list) or len(options) < 2:
+            raise ValueError(f"{where}: needs at least two options, the recommended one first")
+        ids: set[str] = set()
+        for opt in options:
+            if not (isinstance(opt, dict) and isinstance(opt.get("id"), str) and isinstance(opt.get("label"), str)):
+                raise ValueError(f"{where}: each option needs an id and a label")
+            if opt["id"] in ids:
+                raise ValueError(f"{where}: option id {opt['id']!r} is used twice")
+            ids.add(opt["id"])
+        out.append(
+            {
+                "key": key,
+                "section": dec["section"],
+                "question": dec["question"],
+                "context": dec["context"],
+                "options": [{k: o[k] for k in ("id", "label", "detail") if k in o} for o in options],
             }
         )
-    return decisions
+    return out
+
+
+def _decisions_for(jobs: list[dict[str, Any]], product_decisions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    sections = {f"job-{j['job_id']}" for j in jobs}
+    return [d for d in product_decisions if d["section"] in sections]
 
 
 def _level_badge_class(level: int) -> str:
@@ -1952,13 +2433,13 @@ def _render_tier_column(entry: dict[str, Any], matrix: dict[str, dict[str, Any]]
         if st.get("human_approval_action"):
             gate_html = (
                 f'<div class="gate-inline">Gate: <code>{esc(st["human_approval_action"])}</code>'
-                f' — {esc(st.get("human_approval_question") or "")}</div>'
+                f' — {esc(fill_placeholders(st.get("human_approval_question") or ""))}</div>'
             )
         stage_rows.append(
             "<tr>"
             f"<td><code>{esc(st['stage_id'])}</code></td>"
             f'<td>{role_html}<div class="muted small">{esc(turn_tag)} · {esc(st.get("proof_kind") or "receipt")}</div></td>'
-            f"<td>{esc(st.get('brief') or st.get('title') or '')}{gate_html}</td>"
+            f"<td>{esc(fill_placeholders(st.get('brief') or st.get('title') or ''))}{gate_html}</td>"
             "</tr>"
         )
 
@@ -1970,10 +2451,10 @@ def _render_tier_column(entry: dict[str, Any], matrix: dict[str, dict[str, Any]]
 
     gates_html = (
         "".join(
-            f'<li><code>{esc(g["stage_id"])}</code>: <code>{esc(g["action"])}</code> — {esc(g["question"])}</li>'
+            f'<li><code>{esc(g["stage_id"])}</code>: <code>{esc(g["action"])}</code> — {esc(fill_placeholders(g["question"]))}</li>'
             for g in (entry.get("human_gates") or [])
         )
-        or '<li class="muted">None (governed by action-matrix dial only)</li>'
+        or '<li class="muted">None (each action follows the automation setting)</li>'
     )
 
     kind = entry_trace_kind(entry)
@@ -2066,20 +2547,22 @@ def _render_tier_column(entry: dict[str, Any], matrix: dict[str, dict[str, Any]]
         trace_html = (
             '<div class="trace-pending">'
             f'<strong>Trace status:</strong> <span class="pill lvl-mid">{esc(PENDING_TRACE_SOURCE)}</span> — '
-            "No dry run and no real run yet; no synthetic receipt is made up. A real run is required before Epic D15 exit sign-off. "
+            "No dry run and no real run yet; no synthetic receipt is made up. A real run is required before sign-off. "
             f'<span class="muted small">Definition source: <code>{esc(entry.get("source"))}</code></span>'
             "</div>"
         )
 
     ends_str = ", ".join(entry.get("possible_ends") or list(TERMINAL_ENDS))
+    version_html = f'<span class="muted small">version {esc(entry["version"])}</span>' if entry.get("version") else ""
     return (
         f'<div class="tier-col tier-{esc(tier)}">'
         '<div class="tier-head">'
         f'<span class="tier-badge tier-badge-{esc(tier)}">{esc(tier.upper())}</span>'
         f'<code class="def-id">{esc(def_id)}</code>'
+        f"{version_html}"
         f'<span class="muted small">pool: {esc(pools or "desktop")}</span>'
         "</div>"
-        f'<p class="tier-desc">{esc(entry.get("description") or entry.get("title") or "")}</p>'
+        f'<p class="tier-desc">{esc(fill_placeholders(entry.get("description") or entry.get("title") or ""))}</p>'
         f'<div class="meta-line"><strong>Stages ({len(entry["stages"])}):</strong> · <strong>Ends:</strong> {esc(ends_str)}</div>'
         '<div class="table-wrap"><table class="stage-table"><thead><tr><th>Stage</th><th>Role (+ skill)</th><th>Purpose &amp; Gate</th></tr></thead>'
         f'<tbody>{"".join(stage_rows)}</tbody></table></div>'
@@ -2090,70 +2573,97 @@ def _render_tier_column(entry: dict[str, Any], matrix: dict[str, dict[str, Any]]
     )
 
 
-def _render_job_section(job: dict[str, Any], bundle: dict[str, Any], matrix: dict[str, dict[str, Any]]) -> str:
+def _render_job_section(
+    job: dict[str, Any],
+    bundle: dict[str, Any],
+    matrix: dict[str, dict[str, Any]],
+    *,
+    changes: list[dict[str, Any]] | None = None,
+    change_reason: str | None = None,
+    decisions: list[dict[str, Any]] | None = None,
+) -> str:
     jid = job["job_id"]
     area = job["area"]
     tier_entries = _tier_entries_for_job(job, bundle)
     tier_count = len(tier_entries)
     tier_list = ",".join(t["tier"] for t in tier_entries)
     all_roles = sorted({r for t in tier_entries for r in _roles_for_entry(t)})
-    all_actions = sorted(
-        {ak["key"] for t in tier_entries for st in t["stages"] for ak in (st.get("action_keys") or [])}
-    )
     has_gate = any(bool(t.get("human_gates")) for t in tier_entries)
     has_captured = any(entry_trace_kind(t) == "real" for t in tier_entries)
     has_dry = any(entry_trace_kind(t) == "dry" for t in tier_entries)
-    search_blob = " ".join(
-        [
-            jid,
-            job["title"],
-            area,
-            job["pool"],
-            " ".join(all_roles),
-            " ".join(all_actions),
-            " ".join(t["definition_id"] for t in tier_entries),
-            " ".join(st["stage_id"] for t in tier_entries for st in t["stages"]),
-        ]
-    ).lower()
+    main_entry = next((t for t in tier_entries if t["tier"] == "full"), tier_entries[-1] if tier_entries else None)
 
-    tier_badges = "".join(
-        f'<span class="tier-badge tier-badge-{esc(t["tier"])}">{esc(t["tier"].title())}</span>'
-        for t in tier_entries
+    summary, _ = plain_summary(job, tier_entries)
+    steps = [plain_step(st, matrix) for st in (main_entry or {}).get("stages") or []]
+    asks = plain_job_asks(tier_entries, matrix)
+    never = plain_never_alone(tier_entries, matrix)
+    ends = plain_ends(tier_entries)
+    when = plain_when(job)
+    tiers = plain_tiers(tier_entries, matrix)
+    search_blob = " ".join([jid, job["title"], summary, *steps]).lower()
+
+    def ul(items: list[str], cls: str = "") -> str:
+        attr = f' class="{cls}"' if cls else ""
+        return f"<ul{attr}>" + "".join(f"<li>{esc(i)}</li>" for i in items) + "</ul>"
+
+    blocks = [f'<p class="what">{esc(summary)}</p>']
+    label = change_label(changes, change_reason)
+    if label:
+        blocks.insert(0, f'<p class="changed">{esc(label)}</p>')
+    blocks.append(f'<h4 id="when-{esc(jid)}">When it runs</h4>' + (ul(when) if when else "<p>Only when another flow starts it.</p>"))
+    blocks.append(
+        f'<h4 id="steps-{esc(jid)}">Steps</h4><ol class="steps">' + "".join(f"<li>{esc(s)}</li>" for s in steps) + "</ol>"
     )
-    reach_list = job.get("reach") or []
-    reach_badges = "".join(
-        f'<span class="pill reach" title="{esc(REACH_LABELS.get(r, r))}">{esc(r)}</span>'
-        for r in reach_list
+    blocks.append(
+        f'<h4 id="asks-{esc(jid)}">What it asks you first</h4>'
+        + (
+            ul(asks)
+            if asks
+            else "<p>It has no approval step of its own. Whether it asks before an action depends on your automation setting.</p>"
+        )
     )
-    reach_text = "/".join(str(r) for r in reach_list)
+    blocks.append(
+        f'<h4 id="never-{esc(jid)}">What it never does by itself</h4>'
+        + (
+            "<p>Only after someone approves:</p>" + ul(never)
+            if never
+            else "<p>Nothing is held back for approval in this flow beyond your automation setting.</p>"
+        )
+    )
+    blocks.append(f'<h4 id="ends-{esc(jid)}">How it can end</h4>' + ul(ends))
+    if tiers:
+        names = " and ".join(TIER_TITLE.get(t["tier"], t["tier"]) for t in tier_entries)
+        blocks.append(f'<h4 id="tiers-{esc(jid)}">How {esc(names)} differ</h4>' + ul(tiers))
+    blocks.append(f'<p class="tested">{esc(plain_tested(tier_entries))}</p>')
+    for dec in decisions or []:
+        blocks.append(f'<p class="open-q"><strong>Open question for you:</strong> {esc(dec["question"])}</p>')
+
+    reach_text = "/".join(str(r) for r in job.get("reach") or [])
     additions = _compute_tier_additions(tier_entries)
-    additions_html = "".join(f"<li>{esc(n)}</li>" for n in additions)
     cols_html = "".join(_render_tier_column(t, matrix) for t in tier_entries)
-    grid_cls = f"tier-grid cols-{tier_count}"
+    details = (
+        '<details class="tech"><summary>Details</summary>'
+        '<div class="tech-body">'
+        f'<p class="small">Job id: <code>{esc(jid)}</code> · Area: <code>{esc(area)}</code> · Pool: <code>{esc(job["pool"])}</code> · '
+        f'Reach codes: <code>{esc(reach_text)}</code> · Roles: <code>{esc(", ".join(all_roles) or "none")}</code></p>'
+        '<div class="tier-delta"><strong>Tier placement and additions:</strong>'
+        f'<ul>{"".join(f"<li>{esc(n)}</li>" for n in additions)}</ul></div>'
+        f'<div class="tier-grid cols-{tier_count}">{cols_html}</div>'
+        "</div></details>"
+    )
 
     return (
         f'<section id="job-{esc(jid)}" class="job-card" '
         f'data-job="{esc(jid)}" data-area="{esc(area)}" '
         f'data-tier-count="{esc(tier_count)}" data-tiers="{esc(tier_list)}" '
-        f'data-pool="{esc(job["pool"].lower())}" '
-        f'data-roles="{esc(",".join(all_roles))}" '
         f'data-gated="{"true" if has_gate else "false"}" '
         f'data-captured="{"true" if has_captured else "false"}" '
         f'data-dry-run="{"true" if has_dry else "false"}" '
+        f'data-changed="{"true" if changes else "false"}" '
         f'data-search="{esc(search_blob)}">'
-        '<div class="job-header">'
-        f'<div><h3 id="heading-job-{esc(jid)}"><code>{esc(jid)}</code> — {esc(job["title"])}</h3>'
-        '<div class="job-meta">'
-        f"{tier_badges}"
-        f'<span class="pill pool">Pool: {esc(job["pool"])}</span>'
-        f'<span class="pill">Reach: {esc(reach_text)}</span>'
-        f'<span class="pill">Decision: <code>job-{esc(jid)}</code></span>'
-        "</div></div>"
-        f'<div class="reach-group">{reach_badges}</div>'
-        "</div>"
-        '<div class="tier-delta"><strong>Tier placement &amp; additions (<code>tier-split</code>):</strong>'
-        f"<ul>{additions_html}</ul></div>"
-        f'<div class="{esc(grid_cls)}">{cols_html}</div>'
+        f'<h3 id="heading-job-{esc(jid)}">{esc(job["title"])}</h3>'
+        f'{"".join(blocks)}'
+        f"{details}"
         "</section>"
     )
 
@@ -2161,22 +2671,6 @@ def _render_job_section(job: dict[str, Any], bundle: dict[str, Any], matrix: dic
 CSS = """
 :root {
   color-scheme: dark light;
-  --bg: #0f1117;
-  --surface: #171a23;
-  --surface-2: #1e2230;
-  --border: #2c3244;
-  --text: #e8ecf4;
-  --muted: #98a2b3;
-  --accent: #6ea8fe;
-  --local: #34d399;
-  --lite: #60a5fa;
-  --full: #c084fc;
-  --ask: #f87171;
-  --high: #fb923c;
-  --mid: #facc15;
-  --low: #4ade80;
-}
-html[data-lawh-mode="light"] {
   --bg: #f7f8fb;
   --surface: #ffffff;
   --surface-2: #f1f4f9;
@@ -2188,9 +2682,31 @@ html[data-lawh-mode="light"] {
   --lite: #2563eb;
   --full: #7c3aed;
   --ask: #dc2626;
-  --high: #ea580c;
-  --mid: #ca8a04;
-  --low: #16a34a;
+  --high: #c2410c;
+  --mid: #a16207;
+  --low: #15803d;
+  --changed-bg: #fff7e6;
+  --changed: #8a4b00;
+}
+html[data-lawh-mode="light"] { color-scheme: light; }
+html[data-lawh-mode="dark"] {
+  color-scheme: dark;
+  --bg: #0f1117;
+  --surface: #171a23;
+  --surface-2: #1e2230;
+  --border: #2c3244;
+  --text: #e8ecf4;
+  --muted: #a3adbd;
+  --accent: #8ab4ff;
+  --local: #34d399;
+  --lite: #60a5fa;
+  --full: #c084fc;
+  --ask: #f87171;
+  --high: #fb923c;
+  --mid: #facc15;
+  --low: #4ade80;
+  --changed-bg: #2a2214;
+  --changed: #f5c26b;
 }
 * { box-sizing: border-box; }
 body {
@@ -2198,128 +2714,83 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   background: var(--bg);
   color: var(--text);
-  line-height: 1.5;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
 }
-header.page-head {
-  padding: 24px 28px 18px;
-  border-bottom: 1px solid var(--border);
+a { color: var(--accent); }
+header.page-head { padding: 20px 20px 14px; border-bottom: 1px solid var(--border); background: var(--surface); }
+header.page-head h1 { margin: 0 0 6px; font-size: 1.45rem; }
+header.page-head p { margin: 0 0 8px; }
+.stand-in { font-weight: 600; }
+.muted { color: var(--muted); }
+.small { font-size: 0.8rem; }
+main { padding: 16px 20px 60px; max-width: 980px; margin: 0 auto; }
+h2.area-title { margin: 28px 0 8px; padding-bottom: 6px; border-bottom: 2px solid var(--border); font-size: 1.2rem; }
+.decision-box, .area-list, section.job-card {
   background: var(--surface);
-}
-header.page-head h1 { margin: 0 0 6px; font-size: 1.55rem; }
-header.page-head p { margin: 0 0 12px; color: var(--muted); }
-.stats-bar { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
-.stat {
-  background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 6px 12px;
-  font-size: 0.86rem;
-}
-.area-links {
-  margin: 16px 28px 0;
+  border-radius: 10px;
   padding: 14px 16px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  margin-bottom: 16px;
 }
-.area-links h2 { margin: 0 0 8px; font-size: 1rem; }
-.area-link-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
-.area-link-card {
-  display: block;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-2);
-  color: var(--text);
-  text-decoration: none;
+.decision-box { border-left: 4px solid var(--accent); }
+.job-list { margin: 0; padding-left: 20px; }
+.job-list li { margin: 6px 0; }
+section.job-card h3 { margin: 0 0 6px; font-size: 1.1rem; }
+section.job-card h4 { margin: 14px 0 4px; font-size: 0.95rem; }
+section.job-card ul, section.job-card ol { margin: 0; padding-left: 22px; }
+section.job-card li { margin: 2px 0; }
+.what { margin: 0 0 4px; }
+.changed {
+  display: inline-block;
+  margin: 2px 0 8px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--changed-bg);
+  color: var(--changed);
+  font-size: 0.85rem;
+  font-weight: 600;
 }
-.area-link-card:hover { border-color: var(--accent); }
+.tested { margin: 12px 0 0; color: var(--muted); font-size: 0.88rem; }
+.open-q { margin: 10px 0 0; padding: 8px 10px; border-left: 3px solid var(--accent); background: var(--surface-2); }
 .toolbar {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  padding: 12px 28px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  position: sticky; top: 0; z-index: 20;
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  padding: 10px 20px; background: var(--surface); border-bottom: 1px solid var(--border);
 }
-.toolbar input, .toolbar select {
-  background: var(--surface-2);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 7px 10px;
-  font-size: 0.88rem;
+.toolbar input {
+  flex: 1 1 220px; min-width: 0;
+  background: var(--surface-2); color: var(--text);
+  border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; font-size: 0.95rem;
 }
-.toolbar input { flex: 1 1 240px; }
-.toolbar .count-pill { margin-left: auto; font-size: 0.84rem; color: var(--muted); }
-main { padding: 18px 28px 60px; max-width: 1680px; margin: 0 auto; }
-h2.area-title {
-  margin: 28px 0 12px;
-  padding-bottom: 6px;
-  border-bottom: 2px solid var(--border);
-  font-size: 1.2rem;
-}
-section.job-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 16px;
-  margin-bottom: 18px;
-}
-.job-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
-.job-header h3 { margin: 0 0 8px; font-size: 1.05rem; }
-.job-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.toolbar .count-pill { font-size: 0.84rem; color: var(--muted); }
+details.tech { margin-top: 14px; border-top: 1px dashed var(--border); padding-top: 8px; }
+details.tech > summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+.tech-body { margin-top: 8px; font-size: 0.85rem; }
 .tier-delta {
-  margin: 10px 0 12px;
-  padding: 8px 12px;
-  background: var(--surface-2);
-  border-left: 3px solid var(--accent);
-  border-radius: 6px;
-  font-size: 0.86rem;
+  margin: 10px 0 12px; padding: 8px 12px; background: var(--surface-2);
+  border-left: 3px solid var(--accent); border-radius: 6px; font-size: 0.84rem;
 }
 .tier-delta ul { margin: 4px 0 0; padding-left: 18px; }
-.tier-grid { display: grid; gap: 12px; }
-.tier-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tier-grid { display: grid; gap: 12px; align-items: start; grid-template-columns: minmax(0, 1fr); }
 .tier-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.tier-grid.cols-1 { grid-template-columns: minmax(0, 1fr); }
-@media (max-width: 1120px) {
-  .tier-grid.cols-3, .tier-grid.cols-2 { grid-template-columns: minmax(0, 1fr); }
-}
+.tier-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .tier-grid.cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .tier-grid.cols-2, .tier-grid.cols-3 { grid-template-columns: minmax(0, 1fr); } }
 .tier-col {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 12px;
-  background: var(--surface-2);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  align-self: start;
+  border: 1px solid var(--border); border-radius: 8px; padding: 10px; background: var(--surface-2);
+  min-width: 0;
 }
+.tier-col > * + * { margin-top: 8px; }
 .tier-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .tier-desc { margin: 0; font-size: 0.85rem; color: var(--muted); }
 .meta-line { font-size: 0.82rem; color: var(--muted); }
-.tier-badge {
-  display: inline-block;
-  font-size: 0.72rem;
-  font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 999px;
-  letter-spacing: 0.03em;
-}
-.tier-badge-local { background: color-mix(in srgb, var(--local) 20%, transparent); color: var(--local); border: 1px solid var(--local); }
-.tier-badge-lite { background: color-mix(in srgb, var(--lite) 20%, transparent); color: var(--lite); border: 1px solid var(--lite); }
-.tier-badge-full { background: color-mix(in srgb, var(--full) 20%, transparent); color: var(--full); border: 1px solid var(--full); }
-.pill {
-  display: inline-block;
-  font-size: 0.75rem;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
+.tier-badge { display: inline-block; font-size: 0.72rem; font-weight: 700; padding: 2px 7px; border-radius: 999px; border: 1px solid; }
+.tier-badge-local { color: var(--local); }
+.tier-badge-lite { color: var(--lite); }
+.tier-badge-full { color: var(--full); }
+.pill { display: inline-block; font-size: 0.75rem; padding: 2px 7px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); }
 .pill.role { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .pill.skill { border-color: var(--full); color: var(--full); }
 .pill.lvl-ask { border-color: var(--ask); color: var(--ask); }
@@ -2327,92 +2798,193 @@ section.job-card {
 .pill.lvl-mid { border-color: var(--mid); color: var(--mid); }
 .pill.lvl-low { border-color: var(--low); color: var(--low); }
 .pill-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
-.table-wrap { overflow-x: auto; }
+.table-wrap { overflow-x: auto; max-width: 100%; }
 table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
 th, td { border: 1px solid var(--border); padding: 5px 7px; text-align: left; vertical-align: top; }
 th { background: var(--surface); font-weight: 600; }
 .sub-block { font-size: 0.82rem; }
 .gate-list { margin: 4px 0 0; padding-left: 18px; }
 .gate-inline { margin-top: 4px; font-size: 0.77rem; color: var(--high); }
-details.trace-box {
-  margin-top: 4px;
-  border: 1px solid var(--local);
-  border-radius: 6px;
-  padding: 6px 8px;
-  background: var(--surface);
-  font-size: 0.8rem;
-}
+details.trace-box { border: 1px solid var(--local); border-radius: 6px; padding: 6px 8px; background: var(--surface); font-size: 0.8rem; }
 details.trace-box summary { cursor: pointer; font-weight: 600; }
 details.trace-box.trace-dry { border-style: dashed; border-color: var(--mid); }
-.trace-pending {
-  margin-top: 4px;
-  border: 1px dashed var(--mid);
-  border-radius: 6px;
-  padding: 7px 9px;
-  background: var(--surface);
-  font-size: 0.8rem;
-}
+.trace-pending { border: 1px dashed var(--mid); border-radius: 6px; padding: 7px 9px; background: var(--surface); font-size: 0.8rem; }
 .trace-meta { margin: 6px 0; }
-.muted { color: var(--muted); }
-.small { font-size: 0.76rem; }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.85em; }
 .hidden { display: none !important; }
+@media (max-width: 600px) {
+  header.page-head { padding: 14px 12px 10px; }
+  header.page-head h1 { font-size: 1.2rem; }
+  main { padding: 12px 10px 48px; }
+  .toolbar { padding: 8px 10px; }
+  .decision-box, .area-list, section.job-card { padding: 12px; }
+  section.job-card ul, section.job-card ol, .job-list { padding-left: 18px; }
+}
+"""
+
+THEME_JS = """
+(function() {
+  var root = document.documentElement;
+  try {
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) root.setAttribute('data-lawh-mode', 'dark');
+  } catch (e) {}
+  window.addEventListener('message', function(ev) {
+    var d = ev && ev.data;
+    if (d && d.type === 'lawh:theme' && (d.mode === 'dark' || d.mode === 'light')) root.setAttribute('data-lawh-mode', d.mode);
+  });
+})();
 """
 
 JS = """
 (function() {
-  window.addEventListener('message', function(ev) {
-    if (ev && ev.data && ev.data.type === 'lawh:theme' && (ev.data.mode === 'dark' || ev.data.mode === 'light')) {
-      document.documentElement.setAttribute('data-lawh-mode', ev.data.mode);
-    }
-  });
   var q = document.getElementById('f-search');
-  var area = document.getElementById('f-area');
-  var tiers = document.getElementById('f-tiers');
-  var pool = document.getElementById('f-pool');
-  var role = document.getElementById('f-role');
-  var gated = document.getElementById('f-gated');
+  if (!q) return;
   var countEl = document.getElementById('f-count');
   var cards = Array.prototype.slice.call(document.querySelectorAll('section.job-card'));
-  var areaHeadings = Array.prototype.slice.call(document.querySelectorAll('h2.area-title'));
-
   function apply() {
-    var sv = (q && q.value || '').trim().toLowerCase();
-    var av = area ? area.value : '';
-    var tv = tiers ? tiers.value : '';
-    var pv = pool ? pool.value : '';
-    var rv = role ? role.value : '';
-    var gv = gated ? gated.checked : false;
+    var sv = (q.value || '').trim().toLowerCase();
     var visible = 0;
-    var visibleAreas = {};
     cards.forEach(function(c) {
-      var ok = true;
-      if (sv && (c.getAttribute('data-search') || '').indexOf(sv) === -1) ok = false;
-      if (av && c.getAttribute('data-area') !== av) ok = false;
-      if (tv && c.getAttribute('data-tier-count') !== tv) ok = false;
-      if (pv && c.getAttribute('data-pool') !== pv) ok = false;
-      if (rv && (',' + (c.getAttribute('data-roles') || '') + ',').indexOf(',' + rv + ',') === -1) ok = false;
-      if (gv && c.getAttribute('data-gated') !== 'true') ok = false;
+      var ok = !sv || (c.getAttribute('data-search') || '').indexOf(sv) !== -1;
       c.classList.toggle('hidden', !ok);
-      if (ok) {
-        visible++;
-        visibleAreas[c.getAttribute('data-area')] = true;
-      }
+      if (ok) visible++;
     });
-    areaHeadings.forEach(function(h) {
-      var a = h.getAttribute('data-area');
-      h.classList.toggle('hidden', !visibleAreas[a]);
-    });
-    if (countEl) countEl.textContent = 'Showing ' + visible + ' of ' + cards.length + ' jobs';
+    if (countEl) countEl.textContent = 'Showing ' + visible + ' of ' + cards.length + ' flows';
   }
-  [q, area, tiers, pool, role, gated].forEach(function(el) {
-    if (!el) return;
-    el.addEventListener('input', apply);
-    el.addEventListener('change', apply);
-  });
+  q.addEventListener('input', apply);
   apply();
 })();
 """
+
+
+def _run_counts(jobs: list[dict[str, Any]], bundle: dict[str, Any]) -> tuple[int, int, int]:
+    real = dry = pending = 0
+    for j in jobs:
+        for te in _tier_entries_for_job(j, bundle):
+            kind = entry_trace_kind(te)
+            if kind == "real":
+                real += 1
+            else:
+                pending += 1
+                if kind == "dry":
+                    dry += 1
+    return real, dry, pending
+
+
+def _page(title: str, head_html: str, body_html: str, *, toolbar: bool = False) -> str:
+    bar = (
+        '<div class="toolbar">'
+        '<input id="f-search" type="search" placeholder="Find a flow by name or words" aria-label="Find a flow">'
+        '<span id="f-count" class="count-pill"></span>'
+        "</div>\n"
+        if toolbar
+        else ""
+    )
+    return (
+        "<!doctype html>\n"
+        '<html lang="en" data-lawh-mode="light">\n'
+        "<head>\n"
+        '<meta charset="utf-8">\n'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        '<meta name="color-scheme" content="dark light">\n'
+        f"<title>{esc(title)}</title>\n"
+        f"<style>{CSS}</style>\n"
+        f"<script>{THEME_JS}</script>\n"
+        "</head>\n"
+        "<body>\n"
+        '<header class="page-head">\n'
+        f'<h1 id="top">{esc(title)}</h1>\n'
+        f'<p class="stand-in" id="stand-in">{esc(STAND_IN_LINE)}</p>\n'
+        f"{head_html}"
+        "</header>\n"
+        f"{bar}"
+        "<main>\n"
+        f"{body_html}\n"
+        "</main>\n"
+        f"<script>{JS}</script>\n"
+        "</body>\n"
+        "</html>\n"
+    )
+
+
+def _runs_line(jobs: list[dict[str, Any]], bundle: dict[str, Any]) -> str:
+    real, dry, _ = _run_counts(jobs, bundle)
+    return (
+        f'<p class="runs"><strong>{real}</strong> real runs and <strong>{dry}</strong> dry runs so far. '
+        "A dry run plays a flow's steps with a stand-in, so nothing really happens; it never counts as a real run.</p>\n"
+    )
+
+
+def _hub_list(
+    jobs: list[dict[str, Any]],
+    bundle: dict[str, Any],
+    *,
+    link_for: Any,
+    changes: dict[str, list[dict[str, Any]]],
+    change_reasons: dict[str, str],
+) -> str:
+    blocks = []
+    for area in [a for a in AREA_ORDER if any(j["area"] == a for j in jobs)]:
+        meta = AREA_META[area]
+        area_jobs = [j for j in jobs if j["area"] == area]
+        items = []
+        for job in area_jobs:
+            summary, _ = plain_summary(job, _tier_entries_for_job(job, bundle))
+            first = sentences(summary)[0] if summary else ""
+            label = change_label(changes.get(job["job_id"]), change_reasons.get(job["job_id"]))
+            mark = f' <span class="changed">{esc(label)}</span>' if label else ""
+            items.append(
+                f'<li id="hub-job-{esc(job["job_id"])}"><a href="{esc(link_for(job))}">{esc(job["title"])}</a>: {esc(first)}{mark}</li>'
+            )
+        blocks.append(
+            f'<section class="area-list" id="list-{esc(meta["slug"])}">'
+            f'<h2 id="hub-area-{esc(meta["slug"])}">{esc(meta["title"])} ({len(area_jobs)} flows)</h2>'
+            f'<p class="muted">{esc(meta["description"])}</p>'
+            f'<ul class="job-list">{"".join(items)}</ul>'
+            "</section>"
+        )
+    return "".join(blocks)
+
+
+def _decision_box(job_count: int) -> str:
+    return (
+        f'<section id="{HUB_DECISION_SECTION}" class="decision-box">'
+        '<h2 id="your-decision">Your decision</h2>'
+        "<p><strong>Use these flows as designed?</strong> Read the flows below, or open any of them. "
+        "If they are fine, choose “Yes, use them all”. To change some, comment on those flows and choose "
+        "“Change some of them”.</p>"
+        f'<p class="muted small">{job_count} flows in all.</p>'
+        "</section>"
+    )
+
+
+def render_hub(
+    jobs: list[dict[str, Any]],
+    bundle: dict[str, Any],
+    *,
+    title: str,
+    lawh_base_url: str,
+    changes: dict[str, list[dict[str, Any]]] | None = None,
+    change_reasons: dict[str, str] | None = None,
+) -> str:
+    """The owner's starting page: every flow by area, one plain line each, linking to its area page."""
+    changes = changes or {}
+    n_changed = sum(1 for j in jobs if changes.get(j["job_id"]))
+    head = (
+        "<p>This is the starting page for reviewing Tamma's flows. A flow is a job Tamma can do for you, step by step. "
+        "Each line below is one flow; open it to see what it does, when it runs, its steps, what it asks you first, "
+        "what it never does by itself and how it can end.</p>\n"
+        + _runs_line(jobs, bundle)
+        + (f"<p><strong>{n_changed}</strong> flows changed since the last review; they are marked below.</p>\n" if changes else "")
+    )
+    body = _decision_box(len(jobs)) + _hub_list(
+        jobs,
+        bundle,
+        link_for=lambda j: f"{lawh_base_url}/{HUB_SLUG}-{AREA_META[j['area']]['slug']}#job-{j['job_id']}",
+        changes=changes,
+        change_reasons=change_reasons or {},
+    )
+    return _page(title, head, body)
 
 
 def render_html(
@@ -2422,113 +2994,54 @@ def render_html(
     *,
     title: str,
     subtitle: str,
-    area_links: list[dict[str, Any]] | None = None,
+    hub_url: str | None = None,
+    with_hub: bool = False,
+    changes: dict[str, list[dict[str, Any]]] | None = None,
+    change_reasons: dict[str, str] | None = None,
+    decisions: list[dict[str, Any]] | None = None,
 ) -> str:
-    areas_present = [a for a in AREA_ORDER if any(j["area"] == a for j in jobs)]
-    local_ct = sum(1 for j in jobs if "local" in j["implemented_tiers"])
-    lite_ct = sum(1 for j in jobs if "lite" in j["implemented_tiers"])
-    full_ct = sum(1 for j in jobs if "full" in j["implemented_tiers"])
-    tier_ct = local_ct + lite_ct + full_ct
-    captured_ct = 0
-    dry_ct = 0
-    pending_ct = 0
-    for j in jobs:
-        for te in _tier_entries_for_job(j, bundle):
-            kind = entry_trace_kind(te)
-            if kind == "real":
-                captured_ct += 1
-            else:
-                pending_ct += 1
-                if kind == "dry":
-                    dry_ct += 1
-
-    area_options = ['<option value="">All areas</option>'] + [
-        f'<option value="{esc(a)}">{esc(AREA_META[a]["title"])}</option>'
-        for a in areas_present
-    ]
-    role_options = ['<option value="">All canonical roles</option>'] + [
-        f'<option value="{esc(r)}">{esc(r)}</option>' for r in CANONICAL_ROLES
-    ]
-
-    area_links_html = ""
-    if area_links:
-        cards_html = "".join(
-            f'<a class="area-link-card" href="{esc(lk["url"])}">'
-            f'<strong>{esc(lk["title"])}</strong>'
-            f'<div class="muted small">{esc(lk["count"])} jobs · {esc(lk["count"])} decisions · slug: <code>{esc(lk["slug"])}</code></div>'
-            "</a>"
-            for lk in area_links
-        )
-        area_links_html = (
-            '<div class="area-links">'
-            '<h2 id="area-review-pages">Lawh Decision Pages by Area (120 Decisions Total · 1 per Job)</h2>'
-            '<p class="muted small">Lawh allows at most 50 decisions per page; all 120 job sections are shown side-by-side below, and the 120 Approve / Request-changes decisions are split cleanly by area (16 + 14 + 14 + 27 + 26 + 23 = 120, never split per tier).</p>'
-            f'<div class="area-link-grid">{cards_html}</div>'
-            "</div>"
-        )
-
+    """A page with every flow of `jobs` in full. `with_hub` adds the hub's decision and list at the top."""
+    changes = changes or {}
+    change_reasons = change_reasons or {}
+    decisions = decisions or []
+    head = f"<p>{esc(subtitle)}</p>\n" + _runs_line(jobs, bundle)
+    if hub_url:
+        head += f'<p><a href="{esc(hub_url)}">Back to the list of all flows</a></p>\n'
     body_blocks = []
-    for area in areas_present:
+    if with_hub:
+        body_blocks.append(_decision_box(len(jobs)))
+        body_blocks.append(
+            _hub_list(jobs, bundle, link_for=lambda j: f"#job-{j['job_id']}", changes=changes, change_reasons=change_reasons)
+        )
+    for area in [a for a in AREA_ORDER if any(j["area"] == a for j in jobs)]:
         area_jobs = [j for j in jobs if j["area"] == area]
         meta = AREA_META[area]
         body_blocks.append(
             f'<h2 id="area-{esc(meta["slug"])}" class="area-title" data-area="{esc(area)}">'
-            f'{esc(meta["title"])} ({len(area_jobs)} jobs) — '
-            f'<span class="muted small">{esc(meta["description"])}</span></h2>'
+            f'{esc(meta["title"])} ({len(area_jobs)} flows)</h2>'
+            f'<p class="muted">{esc(meta["description"])}</p>'
         )
         for job in area_jobs:
-            body_blocks.append(_render_job_section(job, bundle, matrix))
+            jid = job["job_id"]
+            body_blocks.append(
+                _render_job_section(
+                    job,
+                    bundle,
+                    matrix,
+                    changes=changes.get(jid),
+                    change_reason=change_reasons.get(jid),
+                    decisions=[d for d in decisions if d["section"] == f"job-{jid}"],
+                )
+            )
+    return _page(title, head, "".join(body_blocks), toolbar=True)
 
-    return (
-        "<!doctype html>\n"
-        '<html lang="en" data-lawh-mode="dark">\n'
-        "<head>\n"
-        '<meta charset="utf-8">\n'
-        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        f"<title>{esc(title)}</title>\n"
-        f"<style>{CSS}</style>\n"
-        "</head>\n"
-        "<body>\n"
-        '<header class="page-head">\n'
-        f'<h1 id="top">{esc(title)}</h1>\n'
-        f"<p>{esc(subtitle)}</p>\n"
-        '<div class="stats-bar">'
-        f'<span class="stat"><strong>{len(jobs)}</strong> jobs (1 section per job)</span>'
-        f'<span class="stat"><strong>{tier_ct}</strong> tier definitions ({local_ct} Local · {lite_ct} Lite · {full_ct} Full)</span>'
-        f'<span class="stat"><strong>{captured_ct}</strong> real runs · <strong>{dry_ct}</strong> dry runs (stubbed client) · '
-        f'<strong>{pending_ct}</strong> still need a real run</span>'
-        f'<span class="stat"><strong>{len(CANONICAL_ROLES)}</strong> canonical roles</span>'
-        f'<span class="stat"><code>flows@{esc(str(bundle.get("flows_commit", ""))[:7])}</code></span>'
-        '<span class="stat"><code>*</code> = gate action defaults to 101 (always ask)</span>'
-        "</div>\n"
-        "</header>\n"
-        f"{area_links_html}\n"
-        '<div class="toolbar">'
-        '<input id="f-search" type="search" placeholder="Filter by job_id, title, stage, role, or action key...">'
-        f'<select id="f-area" aria-label="Filter by area">{"".join(area_options)}</select>'
-        '<select id="f-tiers" aria-label="Filter by tier count">'
-        '<option value="">All tier counts</option>'
-        '<option value="3">3 tiers (Local + Lite + Full)</option>'
-        '<option value="2">2 tiers (Lite + Full)</option>'
-        '<option value="1">1 tier (Full only)</option>'
-        "</select>"
-        '<select id="f-pool" aria-label="Filter by pool">'
-        '<option value="">All pools</option>'
-        '<option value="desktop">Desktop</option>'
-        '<option value="saas">Saas</option>'
-        '<option value="both">Both</option>'
-        "</select>"
-        f'<select id="f-role" aria-label="Filter by role">{"".join(role_options)}</select>'
-        '<label class="small"><input id="f-gated" type="checkbox"> Human-gated only</label>'
-        '<span id="f-count" class="count-pill"></span>'
-        "</div>\n"
-        "<main>\n"
-        f'{"".join(body_blocks)}\n'
-        "</main>\n"
-        f"<script>{JS}</script>\n"
-        "</body>\n"
-        "</html>\n"
-    )
+
+def _check_decision_sections(page: str, decisions: list[dict[str, Any]], where: str) -> None:
+    if len(decisions) > LAWH_DECISIONS_PER_PAGE:
+        raise ValueError(f"{where} would carry {len(decisions)} decisions; Lawh allows {LAWH_DECISIONS_PER_PAGE} a page")
+    for dec in decisions:
+        if f'id="{dec["section"]}"' not in page:
+            raise ValueError(f"{where}: decision {dec['key']} bookmarks {dec['section']}, which is not on the page")
 
 
 def generate_review_package(
@@ -2540,72 +3053,98 @@ def generate_review_package(
     area_filter: str | None = None,
     split_by_area: bool = False,
     lawh_base_url: str = "https://lawh.hamzalabs.dev/p/tamma",
+    product_decisions: list[dict[str, Any]] | None = None,
+    changes: dict[str, list[dict[str, Any]]] | None = None,
+    change_reasons: dict[str, str] | None = None,
 ) -> dict[str, Any]:
+    """Write the pages and their decisions.json files.
+
+    - split_by_area: index.html is the hub (every flow, one line each, one decision) and areas/<slug>/ hold
+      the flows in full, each with the product decisions that bookmark its flows.
+    - area_filter: one area page.
+    - otherwise: one page with the hub's list and decision and every flow in full.
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
+    product_decisions = product_decisions or []
+    changes = changes or {}
+    change_reasons = change_reasons or {}
     jobs = catalog["jobs"]
     if area_filter:
         jobs = [j for j in jobs if j["area"] == area_filter]
         if not jobs:
             raise ValueError(f"Unknown area: {area_filter}")
+    hub_url = f"{lawh_base_url}/{HUB_SLUG}"
+    common = {"changes": changes, "change_reasons": change_reasons}
 
-    area_links = None
+    def area_page(area: str, area_jobs: list[dict[str, Any]]) -> tuple[str, str, list[dict[str, Any]]]:
+        meta = AREA_META[area]
+        title = f"{meta['title']}: {len(area_jobs)} flows"
+        decs = _decisions_for(area_jobs, product_decisions)
+        page = render_html(
+            area_jobs,
+            bundle,
+            matrix,
+            title=title,
+            subtitle=f"{meta['description']} Each flow below says what it does, when it runs, its steps, what it asks "
+            "you first, what it never does by itself and how it can end. Open “Details” for the technical facts.",
+            hub_url=hub_url,
+            decisions=decs,
+            **common,
+        )
+        _check_decision_sections(page, decs, meta["slug"])
+        return title, page, decs
+
     area_outputs: list[dict[str, Any]] = []
-    if split_by_area and not area_filter:
-        area_links = []
+    if area_filter:
+        title, index_html, decisions = area_page(area_filter, jobs)
+    elif split_by_area:
         for area in AREA_ORDER:
             meta = AREA_META[area]
             area_jobs = [j for j in jobs if j["area"] == area]
-            slug = f"flow-catalog-review-{meta['slug']}"
             area_dir = out_dir / "areas" / meta["slug"]
             area_dir.mkdir(parents=True, exist_ok=True)
-            area_html = render_html(
-                area_jobs,
-                bundle,
-                matrix,
-                title=f"Epic D15 Wave 7: {meta['title']} ({len(area_jobs)} Jobs)",
-                subtitle=f"Area review slice of Epic D15 Flow Catalog ({meta['description']}) — 1 section and 1 Approve / Request changes decision per job.",
-            )
-            area_decisions = build_decisions_for_jobs(area_jobs, bundle)
-            (area_dir / "index.html").write_text(area_html, encoding="utf-8")
-            (area_dir / "decisions.json").write_text(json.dumps(area_decisions, indent=2) + "\n", encoding="utf-8")
-            area_links.append(
-                {
-                    "area": area,
-                    "title": meta["title"],
-                    "slug": slug,
-                    "url": f"{lawh_base_url}/{slug}",
-                    "count": len(area_jobs),
-                }
-            )
+            a_title, a_html, a_decs = area_page(area, area_jobs)
+            (area_dir / "index.html").write_text(a_html, encoding="utf-8")
+            (area_dir / "decisions.json").write_text(json.dumps(a_decs, indent=2) + "\n", encoding="utf-8")
             area_outputs.append(
                 {
                     "area": area,
-                    "slug": slug,
-                    "title": f"Epic D15 Wave 7: {meta['title']} ({len(area_jobs)} Jobs)",
+                    "slug": f"{HUB_SLUG}-{meta['slug']}",
+                    "title": a_title,
                     "dir": str(area_dir),
-                    "decisions_count": len(area_decisions),
+                    "sections_count": len(area_jobs),
+                    "decisions_count": len(a_decs),
                 }
             )
-
-    page_title = (
-        f"Epic D15 Wave 7: {AREA_META[area_filter]['title']} ({len(jobs)} Jobs)"
-        if area_filter
-        else f"Epic D15 Wave 7: Flow Catalog Review ({len(jobs)} Jobs)"
-    )
-    page_subtitle = (
-        "Owner one-by-one review across Local, Lite, and Full tiers: side-by-side stages, canonical roles & skills, "
-        "triggers/pools, human approval gates, action-matrix-v2 shipped levels, ending outcomes, and a dry run (stubbed client) of every "
-        "Lite and Full flow that has one. Dry runs are labelled as such; real runs are pending."
-    )
-    index_html = render_html(jobs, bundle, matrix, title=page_title, subtitle=page_subtitle, area_links=area_links)
-    decisions = build_decisions_for_jobs(jobs, bundle)
+        title = f"Tamma's flows: {len(jobs)} to review"
+        index_html = render_hub(jobs, bundle, title=title, lawh_base_url=lawh_base_url, **common)
+        decisions = [build_hub_decision(len(jobs))]
+        _check_decision_sections(index_html, decisions, "hub")
+    else:
+        title = f"Tamma's flows: {len(jobs)} to review"
+        decisions = [build_hub_decision(len(jobs)), *_decisions_for(jobs, product_decisions)]
+        index_html = render_html(
+            jobs,
+            bundle,
+            matrix,
+            title=title,
+            subtitle="Every flow, by area. Each says what it does, when it runs, its steps, what it asks you first, "
+            "what it never does by itself and how it can end. Open “Details” for the technical facts.",
+            with_hub=True,
+            decisions=decisions,
+            **common,
+        )
+        _check_decision_sections(index_html, decisions, "page")
     (out_dir / "index.html").write_text(index_html, encoding="utf-8")
     (out_dir / "decisions.json").write_text(json.dumps(decisions, indent=2) + "\n", encoding="utf-8")
 
     return {
         "out_dir": str(out_dir),
-        "sections_count": len(jobs),
+        "title": title,
+        "sections_count": len(re.findall(r'<section id="job-', index_html)),
+        "jobs_count": len(jobs),
         "decisions_count": len(decisions),
+        "changed_count": sum(1 for j in jobs if changes.get(j["job_id"])),
         "areas": area_outputs,
     }
 
@@ -2835,13 +3374,20 @@ def sync_review_status(
             items.extend(payload)
 
     by_key = {row["decision_key"]: jid for jid, row in state["jobs"].items()}
+    answered_alone: set[str] = set()
+    hub_choice: tuple[str | None, str | None] = (None, None)
     for item in items:
         if not isinstance(item, dict):
             continue
         key = str(item.get("key") or "")
+        if key == HUB_DECISION_KEY:
+            _, choice, ts_iso, _ = _extract_verified_lawh_answer(item)
+            hub_choice = (choice, ts_iso)
+            continue
         jid = by_key.get(key)
         if not jid:
             continue
+        answered_alone.add(jid)
         row = state["jobs"][jid]
         lawh_status, choice, ts_iso, note = _extract_verified_lawh_answer(item)
         row["lawh_status"] = lawh_status
@@ -2868,12 +3414,28 @@ def sync_review_status(
             row["status"] = "pending"
             row["approved_at"] = None
 
+    # "Use these flows as designed?" answered yes approves every flow that has no answer of its own (an older,
+    # per-flow decision). "Change some" leaves them pending: the comments in Lawh say what to change.
+    choice, ts_iso = hub_choice
+    if choice == HUB_OPTION_USE_ALL:
+        for jid, row in state["jobs"].items():
+            if jid in answered_alone:
+                continue
+            row["lawh_status"] = "answered"
+            row["decision"] = HUB_OPTION_USE_ALL
+            if row["traces_captured"] and row["executed_roles_valid"] and row["terminal_ends_valid"]:
+                row["status"] = "done"
+                row["approved_at"] = ts_iso
+            else:
+                row["status"] = "blocked_invalid_evidence"
+                row["approved_at"] = None
+
     done_ct = sum(
         1
         for r in state["jobs"].values()
         if r["status"] == "done"
         and r["lawh_status"] == "answered"
-        and r["decision"] in ("approve", "approve-move-tier")
+        and r["decision"] in ("approve", "approve-move-tier", HUB_OPTION_USE_ALL)
         and r["traces_captured"]
         and r["executed_roles_valid"]
         and r["terminal_ends_valid"]
@@ -2957,7 +3519,7 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         metavar="DIR",
         help="Directory of Lite dry runs, <workflow_id>.jsonl, each the output of "
-        "`tamma-brain-flows run dry-run --definition lite/reference/1.3.0.json --workflow <id>`. "
+        "`tamma-brain-flows run dry-run --definition lite/reference/<newest>.json --workflow <id>`. "
         "Shown as dry runs (stubbed client), never as real runs",
     )
     parser.add_argument(
@@ -2970,12 +3532,33 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--out", type=Path, default=None, help="Output directory for self-contained Lawh HTML + decisions.json")
     parser.add_argument("--area", default=None, help="Optional single area to render")
+    parser.add_argument(
+        "--product-decisions",
+        type=Path,
+        default=DEFAULT_PRODUCT_DECISIONS,
+        help="JSON list of product decisions, each shown on the area page of the flow it bookmarks "
+        f"(default: {DEFAULT_PRODUCT_DECISIONS.relative_to(REPO_ROOT).as_posix()})",
+    )
+    parser.add_argument(
+        "--since-ref",
+        default=None,
+        metavar="REF",
+        help="Mark each flow whose newest Full or Lite version differs from the one at this git ref of --flows-repo "
+        "(the last review)",
+    )
+    parser.add_argument(
+        "--change-reasons",
+        type=Path,
+        default=None,
+        metavar="FILE",
+        help="JSON object {job_id: one-line reason}, shown beside a flow's --since-ref mark",
+    )
     parser.add_argument("--split-by-area", action="store_true", help="Also emit 6 area sub-bundles (<=50 decisions each)")
     parser.add_argument("--init-status", action="store_true", help="Initialize review-status.yaml with all 120 jobs")
     parser.add_argument("--sync-status", action="append", type=Path, default=[], help="Lawh decisions JSON file(s) to sync")
     parser.add_argument("--status-file", type=Path, default=DEFAULT_STATUS_FILE, help=f"Path to the status file (default: {DEFAULT_STATUS_FILE.relative_to(REPO_ROOT).as_posix()})")
-    parser.add_argument("--publish", action="store_true", help="Publish single 120-decision page to Lawh")
-    parser.add_argument("--publish-by-area", action="store_true", help="Publish 6 area pages (120 decisions total) + master hub page to Lawh")
+    parser.add_argument("--publish", action="store_true", help="Publish the single page (every flow, the hub decision and any product decisions) to Lawh")
+    parser.add_argument("--publish-by-area", action="store_true", help="Publish the 6 area pages and the hub page to Lawh")
     parser.add_argument("--project", default="tamma", help="Lawh project slug (default: tamma)")
     parser.add_argument("--slug", default="flow-catalog-review", help="Lawh page slug (default: flow-catalog-review)")
     parser.add_argument("--lawh-cli", type=Path, default=None, help="Path to lawh.mjs CLI")
@@ -3046,15 +3629,29 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.out is not None:
         split = args.split_by_area or args.publish_by_area
-        summary = generate_review_package(
-            args.out,
-            catalog,
-            bundle,
-            matrix,
-            area_filter=args.area,
-            split_by_area=split,
-            lawh_base_url=f"https://lawh.hamzalabs.dev/p/{args.project}",
-        )
+        try:
+            product_decisions = load_product_decisions(args.product_decisions, catalog["jobs"])
+            changes = changes_since(args.flows_repo, args.since_ref, args.flows_ref, bundle) if args.since_ref else {}
+            change_reasons: dict[str, str] = {}
+            if args.change_reasons is not None:
+                raw = json.loads(args.change_reasons.read_text(encoding="utf-8"))
+                if not isinstance(raw, dict) or not all(isinstance(v, str) for v in raw.values()):
+                    raise ValueError("--change-reasons must hold a JSON object of job_id to a one-line reason")
+                change_reasons = raw
+            summary = generate_review_package(
+                args.out,
+                catalog,
+                bundle,
+                matrix,
+                area_filter=args.area,
+                split_by_area=split,
+                lawh_base_url=f"https://lawh.hamzalabs.dev/p/{args.project}",
+                product_decisions=product_decisions,
+                changes=changes,
+                change_reasons=change_reasons,
+            )
+        except (ValueError, json.JSONDecodeError) as err:
+            raise SystemExit(str(err)) from None
         print(json.dumps(summary))
 
         if args.publish:
@@ -3062,8 +3659,8 @@ def main(argv: list[str] | None = None) -> int:
                 args.out,
                 project=args.project,
                 slug=args.slug,
-                title="Epic D15 Wave 7: Flow Catalog Review (120 Jobs)",
-                summary="Owner one-by-one review across 120 jobs (17 Local, 40 Lite, 120 Full = 177 tier definitions; dry runs with a stubbed client, real runs pending).",
+                title=summary["title"],
+                summary="Every flow in plain words, with one decision: use them as designed? Dry runs only; real runs pending.",
                 decisions_path=args.out / "decisions.json",
                 lawh_cli=args.lawh_cli,
             )
@@ -3082,7 +3679,7 @@ def main(argv: list[str] | None = None) -> int:
                     project=args.project,
                     slug=area_info["slug"],
                     title=area_info["title"],
-                    summary=f"Epic D15 Wave 7 area review slice ({area_info['decisions_count']} jobs, 1 decision per job; dry runs with a stubbed client, real runs pending).",
+                    summary=f"{area_info['sections_count']} flows in plain words; dry runs only, real runs pending.",
                     decisions_path=adir / "decisions.json",
                     lawh_cli=args.lawh_cli,
                 )
@@ -3094,16 +3691,14 @@ def main(argv: list[str] | None = None) -> int:
             hub_dir = args.out / "_hub_upload"
             hub_dir.mkdir(parents=True, exist_ok=True)
             (hub_dir / "index.html").write_text((args.out / "index.html").read_text(encoding="utf-8"), encoding="utf-8")
+            (hub_dir / "decisions.json").write_text((args.out / "decisions.json").read_text(encoding="utf-8"), encoding="utf-8")
             hub_res = publish_to_lawh(
                 hub_dir,
                 project=args.project,
                 slug=args.slug,
-                title="Epic D15 Wave 7: Flow Catalog Review (120 Jobs)",
-                summary=(
-                    f"Complete 120-job side-by-side review hub (17 Local / 40 Lite / 120 Full; {bundle['catalog_counts'].get('dry_run_traces', 0)} "
-                    "dry runs with a stubbed client, labelled as dry runs; real runs pending) linking all 6 area decision pages."
-                ),
-                decisions_path=None,
+                title=summary["title"],
+                summary="The starting page: every flow in one plain line, linking to its area page, and one decision.",
+                decisions_path=hub_dir / "decisions.json",
                 lawh_cli=args.lawh_cli,
             )
             if hub_res.returncode != 0:

@@ -113,8 +113,15 @@ See [docs/STORE.md](docs/STORE.md) for the store contract, the reader rules and 
 
 ## Reviewing the catalog in Lawh
 
-`tools/flow_review.py` builds the owner's review of the flow catalog: one section and one decision per job,
-with each job's Local, Lite and Full definitions side by side. It reads the catalog, the action matrix and the
+`tools/flow_review.py` builds the owner's review of the flow catalog. Each flow's section says, in plain words,
+what it does, when it runs, its steps, what it asks before acting (in step order), what it never does by
+itself, how it can end and how its Local, Lite and Full versions differ. Keys, levels, roles, versions, stage ids
+and the dry runs sit in a closed "Details" block per flow. The hub (`flow-catalog-review`) is the starting page:
+every flow in one line, linking to its area page, and one decision, "Use these flows as designed?". Other
+decisions come from [`review/product-decisions.json`](review/product-decisions.json) (empty for now): each
+entry has a `key`, a `question`, a `context`, its `options` with the recommended one first, and the flow it
+bookmarks as `section: "job-<job id>"`; it shows on that flow's area page. Every page says that it was checked
+with a stand-in for Desktop and not yet run on the real app. It reads the catalog, the action matrix and the
 17 Local definitions from a clone of Tam-ma/tamma-desktop, and the Brain, Lite and `expected/brain/` files from
 this repository at `HEAD` (`--flows-repo` and `--flows-ref` change that). It needs Python 3.11+, or 3.10 with
 `tomli`.
@@ -122,26 +129,32 @@ this repository at `HEAD` (`--flows-repo` and `--flows-ref` change that). It nee
 Build the trace bundle and the pages:
 ```
 python3 tools/flow_review.py --desktop <clone of Tam-ma/tamma-desktop> \
-  --capture-traces --out review/out/pages --split-by-area
+  --capture-traces --out review/out/pages --split-by-area --since-ref <the last review's commit>
 ```
+`--since-ref` marks each flow whose newest Brain or Lite version differs from the one at that commit
+("Changed since last review: Full 1.0.0 → 1.2.0"); `--change-reasons <file>`, a JSON object of job id to a
+one-line reason, adds the reason.
 The bundle goes to `review/out/trace-bundle.v1.json` and the pages to `review/out/pages`, one per area plus the
 hub. `review/out/` is not committed. `--trace-bundle <file>` reuses a bundle instead of building one.
 
 The pages show a dry run of each flow that has one, labelled as a dry run: the runner with a stubbed client, so
 nothing was executed. A Full flow's dry run is its recording in `expected/brain/<id>/<version>.json`, for the
 newest version in `brain/<id>/`. A Lite playbook's is `<dir>/<workflow id>.jsonl` given with `--lite-dry-runs <dir>`,
-the output of `tamma-brain-flows run dry-run --definition lite/reference/1.3.0.json --workflow <id>`; those files
+the output of `tamma-brain-flows run dry-run --definition lite/reference/<newest>.json --workflow <id>` (the
+pages use the newest Lite pack); those files
 are not committed. No real runs exist yet, and a dry run never counts as one.
 
 Save the decisions people answered in Lawh as JSON (one file per page is fine), then sync the status:
 ```
 python3 tools/flow_review.py --desktop <clone> --sync-status answers-1.json --sync-status answers-2.json
 ```
-That rewrites [`review/status.yaml`](review/status.yaml) from the answers and the traces; commit it. A job is
-`done` only when its approval is answered and decided in Lawh and every tier has a real run.
+That rewrites [`review/status.yaml`](review/status.yaml) from the answers and the traces; commit it. "Yes, use
+them all" on the hub approves every flow that has no answer of its own; a job is `done` only when it is approved
+and every tier has a real run.
 
 The Lawh project `tamma`, the page slugs `flow-catalog-review` and `flow-catalog-review-<area>`, and the
-decision keys `job-<job id>` must not change: the answers in Lawh are keyed by them. `--publish` and
+decision key `use-flows-as-designed` must not change: the answers in Lawh are keyed by them. Answers to the
+older per-flow decisions (`job-<job id>`) still count. `--publish` and
 `--publish-by-area` publish the pages with the Lawh CLI.
 
 Its tests need the Desktop clone in `TAMMA_DESKTOP_DIR`; without it they skip, and in CI they fail.

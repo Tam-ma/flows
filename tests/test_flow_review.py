@@ -12,11 +12,14 @@ Verifies:
      one (`dry_run_elsa_runner` from the expected/brain/ recordings, `dry_run_lite_runner` from
      --lite-dry-runs), or `trace_source: "pending_real_run"` with `trace: None`. A dry run is never a real run.
   2. The Local 17-flow Rust parser matches the catalog 1-to-1.
-  3. Strictly 120 Lawh HTML sections and strictly 120 decisions (1 per job), self-contained dark/light HTML,
-     zero external CDNs, zero secrets or personal machine paths.
+  3. Strictly 120 flow sections and one decision on the hub ("Use these flows as designed?"), plus only the
+     product decisions of review/product-decisions.json; self-contained dark/light HTML, zero external CDNs,
+     zero secrets or personal machine paths.
   4. Full HTML escaping (no raw `<script>` or attribute-breakout XSS).
-  5. Area-split Lawh bundles: 6 pages summing to strictly 120 unique decisions (each <= 50), with the
-     slugs Lawh already has.
+  5. Area-split Lawh bundles: 6 area pages holding the 120 flows and a hub listing all 120 with links, with
+     the slugs Lawh already has.
+  9. Plain words outside each flow's "Details": no placeholders, no cut text, no keys or build jargon, the
+     stand-in line on every page, approval questions in step order, versions changed since a git ref.
   6. Strict `--sync-status` recomputation that never trusts persisted `done` rows.
   7. Complete terminal validation.
   8. review/status.yaml never claims more than the evidence shows.
@@ -25,6 +28,7 @@ from __future__ import annotations
 
 import copy
 import functools
+import html
 import importlib.util
 import json
 import os
@@ -117,6 +121,66 @@ def run_tool(*args: str) -> subprocess.CompletedProcess:
         last = (proc.stderr.strip().splitlines() or ["(no output)"])[-1]
         raise AssertionError(f"flow_review.py exited {proc.returncode}: {last[:300]}")
     return proc
+
+
+def _without_details(page: str) -> str:
+    """The page without its <details> blocks (nested ones included): what shows before anyone opens them."""
+    out, depth, start = [], 0, 0
+    for m in re.finditer(r"<details\b[^>]*>|</details>", page):
+        if m.group(0).startswith("<details"):
+            if depth == 0:
+                out.append(page[start : m.start()])
+            depth += 1
+        else:
+            depth -= 1
+            if depth == 0:
+                start = m.end()
+    if depth == 0:
+        out.append(page[start:])
+    return "".join(out)
+
+
+def visible_text(page: str) -> str:
+    """The words a reader sees without opening any "Details": no tags, attributes, scripts or styles."""
+    text = re.sub(r"(?s)<(script|style)\b.*?</\1>", " ", page)
+    text = _without_details(text)
+    text = re.sub(r"<[^>]+>", " ", text)
+    return re.sub(r"\s+", " ", html.unescape(text))
+
+
+def all_text(page: str) -> str:
+    """Every word of the page, the "Details" included."""
+    text = re.sub(r"(?s)<(script|style)\b.*?</\1>", " ", page)
+    text = re.sub(r"<[^>]+>", " ", text)
+    return re.sub(r"\s+", " ", html.unescape(text))
+
+
+# Words that belong in "Details" only: build jargon, and keys written as word.word or word_word.
+JARGON = ("action-matrix", "runner_receipt", "acceptance_checks", "Epic D15", "Wave 7", "Reach:", "AI turn",
+          "bookkeeping", "tier-split", "stubbed client", "receipt.executed_role", "pending_real_run", "trace_source")
+FILE_EXTS = {"json", "md", "yaml", "yml", "toml", "rs", "py", "ts", "js", "mjs", "lock", "txt", "sh", "html", "css",
+             "cs", "go", "java", "sql", "tf", "xml", "csv", "log", "env", "lst"}
+KEY_RE = re.compile(r"(?<![\w/.-])[a-z][a-z0-9]*(?:[._][a-z0-9]+)+(?![\w/-])")
+
+
+def visible_problems(page: str) -> list[str]:
+    """What the owner must not see: placeholders, cut text, jargon and keys outside "Details"."""
+    problems = []
+    text = visible_text(page)
+    everything = all_text(page)
+    if "{{" in text:
+        problems.append("a template placeholder")
+    if re.search(r"…|(?<![\w.])\.{3}(?![\w.])", everything):
+        problems.append("an ellipsis")
+    for word in JARGON:
+        if word in text:
+            problems.append(f"jargon: {word}")
+    for key in KEY_RE.findall(text):
+        if key not in ("e.g", "i.e") and not ("." in key and key.rsplit(".", 1)[1] in FILE_EXTS):
+            problems.append(f"a key: {key}")
+    if FRP.STAND_IN_LINE not in text:
+        problems.append("no stand-in line")
+    return problems
 
 
 def _make_captured_bundle_fixture(base_bundle: dict) -> dict:
@@ -260,10 +324,14 @@ class WithoutDesktop(unittest.TestCase):
              "full_id": "desktop-triage", "pool": "Both", "reach": ["O"]},
         ]
         bundle = {"entries": {"full:desktop-triage": {"tier": "full", "stages": [], "trace_source": "pending_real_run"}}}
-        [dec] = FRP.build_decisions_for_jobs(jobs, bundle)
-        self.assertEqual((dec["key"], dec["section"]), ("job-triage", "job-triage"))
-        self.assertEqual(dec["question"], "triage: approve this flow across its tiers?")
-        self.assertEqual([o["id"] for o in dec["options"]], ["approve", "approve-move-tier", "request-changes"])
+        dec = FRP.build_hub_decision(120)
+        self.assertEqual((dec["key"], dec["section"]), ("use-flows-as-designed", "use-flows"))
+        self.assertEqual(dec["question"], "Use these flows as designed?")
+        self.assertEqual(
+            [(o["id"], o["label"]) for o in dec["options"]],
+            [("use-all", "Yes, use them all"), ("change-some", "Change some of them (comment on those flows)")],
+        )
+        self.assertEqual(FRP.HUB_SLUG, "flow-catalog-review")
         self.assertEqual({a: f"flow-catalog-review-{m['slug']}" for a, m in FRP.AREA_META.items()}, AREA_SLUGS)
         self.assertEqual(tuple(FRP.AREA_META), FRP.AREA_ORDER)
         state = FRP.init_review_status({"jobs": jobs}, bundle)
@@ -548,10 +616,10 @@ class DryRuns(unittest.TestCase):
         self.assertFalse(re.search(r"(?i)real captured", page), "the page claims real captured traces")
         self.assertTrue("<strong>2</strong> dry runs" in page, "the stats line does not count the dry runs")
         self.assertTrue("<strong>0</strong> real runs" in page, "the stats line does not say no real runs exist")
-        [dec] = FRP.build_decisions_for_jobs([self.JOB], bundle)
-        self.assertEqual(dec["key"], "job-y")
-        self.assertFalse(re.search(r"(?i)captured", json.dumps(dec)), "the decision claims captured traces")
-        self.assertTrue("Dry runs: 2/2" in dec["context"])
+        text = visible_text(page)
+        self.assertTrue("Tried so far: Lite: dry run only; Full: dry run only. No real run yet." in text)
+        self.assertFalse(re.search(r"(?i)captured|real run (?:done|passed)|ran for real", text), "the visible text claims a real run")
+        self.assertFalse(re.search(r"(?i)captured", json.dumps(FRP.build_hub_decision(1))), "the decision claims captured traces")
 
     def test_the_newest_full_version_is_used(self) -> None:
         paths = [
@@ -723,6 +791,196 @@ class DryRuns(unittest.TestCase):
         self.assertFalse("secret-flow" in page, "text from an edited trace reached the page")
 
 
+def _git(repo: Path, *args: str) -> str:
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+    return subprocess.check_output(["git", "-C", str(repo), *args], text=True, env=env, stderr=subprocess.PIPE).strip()
+
+
+def _commit_flows(repo: Path, files: dict[str, object]) -> str:
+    for rel, doc in files.items():
+        path = repo / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(doc), encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "flows")
+    return _git(repo, "rev-parse", "HEAD")
+
+
+class PlainWords(unittest.TestCase):
+    """The visible part of a page is in plain words; the technical facts sit in each flow's "Details"."""
+
+    JOB = DryRuns.JOB
+
+    def _page(self, **kw) -> str:
+        return FRP.render_html([self.JOB], DryRuns()._bundle(), {}, title="T", subtitle="S", **kw)
+
+    def test_placeholders_code_marks_keys_and_tickets_become_words(self) -> None:
+        got = FRP.plain_text("Triage {{issue.title}} using {{prior.summary}} (`triage-scan`): report `triage.clarity` "
+                             "and review_approved (D15-26); read AGENTS.md, e.g. the docs. AC-1, AC-2, ...")
+        self.assertEqual(
+            got,
+            "Triage the issue using the earlier summary: report triage clarity and review approved; read AGENTS.md, "
+            "e.g. the docs. AC-1, AC-2, and so on",
+        )
+        self.assertEqual(FRP.plain_text("plan → implement -> verify"), "plan then implement then verify")
+
+    def test_a_step_line_is_whole_sentences_and_keeps_what_it_does_not_do(self) -> None:
+        long_first = "Review the code " + "and the docs " * 40 + "for secrets."
+        stage = {"stage_id": "run_scanners", "title": "Review without scanners",
+                 "brief": f"{long_first} Write the findings. State that no scanner was run. Report scan.done."}
+        self.assertEqual(FRP.plain_step(stage, {}), "Review without scanners. State that no scanner was run.")
+        raw = {"stage_id": "triage.context", "title": "triage.context (execute)",
+               "brief": f"Use the developer `scan` prompt on the issue. {long_first} This step runs nothing."}
+        line = FRP.plain_step(raw, {})
+        self.assertEqual(line, long_first + " This step runs nothing.")
+        junk = {"stage_id": "hygiene-check", "title": "hygiene-check (HygieneCheck)", "brief": "LocalOp::HygieneCheck in x.rs"}
+        self.assertEqual(FRP.plain_step(junk, {}), "Hygiene check")
+        gated = {"stage_id": "push", "title": "push (Effect)", "brief": "Governed effect:git.push.", "human_approval_action": "git.push"}
+        self.assertEqual(FRP.plain_step(gated, {"git.push": {"about": "Push the run's own branch."}}), "Push the run's own branch")
+
+    def test_approval_questions_come_in_step_order_with_the_step_they_come_before(self) -> None:
+        matrix = {"git.history.rewrite": {"about": "Rewrite shared Git history and force-push to purge a leaked secret."},
+                  "git.push": {"about": "Push the run's own branch."}}
+        entry = {
+            "tier": "full",
+            "stages": [
+                {"stage_id": "rotate", "title": "Rotate the secret"},
+                {"stage_id": "approve_rewrite", "title": "Approve the rewrite", "kind": "gate"},
+                {"stage_id": "rewrite", "title": "Rewrite git history"},
+            ],
+            "human_gates": [
+                {"stage_id": "approve_rewrite", "action": "git.history.rewrite", "question": "Approve rewriting {{repo.name}}?"},
+                {"stage_id": "rotate", "action": "git.push", "question": "Lite gate at stage rotate (git.push)"},
+            ],
+        }
+        self.assertEqual(
+            FRP.plain_asks(entry, matrix),
+            [
+                "Before step 1 of 3 (Rotate the secret), it asks: May it push the run's own branch?",
+                "Before step 3 of 3, the last step (Rewrite git history), it asks: Approve rewriting the repo?",
+            ],
+        )
+        self.assertEqual(
+            FRP.plain_never_alone([entry], matrix),
+            ["Rewrite shared Git history and force-push to purge a leaked secret", "Push the run's own branch"],
+        )
+
+    def test_the_visible_part_is_plain_and_the_details_are_closed(self) -> None:
+        page = self._page()
+        self.assertEqual(visible_problems(page), [])
+        section = re.search(r'<section id="job-y".*?</section>', page, re.S).group(0)
+        for heading in ("When it runs", "Steps", "What it asks you first", "What it never does by itself",
+                        "How it can end", "How Lite and Full differ"):
+            self.assertTrue(f">{heading}</h4>" in section, f"no {heading}")
+        details = re.findall(r"<details class=\"tech\"><summary>Details</summary>", section)
+        self.assertEqual(len(details), 1, "the technical facts are not in one closed Details block")
+        self.assertFalse(re.search(r"<details[^>]*\bopen\b", page), "a Details block is open")
+        text = visible_text(section)
+        for technical in ("draft_y", "accept_y", "doc.accept.design", "architect", "1.1.0", "wf-x", "flow-y"):
+            self.assertFalse(technical in text, f"{technical} shows outside Details")
+        self.assertTrue("Before step 3 of 3, the last step (Store Y), it asks: Accept?" in text)
+
+    def test_every_page_carries_the_stand_in_line_and_the_theme(self) -> None:
+        bundle = DryRuns()._bundle()
+        for page in (self._page(), FRP.render_hub([self.JOB], bundle, title="T", lawh_base_url="https://x.invalid/p/t")):
+            self.assertTrue(FRP.STAND_IN_LINE == "Checked with a stand-in for Desktop. Not yet run on the real app.")
+            self.assertTrue(FRP.STAND_IN_LINE in visible_text(page))
+            for needle in ("data-lawh-mode", "lawh:theme", "color-scheme: dark light"):
+                self.assertTrue(needle in page, needle)
+            self.assertEqual(visible_problems(page), [])
+
+    def test_no_text_is_cut_short_in_the_generator(self) -> None:
+        source = SCRIPT_PATH.read_text(encoding="utf-8")
+        self.assertFalse(re.search(r"\bshorten\(|textwrap", source), "the generator shortens text")
+        for m in re.finditer(r"\[:\s*-?\d+\s*\]", source):
+            before = source[max(0, m.start() - 40) : m.start()]
+            self.assertTrue(re.search(r"(sha|commit|parts)[\w\"\'\]\)]*\s*$", before, re.I),
+                            f"a slice cuts text: ...{before[-30:]}{m.group(0)}")
+
+    def test_the_product_decisions_file_ships_empty_and_is_checked(self) -> None:
+        self.assertEqual(json.loads((REPO_ROOT / "review" / "product-decisions.json").read_text(encoding="utf-8")), [])
+        jobs = [self.JOB, {**self.JOB, "job_id": "z", "area": "understand_and_design"}]
+        good = {"key": "y-scope", "question": "Should Y also file issues?", "context": "Y only reports today.",
+                "options": [{"id": "no", "label": "No, keep it reporting"}, {"id": "yes", "label": "Yes"}], "section": "job-y"}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "product-decisions.json"
+            self.assertEqual(FRP.load_product_decisions(path, jobs), [])
+            path.write_text(json.dumps([good]), encoding="utf-8")
+            self.assertEqual(FRP.load_product_decisions(path, jobs), [good])
+            for bad in ({**good, "section": "job-nope"}, {**good, "key": "use-flows-as-designed"}, {**good, "options": good["options"][:1]},
+                        {**good, "key": "job-y"}, {**good, "question": " "}):
+                path.write_text(json.dumps([bad]), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    FRP.load_product_decisions(path, jobs)
+
+    def test_a_product_decision_shows_on_the_area_page_of_its_flow_only(self) -> None:
+        bundle = DryRuns()._bundle()
+        z = {**self.JOB, "job_id": "z", "area": "understand_and_design", "lite_id": "wf-x", "full_id": "flow-y"}
+        catalog = {"jobs": [z, self.JOB]}
+        dec = {"key": "y-scope", "question": "Should Y also file issues?", "context": "C",
+               "options": [{"id": "no", "label": "No"}, {"id": "yes", "label": "Yes"}], "section": "job-y"}
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = FRP.generate_review_package(Path(tmp), catalog, bundle, {}, split_by_area=True, product_decisions=[dec])
+            by_area = {a["area"]: a for a in summary["areas"]}
+            code = Path(by_area["code_and_test"]["dir"])
+            self.assertEqual(json.loads((code / "decisions.json").read_text(encoding="utf-8")), [dec])
+            page = (code / "index.html").read_text(encoding="utf-8")
+            self.assertTrue("Open question for you: Should Y also file issues?" in visible_text(page))
+            design = Path(by_area["understand_and_design"]["dir"])
+            self.assertEqual(json.loads((design / "decisions.json").read_text(encoding="utf-8")), [])
+            hub_decs = json.loads((Path(tmp) / "decisions.json").read_text(encoding="utf-8"))
+            self.assertEqual([d["key"] for d in hub_decs], ["use-flows-as-designed"])
+
+    def test_since_ref_marks_the_flows_whose_newest_version_changed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _git(repo, "init", "-q")
+            old = _commit_flows(repo, {
+                "brain/flow-y/1.0.0.json": {}, "brain/flow-q/1.0.0.json": {},
+                "lite/reference/1.0.0.json": {"workflows": [{"workflow_id": "wf-x", "version": "1.0.0"}]},
+            })
+            _commit_flows(repo, {
+                "brain/flow-y/1.2.0.json": {}, "brain/flow-new/1.0.0.json": {},
+                "lite/reference/1.1.0.json": {"workflows": [{"workflow_id": "wf-x", "version": "1.1.0"}]},
+            })
+            bundle = {"entries": {
+                "lite:wf-x": {"tier": "lite", "job_id": "y", "definition_id": "wf-x"},
+                "full:flow-y": {"tier": "full", "job_id": "y", "definition_id": "flow-y"},
+                "full:flow-q": {"tier": "full", "job_id": "q", "definition_id": "flow-q"},
+                "full:flow-new": {"tier": "full", "job_id": "n", "definition_id": "flow-new"},
+            }}
+            changes = FRP.changes_since(repo, old, "HEAD", bundle)
+            with self.assertRaises(ValueError):
+                FRP.changes_since(repo, "no-such-ref", "HEAD", bundle)
+        self.assertEqual(changes, {
+            "y": [{"tier": "full", "from": "1.0.0", "to": "1.2.0"}, {"tier": "lite", "from": "1.0.0", "to": "1.1.0"}],
+            "n": [{"tier": "full", "from": None, "to": "1.0.0"}],
+        })
+        self.assertEqual(FRP.change_label(changes["y"], "Adds a review step"),
+                         "Changed since last review: Full 1.0.0 → 1.2.0, Lite 1.0.0 → 1.1.0. Adds a review step.")
+        page = self._page(changes={"y": changes["y"]}, change_reasons={"y": "Adds a review step"})
+        self.assertTrue("Changed since last review: Full 1.0.0 → 1.2.0, Lite 1.0.0 → 1.1.0. Adds a review step." in visible_text(page))
+        self.assertTrue('data-changed="true"' in page)
+        hub = FRP.render_hub([self.JOB], DryRuns()._bundle(), title="T", lawh_base_url="https://x.invalid/p/t",
+                             changes={"y": changes["y"]})
+        self.assertTrue("Changed since last review: Full 1.0.0 → 1.2.0" in visible_text(hub))
+        self.assertFalse("Changed since" in visible_text(self._page()), "a flow is marked with no --since-ref")
+
+    def test_use_them_all_on_the_hub_approves_every_flow_without_its_own_answer(self) -> None:
+        jobs = [{"job_id": j, "title": j, "area": "code_and_test", "implemented_tiers": ["full"], "full_id": j} for j in ("a", "b")]
+        hub = _verified_lawh_approval("x", "use-all")
+        hub["key"] = "use-flows-as-designed"
+        state = FRP.sync_review_status({"jobs": jobs}, {"entries": {}}, [[hub, _verified_lawh_approval("b", "request-changes")]])
+        self.assertEqual(state["jobs"]["a"]["decision"], "use-all")
+        self.assertEqual(state["jobs"]["a"]["status"], "blocked_invalid_evidence")  # no real run: never done
+        self.assertEqual(state["jobs"]["b"]["status"], "changes_requested")
+        self.assertFalse(state["epic_exit_ready"])
+        hub["answer"]["optionId"] = "change-some"
+        state = FRP.sync_review_status({"jobs": jobs}, {"entries": {}}, [[hub]])
+        self.assertEqual([r["status"] for r in state["jobs"].values()], ["pending", "pending"])
+
+
 class WithDesktop(unittest.TestCase):
     def setUp(self) -> None:
         shared = _shared()
@@ -818,13 +1076,14 @@ class WithDesktop(unittest.TestCase):
         for d in local_defs.values():
             self.assertTrue(d["source"].startswith("crates/tamma-workflows/src/"), d["definition_id"])
 
-    def test_03_generator_emits_strictly_120_sections_and_120_decisions(self) -> None:
+    def test_03_generator_emits_strictly_120_sections_and_the_one_hub_decision(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp) / "review"
-            proc = run_tool("--desktop", str(self.desktop), "--out", str(out_dir))
+            proc = run_tool("--desktop", str(self.desktop), "--out", str(out_dir), "--since-ref", "HEAD")
             summary = json.loads(proc.stdout)
             self.assertEqual(summary["sections_count"], 120)
-            self.assertEqual(summary["decisions_count"], 120)
+            self.assertEqual(summary["decisions_count"], 1)
+            self.assertEqual(summary["changed_count"], 0)
 
             html_text = (out_dir / "index.html").read_text(encoding="utf-8")
             decisions_text = (out_dir / "decisions.json").read_text(encoding="utf-8")
@@ -834,21 +1093,16 @@ class WithDesktop(unittest.TestCase):
             expected_ids = [f"job-{j['job_id']}" for j in self.catalog["jobs"]]
             self.assertEqual(section_ids, expected_ids)
 
-            self.assertEqual(len(decisions), 120)
-            self.assertLess(len(decisions_text.encode("utf-8")), 500_000)
-            for dec, job in zip(decisions, self.catalog["jobs"]):
-                jid = job["job_id"]
-                self.assertEqual(dec["key"], f"job-{jid}")
-                self.assertEqual(dec["section"], f"job-{jid}")
+            self.assertEqual(decisions, [FRP.build_hub_decision(120)])
+            for dec in decisions:
                 self.assertRegex(dec["key"], LAWH_NAME_RE)
-                self.assertEqual(dec["question"], f"{jid}: approve this flow across its tiers?")
-                self.assertEqual([o["id"] for o in dec["options"]], ["approve", "approve-move-tier", "request-changes"])
+                self.assertTrue(f'id="{dec["section"]}"' in html_text, f"{dec['key']} bookmarks no element of the page")
 
             # assertIn would print the whole page on failure: check membership by hand.
             for needle in ('class="tier-grid cols-3"', 'class="tier-grid cols-2"', 'class="tier-grid cols-1"',
-                           "data-lawh-mode", "lawh:theme"):
+                           "data-lawh-mode", "lawh:theme", "color-scheme: dark light", "align-items: start"):
                 self.assertTrue(needle in html_text, f"page lacks {needle}")
-            for pattern in (r'<script[^>]+src="https?://', r'<link[^>]+href="https?://', r"@import url\("):
+            for pattern in (r'<script[^>]+src="https?://', r'<link[^>]+href="https?://', r"@import url\(", r'<img[^>]+src="https?://'):
                 self.assertIsNone(re.search(pattern, html_text), f"page loads something external: {pattern}")
             for name, text in (("index.html", html_text), ("decisions.json", decisions_text)):
                 m = SECRET_OR_PATH_RE.search(text)
@@ -879,24 +1133,35 @@ class WithDesktop(unittest.TestCase):
         self.assertFalse('<script>alert("xss")</script>' in rendered, "an unescaped script tag reached the page")
         self.assertTrue("&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;" in rendered, "the payload was not escaped")
 
-    def test_05_split_by_area_emits_6_pages_summing_to_120_decisions_under_lawh_cap(self) -> None:
+    def test_05_split_by_area_emits_6_pages_and_a_hub_listing_all_120_with_links(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp) / "split"
             summary = FRP.generate_review_package(
                 out_dir, self.catalog, self.bundle, self.matrix, split_by_area=True
             )
             self.assertEqual({a["area"]: a["slug"] for a in summary["areas"]}, AREA_SLUGS)
-            seen_keys: list[str] = []
+            area_pages: dict[str, str] = {}
             for a in summary["areas"]:
-                self.assertLessEqual(a["decisions_count"], 50)
-                decs = json.loads((Path(a["dir"]) / "decisions.json").read_text(encoding="utf-8"))
-                self.assertEqual(len(decs), a["decisions_count"])
-                seen_keys.extend(d["key"] for d in decs)
-            self.assertEqual(len(seen_keys), 120)
-            self.assertEqual(set(seen_keys), {f"job-{j['job_id']}" for j in self.catalog["jobs"]})
+                self.assertEqual(json.loads((Path(a["dir"]) / "decisions.json").read_text(encoding="utf-8")), [])
+                area_pages[a["slug"]] = (Path(a["dir"]) / "index.html").read_text(encoding="utf-8")
+            self.assertEqual(sum(len(re.findall(r'<section id="job-', p)) for p in area_pages.values()), 120)
+
             hub = (out_dir / "index.html").read_text(encoding="utf-8")
-            for slug in AREA_SLUGS.values():
-                self.assertTrue(f'href="https://lawh.hamzalabs.dev/p/tamma/{slug}"' in hub, f"hub lacks a link to {slug}")
+            self.assertEqual(json.loads((out_dir / "decisions.json").read_text(encoding="utf-8")), [FRP.build_hub_decision(120)])
+            self.assertTrue('id="use-flows"' in hub, "the hub decision bookmarks no element")
+            self.assertFalse('<section id="job-' in hub, "the hub repeats the flows in full")
+            links = re.findall(r'<li id="hub-job-([a-z0-9-]+)"><a href="https://lawh\.hamzalabs\.dev/p/tamma/([a-z0-9-]+)#job-([a-z0-9-]+)">', hub)
+            self.assertEqual(len(links), 120)
+            by_job = {j["job_id"]: j for j in self.catalog["jobs"]}
+            self.assertEqual([lk[0] for lk in links], [j["job_id"] for j in sorted(
+                self.catalog["jobs"], key=lambda j: FRP.AREA_ORDER.index(j["area"]))])
+            for jid, slug, anchor in links:
+                self.assertEqual(jid, anchor)
+                self.assertEqual(slug, AREA_SLUGS[by_job[jid]["area"]], jid)
+                self.assertTrue(f'<section id="job-{jid}"' in area_pages[slug], f"{jid} is not on its area page")
+            for line in re.findall(r'<li id="hub-job-[^"]+">(.*?)</li>', hub):
+                plain = visible_text(line)
+                self.assertTrue(plain.count(":") >= 1 and len(plain) > 10, "a hub line has no summary")
 
     def test_06_single_job_approval_and_strict_recomputation_never_trusts_persisted_done(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1133,6 +1398,45 @@ class WithDesktop(unittest.TestCase):
         for jid, row in state["jobs"].items():
             self.assertFalse(row["traces_captured"], f"Reused trace must fail traces_captured for {jid}")
             self.assertEqual(row["status"], "blocked_invalid_evidence", jid)
+
+    def test_13_every_page_is_plain_outside_details(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            split = Path(tmp) / "split"
+            FRP.generate_review_package(split, self.catalog, self.bundle, self.matrix, split_by_area=True)
+            single = Path(tmp) / "single"
+            FRP.generate_review_package(single, self.catalog, self.bundle, self.matrix)
+            pages = sorted(split.rglob("index.html")) + [single / "index.html"]
+            self.assertEqual(len(pages), 8)
+            for path in pages:
+                page = path.read_text(encoding="utf-8")
+                where = path.parent.name
+                # Name the problems, never the page: the flows are private.
+                self.assertEqual(sorted(set(visible_problems(page))), [], where)
+                decs = json.loads((path.parent / "decisions.json").read_text(encoding="utf-8"))
+                for dec in decs:
+                    self.assertTrue(f'id="{dec["section"]}"' in page, f"{where}: {dec['key']} bookmarks no element")
+                ids = re.findall(r'\bid="([^"]+)"', page)
+                self.assertEqual(len(ids), len(set(ids)), f"{where}: an element id is used twice")
+            debug = (split / "areas" / "debug-performance-and-databases" / "index.html").read_text(encoding="utf-8")
+            self.assertEqual(len(re.findall(r'<details class="tech"><summary>Details</summary>', debug)), 14)
+
+    def test_14_each_flow_names_its_approvals_and_what_it_never_does_alone(self) -> None:
+        page = FRP.render_html(self.catalog["jobs"], self.bundle, self.matrix, title="T", subtitle="S")
+        sections = dict(re.findall(r'<section id="job-([a-z0-9-]+)".*?>(.*?)</section>', page, re.S))
+        self.assertEqual(len(sections), 120)
+        for job in self.catalog["jobs"]:
+            text = visible_text(sections[job["job_id"]])
+            gates = sum(len(t.get("human_gates") or []) for t in FRP._tier_entries_for_job(job, self.bundle))
+            asks = re.findall(r"Before step \d+ of \d+", text)
+            if gates:
+                self.assertGreaterEqual(len(asks), 1, f"{job['job_id']}: no approval question shown")
+                self.assertFalse("Nothing is held back" in text, job["job_id"])
+            else:
+                self.assertEqual(asks, [], job["job_id"])
+        leak = visible_text(sections["secret-leak-response"])
+        self.assertTrue(re.search(r"Before step (\d+) of \1, the last step \(.*?\), it asks: .*?rewriting git history", leak),
+                        "secret-leak-response does not say it asks before rewriting history, as the last step")
+        self.assertTrue("no scanner was run" in visible_text(sections["security-scan"]))
 
     def test_12_event_run_id_and_empty_stages_are_rejected(self) -> None:
         bad_run_id = copy.deepcopy(self.captured_fixture["entries"]["local:adl.triage"])
