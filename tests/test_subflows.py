@@ -759,33 +759,37 @@ class Activation(unittest.TestCase):
         own[("c", "1.0.0")] = None
         self.assertEqual(dp.held_sub_flows(flows, own), {})
 
-    def test_codex_3_an_older_caller_on_a_held_child_is_never_the_fallback(self):
+    def test_codex_3_an_older_caller_on_a_held_child_is_never_chosen_without_its_feature(self):
+        """Caller 1.0 pins a child that is wholly held; 1.1 pins nothing. 1.0 declares the child's feature (the floor
+        rule), so a product without that feature never chooses it, even when 1.1 does not load."""
         held_child = needing(CHILD["brain/review-and-fix/1.1.0.json"], "step-outputs")
-        tree = {"brain/review-and-fix/1.1.0.json": held_child, "brain/add-logging/1.0.0.json": caller(sub=call(version="1.1.0", checklist="x"))}
+        old = needing(caller(sub=call(version="1.1.0", checklist="x")), "step-outputs")
+        tree = {"brain/review-and-fix/1.1.0.json": held_child, "brain/add-logging/1.0.0.json": old}
         tree = with_lock({**tree, "brain/add-logging/1.1.0.json": brain("add-logging", "1.1.0")}, with_lock(tree))
+        self.assertEqual(fails({}, tree), [])
         flows, _, held = self.build(tree)
         self.assertEqual(flows["add-logging"]["active"], "1.1.0")
-        self.assertEqual(flows["add-logging"]["versions"]["1.0.0"]["calls"], {"review-and-fix": "1.1.0"})
         self.assertNotIn("review-and-fix", flows)
-        self.assertIn({"flow": "add-logging", "version": "1.0.0", "waiting_for": [], "requires": {}, "sub_flows": ["review-and-fix@1.1.0"]}, held)
-        # 1.1.0 fails to load: the product does not fall back to 1.0.0, whose sub-flow the index does not have.
-        self.assertEqual(dp.choose(flows["add-logging"], {"engine": "9"}, flows=flows), "1.1.0")
-        self.assertIsNone(dp.choose(flows["add-logging"], {"engine": "9"}, refused={"1.1.0"}, flows=flows))
-        # Once the child runs, 1.0.0 is a fallback again.
-        flows = self.build(tree, desktop="0.1.69")[0]
-        self.assertEqual(dp.choose(flows["add-logging"], {"engine": "9"}, refused={"1.1.0"}, has={"step-outputs"}, flows=flows), "1.0.0")
-        self.assertIsNone(dp.choose(flows["add-logging"], {"engine": "9"}, refused={"1.1.0"}, flows=flows))  # without the feature
+        self.assertEqual(flows["add-logging"]["versions"]["1.0.0"]["features"], ["step-outputs"])
+        for refused in (set(), {"1.1.0"}):
+            self.assertNotEqual(dp.choose(flows["add-logging"], {"engine": "9"}, refused=refused), "1.0.0")
+        self.assertIsNone(dp.choose(flows["add-logging"], {"engine": "9"}, refused={"1.1.0"}))
 
-    def test_every_version_a_product_can_choose_pins_only_versions_in_the_index(self):
-        tree = {**CHILD, "brain/review-and-fix/1.1.0.json": needing(CHILD["brain/review-and-fix/1.1.0.json"], "step-outputs"),
-                "brain/add-logging/1.0.0.json": caller(sub=call(version="1.0.0", checklist="x"))}
-        flows = self.build(tree)[0]
-        for flow, entry in flows.items():
-            for version, v in entry["versions"].items():
-                if semver_le(version, entry["active"]) and dp.choose(entry, {"engine": "9"}, refused=set(entry["versions"]) - {version},
-                                                                     flows=flows):
-                    for child, pin in v.get("calls", {}).items():
-                        self.assertIn(pin, flows[child]["versions"])
+    def test_rule_1_a_version_pinning_a_held_one_is_held_with_it(self):
+        held_child = needing(CHILD["brain/review-and-fix/1.1.0.json"], "step-outputs")
+        tree = {"brain/review-and-fix/1.1.0.json": held_child,
+                "brain/add-logging/1.0.0.json": needing(caller(sub=call(version="1.1.0", checklist="x")), "step-outputs")}
+        flows, _, held = self.build(with_lock(tree))
+        self.assertEqual(flows, {})
+        self.assertEqual([(h["flow"], h["waiting_for"], h.get("sub_flows")) for h in held],
+                         [("add-logging", ["step-outputs"], ["review-and-fix@1.1.0"]), ("review-and-fix", ["step-outputs"], None)])
+
+    def test_rule_3_the_deploy_refuses_an_active_version_that_pins_one_not_active(self):
+        tree = with_lock({**CHILD, "brain/add-logging/1.0.0.json": caller(sub=call(version="1.0.0", checklist="x"))})
+        with unittest.mock.patch.object(dp, "held_sub_flows", return_value={}):
+            tree["brain/review-and-fix/1.0.0.json"] = needing(CHILD["brain/review-and-fix/1.0.0.json"], "step-outputs")
+            with self.assertRaisesRegex(dp.Failed, "add-logging@1.0.0 is active and pins review-and-fix@1.0.0, which is not active"):
+                self.build(tree)
 
     def test_a_flow_that_calls_itself(self):
         # tamma refuses this (a cycle, see BrainRules); the deploy only must not loop on it.
@@ -833,6 +837,55 @@ class Activation(unittest.TestCase):
         with self.assertRaisesRegex(sf.Problem, "lite/reference/2.0.0.json is published"):
             sf.assemble_paths(["lite/reference/2.0.0.json"], base, tree)
         self.assertFalse(any("lite/reference/2.0.0.json" in p for p in sf.problems(base, tree)[0]))
+
+
+class Floors(unittest.TestCase):
+    """A caller declares at least the engine, Desktop features and (Lite) min_protocol of everything it pins, nested."""
+
+    def tree(self, child_engine=">=1", child_needs=(), grand_needs=(), caller_engine=">=1", caller_needs=()):
+        grand = brain("inner-check", iface=IFACE, stages=[stage("check", brief="Check it")])
+        middle = brain("review-and-fix", iface=IFACE, stages=[stage("review"), call_stage("check", call("inner-check", "1.0.0", checklist="x"))],
+                       flows={"inner-check": "1.0.0"})
+        doc = json.loads(caller(sub=call(version="1.0.0", checklist="x")))
+        doc["requires"]["engine"] = caller_engine
+        mid = json.loads(middle)
+        mid["requires"]["engine"] = child_engine
+        tree = {"brain/inner-check/1.0.0.json": needing(grand, *grand_needs) if grand_needs else grand,
+                "brain/review-and-fix/1.0.0.json": needing(j(mid), *child_needs) if child_needs else j(mid),
+                "brain/add-logging/1.0.0.json": needing(j(doc), *caller_needs) if caller_needs else j(doc)}
+        return with_lock(tree)
+
+    def floors(self, tree):
+        return [p for p in fails({}, tree) if "lower than" in p or "lacks a Desktop feature" in p]
+
+    def test_rule_2_the_engine_is_at_least_what_it_pins(self):
+        self.assertEqual(self.floors(self.tree()), [])
+        self.assertEqual(self.floors(self.tree(child_engine=">=3")), [
+            "brain/add-logging/1.0.0.json: requires.engine is lower than a sub-flow it pins needs, nested pins included"])
+        self.assertEqual(self.floors(self.tree(child_engine=">=3", caller_engine=">=3")), [])
+
+    def test_rule_2_features_are_at_least_what_it_pins_nested_included(self):
+        self.assertEqual(self.floors(self.tree(grand_needs=("step-outputs",))), [
+            'brain/add-logging/1.0.0.json: customProperties["tamma:needsEngine"] lacks a Desktop feature a sub-flow it pins needs, '
+            "nested pins included",
+            'brain/review-and-fix/1.0.0.json: customProperties["tamma:needsEngine"] lacks a Desktop feature a sub-flow it pins needs, '
+            "nested pins included"])
+        both = self.tree(grand_needs=("step-outputs",), child_needs=("step-outputs",), caller_needs=("step-outputs",))
+        self.assertEqual(self.floors(both), [])
+
+    def test_rule_2_a_published_caller_is_a_note(self):
+        tree = self.tree(child_engine=">=3")
+        self.assertTrue(any("requires.engine is lower" in n for n in sf.problems(tree, tree)[1]))
+        self.assertFalse(any("requires.engine is lower" in f for f in sf.problems(tree, tree)[0]))
+
+    def test_rule_2_a_lite_playbook_spawning_another_needs_its_protocol_and_requires(self):
+        parent, child = lite_parent(), {**lite_child(), "min_protocol": 3, "requires": {"engine": ">=5"}}
+        child.pop("subflow", None)
+        doc = {"workflows": [{**parent, "min_protocol": 2, "requires": {"engine": ">=4"}}, child]}
+        self.assertEqual(sf.lite_floor_problems(doc), [f"{parent['workflow_id']}: min_protocol is lower than a playbook it spawns needs",
+                                                       f"{parent['workflow_id']}: requires.engine is lower than a playbook it spawns needs"])
+        doc["workflows"][0].update(min_protocol=3, requires={"engine": ">=5"})
+        self.assertEqual(sf.lite_floor_problems(doc), [])
 
 
 class SpecForms(unittest.TestCase):

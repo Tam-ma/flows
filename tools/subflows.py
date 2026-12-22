@@ -25,8 +25,9 @@ from pathlib import Path
 from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import features  # noqa: E402
 from features import catalog_specs  # noqa: E402
-from layout import FLOW_PATH, ID, ROOT, VERSION, Tree, commit_tree, semver, work_tree  # noqa: E402
+from layout import FLOW_PATH, ID, ROOT, VERSION, Tree, commit_tree, minimum, requires, semver, work_tree  # noqa: E402
 
 LOCK = "subflows/lock.json"
 LOCK_SCHEMA = "tamma.subflow-lock.v1"
@@ -691,6 +692,10 @@ def problems(base: Tree, head: Tree) -> tuple[list[str], list[str]]:
     """(failures, notes). A failure is in something new; the same in a published version is a note."""
     fail, notes = source_problems(base, head) + lock_problems(base, head), []
     pins = read_lock(head.get(LOCK))
+    try:
+        needs = features.side_needs(head)
+    except ValueError:
+        needs = {}  # check.py names it
     for path, (tier, flow, version) in sorted(flow_versions(head).items()):
         doc = load(head[path])
         if doc is None:
@@ -702,6 +707,7 @@ def problems(base: Tree, head: Tree) -> tuple[list[str], list[str]]:
             notes += [f"{path}: {n}" for n in child_approval_notes(head, path, doc, pins)]
         if tier == "brain" and BRAIN_KEY in (doc.get("customProperties") or {}):
             found += [f"{path}: {p}" for p in interface_problems(doc["customProperties"][BRAIN_KEY])]
+        found += [f"{path}: {p}" for p in floor_problems(head, path, doc, pins, needs)]
         if path not in base:
             if tier == "lite":
                 found += assembly_problems(path, head[path], head)
@@ -709,6 +715,102 @@ def problems(base: Tree, head: Tree) -> tuple[list[str], list[str]]:
         else:
             notes += [f"{p} (published)" for p in found]
     return list(dict.fromkeys(fail)), list(dict.fromkeys(notes))
+
+
+# --- what a caller has to declare ---------------------------------------------------------
+# A caller declares at least what every version it pins needs, nested pins included: the engine (`requires`), Desktop
+# features and, for a Lite playbook, `min_protocol`. Then a version that pins a held sub-flow is held by the same
+# rule, and a product that cannot run the sub-flow never chooses the caller (docs/STORE.md).
+
+def floor(needs: list[str]) -> tuple[int, ...] | None:
+    """The highest of `>=N` needs, or None when none can be read (check.py names a bad one)."""
+    got = []
+    for n in needs:
+        try:
+            got.append(minimum(n))
+        except (ValueError, TypeError):
+            pass
+    return max(got, default=None)
+
+
+def pinned_paths(tree: Tree, path: str, lock: dict) -> list[str]:
+    """The files of the versions a Brain or Desktop version pins in subflows/lock.json."""
+    tier = FLOW_PATH.fullmatch(path)[1]
+    pins = lock.get(path) if isinstance(lock.get(path), dict) else {}
+    out = []
+    for child, pin in sorted(pins.items()):
+        for t in (tier, "shared"):
+            if f"{t}/{child}/{pin}.json" in tree:
+                out.append(f"{t}/{child}/{pin}.json")
+                break
+    return out
+
+
+def pinned_needs(tree: Tree, path: str, lock: dict, needs: dict, seen=frozenset()) -> tuple[tuple | None, set[str]]:
+    """(the highest engine, the Desktop features) every version `path` pins needs, nested pins included."""
+    engines, feats = [], set()
+    for child in pinned_paths(tree, path, lock):
+        if child in seen:
+            continue  # a cycle: brain_tree_problems names it
+        doc = load(tree[child]) or {}
+        tier, flow, version = FLOW_PATH.fullmatch(child).groups()
+        own = requires(tier, doc).get("engine")
+        deeper, more = pinned_needs(tree, child, lock, needs, seen | {path, child})
+        engines += [e for e in (own and floor([own]), deeper) if e]
+        feats |= set(features.declared(tier, flow, version, doc, needs)) | more
+    return max(engines, default=None), feats
+
+
+def lite_floor_problems(doc: dict) -> list[str]:
+    """A playbook's `min_protocol` and `requires` are at least those of every playbook it spawns, nested."""
+    flows = [w for w in doc.get("workflows") or [] if isinstance(w, dict)]
+    by_id = {w.get("workflow_id"): w for w in flows}
+
+    def below(w: dict, seen: frozenset) -> tuple[int, dict[str, tuple]]:
+        proto, reqs = 0, {}
+        for child_id, _ in spawns(w):
+            child = by_id.get(child_id)
+            if child is None or child_id in seen:
+                continue
+            p, r = below(child, seen | {child_id})
+            own = child.get("min_protocol") if type(child.get("min_protocol")) is int else 0
+            proto = max(proto, p, own)
+            for k, need in [*((k, floor([v])) for k, v in (child.get("requires") or {}).items()), *r.items()]:
+                if need and (k not in reqs or need > reqs[k]):
+                    reqs[k] = need
+        return proto, reqs
+
+    out = []
+    for w in flows:
+        if not spawns(w):
+            continue
+        proto, reqs = below(w, frozenset({w.get("workflow_id")}))
+        at = f"{w.get('workflow_id')}"
+        mine = w.get("min_protocol") if type(w.get("min_protocol")) is int else 0
+        if mine < proto:
+            out.append(f"{at}: min_protocol is lower than a playbook it spawns needs")
+        have = w.get("requires") or {}
+        for k in sorted(reqs):
+            got = floor([have[k]]) if isinstance(have.get(k), str) else None
+            if got is None or got < reqs[k]:
+                out.append(f"{at}: requires.{k} is lower than a playbook it spawns needs")
+    return out
+
+
+def floor_problems(tree: Tree, path: str, doc: dict, lock: dict, needs: dict) -> list[str]:
+    """What a caller declares below what the versions it pins need. Names the file's field, never a value."""
+    tier, flow, version = FLOW_PATH.fullmatch(path).groups()
+    if tier == "lite":
+        return lite_floor_problems(doc)
+    engine, feats = pinned_needs(tree, path, lock, needs)
+    out = []
+    own = requires(tier, doc).get("engine")
+    if engine and (not own or (floor([own]) or ()) < engine):
+        out.append("requires.engine is lower than a sub-flow it pins needs, nested pins included")
+    if feats - set(features.declared(tier, flow, version, doc, needs)):
+        field = f'customProperties["{features.BRAIN_KEY}"]' if tier == "brain" else f'{features.NEEDS} "{tier}/{flow}@{version}"'
+        out.append(f"{field} lacks a Desktop feature a sub-flow it pins needs, nested pins included")
+    return out
 
 
 # --- the copy check ----------------------------------------------------------------------
