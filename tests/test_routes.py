@@ -697,7 +697,9 @@ class FieldsFromLaterEnginesAreLeftToTamma(Base):
              ' "routes": {"failed": {"ask": {"questions_from": {"stage": "a", "field": "q"}}}} ',
              ' "seats": ["tester", "reviewer"] ', ' "pass": "majority" ',
              ' "routes": {"failed": {"end": "done", "next_flow": "x"}} ',
-             ' "routes": {"failed": {"ask": {"choices": {"go": {"end": "done", "next_flow": "x"}}}}} ')
+             ' "routes": {"failed": {"ask": {"choices": {"go": {"end": "done", "next_flow": "x"}}}}} ',
+             ' "routes": {"failed": {"ask": {"answers": "orchestrator"}}} ',
+             ' "routes": {"failed": {"goto": "a", "loop": "l", "else": {"ask": {"answers": "orchestrator"}}}} ')
 
     def test_each_later_field(self):
         for top in self.LATER:
@@ -709,6 +711,11 @@ class FieldsFromLaterEnginesAreLeftToTamma(Base):
                 spec = Flow(' "loops": {"l": {"max": 1}} ', S("a", stage), S("b", ' "routes": {"pass": "nope"} '))
                 self.assertEqual(through_check(string_spec(spec)), [])
                 self.assertTrue(routes.later_fields(spec), stage)
+
+    def test_an_ask_the_orchestrator_may_answer_is_engine_15s(self):
+        # TODO(engine 15): the field's name in tamma's activity catalog, and the rules its checker adds, once the commit lands.
+        spec = Flow("", S("a", ' "routes": {"failed": {"ask": {"answers": "orchestrator", "reason": "stuck"}}} '))
+        self.assertIn("stages.routes.ask.answers", routes.later_fields(spec))
 
     def test_a_field_left_null_is_not_used(self):
         spec = Flow(' "inputs": null, "hashes": null ', R("a", ' "pass": "nope" ', '"timeout": null, "when": null'))
