@@ -31,7 +31,8 @@ result      Each step says what it produces and what counts as done, in fields t
             `acceptance_checks`, and a product the engine checks: `requires.documents`, `tests_pass`/`lint_pass`,
             a verify gate, spawned children or a changing git action. A check that is one word, or only repeats
             the step's title, says nothing. A gate's product is its decision and a bookkeeping step's is its
-            action receipt.
+            action receipt. A stage that only calls a sub-flow (`sub_flow`) runs no step of its own and states
+            neither: its sub-flow's steps do.
 promises    Every effect the flow promises has a step on the success path (not an undo stage) that can cause it.
             The flow's name or description, or the start of a clause of a step's title or brief, promising to open
             a pull request, merge, publish, release, send or post, file an issue, deploy, roll back, rotate,
@@ -39,13 +40,19 @@ promises    Every effect the flow promises has a step on the success path (not a
             (the step). This adds to tools/approvals.py's wording rule, which already fails an unapproved AI step
             that starts with an acting verb; a step that rule names is not named again here.
 
-Findings name the rule, stage ids, action keys and verbs from the fixed lists here, never other text from a file.
+Brain specs are read wherever tamma reads them: customProperties["tamma:catalogSpec"] and an InitCatalogFlow
+activity's specJson (tools/features.py's catalog_specs).
+
+Findings name the rule, the stage's own id, field names, action keys and verbs from the fixed lists here, never other
+text from a file. A stage that a route or a read names is given by its position ("stage 3"), not by what the file
+wrote there.
 """
 from __future__ import annotations
 
 import re
 
-from approvals import DIAL, Matrix, catalog_spec, does, name, said
+from approvals import DIAL, Matrix, does, name, said
+from features import catalog_specs
 
 OUTSIDE_GROUPS = {"deploy-control", "secrets"}
 OUTSIDE_FAMILIES = {"deploy", "infra", "dns", "db", "access", "secret", "cert", "host", "flag", "env", "cloud",
@@ -81,7 +88,9 @@ PROMISES: list[tuple[str, re.Pattern, tuple[str, ...]]] = [
 ]
 NEGATED = re.compile(r"\b(never|not|no|without|nothing)\b")
 # What a Lite git action does, in the same terms.
-LITE_GIT = {"push": "git.push", "open_pull_request": "forge.pr.create", "merge": "git.merge.local", "commit": "git.commit"}
+# `sync` brings the base branch into the working branch: a local merge.
+LITE_GIT = {"push": "git.push", "open_pull_request": "forge.pr.create", "merge": "git.merge.local", "sync": "git.merge.local",
+            "commit": "git.commit"}
 
 
 def segs(key: str) -> list[str]:
@@ -109,7 +118,8 @@ def acting(key: str, m: Matrix) -> bool:
 
 
 # The target an action changes, and the read actions that read that target. Before the change ("understand") the
-# web is documentation, not the target; after it ("verify") a fetch of the live endpoint is evidence.
+# web is documentation, not the target; after it ("verify") a fetch of the live endpoint is evidence, and a web
+# search is not: it finds what was said, not what landed.
 def target(key: str, m: Matrix) -> str:
     s = segs(key)
     if key in m and m[key][1] == "external-comms" or "send" in s:
@@ -130,7 +140,7 @@ def reads_target(kind: str, r: str, after: bool) -> bool:
     return {
         "messages": s[0] in ("tracker", "forge", "message", "thread"),
         "database": s[0] == "db" or r == "env.db.read",
-        "release": s[0] == "forge" or (after and s[0] == "web"),
+        "release": s[0] == "forge" or (after and r == "web.fetch"),  # a search proves nothing landed
         "forge": s[0] == "forge" or r in ("git.read", "git.fetch"),
         "tracker": s[0] == "tracker",
         "environment": s[0] in ("cloud", "env", "storage") or r == "data.read.logs" or (after and r == "web.fetch"),
@@ -199,8 +209,14 @@ def keeps(verb: str, actions: set[str]) -> bool:
     return any(a == p or a.startswith(p + ".") for a in actions for p in prefixes)
 
 
+def at(j: int) -> str:
+    """A stage a route or a read names, by its position: never the text the file gave."""
+    return f"stage {j + 1}"
+
+
 def failure_route(stage: dict, ids: list[str], i: int) -> str | None:
-    """None when a Lite stage has a good failure route, else why not ("none" when it has no on_fail at all)."""
+    """None when a Lite stage has a good failure route, else why not ("none" when it has no on_fail at all).
+    The stage a route names is given by position, never by the id the file wrote."""
     route = stage.get("on_fail")
     if route is None:
         return "none"
@@ -209,9 +225,9 @@ def failure_route(stage: dict, ids: list[str], i: int) -> str | None:
     if isinstance(route, dict) and set(route) == {"goto"}:
         to = route["goto"]
         if to not in ids:
-            return f"its on_fail goes to {name(to)}, which is no stage"
+            return "its on_fail.goto names no stage"
         if ids.index(to) <= i:
-            return f"its on_fail goes back to {name(to)}; a failure route goes forward"
+            return f"its on_fail.goto goes back to {at(ids.index(to))}; a failure route goes forward"
         return None
     after = stage.get("on_exhausted")
     if route == "retry" and (after in ("halt", "escalate") or isinstance(after, dict) and set(after) == {"goto"}):
@@ -231,11 +247,11 @@ def brain_route(stages: list[dict], i: int) -> str | None:
         return "its on_fail is not {\"goto\": <stage>}, the only form Full has"
     to = route["goto"]
     if to not in ids:
-        return f"its on_fail goes to {name(to)}, which is no stage"
+        return "its on_fail.goto names no stage"
     if ids.index(to) <= i:
-        return f"its on_fail goes back to {name(to)}; a failure route goes forward"
+        return f"its on_fail.goto goes back to {at(ids.index(to))}; a failure route goes forward"
     if stages[ids.index(to)].get("only_on_fail") is not True:
-        return f"its on_fail goes to {name(to)}, which is not an undo stage (only_on_fail)"
+        return f"its on_fail.goto goes to {at(ids.index(to))}, which is not an undo stage (only_on_fail)"
     return None
 
 
@@ -284,9 +300,9 @@ def undo_findings(stages: list[dict], m: Matrix) -> tuple[list[str], list[str]]:
             j = ids.index(read) if read in ids else -1
             if j >= 0 and stages[j].get("only_on_fail") is True:
                 if not undo:
-                    out.append(f"failure: {sid}: reads {name(read)}, which runs only after a failure")
+                    out.append(f"failure: {sid}: its reads_stages names {at(j)}, which runs only after a failure")
                 elif undo_block(stages, j) != undo_block(stages, i):
-                    out.append(f"failure: {sid}: reads {name(read)}, which belongs to another undo")
+                    out.append(f"failure: {sid}: its reads_stages names {at(j)}, which belongs to another undo")
         if undo and st.get("action_key") and st.get("proof_kind") != "action_done":
             out.append(f"failure: {sid}: our standard gives an undo stage with an action proof_kind action_done (the "
                        "engine counts its action only when done either way)")
@@ -301,14 +317,34 @@ def undo_findings(stages: list[dict], m: Matrix) -> tuple[list[str], list[str]]:
     return out, warn
 
 
+def calls_only(stage: dict) -> bool:
+    """A stage that only calls a sub-flow (its `sub_flow` key): it runs no step of its own, so it states no proof_kind
+    or acceptance_checks; the sub-flow's own steps do."""
+    return "sub_flow" in stage
+
+
 def brain_findings(doc: dict, m: Matrix) -> tuple[list[str], list[str]]:
-    """(failures, warnings) of a Brain catalog flow."""
-    try:
-        spec = catalog_spec(doc)
-    except ValueError:
-        return [], []  # approvals.py names it
-    if not isinstance(spec, dict) or not isinstance(spec.get("stages"), list):
+    """(failures, warnings) of a Brain catalog flow: every catalog spec it has, in customProperties or on an
+    InitCatalogFlow activity (tools/features.py reads both, as tamma does). One that is not valid JSON is left to
+    approvals.py."""
+    out, warn, done = [], [], set()
+    for spec in catalog_specs(doc):
+        if not isinstance(spec.get("stages"), list):
+            continue
+        more, also, did = spec_findings(spec, m)
+        out += [f for f in more if f not in out]
+        warn += [w for w in also if w not in warn]
+        done |= did
+    if not any(isinstance(spec.get("stages"), list) for spec in catalog_specs(doc)):
         return [], []
+    for verb in dict.fromkeys(promises(doc.get("name")) + promises(doc.get("description"))):
+        if not keeps(verb, done):
+            out.append(f"promises: the flow's name or description promises to {verb}, and no step does it")
+    return out, warn
+
+
+def spec_findings(spec: dict, m: Matrix) -> tuple[list[str], list[str], set[str]]:
+    """(failures, warnings, the actions its success path does) of one catalog spec."""
     stages = [s for s in spec["stages"] if isinstance(s, dict)]
     ids = [s.get("stage_id") for s in stages]
     out, warn = [], []
@@ -328,9 +364,9 @@ def brain_findings(doc: dict, m: Matrix) -> tuple[list[str], list[str]]:
         if normal[i] and any(prod(k, m) for k in does(st, m) if k in m) and brain_route(stages, i) == "none":
             warn.append(f"failure: {sid}: changes production, data, access, money or releases; with no on_fail "
                         "a failed stage retries and escalates (needs the on-fail feature)")
-        if kind == "work" and not st.get("proof_kind"):
+        if kind == "work" and not st.get("proof_kind") and not calls_only(st):
             out.append(f"result: {sid}: has no proof_kind (what it produces)")
-        if kind in AI:
+        if kind in AI and not calls_only(st):
             out += check_findings(st, sid)
         if kind in AI:
             out += step_promises(st, sid, acts,
@@ -339,10 +375,7 @@ def brain_findings(doc: dict, m: Matrix) -> tuple[list[str], list[str]]:
     out, warn = out + route_findings(stages) + more, warn + also
     # Only the success path keeps a promise: an undo stage runs only after something failed.
     done = set().union(set(), *(all_actions(s, m) for j, s in enumerate(stages) if normal[j]))
-    for verb in dict.fromkeys(promises(doc.get("name")) + promises(doc.get("description"))):
-        if not keeps(verb, done):
-            out.append(f"promises: the flow's name or description promises to {verb}, and no step does it")
-    return out, warn
+    return out, warn, done
 
 
 def check_findings(st: dict, sid: str) -> list[str]:

@@ -79,13 +79,16 @@ run as `not_delivered`; nothing runs after it. A key the matrix lacks is a warni
 published version of a flow that breaks these rules is listed as a note.
 
 The same check holds every new Brain and Lite version to the parts of the detail standard a rule can see
-(`tools/standard.py`; each finding starts with its rule):
+(`tools/standard.py`; each finding starts with its rule). A Brain spec is read from `customProperties` and from an
+`InitCatalogFlow` activity's `specJson`, as tamma reads it, and a finding names a stage that a route or a read points
+to by its position, never by what the file wrote:
 - `understand`: a step that changes something outside the repository (deploy, infra, DNS, databases, access,
   secrets, releases, publishing, sending) has an earlier step that reads that same target (the environment, the
   database, the forge, the tracker or the messages), or a sub-flow `understand-*` or `preflight-*`. A step's name
   does not count, only what it can read.
 - `verify`: every acting step, merges, pushes and sends included, has a later step that reads the same target: a send
-  is read back. Undo stages neither need nor give one. Lite is left out until it has a tool that reads a remote.
+  is read back. On the web only a fetch counts, never a search. Undo stages neither need nor give one. Lite is left
+  out until it has a tool that reads a remote.
 - `failure`: each step that changes production, data, access, money or releases has an `on_fail` to an undo stage.
   Full flows without one are a warning: they retry and escalate until they use the on-fail feature (engine 4). Every
   Full route is held to engine 4's rules (Tam-ma/tamma#792), on every stage: the goto names a later undo stage
@@ -95,7 +98,8 @@ The same check holds every new Brain and Lite version to the parts of the detail
 - `result`: each step says what it produces and when it is done, in fields the products already read: a Full work step
   has `proof_kind` and `acceptance_checks`, a review vote `acceptance_checks`, a Lite stage `acceptance_checks` and a
   product the engine checks (`requires.documents`, tests, lint, a verify gate, children or a git action that changes
-  something). A check of one word, or one that only repeats the step's title, says nothing.
+  something). A check of one word, or one that only repeats the step's title, says nothing. A stage that only calls a
+  sub-flow (`sub_flow`) states neither: its sub-flow's steps do.
 - `promises`: what a flow's name or description, or a step's title or brief, says it does (opens a pull request,
   merges, publishes, sends, files an issue, deploys, rolls back, rotates, pushes, ...) a step on the success path can
   do; an undo stage does not count. Whether a step changes anything is read from its actions and tools, never from
