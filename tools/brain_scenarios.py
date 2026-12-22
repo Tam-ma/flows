@@ -53,13 +53,6 @@ WORKERS = (os.cpu_count() or 2) if os.environ.get("CI") else 2
 UNSTABLE = {"bookmark_token", "run_id", "workflow_version", "seq", "event_id", "at_ms", "started_at_ms", "updated_at_ms"}
 INSTANCES = {"elsa_instance_id", "child_instance_ids", "child_run_id"}
 REFUSED = ("bridge_error", "422 protocol_v2_required")  # how a flow that needs v2 answers a v1 client
-# tamma's pool list: the pool each catalog flow may run in, by its full_id ("Saas", "Desktop" or "Both"), which the
-# bridge enforces (BrainCellFlowRegistry.IsAllowedInPool) and answers a run in another pool with POOL_REFUSAL. Each flow
-# version states its own pools (customProperties["tamma:pools"]) and the list is going away; until the cells change it
-# still decides, so a run it refuses in a pool the version declares is an expected refusal, nothing else.
-POOL_LIST = "apps/tamma-elsa/flows/brain/schema/flow-catalog.v1.json"
-POOL_REFUSAL = ("bridge_error", "422 CELL.UNSUPPORTED_IN_POOL")
-POOL_NAMES = {"saas": "Saas", "desktop": "Desktop"}
 
 
 INPUTS = "$inputs"  # in a case: the flow's inputs to start with, as the runner's --input. No stage id has a $.
@@ -125,37 +118,6 @@ def refused(events: list[dict], known: set[str]) -> list[tuple[str, str]]:
 # Enabled flows whose rare path with this call type breaks, and is being fixed: file_issue on a deferred review
 # finding, which tamma-brain's gateway is adding.
 EXCUSED = {f: {"file_issue"} for f in ("desktop-coding", "desktop-issue-cycle", "desktop-debug")}
-
-
-def pool_list(layout: dict, read=fetch) -> dict[str, str]:
-    """{full_id: its pool} from tamma's pool list at the released commit (flows.json): what decides pools today."""
-    tool = layout["sources"]["brain"]["tooling"]
-    jobs = json.loads(read(tool["repository"], tool["released"], POOL_LIST)).get("jobs") or []
-    out = {j["full_id"]: j["pool"] for j in jobs
-           if isinstance(j, dict) and isinstance(j.get("full_id"), str) and isinstance(j.get("pool"), str)}
-    if not out:
-        raise ValueError(f"no pools in {tool['repository']} {POOL_LIST} at {tool['released'][:12]}")
-    return out
-
-
-def run_pool(doc: dict) -> str:
-    """The pool tamma's runner runs a version in (Tamma.FlowRunner FlowHost.cs:58): desktop when it lists it, else saas."""
-    declared = (doc.get("customProperties") or {}).get("tamma:pools")
-    return "desktop" if isinstance(declared, list) and "desktop" in declared else "saas"
-
-
-def expected_pool_refusal(doc: dict, flow: str, version: str, listed: dict[str, str] | None) -> str | None:
-    """Why a refusal with POOL_REFUSAL is expected for this version, or None when one would break the run: only when
-    the run's pool is one the version declares and tamma's pool list (`listed`, pool_list()) does not allow it there."""
-    if listed is None:
-        return None
-    pool, entry = run_pool(doc), listed.get(flow)
-    declared = (doc.get("customProperties") or {}).get("tamma:pools")
-    # A flow the list does not name is never excused: the cell lets a legacy root through by another rule
-    # (tamma BrainCell/BrainCellFlowRegistry.cs:141-146), so the list would explain nothing.
-    if not isinstance(declared, list) or pool not in declared or entry is None or entry in ("Both", POOL_NAMES[pool]):
-        return None
-    return f"in the {pool} pool, which {flow}@{version} declares, as tamma's pool list ({POOL_LIST}) lists {flow} for {entry} only"
 
 
 class Broken(Exception):
@@ -276,8 +238,6 @@ class Trace:
                 out.append({"sub-flows ended": clean(e["children"], ids, asked)})
             elif kind in ("bridge.active", "bridge.events") and (views or "error" in e):
                 out.append({kind: clean(self.named(e.get("response", e.get("error")), asked), ids, asked)})
-            elif kind == "expected.refusal":
-                out.append(f"expected refusal: {e['reason']}")
             elif kind == "run.finished":
                 out.append(f"{e['status']}: {e.get('detail')}")
         return out
@@ -359,13 +319,10 @@ def engine_id(runner: Path) -> str:
     return h.hexdigest()
 
 
-def memo_key(engine: str, definitions: Path, flow: str, version: str, cases: dict,
-             pool_list: dict[str, str] | None = None) -> str:
+def memo_key(engine: str, definitions: Path, flow: str, version: str, cases: dict) -> str:
     """What decides the events of a version's runs: the engine (engine_id), the code that starts the runs, the
-    version, its cases, tamma's pool list's entry for the flow (when given: an expected refusal is never kept once the
-    list allows the pool), and every version of the flows it may start, and of those they may start, and so on."""
-    pool = None if pool_list is None else {"pool_list": pool_list.get(flow)}
-    h = hashlib.sha256(json.dumps([engine, flow, version, cases, run_code()] + ([pool] if pool else [])).encode())
+    version, its cases, and every version of the flows it may start, and of those they may start, and so on."""
+    h = hashlib.sha256(json.dumps([engine, flow, version, cases, run_code()]).encode())
     seen, todo, files = set(), [definitions / flow / f"{version}.json"], set()
     while todo:
         f = todo.pop()
@@ -383,22 +340,18 @@ def memo_key(engine: str, definitions: Path, flow: str, version: str, cases: dic
 
 def run_version(runner: list[str], definitions: Path, flow: str, version: str, cases: dict, pool: ThreadPoolExecutor,
                 readings: dict | None = None, memo: tuple[Path, str] | None = None,
-                known: set[str] | None = None, pool_list: dict[str, str] | None = None
-                ) -> tuple[dict, list[str], list[tuple[str, str]]]:
+                known: set[str] | None = None) -> tuple[dict, list[str], list[tuple[str, str]]]:
     """(what this version does in every scenario, what its steps read that a real Desktop would not pass them, the
     calls the stand-in refuses: `refused`, by `known`, when given). `definitions` has to be a folder of that name. With
     `memo` (a folder, the engine's id) the runs' events are kept there, and the same inputs at the same engine are not
-    run again: everything after the runs still is. With `pool_list` (pool_list()), a run tamma's pool list refuses in
-    a pool the version declares is an expected refusal (expected_pool_refusal)."""
-    doc = json.loads((definitions / flow / f"{version}.json").read_bytes())
-    requires = doc.get("requires") or {}
-    kept = memo[0] / f"{memo_key(memo[1], definitions, flow, version, cases, pool_list)}.json" if memo else None
+    run again: everything after the runs still is."""
+    requires = json.loads((definitions / flow / f"{version}.json").read_bytes()).get("requires") or {}
+    kept = memo[0] / f"{memo_key(memo[1], definitions, flow, version, cases)}.json" if memo else None
     done: dict[str, list[dict]] = json.loads(kept.read_bytes()) if kept and kept.exists() else {}
     if done:
         kept.touch()  # CI drops what no run used for a week
     else:
-        done = runs_of(runner, definitions, flow, version, cases, pool, requires,
-                       expected_pool_refusal(doc, flow, version, pool_list))
+        done = runs_of(runner, definitions, flow, version, cases, pool, requires)
         if kept:
             kept.parent.mkdir(parents=True, exist_ok=True)
             kept.write_text(json.dumps(done), "utf-8")
@@ -450,9 +403,8 @@ def _ask(runner: list[str], key: tuple[str, ...]) -> bool:
 
 
 def runs_of(runner: list[str], definitions: Path, flow: str, version: str, cases: dict, pool: ThreadPoolExecutor,
-            requires: dict, pool_refusal: str | None = None) -> dict[str, list[dict]]:
-    """The events of every scenario of a version, by scenario. `pool_refusal` (expected_pool_refusal) is why a run
-    may end refused by tamma's pool list; without it such an end breaks the run, as every other refusal does."""
+            requires: dict) -> dict[str, list[dict]]:
+    """The events of every scenario of a version, by scenario."""
     done: dict[str, list[dict]] = {}
     with tempfile.TemporaryDirectory() as tmp:
         expiring = Path(tmp) / "definitions"
@@ -469,11 +421,8 @@ def runs_of(runner: list[str], definitions: Path, flow: str, version: str, cases
             end = events[-1] if events else {}
             worked = (end.get("status"), code) == ("finished", 0) or (
                 name.startswith("v1") and (end.get("status"), end.get("detail"), code) == (*REFUSED, 4))
-            in_pool = pool_refusal is not None and (end.get("status"), end.get("detail"), code) == (*POOL_REFUSAL, 4)
-            if end.get("type") != "run.finished" or not (worked or in_pool) or any(e["type"] == "stub.undeclared" for e in events):
+            if end.get("type") != "run.finished" or not worked or any(e["type"] == "stub.undeclared" for e in events):
                 raise Broken(redact(f"{name}: exit {code}, {end.get('status')} ({end.get('detail')}): {err}")[-1500:])
-            if in_pool:  # recorded as such, before the end, which stays the last event
-                events.insert(len(events) - 1, {"type": "expected.refusal", "reason": pool_refusal})
             return events
 
         def run(job: tuple[int, tuple[str, list[str], dict]]) -> list[dict]:
@@ -553,11 +502,19 @@ def flow_list(manifest: dict) -> tuple[dict[str, dict[str, list[str]]], list[str
     return pools, [r["flow_id"] for r in manifest["roots"]], missing
 
 
+def sub_flow(definitions: Path, flow: str, version: str) -> bool:
+    """A version only other flows start: customProperties["tamma:subflow"] (tamma#817, BrainFlowFile.OnlyForFlows)."""
+    try:
+        doc = json.loads((definitions / flow / f"{version}.json").read_bytes())
+        return "tamma:subflow" in (doc.get("customProperties") or {})
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def check(runner: list[str], definitions: Path, expected: Path, actual: Path, record: bool, only=None,
           readings: dict | None = None, memo: tuple[Path, str] | None = None, calls: set[str] | None = None,
           held: set[str] = frozenset(), excused: dict[str, set[str]] | None = None,
-          waiting: dict[str, list[str]] | None = None, whole: bool = True,
-          pool_list: dict[str, str] | None = None) -> tuple[list[str], list[str], list[str]]:
+          waiting: dict[str, list[str]] | None = None, whole: bool = True) -> tuple[list[str], list[str], list[str]]:
     """(what is wrong, what differs from the expected results or has none yet, notes), as text to show. The new
     results go to `actual`; with `record` the expected ones are rewritten instead. `only` is the versions to run, as
     id@version; without it, every one. The list of pools and the files of expected/ are checked either way. The notes
@@ -566,7 +523,7 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
     refused: wrong, or a note for a flow in `held` (disabled), for a version `waiting` (id@version: what the pins
     lack for it) keeps inactive, or for a call type `excused` names for its flow. With `whole` false this is one part
     of a check split by version (check.SHARDS), and another part checks what belongs to no one version: the flows the
-    bridge starts, pools.json, and the files of expected/ that belong to no version. `pool_list` is run_version's."""
+    bridge starts, pools.json, and the files of expected/ that belong to no version."""
     if not os.environ.get("CI") and shutil.which("nice"):
         runner = ["nice", "-n", "15", *runner]
     r = subprocess.run([*runner, "manifest", "--flows", str(definitions)], env=clean_env(), capture_output=True, timeout=300)
@@ -580,7 +537,13 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
     started_by_others = {c["flow_id"] for c in manifest["children"]}
     results = {"pools.json": pools} if whole else {}
     shutil.rmtree(actual, ignore_errors=True)  # an earlier check's
-    versions = [(flow, version) for flow in sorted(set(roots) & set(pools)) for version in pools[flow]]
+    # tamma's runner (since #817) sorts a flow into roots or children by its newest version, but runs each version by its
+    # own file: one with tamma:subflow ends alone as not_a_root, any other runs. So each version is judged by its file,
+    # for every flow the runner lists, coded children (desktop-subtask) aside.
+    catalog_children = {f for f in started_by_others for v in pools.get(f, {}) if sub_flow(definitions, f, v)}
+    versions = [(flow, version) for flow in sorted((set(roots) | catalog_children) & set(pools)) for version in pools[flow]
+                if not sub_flow(definitions, flow, version)]
+    runs = set(versions)
     known = {"pools.json"} | {f"{flow}/{version}.json" for flow, version in versions}
     if only is not None:
         only = sorted(set(only))
@@ -591,9 +554,9 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
         flow, _, version = name.partition("@")
         if version not in pools.get(flow, {}):
             wrong.append(f"{name}: the runner does not list it")
-        elif flow in roots:
+        elif (flow, version) in runs:
             continue
-        elif flow in started_by_others:
+        elif flow in started_by_others or sub_flow(definitions, flow, version):
             if only is not None:
                 print(f"{name}: only other flows start it, so it runs in the flows that start it", file=sys.stderr)
         else:
@@ -610,7 +573,7 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
                 return f"{flow}@{version}: its cases are not JSON"
             try:
                 return run_version(runner, definitions, flow, version, cases, pool, readings=readings, memo=memo,
-                                   known=calls, pool_list=pool_list)
+                                   known=calls)
             except (Broken, subprocess.TimeoutExpired) as e:
                 return f"{flow}@{version}, {e}"
         for (flow, version), result in zip(versions, flows.map(one, versions)):

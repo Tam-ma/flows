@@ -103,8 +103,8 @@ the index's `enabled` is the only switch.
 
 ## Prompts
 
-The source is `prompts/<role>/_system.md` and `prompts/<role>/<action>.md` in this repository (see the README). Each
-goes to every store, `desktop`, `lite` and `brain`, as it is: the object's bytes are the file's, front matter
+The source is `prompts/<role>/_system.md` and `prompts/<role>/<action>.md` in this repository (see the README);
+`prompts/_shared/` is a source folder that no store or index holds. Each goes to every store, `desktop`, `lite` and `brain`, as it is: the object's bytes are the file's, front matter
 included, and `sha256` and `size` are of those bytes.
 
 In the index, `prompts` maps `"<role>/<action>"`, or `"<role>/_system"` for the system text, to the current text:

@@ -105,6 +105,16 @@ to by its position, never by what the file wrote:
   merges, publishes, sends, files an issue, deploys, rolls back, rotates, pushes, ...) a step on the success path can
   do; an undo stage does not count. Whether a step changes anything is read from its actions and tools, never from
   other words: a step whose only output is a document changes nothing.
+- `reach`: a step that names an earlier step's output gets it. In Brain, a brief that names an earlier stage by its
+  id (an id with `_` or `-`, or any id in backticks or quotes) lists it in `reads_stages`. In Lite, a template that
+  names an earlier stage needs that stage to declare `requires.documents`, and one that gets or works from the plan,
+  the test report, the review or the patch needs a stage that can run before it to produce that document; each
+  document named after the verb is checked on its own.
+- `read_tools`: a step asked to read pull requests, issues or tickets (one named by number too), or web links,
+  remote pages and literal http(s) URLs (a short table of verbs and objects in `tools/standard.py`) has
+  `forge_read`, `tracker_read` or `web_fetch` in its allowed tools. Making one ("open a pull request"), "pull
+  request" as a noun, a sentence that says not, and review feedback the step is given (an earlier step collected it,
+  or the step reads earlier output) are no ask.
 - `approval` (a warning): a Brain bookkeeping step whose action Desktop asks approval for at run time, with no earlier
   gate for it. From Full's engine 4 an action that comes back still needing approval ends the run.
 
@@ -136,6 +146,11 @@ then each run up to the way it ended. Normal runs also have their run events and
 runs that need particular answers, as the runner's stub steps; a case's `"$inputs"` are the flow inputs it starts with. `expected/brain/<id>/cases/<version>.json`, when there is
 one, takes its place for that version: a catalog version reports its results in `report`, which a coded version refuses. `expected/brain/pools.json` has the pools each
 version lists.
+
+Since tamma#817 a version's own `tamma:pools` decide where it may start, and the runner runs it in the desktop
+pool when it lists it, else in saas: a pool refusal is the flow's own mistake and always fails the check. A version
+with `customProperties["tamma:subflow"]` is only for other flows: the runner lists it under `children`, a dry run
+of it alone ends as `not_a_root`, and it has no results of its own; it runs inside the flows that start it.
 
 The run at tamma's `main` compares all of it. A difference fails the check, whether
 a flow or tamma caused it. A new version of a flow that others start also changes what those do. If the change
@@ -181,6 +196,21 @@ every text it ever published, so a run that recorded an earlier one still finds 
 64 KiB at most, no secret, credential or machine path (documentation placeholders such as `/home/user/` or
 `example.com` are allowed), and a `_system.md` for every role.
 
+The rules every role shares are written once, in `prompts/_shared/system-rules.md`, and copied after the role's
+identity line into each `_system.md`. That file has no front matter and is never published. The check fails a
+`_system.md` whose method part does not hold the method part of the rules byte for byte, and any other file in
+`prompts/_shared/`. To change a rule, edit the rules file, copy it into every `_system.md`, and raise each one's
+`version`.
+
+Tamma's server parses the replies of many of the copied prompts, so a copied prompt keeps its reply. A rewrite may
+reword its method, move its inputs and reply below the standalone line, or add a field beside the old ones with its own
+values. [tests/fixtures/prompt-replies.json](tests/fixtures/prompt-replies.json), taken from the 128 copied actions,
+records for each: every field path in its JSON samples, fenced or inline and outside input blocks
+(`issues[].severity`); each path's allowed values where a sample lists them (`"major|minor"`); and the backticked
+values that prose names on a line about a reply field (`` `labels` holds one of `flaky`, … ``). The tests fail when a
+recorded path is gone, a path's allowed values change, or such a prose value is dropped or a new one added. A value
+named only in prose is checked for the prompt as a whole, not per field.
+
 A file may hold the line `## Standalone input and reply` once. Above it is the method part, which is all the engines
 send to a step; from it on are the input blocks and the reply format, for callers that are not flows. A file
 without that line is all method. A method part may use only `{{role}}` and `{{conventions}}`, and has no
@@ -190,12 +220,14 @@ A system text may say "Reply with exactly the output the task specifies.", which
 names a prompt as `"prompt": {"role": …, "action": …}` (from engine 13). The engines send the role's `_system` and
 then the action, so a stage may name only an action that exists and whose method part passes, and whose role's
 `_system` passes too. A prompt that any published flow version names cannot be removed or renamed, active or not:
-a product may fall back to an older listed version. Today the 11 `_system` texts pass and no action does: the copied
-actions still carry their inputs and replies, and `developer/implement-tdd` sets the format of its final summary.
-Splitting them comes next.
+a product may fall back to an older listed version. Today every `_system` text passes, and so do the actions
+written in that shape: `dba/dry-run-database-change`, `orchestrator/settle-review`, `researcher/investigate-code`,
+`reviewer/review-tests`, `sre/verify-service-health` and `support/intake-report`. The other actions, copied from
+tamma, still carry their inputs and replies in the method part; splitting them comes next.
 
-A Full cell (tamma engine 13) leaves out every flow version that names a prompt it cannot use, and every version
-that calls one of those through a sub-flow. The structure check and the deploy refuse the same first, naming the
+A Full cell (tamma engine 14) leaves out every flow version that names a prompt it cannot use, and every version
+that calls one of those through a sub-flow. A cell also sets aside the versions that are not for its pool before
+it checks sub-flow calls, so a caller whose pinned child is not for one of its pools is left out in that pool. The structure check and the deploy refuse the same first, naming the
 prompt or stage and each version a cell would leave out. For every prompt in the index: its object's path is exactly
 `prompts/<role>/<action>/<sha256>.md` or `prompts/<role>/_system/<sha256>.md`, with the object's real lowercase
 sha256; the object is 1 byte to 64 KiB and its `size`; its first line is `---`; and some text is left to send. For
