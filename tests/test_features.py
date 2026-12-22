@@ -228,9 +228,9 @@ class Activation(unittest.TestCase):
         self.assertEqual([h["version"] for h in dp.build_flows(later, ("shared", "local"), "desktop")[2]], ["9.0.0"])
         # Pinning a lower release would.
         self.assertTrue(baseline_changes({**tree, ft.REGISTRY: reg(brain="1")}))
-        # Engine 13 (stage-prompts, tamma 84addf9) moved nothing: no version here needs it, so engine 12 activates
-        # the same versions, and none is held at either.
-        self.assertEqual(registry["targets"]["brain"], {"engine": "13"})
+        # Engines 13 (stage-prompts, tamma 84addf9) and 14 (tamma 69db5bf) moved nothing: no version here needs
+        # them, so engine 12 activates the same versions, and none is held at any of them.
+        self.assertEqual(registry["targets"]["brain"], {"engine": "14"})
         at_12 = {**registry, "targets": {**registry["targets"], "brain": {"engine": "12"}}}
         self.assertEqual(baseline_changes({**tree, ft.REGISTRY: json.dumps(at_12).encode()}), [])
         self.assertEqual(dp.build_flows({**tree, ft.REGISTRY: json.dumps(at_12).encode()}, ("brain",), "brain")[2],
