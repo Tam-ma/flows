@@ -131,7 +131,7 @@ while there is none):
 | `subflow-call` | a step calls a sub-flow by id and exact version | `workflow_id` with `version` (Brain: also `sub_flow`, or a shared flow in `requires.flows`) |
 | `for-each-target` | a step repeats per target | `for_each` |
 | `on-fail-route` | a failed step goes to another; undo stages | `on_fail`, `only_on_fail` |
-| `routes` | Full's routing: a step reports a declared result, a person picks a named choice | `routes`, `result`, `choices` (Brain only; Local and shared take no routes yet) |
+| `routes` | Full's routing: a step reports a declared result, a person picks a named choice | `routes`, `result`, `choices` on a catalog spec's stage (Brain only; Local and shared take no routes yet) |
 
 A version declares the ones it uses:
 - **Brain**: `customProperties["tamma:needsEngine"]`, a list of feature ids. tamma's schema allows other keys
@@ -142,7 +142,8 @@ A version declares the ones it uses:
 - **Lite** needs none: its steps don't run on Desktop.
 
 The check fails on an unknown feature id, and on a new version that uses a feature (by the fields in the
-table, `detect` in the registry) without declaring it. A new feature is a new entry in the registry, with its
+table, `detect` in the registry; a field set to `null` or `false` does not count, and a `stages.` path is looked
+for on a catalog spec's stages only) without declaring it. A new feature is a new entry in the registry, with its
 fields once the products have agreed them.
 
 **Engine versions.** Full and Lite say in their own catalogs which engine added each field: tamma's activity
@@ -164,8 +165,13 @@ that exist, a `loop` on every way back (a person's choice too), `reset` and `ret
 stages reached only by `failed`, `denied` or `timed_out`, every stage reachable and able to end the run, no
 `failed`, `blocked` or the like completing the run unless a person picks it, no stage that changes something
 reading a stage the run can skip or whose approval can be refused (undo and `finally` stages too), no named
-choices on an undo gate, `max_retries: 0` written out next to `on_fail`, and no `hash_changed`, `depth_limit` or
-`next_flow` yet. Such a version declares `requires.engine` `">=5"`, and the `routes` feature when it has `routes`, `result` or `choices`.
+choices on an undo gate, no `max_retries` above 0 next to `on_fail` (leaving it out means 2, so write `0`; tamma
+takes `-1` too), and no `hash_changed`, `depth_limit` or `next_flow` yet. A route object, an `ask`, its `choices`
+and a `retry` may not name a field twice; elsewhere the last of two counts, as in tamma. A spec tamma cannot read
+(a wrong type, an unknown loop field, a number as text) is refused whether or not it uses routes, and so is a
+`tamma:catalogSpec` that is neither an object nor a JSON string. A spec written on the `InitCatalogFlow` activity is
+checked too, an object value as its JSON. Such a version declares `requires.engine` `">=5"`, and the `routes`
+feature when a stage sets `routes`, `result` or `choices` to a value.
 
 **What the targets have.** `targets` in `engine-features.json` pins what each target's released commit offers:
 Desktop's version and engine API version, tamma's engine, and tamma-brain's engine and gateway. A version whose

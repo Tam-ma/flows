@@ -445,7 +445,7 @@ class TheEngineFeatureTooling(Base):
         spec = Flow("", S("a", ' "result": ["x"], "routes": {"x": "next"} '))
         reg = json.dumps(self.reg).encode()
         found = self.ft.problems({self.ft.REGISTRY: reg}, {self.ft.REGISTRY: reg, "brain/sample/1.0.0.json": self.doc(spec)}, self.cr.parts)
-        self.assertEqual(found, ["brain/sample/1.0.0.json: uses routes (routes) but does not declare it in customProperties.tamma:needsEngine"])
+        self.assertEqual(found, ["brain/sample/1.0.0.json: uses routes (stages.routes) but does not declare it in customProperties.tamma:needsEngine"])
         head = {self.ft.REGISTRY: reg, "brain/sample/1.0.0.json": self.doc(spec, ["routes"])}
         self.assertEqual(self.ft.problems({self.ft.REGISTRY: reg}, head, self.cr.parts), [])
         # Stored, and held for the feature and for tamma's engine.
@@ -471,6 +471,149 @@ class TheEngineFeatureTooling(Base):
                 self.assertEqual(len(got), found, got)
                 spec = json.loads(Flow("", S("a", stage)))
                 self.assertEqual(routes.required_engine(spec, routes.engine_fields(catalog)) > 1, bool(found))
+
+
+def through_check(doc):
+    """What check.py says about a new Brain version `doc` (a dict, or the file's text)."""
+    import check
+    text = doc.encode() if isinstance(doc, str) else json.dumps(doc).encode()
+    return [f.split(": ", 1)[1] for f in check.route_problems({}, {"brain/sample/1.0.0.json": text})]
+
+
+def string_spec(spec, engine=">=5"):
+    """A version whose catalog spec is written as a JSON string, as tamma also takes it."""
+    return {"definitionId": "sample", "requires": {"engine": engine},
+            "customProperties": {"tamma:flowVersion": "1.0.0", "tamma:catalogSpec": spec}}
+
+
+def literal_spec(value):
+    """A version whose spec is written on the InitCatalogFlow activity as a Literal."""
+    return {"definitionId": "sample", "requires": {"engine": ">=5"}, "customProperties": {"tamma:flowVersion": "1.0.0"},
+            "root": {"activities": [{"type": routes.INIT_CATALOG_FLOW, "specJson": {"expression": {"type": "Literal", "value": value}}}]}}
+
+
+STAGE_A = '"stage_id":"a","title":"A","role":"developer","kind":"work"'
+
+
+class ASpecTammaCannotReadIsAFinding(Base):
+    """tamma refuses a spec that does not deserialize, with or without routes, before any other rule."""
+
+    def test_the_review_example(self):
+        spec = '{"stages":[{' + STAGE_A + ',"routes":{},"max_retries":1.5,"reads_stages":["a"]}]}'
+        for doc in (brain_file(spec), string_spec(spec)):
+            found = through_check(doc)
+            self.assertEqual(len(found), 1, found)
+            self.assertTrue(found[0].startswith("routes: catalog spec JSON is invalid"), found)
+
+    def test_bad_loops_choices_and_fields_without_routes(self):
+        for spec in ('{"loops":{"l":{"max":1,"min":0}},"stages":[{' + STAGE_A + ',"routes":{"pass":"next"}}]}',
+                     '{"stages":[{"stage_id":"a","title":"A","role":"developer","kind":"gate","choices":{"x":1},"routes":{"x":"complete"}}]}',
+                     '{"stages":[{' + STAGE_A + ',"max_retries":1.5}]}',
+                     '{"stages":[{' + STAGE_A + ',"only_on_fail":"yes"}]}',
+                     '{"loops":{}}', "5", "not json"):
+            with self.subTest(spec=spec):
+                found = through_check(string_spec(spec))
+                self.assertEqual(len(found), 1, found)
+                self.assertTrue(found[0].startswith("routes: catalog spec JSON is invalid"), found)
+
+    def test_a_catalog_spec_that_is_neither_an_object_nor_a_string(self):
+        for value in (5, True, ["stages"]):
+            with self.subTest(value=value):
+                self.assertEqual(through_check(string_spec(value)),
+                                 ["routes: customProperties.tamma:catalogSpec must be an object or JSON string"])
+        self.assertEqual(through_check(string_spec(None)), [], "a null spec is no spec")
+
+
+class ALiteralSpecIsReadAsTammaReadsIt(Base):
+    """BrainFlowValidator.LiteralSpec takes the Literal value's ToString(): an object is checked as its JSON."""
+
+    def test_an_object_value(self):
+        spec = {"stages": [{"stage_id": "a", "title": "A", "role": "developer", "kind": "work",
+                            "routes": {"failed": "complete"}, "max_retries": 0}]}
+        self.assertEqual(through_check(literal_spec(spec)),
+                         ["routes: stage 'a': routes.failed: only a pass, a result or a person's choice may complete the run"])
+        self.assertEqual(through_check(literal_spec(json.dumps(spec))), through_check(literal_spec(spec)))
+
+    def test_other_values(self):
+        self.assertEqual(through_check(literal_spec(None)), [])
+        self.assertEqual(through_check(literal_spec("  ")), [])
+        found = through_check(literal_spec(5))
+        self.assertEqual(len(found), 1, found)
+        self.assertTrue(found[0].startswith("routes: catalog spec JSON is invalid"), found)
+
+
+class ANullOnFailTargetIsRefused(Base):
+    def test(self):
+        spec = '{"stages":[{' + STAGE_A + ',"routes":{"pass":"next"},"on_fail":{"goto":null},"max_retries":0}]}'
+        self.assertEqual(through_check(string_spec(spec)), ["routes: stage 'a': on_fail.goto does not match any stage_id"])
+        self.refused("either on_fail or routes.failed", "", R("a", ' "failed": "escalate" ', '"on_fail": {"goto": null}'))
+        self.refused("a finally stage cannot have on_fail", "", R("a", ' "pass": "next" '), S("f", ' "finally": true, "on_fail": {"goto": null} '))
+
+
+class OnFailRefusesOnlyRetriesAboveZero(Base):
+    def test(self):
+        undo = '{"stage_id":"u","title":"U","role":"developer","kind":"work","only_on_fail":true}'
+        for retries, found in (("-1", []), ("0", []),
+                               ("1", ["routes: stage 'a': on_fail goes to the undo at once, so max_retries must be 0; use routes.failed to retry first"])):
+            with self.subTest(max_retries=retries):
+                spec = '{"stages":[{' + STAGE_A + ',"routes":{"pass":"next"},"on_fail":{"goto":"u"},"max_retries":' + retries + '},' + undo + ']}'
+                self.assertEqual(through_check(string_spec(spec)), found)
+
+
+class AFieldWrittenTwice(Base):
+    """System.Text.Json keeps the last of two fields with one name; tamma's route reader refuses them in a
+    route object, an ask, its choices and a retry."""
+
+    def test_refused_in_a_route(self):
+        twice = "routes: stage 'a': routes.failed: a field is written twice"
+        for routes_ in ('{"failed":{"goto":"b","goto":"b"}}', '{"failed":{"ask":{"reason":"x","reason":"y"}}}',
+                        '{"failed":{"ask":{"choices":{"x":"retry","x":"escalate"}}}}', '{"failed":{"retry":{"attempts":1,"attempts":1}}}'):
+            with self.subTest(routes=routes_):
+                spec = ('{"stages":[{' + STAGE_A + ',"routes":' + routes_ + ',"max_retries":0},'
+                        '{"stage_id":"b","title":"B","role":"developer","kind":"work"}]}')
+                self.assertIn(twice, through_check(string_spec(spec)))
+
+    def test_the_last_one_counts_elsewhere(self):
+        for spec in ('{"stages":[{' + STAGE_A + ',"routes":{"pass":"next"},"max_retries":0,"max_retries":0}]}',
+                     '{"stages":[{' + STAGE_A + ',"routes":{"pass":"next","pass":"halt"},"max_retries":0}]}',
+                     '{"loops":{"l":{"max":1},"l":{"max":2}},"stages":[{' + STAGE_A + ',"routes":{"pass":"next"},"max_retries":0}]}',
+                     '{"stages":[{"stage_id":"a","title":"A","role":"developer","kind":"gate","choices":{"x":"X","x":"Y"},"routes":{"x":"complete"},"max_retries":0}]}'):
+            with self.subTest(spec=spec):
+                self.assertEqual(through_check(string_spec(spec)), [])
+
+
+class TheRoutesFeatureIsSeenOnlyOnStages(Base):
+    """features.py: routes, result and choices count when a catalog spec's stage sets them to a value."""
+
+    def setUp(self):
+        import check
+        import features
+        self.cr, self.ft = check, features
+        self.reg = json.dumps(json.loads((Path(__file__).resolve().parent.parent / features.REGISTRY).read_text("utf-8"))).encode()
+
+    def found(self, doc):
+        return self.ft.problems({self.ft.REGISTRY: self.reg},
+                                {self.ft.REGISTRY: self.reg, "brain/sample/1.0.0.json": json.dumps(doc).encode()}, self.cr.parts)
+
+    def test_null_fields(self):
+        spec = {"stages": [{"stage_id": "a", "title": "A", "role": "developer", "kind": "work",
+                            "routes": None, "result": None, "choices": None}]}
+        self.assertEqual(self.found(string_spec(spec, ">=1")), [])
+        self.assertEqual(self.found(string_spec(json.dumps(spec), ">=1")), [])
+
+    def test_a_field_of_that_name_outside_a_stage(self):
+        doc = string_spec({"stages": [{"stage_id": "a", "title": "A", "role": "developer", "kind": "work"}]}, ">=1")
+        doc["root"] = {"activities": [{"type": "Elsa.SetVariable", "result": {"x": 1}, "choices": {"y": "Y"}, "routes": {"z": 1}}]}
+        doc["customProperties"]["tamma:catalogSpec"]["routes"] = {"pass": "next"}
+        self.assertEqual(self.found(doc), [])
+
+    def test_a_stage_that_sets_one(self):
+        for field in ('"routes": {"pass": "next"}', '"result": ["x"], "routes": {"x": "next"}', '"choices": {"x": "X"}, "routes": {"x": "complete"}'):
+            with self.subTest(field=field):
+                kind = "gate" if "choices" in field else "work"
+                found = self.found(string_spec(Flow("", S("a", field, kind))))
+                self.assertEqual(len(found), 1, found)
+                self.assertTrue(found[0].startswith("brain/sample/1.0.0.json: uses routes (stages."), found)
 
 
 if __name__ == "__main__":
