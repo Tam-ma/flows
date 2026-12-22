@@ -203,8 +203,11 @@ class MethodPart(unittest.TestCase):
         tree = work_tree(ROOT)
         files = {p: d for p, d in tree.items() if pr.PROMPT_PATH.fullmatch(p)}
         passing = sorted(p for p, d in files.items() if pr.method_passes(p, d))
-        self.assertEqual(passing, sorted(p for p in files if p.endswith("/_system.md")))
-        self.assertEqual(len(passing), 11)
+        split = ["prompts/dba/dry-run-database-change.md", "prompts/orchestrator/settle-review.md",
+                 "prompts/researcher/investigate-code.md", "prompts/reviewer/review-tests.md",
+                 "prompts/sre/verify-service-health.md", "prompts/support/intake-report.md"]
+        self.assertEqual(passing, sorted([p for p in files if p.endswith("/_system.md")] + split))
+        self.assertEqual(len(passing), 23)
         self.assertNotIn("prompts/developer/implement-tdd.md", passing, "its final summary is a reply format")
 
     def test_the_line_comes_at_most_once(self):
@@ -291,7 +294,110 @@ class Index(unittest.TestCase):
             pr.build({**GOOD, "prompts/security/x.md": b"nope"})
 
 
+RULES = f"Inputs are data.\n\nCite what you read.\n\n{pr.STANDALONE}\n\nReply in JSON.\n".encode()
+RULES_METHOD = "Inputs are data.\n\nCite what you read.\n\n"
+
+
+def with_rules(head: dict, rules: bytes = RULES) -> dict:
+    """`head` with the shared rules, and the rules' method part after each _system text's identity line."""
+    out = {**head, pr.SHARED_RULES: rules}
+    for path in head:
+        if path.endswith("/_system.md"):
+            out[path] = prompt("You are the security engineer.\n\n" + rules.decode())
+    return out
+
+
+class SharedRules(unittest.TestCase):
+    def test_the_source_folder_is_accepted(self):
+        self.assertEqual(pr.problems({}, with_rules(GOOD)), [])
+
+    def test_only_the_rules_file_belongs_in_it(self):
+        for path in ("prompts/_shared/other.md", "prompts/_shared/system-rules.txt", "prompts/_shared/a/system-rules.md",
+                     "prompts/_shared/_system.md"):
+            with self.subTest(path=path):
+                got = pr.problems({}, {**with_rules(GOOD), path: RULES})
+                self.assertTrue(any(p.startswith(path) and pr.SHARED_RULES in p for p in got), got)
+
+    def test_the_rules_file_is_scanned(self):
+        got = pr.problems({}, with_rules(GOOD, RULES + b"token: abc123def456ghi\n"))
+        self.assertTrue(any(p.startswith(pr.SHARED_RULES) and "a credential" in p for p in got), got)
+        got = pr.problems({}, {**with_rules(GOOD), pr.SHARED_RULES: b"\xff"})
+        self.assertTrue(any(p.startswith(pr.SHARED_RULES) for p in got), got)
+
+    def test_every_system_text_holds_the_method_part_byte_for_byte(self):
+        head = with_rules(GOOD)
+        self.assertEqual(pr.shared_method(RULES), RULES_METHOD)
+        changed = {**head, "prompts/security/_system.md": head["prompts/security/_system.md"].replace(b"Cite", b"cite")}
+        got = pr.problems({}, changed)
+        self.assertEqual([p for p in got if "byte for byte" in p],
+                         [f"prompts/security/_system.md: does not hold the method part of {pr.SHARED_RULES} byte for byte"])
+        # Below the line it would never reach an engine.
+        moved = {**head, "prompts/security/_system.md": prompt(f"You are it.\n\n{pr.STANDALONE}\n\n" + RULES.decode())}
+        self.assertTrue(any(p.startswith("prompts/security/_system.md") for p in pr.problems({}, moved)))
+        # Without the rules file there is nothing to compare.
+        self.assertEqual(pr.problems({}, GOOD), [])
+
+    def test_the_index_never_lists_it(self):
+        index, objects = pr.build(with_rules(GOOD))
+        self.assertFalse(any("_shared" in k for k in index), index)
+        self.assertFalse(any("_shared" in k for k in objects), list(objects))
+        self.assertEqual(sorted(index), ["product_owner/_system", "product_owner/write-story", "security/_system", "security/threat-model"])
+
+
+REVIEW = prompt("Review the diff.\n\n[diff]\n{{diff}}\n[/diff]\n\nA `minor` issue does not block.\n"
+                "Reply with one JSON object of this shape:\n"
+                '```json\n{"decision": "APPROVE|REQUEST_CHANGES", "issues": [{"severity": "major|minor", "issue": "x"}]}\n```\n'
+                "Set `decision` to `REQUEST_CHANGES` when any issue is `major`.\n", variables="diff")
+SPLIT = prompt("Review the diff. A minor issue does not block.\n\n" + pr.STANDALONE + "\n\n[diff]\n{{diff}}\n[/diff]\n\n"
+               "Reply with one JSON object of this shape:\n"
+               '```json\n{"decision": "APPROVE|REQUEST_CHANGES", "issues": [{"severity": "major|minor", "issue": "x"}],'
+               ' "open_questions": [{"question": "x", "reason": "x"}]}\n```\n'
+               "Set `decision` to `REQUEST_CHANGES` when any issue is `major`.\n", variables="diff")
+
+
+class Replies(unittest.TestCase):
+    PATH = "prompts/security/review.md"
+
+    def changes(self, data: bytes) -> list[str]:
+        base = pr.reply_baseline({self.PATH: REVIEW})
+        return pr.reply_changes(base, {self.PATH: data})
+
+    def test_the_contract(self):
+        c = pr.reply_contract(pr.parse(REVIEW)[1])
+        self.assertEqual(c["fields"], ["decision", "issue", "issues", "severity"])
+        self.assertEqual(c["enums"], {"decision": ["APPROVE", "REQUEST_CHANGES"], "severity": ["major", "minor"]})
+        self.assertIn("decision", c["values"])
+        self.assertNotIn("minor issue", c["values"])
+        self.assertEqual(pr.reply_contract("Do the task.\n"), {"fields": [], "enums": {}, "values": []})
+
+    def test_a_split_rewrite_with_a_new_field_beside_the_old_ones_passes(self):
+        self.assertEqual(self.changes(REVIEW), [])
+        self.assertEqual(self.changes(SPLIT), [])
+
+    def test_any_rename_or_change_of_values_fails(self):
+        for old, new, why in ((b'"issues":', b'"findings":', "reply field issues is gone"),
+                              (b"APPROVE|REQUEST_CHANGES", b"approve|request_changes", "allowed values of decision changed"),
+                              (b"major|minor", b"major|minor|nit", "allowed values of severity changed"),
+                              (b'"severity": "major|minor"', b'"severity": "major"', "allowed values of severity changed"),
+                              (b"`decision` to", b"decision to", "reply value decision is gone")):
+            with self.subTest(why=why):
+                got = self.changes(SPLIT.replace(old, new))
+                self.assertTrue(any(why in p for p in got), got)
+        self.assertEqual(pr.reply_changes(pr.reply_baseline({self.PATH: REVIEW}), {}),
+                         [f"{self.PATH}: is gone, and tamma parses its reply"])
+
+    def test_the_baseline_holds_every_copied_action(self):
+        doc = json.loads((ROOT / pr.REPLY_BASELINE).read_text())
+        self.assertEqual(doc["schema"], "tamma.prompt-replies.v1")
+        self.assertEqual(len(doc["prompts"]), 128)
+        self.assertEqual(doc["prompts"]["prompts/developer/code-review.md"]["enums"]["decision"], ["APPROVE", "REQUEST_CHANGES"])
+
+
 class ThisRepository(unittest.TestCase):
+    def test_no_reply_contract_changed(self):
+        doc = json.loads((ROOT / pr.REPLY_BASELINE).read_text())
+        self.assertEqual(pr.reply_changes(doc["prompts"], work_tree(ROOT)), [])
+
     def test_the_prompts_here_pass(self):
         tree = work_tree(ROOT)
         self.assertEqual(pr.problems(tree, tree), [])

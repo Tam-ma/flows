@@ -10,6 +10,11 @@ matter between two `---` lines: `version` (a whole number from 1), and optionall
 A file may hold the line `## Standalone input and reply` once. Above it is the method part, the only part the
 engines send; from it on is the standalone part, for callers that are not flows. A file without it is all method.
 
+  prompts/_shared/system-rules.md   the rules every role's system text holds
+
+A source file, never published: it has no front matter, and every _system.md holds its method part byte for byte in
+its own method part, so that one edit here and a copy into each changes them all alike. Nothing else goes in _shared/.
+
 Messages name paths, keys and variable names, never the text of a prompt.
 """
 from __future__ import annotations
@@ -26,6 +31,8 @@ SYSTEM = "_system"
 PROMPT_PATH = re.compile(rf"prompts/({ROLE})/({SYSTEM}|{ACTION})\.md")
 MAX_PROMPT = 64 << 10
 STANDALONE = "## Standalone input and reply"
+SHARED = "prompts/_shared/"
+SHARED_RULES = SHARED + "system-rules.md"
 METHOD_VARIABLES = ("role", "conventions")  # filled by the engine itself, the same for every step
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 NUMBER = re.compile(r"[1-9][0-9]*")
@@ -140,6 +147,43 @@ def method_part(body: str) -> str:
     return "\n".join(lines[:lines.index(STANDALONE)]) + "\n" if STANDALONE in lines else body
 
 
+def shared_method(data: bytes) -> str:
+    """The method part of the shared rules. Raises Invalid when the file is not UTF-8 text with LF line endings."""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise Invalid("not UTF-8") from None
+    if "\r" in text:
+        raise Invalid("line endings must be LF")
+    return method_part(text)
+
+
+def shared_problems(head: Tree) -> list[str]:
+    """prompts/_shared/ holds the shared rules and nothing else, and every _system.md's method part holds theirs."""
+    out = [f"{path}: only {SHARED_RULES} belongs in {SHARED}" for path in sorted(head)
+           if path.startswith(SHARED) and path != SHARED_RULES]
+    if SHARED_RULES not in head:
+        return out
+    data = head[SHARED_RULES]
+    if len(data) > MAX_PROMPT:
+        return out + [f"{SHARED_RULES}: over {MAX_PROMPT} bytes"]
+    try:
+        rules = shared_method(data)
+    except Invalid as e:
+        return out + [f"{SHARED_RULES}: {e}"]
+    out += [f"{SHARED_RULES}: holds what looks like {what}" for what in scan(data.decode("utf-8"))]
+    if not rules.strip():
+        return out + [f"{SHARED_RULES}: its method part is empty"]
+    for path in sorted(p for p in head if p.endswith(f"/{SYSTEM}.md") and PROMPT_PATH.fullmatch(p)):
+        try:
+            body = parse(head[path])[1]
+        except Invalid:
+            continue  # file_problems says what is wrong with it
+        if rules not in method_part(body):
+            out.append(f"{path}: does not hold the method part of {SHARED_RULES} byte for byte")
+    return out
+
+
 def method_problems(body: str, system: bool = False) -> list[str]:
     """What keeps a prompt's method part from being sent as a step's method. Empty when it passes. `system`: it is a
     role's _system text, which the engines send before every action's."""
@@ -213,7 +257,7 @@ def problems(base: Tree, head: Tree) -> list[str]:
     or renamed, whether that version is active or not: a product may fall back to any listed version (deploy.choose)."""
     out = []
     roles: set[str] = set()
-    for path in sorted(p for p in head if p.startswith("prompts/")):
+    for path in sorted(p for p in head if p.startswith("prompts/") and not p.startswith(SHARED)):
         m = PROMPT_PATH.fullmatch(path)
         if not m:
             out.append(f"{path}: only prompts/<role>/_system.md and prompts/<role>/<action>.md belong in prompts/ "
@@ -222,6 +266,7 @@ def problems(base: Tree, head: Tree) -> list[str]:
         roles.add(m[1])
         out += file_problems(path, head[path])
     out += [f"prompts/{r} has no _system.md" for r in sorted(roles) if prompt_file(r, SYSTEM) not in head]
+    out += shared_problems(head)
     for path in sorted(p for p in head if FLOW_PATH.fullmatch(p)):
         new = path not in base
         try:
@@ -246,12 +291,69 @@ def problems(base: Tree, head: Tree) -> list[str]:
     return out
 
 
+# --- reply contracts --------------------------------------------------------------------------------------------
+# Tamma's server parses many prompts' replies, so a prompt that already exists keeps every reply field name and every
+# allowed value. tests/fixtures/prompt-replies.json records them, from the prompts as they were before any rewrite.
+
+REPLY_BASELINE = "tests/fixtures/prompt-replies.json"
+FIELD = re.compile(r'"([A-Za-z_][A-Za-z0-9_]*)"[ \t]*:')
+ENUM = re.compile(r'"([A-Za-z_][A-Za-z0-9_]*)"[ \t]*:[ \t]*"([^"\n]*\|[^"\n]*)"')
+TICKED = re.compile(r"`([A-Za-z][A-Za-z0-9_.-]*)`")
+
+
+def reply_part(body: str) -> str:
+    """From the line `## Standalone input and reply` or the first line that says how to reply, whichever comes first,
+    to the end. Empty when there is neither."""
+    lines = body.split("\n")
+    starts = [len("\n".join(lines[:lines.index(STANDALONE)]))] if STANDALONE in lines else []
+    m = REPLY.search(body)
+    if m:
+        starts.append(body.rfind("\n", 0, m.start()) + 1)
+    return body[min(starts):] if starts else ""
+
+
+def reply_contract(body: str) -> dict:
+    """The reply's field names, each field's allowed values ("a|b|c" in a sample), and every `value` it names."""
+    part = reply_part(body)
+    enums: dict[str, set[str]] = {}
+    for key, values in ENUM.findall(part):
+        enums.setdefault(key, set()).update(v.strip() for v in values.split("|") if v.strip())
+    ticked = set(TICKED.findall(part)).union(*enums.values())
+    return {"fields": sorted(set(FIELD.findall(part))), "enums": {k: sorted(v) for k, v in sorted(enums.items())},
+            "values": sorted(ticked)}
+
+
+def reply_changes(baseline: dict, tree: Tree) -> list[str]:
+    """What a prompt in `baseline` ({path: contract}) lost or changed of its reply. A new field beside the old ones is
+    allowed; a field or value gone, or a field's allowed values changed, is not."""
+    out = []
+    for path, was in sorted(baseline.items()):
+        if path not in tree:
+            out.append(f"{path}: is gone, and tamma parses its reply")
+            continue
+        try:
+            now = reply_contract(parse(tree[path])[1])
+        except Invalid as e:
+            out.append(f"{path}: {e}")
+            continue
+        out += [f"{path}: reply field {f} is gone" for f in was["fields"] if f not in now["fields"]]
+        out += [f"{path}: the allowed values of {k} changed" for k, v in was["enums"].items() if now["enums"].get(k) != v]
+        out += [f"{path}: reply value {v} is gone" for v in was["values"] if v not in now["values"]]
+    return out
+
+
+def reply_baseline(tree: Tree) -> dict:
+    """Every action prompt's reply contract, for REPLY_BASELINE."""
+    return {p: reply_contract(parse(d)[1]) for p, d in sorted(tree.items())
+            if PROMPT_PATH.fullmatch(p) and not p.endswith(f"/{SYSTEM}.md")}
+
+
 def build(tree: Tree) -> tuple[dict, dict[str, bytes]]:
     """The index's `prompts`, and each object to store by its path. Raises Invalid for a file that is not valid."""
     index, objects = {}, {}
     for path in sorted(tree):
         m = PROMPT_PATH.fullmatch(path)
-        if not m:
+        if not m or path.startswith(SHARED):  # a source folder, never published
             continue
         data = tree[path]
         if len(data) > MAX_PROMPT:

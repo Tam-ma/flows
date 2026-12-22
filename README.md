@@ -181,6 +181,18 @@ every text it ever published, so a run that recorded an earlier one still finds 
 64 KiB at most, no secret, credential or machine path (documentation placeholders such as `/home/user/` or
 `example.com` are allowed), and a `_system.md` for every role.
 
+The rules every role shares are written once, in `prompts/_shared/system-rules.md`, and copied after the role's
+identity line into each `_system.md`. That file has no front matter and is never published. The check fails a
+`_system.md` whose method part does not hold the method part of the rules byte for byte, and any other file in
+`prompts/_shared/`. To change a rule, edit the rules file, copy it into every `_system.md`, and raise each one's
+`version`.
+
+Tamma's server parses the replies of many of the copied prompts. A prompt that already exists keeps every reply
+field name and every allowed value: a rewrite may reword its method, move its reply below the standalone line, or add
+a field beside the old ones, but never rename or drop a field or change its allowed values. The tests compare each
+copied prompt with [tests/fixtures/prompt-replies.json](tests/fixtures/prompt-replies.json), taken from the prompts as
+they were copied, and fail on any such change.
+
 A file may hold the line `## Standalone input and reply` once. Above it is the method part, which is all the engines
 send to a step; from it on are the input blocks and the reply format, for callers that are not flows. A file
 without that line is all method. A method part may use only `{{role}}` and `{{conventions}}`, and has no
@@ -190,9 +202,10 @@ A system text may say "Reply with exactly the output the task specifies.", which
 names a prompt as `"prompt": {"role": …, "action": …}` (from engine 13). The engines send the role's `_system` and
 then the action, so a stage may name only an action that exists and whose method part passes, and whose role's
 `_system` passes too. A prompt that any published flow version names cannot be removed or renamed, active or not:
-a product may fall back to an older listed version. Today the 11 `_system` texts pass and no action does: the copied
-actions still carry their inputs and replies, and `developer/implement-tdd` sets the format of its final summary.
-Splitting them comes next.
+a product may fall back to an older listed version. Today every `_system` text passes, and so do the actions
+written in that shape: `dba/dry-run-database-change`, `orchestrator/settle-review`, `researcher/investigate-code`,
+`reviewer/review-tests`, `sre/verify-service-health` and `support/intake-report`. The other actions, copied from
+tamma, still carry their inputs and replies in the method part; splitting them comes next.
 
 A change to prompts alone runs the structure check and the tests, no product build: the products' checks read flow
 files and pins, never a prompt.
