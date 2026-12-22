@@ -312,16 +312,23 @@ class Deploy(unittest.TestCase):
             self.assertEqual(dp.choose(f, {"gateway": have}), "1.0.0" if ok else None, (have, need))
         self.assertIsNone(dp.choose(f, {"engine": "1"}))
 
-    def test_the_flows_a_flow_starts_are_not_in_the_index(self):
+    def test_the_flows_a_flow_starts_are_pinned_exactly_in_the_index(self):
+        """requires.flows keeps its ranges in the file; the index has the exact versions subflows/lock.json pinned."""
         doc = {"id": "a.b", "version": "1.0.0", "requires": {"engine": ">=2", "flows": {"repo.find": "^1.2"}}}
-        flows, _, _ = dp.build_flows({"shared/a.b/1.0.0.json": json.dumps(doc).encode()}, ("shared",))
+        tree = {**BASE, "shared/a.b/1.0.0.json": json.dumps(doc).encode()}
+        with self.assertRaisesRegex(dp.Failed, "a.b@1.0.0 calls flows that subflows/lock.json does not pin"):
+            dp.build_flows(tree, ("shared",))
+        tree["subflows/lock.json"] = json.dumps({"calls": {"shared/a.b/1.0.0.json": {"repo.find": "1.9.0"}}}).encode()
+        flows, _, _ = dp.build_flows(tree, ("shared",))
         self.assertEqual(flows["a.b"]["versions"]["1.0.0"]["requires"], {"engine": ">=2"})
+        self.assertEqual(flows["a.b"]["versions"]["1.0.0"]["calls"], {"repo.find": "1.9.0"})
+        self.assertNotIn("calls", flows["repo.find"]["versions"]["1.9.0"])
         self.assertEqual(dp.choose(flows["a.b"], {"engine": "2"}), "1.0.0")
 
     def test_the_published_example_is_current(self):
         """examples/store is what products test their readers against."""
         tree = {p.relative_to(ROOT / "examples/flows").as_posix(): p.read_bytes()
-                for p in (ROOT / "examples/flows").rglob("*.json")}
+                for p in (ROOT / "examples/flows").rglob("*") if p.is_file()}
         dp.deploy_target("desktop", ("shared", "local"), tree, self.store, 3, "0" * 40, KEYS)
         want = {p.relative_to(self.dir).as_posix(): p.read_bytes() for p in self.dir.rglob("*") if p.is_file()}
         if os.environ.get("UPDATE_EXAMPLE") == "1":
@@ -333,6 +340,175 @@ class Deploy(unittest.TestCase):
                 for p in (ROOT / "examples/store").rglob("*") if p.is_file()}
         self.assertEqual(have.keys(), want.keys())
         self.assertEqual(have, want)
+
+
+def md(body="Do it.\n", version=1, variables=None) -> bytes:
+    return (f"---\nversion: {version}\n" + (f"variables: {variables}\n" if variables else "") + "---\n" + body).encode()
+
+
+PROMPTS = {"prompts/security/_system.md": md("You are the security engineer.\n", 4),
+           "prompts/security/threat-model.md": md("Model {{planJson}}.\n", 5, "planJson")}
+
+
+class Prompts(unittest.TestCase):
+    """Prompts go to every store, beside the flows, through the same signed index (docs/STORE.md, "Prompts")."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        old = os.environ.get("FLOWS_SIGNING_KEY")
+        os.environ["FLOWS_SIGNING_KEY"] = TEST_KEY
+        self.addCleanup(lambda: os.environ.pop("FLOWS_SIGNING_KEY", None) if old is None else os.environ.update(FLOWS_SIGNING_KEY=old))
+
+    def deploy(self, tree, seq=1, target=("desktop", ("shared", "local"))):
+        return dp.deploy_target(target[0], target[1], tree, dp.FolderStore(self.dir / target[0]), seq, "c" * 40, KEYS)
+
+    def index(self, target="desktop", channel="production"):
+        return dp.open_index((self.dir / target / channel / "index.json").read_bytes(), KEYS)
+
+    def files(self, target="desktop"):
+        return sorted(p.relative_to(self.dir / target).as_posix() for p in (self.dir / target).rglob("*") if p.is_file())
+
+    def test_every_store_gets_the_prompts(self):
+        tree = {**BASE, **PROMPTS, "lite/pack/1.0.0.json": json.dumps({"pack_id": "pack", "version": "1.0.0", "workflows": []}).encode(),
+                "brain/other/1.0.0.json": json.dumps({"definitionId": "other", "customProperties": {"tamma:flowVersion": "1.0.0"}}).encode()}
+        for target, sources in (("desktop", ("shared", "local")), ("lite", ("lite",)), ("brain", ("brain",))):
+            with self.subTest(target=target):
+                got = self.deploy(tree, target=(target, sources))
+                self.assertEqual([r["status"] for r in got], ["deployed", "deployed"], got)
+                for channel in dp.CHANNELS:
+                    i = self.index(target, channel)
+                    self.assertEqual(i["schema"], "tamma.flow-index.v1")
+                    data = PROMPTS["prompts/security/threat-model.md"]
+                    sha = dp.sha256(data)
+                    self.assertEqual(i["prompts"]["security/threat-model"],
+                                     {"path": f"prompts/security/threat-model/{sha}.md", "sha256": sha, "size": len(data),
+                                      "version": 5, "variables": ["planJson"]})
+                    self.assertEqual(i["prompts"]["security/_system"]["version"], 4)
+                    self.assertNotIn("variables", i["prompts"]["security/_system"])
+                    self.assertEqual((self.dir / target / channel / i["prompts"]["security/threat-model"]["path"]).read_bytes(), data)
+                self.assertIn(f"prompt security/threat-model@{sha[:12]}", got[1]["written"])
+
+    def test_changing_one_prompt_writes_one_object_and_the_indexes(self):
+        self.deploy({**BASE, **PROMPTS})
+        before = self.files()
+        old = self.index()["prompts"]["security/threat-model"]
+        tree = {**BASE, **PROMPTS, "prompts/security/threat-model.md": md("Model {{planJson}} well.\n", 6, "planJson")}
+        got = self.deploy(tree, 2)
+        self.assertEqual([r["status"] for r in got], ["deployed", "deployed"])
+        new = self.index()["prompts"]["security/threat-model"]
+        self.assertEqual([len(r["written"]) for r in got], [1, 1])
+        self.assertEqual(sorted(set(self.files()) - set(before)),
+                         sorted(f"{c}/{new['path']}" for c in dp.CHANNELS), "one object a channel, and its index replaced")
+        self.assertEqual(self.index()["seq"], 2, "a prompt-only change is a new index")
+        for c in dp.CHANNELS:  # the earlier text stays in the store, for a run that recorded it
+            self.assertEqual((self.dir / "desktop" / c / old["path"]).read_bytes(), PROMPTS["prompts/security/threat-model.md"])
+
+    def test_nothing_new_writes_nothing(self):
+        self.deploy({**BASE, **PROMPTS})
+        self.assertEqual([r["status"] for r in self.deploy({**BASE, **PROMPTS}, 2)], ["unchanged", "unchanged"])
+
+    def test_an_index_without_prompts_gains_them(self):
+        self.deploy(BASE)
+        self.assertEqual(self.index()["prompts"], {})
+        got = self.deploy({**BASE, **PROMPTS}, 2)
+        self.assertEqual([r["status"] for r in got], ["deployed", "deployed"])
+        self.assertEqual(sorted(self.index()["prompts"]), ["security/_system", "security/threat-model"])
+
+    def test_a_removed_prompt_leaves_its_object(self):
+        self.deploy({**BASE, **PROMPTS})
+        path = self.index()["prompts"]["security/threat-model"]["path"]
+        self.deploy({**BASE, "prompts/security/_system.md": PROMPTS["prompts/security/_system.md"]}, 2)
+        self.assertNotIn("security/threat-model", self.index()["prompts"])
+        self.assertTrue((self.dir / "desktop/production" / path).is_file())
+
+    def test_an_active_flow_that_names_a_missing_prompt_stops_the_deploy(self):
+        doc = {"id": "team.review", "version": "1.0.0", "requires": {"engine": ">=1"},
+               "stages": [{"stage_id": "s", "prompt": {"role": "security", "action": "nope"}}]}
+        got = self.deploy({**BASE, **PROMPTS, "shared/team.review/1.0.0.json": json.dumps(doc).encode()})
+        self.assertEqual((got[0]["status"], got[1]["status"]), ("failed", "skipped"))
+        self.assertIn("team.review@1.0.0 names prompt security/nope", got[0]["reason"])
+        self.assertFalse((self.dir / "desktop/staging/index.json").exists())
+        doc["stages"][0]["prompt"]["action"] = "threat-model"
+        got = self.deploy({**BASE, **PROMPTS, "shared/team.review/1.0.0.json": json.dumps(doc).encode()})
+        self.assertEqual(got[1]["status"], "deployed")
+
+    def brain_naming(self, action="threat-model", brief="Model it."):
+        spec = {"stages": [{"stage_id": "s", "kind": "work", "title": "Model", "brief": brief,
+                            "prompt": {"role": "security", "action": action}}]}
+        return json.dumps({"definitionId": "alpha", "requires": {"engine": ">=13"},
+                           "customProperties": {"tamma:flowVersion": "1.0.0", "tamma:catalogSpec": spec}}).encode()
+
+    def test_a_step_a_cell_would_refuse_stops_the_deploy(self):
+        spec = {"stages": [{"stage_id": "s", "kind": "work", "title": "T", "sub_flow": {"workflow_id": "alpha", "version": "1.0.0"}}]}
+        caller = json.dumps({"definitionId": "beta", "requires": {"engine": ">=1", "flows": {"alpha": "1.0.0"}},
+                             "customProperties": {"tamma:flowVersion": "1.0.0", "tamma:catalogSpec": spec}}).encode()
+        big = {**BASE, "prompts/security/_system.md": md("s" * (60 << 10) + "\n"),
+               "prompts/security/threat-model.md": md("a" * (60 << 10) + "\n"), "brain/beta/1.0.0.json": caller,
+               "subflows/lock.json": json.dumps({"calls": {"brain/beta/1.0.0.json": {"alpha": "1.0.0"}}}).encode()}
+        for target in (("brain", ("brain",)), ("desktop", ("shared", "local"))):
+            with self.subTest(target=target[0]):
+                got = self.deploy({**big, "brain/alpha/1.0.0.json": self.brain_naming(brief="b" * ((7 << 10) + 1))}, target=target)
+                self.assertEqual((got[0]["status"], got[1]["status"]), ("failed", "skipped"))
+                self.assertIn("alpha@1.0.0 stage 1: security/_system, security/threat-model and its longest brief", got[0]["reason"])
+                self.assertIn("unavailable: alpha@1.0.0, and through sub-flow calls beta@1.0.0", got[0]["reason"])
+                self.assertNotIn("aaaa", got[0]["reason"])
+                self.assertFalse((self.dir / target[0] / "staging/index.json").exists())
+        # 60 + 60 + 7 KiB: exactly the 127 KiB a stage may have.
+        got = self.deploy({**big, "brain/alpha/1.0.0.json": self.brain_naming(brief="b" * (7 << 10))}, target=("brain", ("brain",)))
+        self.assertEqual([r["status"] for r in got], ["deployed", "deployed"], got)
+
+    def test_an_index_entry_a_cell_would_not_read_stops_the_deploy(self):
+        real = dp.build_prompts
+        self.addCleanup(setattr, dp, "build_prompts", real)
+
+        def wrong_size(tree):
+            index, objects = real(tree)
+            index["security/threat-model"] = {**index["security/threat-model"], "size": 1}
+            return index, objects
+        dp.build_prompts = wrong_size
+        got = self.deploy({**BASE, **PROMPTS, "brain/alpha/1.0.0.json": self.brain_naming()}, target=("brain", ("brain",)))
+        self.assertEqual((got[0]["status"], got[1]["status"]), ("failed", "skipped"))
+        self.assertIn("prompt security/threat-model: its size is not its object's size", got[0]["reason"])
+        self.assertIn("unavailable: alpha@1.0.0", got[0]["reason"])
+        self.assertFalse((self.dir / "brain/staging/index.json").exists())
+
+    def test_a_prompt_object_with_other_bytes_fails(self):
+        sha = dp.sha256(PROMPTS["prompts/security/threat-model.md"])
+        dp.FolderStore(self.dir / "desktop").create(f"staging/prompts/security/threat-model/{sha}.md", b"tampered")
+        self.assertEqual(self.deploy({**BASE, **PROMPTS})[0]["status"], "failed")
+
+    def test_an_invalid_prompt_fails_without_its_text(self):
+        got = self.deploy({**BASE, **PROMPTS, "prompts/security/x.md": b"secret-definition"})
+        self.assertEqual(got[0]["status"], "failed")
+        self.assertNotIn("secret-definition", json.dumps(got))
+
+    def test_the_index_of_this_repository_has_room(self):
+        """Every reader caps the envelope at 1 MiB (tamma-brain's flow_store.rs, Desktop's). Keep it under a quarter."""
+        from layout import TARGETS, work_tree
+        tree = work_tree(ROOT)
+        self.assertTrue(any(p.startswith("prompts/") for p in tree))
+        for target, t in TARGETS.items():
+            flows, _, _ = dp.build_flows(tree, t["sources"], target)
+            index, _ = dp.build_prompts(tree)
+            sealed = dp.seal({"schema": "tamma.flow-index.v1", "target": target, "channel": "production", "seq": 10 ** 6,
+                              "commit": "0" * 40, "flows": flows, "prompts": index})
+            self.assertLess(len(sealed), dp.MAX_INDEX // 4, target)
+
+    def test_prompt_objects_are_markdown_and_never_change(self):
+        sent = []
+
+        class Client:
+            def put_object(self, **args):
+                sent.append(args)
+                return {}
+        s = dp.R2Store("b", "acct", {}, client=Client(), errors=(KeyError, OSError))
+        s.create("staging/prompts/security/x/" + "a" * 64 + ".md", b"x")
+        self.assertEqual(sent[-1]["ContentType"], "text/markdown; charset=utf-8")
+        self.assertIn("immutable", sent[-1]["CacheControl"])
+        s.create("staging/index.json", b"{}")
+        self.assertEqual((sent[-1]["ContentType"], sent[-1]["CacheControl"]), ("application/json", "no-cache"))
 
 
 if __name__ == "__main__":
