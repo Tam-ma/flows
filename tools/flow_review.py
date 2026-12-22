@@ -23,7 +23,7 @@ Reads:
     NEVER manufactures synthetic/mocked receipts or executed_role values from static definitions.
     A dry run is not real evidence. Any tier entry without a real run counts as pending a real run (with a dry
     run, or with `trace_source: "pending_real_run"` and `trace: null`), which blocks `epic_exit_ready`.
-  - review/product-decisions.json (--product-decisions): extra product decisions, each bookmarking one flow.
+  - review/being-redesigned.json: the flows being redesigned, each with a short note for the owner.
   - Optionally --since-ref: the commit of the last review, to mark the flows whose newest version changed.
 
 Outputs:
@@ -34,8 +34,7 @@ Outputs:
     message, readable on a phone). Each flow is a <section id="job-<job_id>"> whose visible part is in plain
     words; the technical facts and the dry runs are in its closed "Details". No text is cut short.
       * --split-by-area: the hub (index.html, every flow in one line linking to its area page, and the one
-        decision "Use these flows as designed?") and 6 area pages with the flows in full and only their
-        product decisions.
+        decision "Use these flows as designed?") and 6 area pages with the flows in full and no decision.
       * otherwise: one page with the hub's list and decision and every flow in full.
   - Per-job status tracker sync (review/status.yaml) recomputing EVERY job's status
     strictly from verified Lawh decision records (`status == "answered"` and `answer.decides == True`) and
@@ -856,21 +855,24 @@ def build_lite_entry(
         if not allowed_tools:
             allowed_tools = ["fs.read"] if has_turn else ["tracker.read"]
         is_gate = st.get("kind") == "gate" or "approve" in st["stage_id"] or st["stage_id"] == "wait"
-        ha = None
-        if st["stage_id"] in ("push", "commit_push"):
+        # A stage's own approval action and question, if the playbook gives them; else the delivery stages' known
+        # actions. A generic approval stage never borrows another action: it asks its own question, or its title.
+        ha = st.get("human_approval_action") or None
+        hq = st.get("human_approval_question") or None
+        if ha is None and st["stage_id"] in ("push", "commit_push"):
             ha = "git.push"
-        elif st["stage_id"] in ("open_pr", "merge", "merge_local"):
+        elif ha is None and st["stage_id"] in ("open_pr", "merge", "merge_local"):
             ha = "forge.pr.merge" if "merge" in st["stage_id"] else "forge.pr.create"
-        elif is_gate:
-            ha = "doc.accept.plan"
-        if ha:
-            human_gates.append(
-                {
-                    "stage_id": st["stage_id"],
-                    "action": ha,
-                    "question": f"Lite gate at stage {st['stage_id']} ({ha})",
-                }
-            )
+        if ha or is_gate:
+            if not hq:
+                title = (st.get("title") or "").strip().rstrip(".")
+                if ha:
+                    hq = f"Lite gate at stage {st['stage_id']} ({ha})"
+                elif re.match(r"(?i)(approve|accept|confirm)\b", title):
+                    hq = title + "?"
+                else:
+                    hq = "May it go on?"
+            human_gates.append({"stage_id": st["stage_id"], "action": ha, "question": hq})
         st_obj = {
             "stage_id": st["stage_id"],
             "title": st.get("title") or st["stage_id"],
@@ -881,7 +883,7 @@ def build_lite_entry(
             "is_ai_turn": has_turn,
             "allowed_tools": allowed_tools,
             "human_approval_action": ha,
-            "human_approval_question": f"Lite gate at {st['stage_id']}" if ha else None,
+            "human_approval_question": hq if (ha or is_gate) else None,
             "proof_kind": "acceptance_checks" if st.get("acceptance_checks") else "receipt",
             "brief": (st.get("template") or "").strip().splitlines()[0] if st.get("template") else st.get("title", ""),
         }
@@ -1869,8 +1871,8 @@ def _compute_tier_additions(tier_entries: list[dict[str, Any]]) -> list[str]:
         prev_skills = {s.get("skill") for s in prev["stages"] if s.get("skill")}
         curr_skills = {s.get("skill") for s in curr["stages"] if s.get("skill")}
         added_skills = sorted(curr_skills - prev_skills)
-        prev_gates = {g["action"] for g in prev.get("human_gates") or []}
-        curr_gates = {g["action"] for g in curr.get("human_gates") or []}
+        prev_gates = {g["action"] for g in prev.get("human_gates") or [] if g.get("action")}
+        curr_gates = {g["action"] for g in curr.get("human_gates") or [] if g.get("action")}
         added_gates = sorted(curr_gates - prev_gates)
         parts = [f"stages {len(prev['stages'])} -> {len(curr['stages'])}"]
         if added_roles:
@@ -1899,16 +1901,16 @@ HUB_DECISION_SECTION = "use-flows"
 HUB_OPTION_USE_ALL = "use-all"
 HUB_OPTION_CHANGE_SOME = "change-some"
 HUB_SLUG = "flow-catalog-review"
-DEFAULT_PRODUCT_DECISIONS = REPO_ROOT / "review" / "product-decisions.json"
+DEFAULT_BEING_REDESIGNED = REPO_ROOT / "review" / "being-redesigned.json"
 LAWH_DECISIONS_PER_PAGE = 50
 LAWH_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$")
 
 REACH_PLAIN: dict[str, str] = {
     "O": "When you ask for it in chat.",
     "M": "When someone starts it by hand in the app.",
-    "S": "On its own: on a schedule, when something happens (such as a new issue or pull request), or as part of another flow.",
-    "D": "In the Desktop app, on your own computer.",
-    "A": "From Admin Studio.",
+    "S": "It can also be started automatically (by another flow, an event or a schedule) where that is set up.",
+    "D": "It can be started in the Desktop app, on your own computer.",
+    "A": "It can be started from Admin Studio.",
 }
 END_PLAIN: dict[str, str] = {
     "completed": "Finished: the job is done.",
@@ -2132,6 +2134,8 @@ def plain_question(gate: dict[str, Any], matrix: dict[str, dict[str, Any]]) -> s
     if q and not MACHINE_QUESTION_RE.search(q) and not re.search(r"\b[a-z_]+\.[a-z_.]+\?$", q):
         return plain_text(q)
     action = gate.get("action") or ""
+    if not action:
+        return plain_text(q) if q else "May it go on?"
     about = plain_about(action, matrix)
     if action.startswith("doc.accept.") or action.endswith((".accept", ".confirm", ".ack")) or ".approve" in action:
         return f"Do you {_lower_first(about)}?"
@@ -2237,10 +2241,17 @@ def plain_tiers(tier_entries: list[dict[str, Any]], matrix: dict[str, dict[str, 
                 added = [plain_step_head(st, matrix) for st in full["stages"] if st["stage_id"] not in ids]
                 if added:
                     lines.append(f"Full adds to {name}: " + "; ".join(added) + ".")
-            mine = plain_never_alone([t], matrix, mark_tiers=False)
-            only_full = [a for a in plain_never_alone([full], matrix, mark_tiers=False) if a not in mine]
-            if only_full:
-                lines.append(f"Only Full asks you before it does these: " + "; ".join(_lower_first(a) for a in only_full) + ".")
+    # For each action held back for approval, exactly the tiers that ask before it, when not all of them do.
+    by_tiers: dict[tuple[str, ...], list[str]] = {}
+    held = {t["tier"]: plain_never_alone([t], matrix, mark_tiers=False) for t in tier_entries}
+    for action in plain_never_alone(tier_entries, matrix, mark_tiers=False):
+        askers = tuple(t["tier"] for t in sorted(tier_entries, key=lambda e: -TIER_ORDER.get(e["tier"], 3)) if action in held[t["tier"]])
+        if len(askers) < len(tier_entries):
+            by_tiers.setdefault(askers, []).append(action)
+    for askers, actions in by_tiers.items():
+        names = " and ".join(TIER_TITLE.get(t, t.title()) for t in askers)
+        verb = "asks you before it does these" if len(askers) == 1 else "ask you before they do these"
+        lines.append(f"Only {names} {verb}: " + "; ".join(_lower_first(a) for a in actions) + ".")
     return lines
 
 
@@ -2305,7 +2316,7 @@ def changes_since(repo: Path, since_ref: str, flows_ref: str, bundle: dict[str, 
 
 
 # ---------------------------------------------------------------------------
-# Lawh decisions: one on the hub, and the product decisions from review/product-decisions.json
+# The one Lawh decision, on the hub; and the flows being redesigned (review/being-redesigned.json)
 # ---------------------------------------------------------------------------
 
 def build_hub_decision(job_count: int) -> dict[str, Any]:
@@ -2333,63 +2344,30 @@ def build_hub_decision(job_count: int) -> dict[str, Any]:
     }
 
 
-def load_product_decisions(path: Path | None, jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The product decisions in `path` (a JSON list; none if the file is absent), checked.
-
-    Each: {"key", "question", "context", "options": [{"id", "label", "detail"?}, ...] (recommended first),
-    "section": "job-<job_id>"}.
-    """
+def load_being_redesigned(path: Path | None, jobs: list[dict[str, Any]] | None) -> dict[str, str]:
+    """{job_id: a short note for the owner} from `path` (none if the file is absent), checked against `jobs`."""
     if path is None or not path.is_file():
-        return []
+        return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as err:
         raise ValueError(f"{path.name} is not JSON: {err}") from None
-    if not isinstance(data, list):
-        raise ValueError(f"{path.name} must hold a JSON list")
-    sections = {f"job-{j['job_id']}" for j in jobs}
-    keys: set[str] = {HUB_DECISION_KEY}
-    out = []
-    for n, dec in enumerate(data, 1):
-        where = f"{path.name} entry {n}"
-        if not isinstance(dec, dict):
-            raise ValueError(f"{where} is not an object")
-        key = dec.get("key")
-        if not isinstance(key, str) or not LAWH_KEY_RE.match(key) or key.startswith("job-"):
-            raise ValueError(f"{where}: key must be 1-40 letters, digits, '.', '_' or '-', and not start with 'job-'")
-        if key in keys:
-            raise ValueError(f"{where}: key {key!r} is used twice")
-        keys.add(key)
-        for field in ("question", "context"):
-            if not isinstance(dec.get(field), str) or not dec[field].strip():
-                raise ValueError(f"{where}: {field} is missing")
-        if dec.get("section") not in sections:
-            raise ValueError(f"{where}: section must be job-<job_id> of a flow in the catalog")
-        options = dec.get("options")
-        if not isinstance(options, list) or len(options) < 2:
-            raise ValueError(f"{where}: needs at least two options, the recommended one first")
-        ids: set[str] = set()
-        for opt in options:
-            if not (isinstance(opt, dict) and isinstance(opt.get("id"), str) and isinstance(opt.get("label"), str)):
-                raise ValueError(f"{where}: each option needs an id and a label")
-            if opt["id"] in ids:
-                raise ValueError(f"{where}: option id {opt['id']!r} is used twice")
-            ids.add(opt["id"])
-        out.append(
-            {
-                "key": key,
-                "section": dec["section"],
-                "question": dec["question"],
-                "context": dec["context"],
-                "options": [{k: o[k] for k in ("id", "label", "detail") if k in o} for o in options],
-            }
-        )
-    return out
+    if not isinstance(data, dict) or not data:
+        raise ValueError(f"{path.name} must hold a JSON object of job id to a short note")
+    known_ids = None if jobs is None else {j["job_id"] for j in jobs}
+    for jid, note in data.items():
+        if not isinstance(note, str) or not note.strip():
+            raise ValueError(f"{path.name}: the note for {jid} is missing")
+        if known_ids is not None and jid not in known_ids:
+            raise ValueError(f"{path.name}: {jid} is not a flow in the catalog")
+    return {jid: note.strip() for jid, note in data.items()}
 
 
-def _decisions_for(jobs: list[dict[str, Any]], product_decisions: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    sections = {f"job-{j['job_id']}" for j in jobs}
-    return [d for d in product_decisions if d["section"] in sections]
+def redesign_label(note: str | None) -> str:
+    if not note:
+        return ""
+    text = _end_sentence(plain_text(note))
+    return text if text.lower().startswith("being redesigned") else "Being redesigned: " + text
 
 
 def _level_badge_class(level: int) -> str:
@@ -2451,7 +2429,8 @@ def _render_tier_column(entry: dict[str, Any], matrix: dict[str, dict[str, Any]]
 
     gates_html = (
         "".join(
-            f'<li><code>{esc(g["stage_id"])}</code>: <code>{esc(g["action"])}</code> — {esc(fill_placeholders(g["question"]))}</li>'
+            f'<li><code>{esc(g["stage_id"])}</code>: <code>{esc(g.get("action") or "no action of its own")}</code> — '
+            f'{esc(fill_placeholders(g["question"]))}</li>'
             for g in (entry.get("human_gates") or [])
         )
         or '<li class="muted">None (each action follows the automation setting)</li>'
@@ -2580,7 +2559,7 @@ def _render_job_section(
     *,
     changes: list[dict[str, Any]] | None = None,
     change_reason: str | None = None,
-    decisions: list[dict[str, Any]] | None = None,
+    redesign_note: str | None = None,
 ) -> str:
     jid = job["job_id"]
     area = job["area"]
@@ -2610,6 +2589,9 @@ def _render_job_section(
     label = change_label(changes, change_reason)
     if label:
         blocks.insert(0, f'<p class="changed">{esc(label)}</p>')
+    redesign = redesign_label(redesign_note)
+    if redesign:
+        blocks.insert(0, f'<p class="redesign">{esc(redesign)}</p>')
     blocks.append(f'<h4 id="when-{esc(jid)}">When it runs</h4>' + (ul(when) if when else "<p>Only when another flow starts it.</p>"))
     blocks.append(
         f'<h4 id="steps-{esc(jid)}">Steps</h4><ol class="steps">' + "".join(f"<li>{esc(s)}</li>" for s in steps) + "</ol>"
@@ -2635,8 +2617,6 @@ def _render_job_section(
         names = " and ".join(TIER_TITLE.get(t["tier"], t["tier"]) for t in tier_entries)
         blocks.append(f'<h4 id="tiers-{esc(jid)}">How {esc(names)} differ</h4>' + ul(tiers))
     blocks.append(f'<p class="tested">{esc(plain_tested(tier_entries))}</p>')
-    for dec in decisions or []:
-        blocks.append(f'<p class="open-q"><strong>Open question for you:</strong> {esc(dec["question"])}</p>')
 
     reach_text = "/".join(str(r) for r in job.get("reach") or [])
     additions = _compute_tier_additions(tier_entries)
@@ -2660,6 +2640,7 @@ def _render_job_section(
         f'data-captured="{"true" if has_captured else "false"}" '
         f'data-dry-run="{"true" if has_dry else "false"}" '
         f'data-changed="{"true" if changes else "false"}" '
+        f'data-redesign="{"true" if redesign else "false"}" '
         f'data-search="{esc(search_blob)}">'
         f'<h3 id="heading-job-{esc(jid)}">{esc(job["title"])}</h3>'
         f'{"".join(blocks)}'
@@ -2752,7 +2733,16 @@ section.job-card li { margin: 2px 0; }
   font-weight: 600;
 }
 .tested { margin: 12px 0 0; color: var(--muted); font-size: 0.88rem; }
-.open-q { margin: 10px 0 0; padding: 8px 10px; border-left: 3px solid var(--accent); background: var(--surface-2); }
+.redesign {
+  display: inline-block;
+  margin: 2px 0 8px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border-left: 3px solid var(--accent);
+  background: var(--surface-2);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
 .toolbar {
   position: sticky; top: 0; z-index: 20;
   display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
@@ -2922,6 +2912,7 @@ def _hub_list(
     link_for: Any,
     changes: dict[str, list[dict[str, Any]]],
     change_reasons: dict[str, str],
+    redesign: dict[str, str],
 ) -> str:
     blocks = []
     for area in [a for a in AREA_ORDER if any(j["area"] == a for j in jobs)]:
@@ -2933,6 +2924,9 @@ def _hub_list(
             first = sentences(summary)[0] if summary else ""
             label = change_label(changes.get(job["job_id"]), change_reasons.get(job["job_id"]))
             mark = f' <span class="changed">{esc(label)}</span>' if label else ""
+            again = redesign_label(redesign.get(job["job_id"]))
+            if again:
+                mark += f' <span class="redesign">{esc(again)}</span>'
             items.append(
                 f'<li id="hub-job-{esc(job["job_id"])}"><a href="{esc(link_for(job))}">{esc(job["title"])}</a>: {esc(first)}{mark}</li>'
             )
@@ -2966,6 +2960,7 @@ def render_hub(
     lawh_base_url: str,
     changes: dict[str, list[dict[str, Any]]] | None = None,
     change_reasons: dict[str, str] | None = None,
+    redesign: dict[str, str] | None = None,
 ) -> str:
     """The owner's starting page: every flow by area, one plain line each, linking to its area page."""
     changes = changes or {}
@@ -2983,6 +2978,7 @@ def render_hub(
         link_for=lambda j: f"{lawh_base_url}/{HUB_SLUG}-{AREA_META[j['area']]['slug']}#job-{j['job_id']}",
         changes=changes,
         change_reasons=change_reasons or {},
+        redesign=redesign or {},
     )
     return _page(title, head, body)
 
@@ -2998,12 +2994,12 @@ def render_html(
     with_hub: bool = False,
     changes: dict[str, list[dict[str, Any]]] | None = None,
     change_reasons: dict[str, str] | None = None,
-    decisions: list[dict[str, Any]] | None = None,
+    redesign: dict[str, str] | None = None,
 ) -> str:
     """A page with every flow of `jobs` in full. `with_hub` adds the hub's decision and list at the top."""
     changes = changes or {}
     change_reasons = change_reasons or {}
-    decisions = decisions or []
+    redesign = redesign or {}
     head = f"<p>{esc(subtitle)}</p>\n" + _runs_line(jobs, bundle)
     if hub_url:
         head += f'<p><a href="{esc(hub_url)}">Back to the list of all flows</a></p>\n'
@@ -3011,7 +3007,8 @@ def render_html(
     if with_hub:
         body_blocks.append(_decision_box(len(jobs)))
         body_blocks.append(
-            _hub_list(jobs, bundle, link_for=lambda j: f"#job-{j['job_id']}", changes=changes, change_reasons=change_reasons)
+            _hub_list(jobs, bundle, link_for=lambda j: f"#job-{j['job_id']}", changes=changes, change_reasons=change_reasons,
+                      redesign=redesign)
         )
     for area in [a for a in AREA_ORDER if any(j["area"] == a for j in jobs)]:
         area_jobs = [j for j in jobs if j["area"] == area]
@@ -3030,7 +3027,7 @@ def render_html(
                     matrix,
                     changes=changes.get(jid),
                     change_reason=change_reasons.get(jid),
-                    decisions=[d for d in decisions if d["section"] == f"job-{jid}"],
+                    redesign_note=redesign.get(jid),
                 )
             )
     return _page(title, head, "".join(body_blocks), toolbar=True)
@@ -3053,19 +3050,19 @@ def generate_review_package(
     area_filter: str | None = None,
     split_by_area: bool = False,
     lawh_base_url: str = "https://lawh.hamzalabs.dev/p/tamma",
-    product_decisions: list[dict[str, Any]] | None = None,
     changes: dict[str, list[dict[str, Any]]] | None = None,
     change_reasons: dict[str, str] | None = None,
+    redesign: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Write the pages and their decisions.json files.
 
-    - split_by_area: index.html is the hub (every flow, one line each, one decision) and areas/<slug>/ hold
-      the flows in full, each with the product decisions that bookmark its flows.
+    There is exactly one decision, the hub's; area pages carry none.
+    - split_by_area: index.html is the hub (every flow, one line each, the decision) and areas/<slug>/ hold
+      the flows in full.
     - area_filter: one area page.
     - otherwise: one page with the hub's list and decision and every flow in full.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
-    product_decisions = product_decisions or []
     changes = changes or {}
     change_reasons = change_reasons or {}
     jobs = catalog["jobs"]
@@ -3074,12 +3071,12 @@ def generate_review_package(
         if not jobs:
             raise ValueError(f"Unknown area: {area_filter}")
     hub_url = f"{lawh_base_url}/{HUB_SLUG}"
-    common = {"changes": changes, "change_reasons": change_reasons}
+    common = {"changes": changes, "change_reasons": change_reasons, "redesign": redesign or {}}
 
     def area_page(area: str, area_jobs: list[dict[str, Any]]) -> tuple[str, str, list[dict[str, Any]]]:
         meta = AREA_META[area]
         title = f"{meta['title']}: {len(area_jobs)} flows"
-        decs = _decisions_for(area_jobs, product_decisions)
+        decs: list[dict[str, Any]] = []
         page = render_html(
             area_jobs,
             bundle,
@@ -3088,7 +3085,6 @@ def generate_review_package(
             subtitle=f"{meta['description']} Each flow below says what it does, when it runs, its steps, what it asks "
             "you first, what it never does by itself and how it can end. Open “Details” for the technical facts.",
             hub_url=hub_url,
-            decisions=decs,
             **common,
         )
         _check_decision_sections(page, decs, meta["slug"])
@@ -3122,7 +3118,7 @@ def generate_review_package(
         _check_decision_sections(index_html, decisions, "hub")
     else:
         title = f"Tamma's flows: {len(jobs)} to review"
-        decisions = [build_hub_decision(len(jobs)), *_decisions_for(jobs, product_decisions)]
+        decisions = [build_hub_decision(len(jobs))]
         index_html = render_html(
             jobs,
             bundle,
@@ -3131,7 +3127,6 @@ def generate_review_package(
             subtitle="Every flow, by area. Each says what it does, when it runs, its steps, what it asks you first, "
             "what it never does by itself and how it can end. Open “Details” for the technical facts.",
             with_hub=True,
-            decisions=decisions,
             **common,
         )
         _check_decision_sections(index_html, decisions, "page")
@@ -3355,6 +3350,22 @@ def _extract_verified_lawh_answer(item: dict[str, Any]) -> tuple[str, str | None
     return lawh_status, choice.strip(), ts_iso, str(note) if note else None
 
 
+def _answer_time(ts: str | None) -> datetime | None:
+    if not ts:
+        return None
+    try:
+        when = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+
+
+def _answered_after(ts: str | None, than: str | None) -> bool:
+    """Whether an answer given at `ts` is newer than one given at `than`. Unknown times are never newer."""
+    mine, other = _answer_time(ts), _answer_time(than)
+    return mine is not None and other is not None and mine > other
+
+
 def sync_review_status(
     catalog: dict[str, Any],
     bundle: dict[str, Any],
@@ -3374,7 +3385,9 @@ def sync_review_status(
             items.extend(payload)
 
     by_key = {row["decision_key"]: jid for jid, row in state["jobs"].items()}
-    answered_alone: set[str] = set()
+    # A flow's own record counts only once it is answered with a verified choice; an open or unverified record
+    # neither blocks the hub's answer nor decides anything.
+    own: dict[str, tuple[str, str | None]] = {}
     hub_choice: tuple[str | None, str | None] = (None, None)
     for item in items:
         if not isinstance(item, dict):
@@ -3387,48 +3400,48 @@ def sync_review_status(
         jid = by_key.get(key)
         if not jid:
             continue
-        answered_alone.add(jid)
         row = state["jobs"][jid]
         lawh_status, choice, ts_iso, note = _extract_verified_lawh_answer(item)
         row["lawh_status"] = lawh_status
         # The note itself stays in Lawh: it is free text, and this file is committed.
         row["notes"] = "see the note in Lawh" if note else None
-        if lawh_status != "answered" or not choice:
-            row["decision"] = None
-            row["status"] = "pending"
-            row["approved_at"] = None
-        elif choice in ("approve", "approve-move-tier"):
-            row["decision"] = choice
-            if row["traces_captured"] and row["executed_roles_valid"] and row["terminal_ends_valid"]:
-                row["status"] = "done"
-                row["approved_at"] = ts_iso
-            else:
-                row["status"] = "blocked_invalid_evidence"
-                row["approved_at"] = None
-        elif choice == "request-changes":
-            row["decision"] = "request-changes"
-            row["status"] = "changes_requested"
-            row["approved_at"] = None
-        else:
-            row["decision"] = choice
-            row["status"] = "pending"
-            row["approved_at"] = None
+        if lawh_status == "answered" and choice:
+            own[jid] = (choice, ts_iso)
 
-    # "Use these flows as designed?" answered yes approves every flow that has no answer of its own (an older,
-    # per-flow decision). "Change some" leaves them pending: the comments in Lawh say what to change.
-    choice, ts_iso = hub_choice
-    if choice == HUB_OPTION_USE_ALL:
-        for jid, row in state["jobs"].items():
-            if jid in answered_alone:
-                continue
+    # The owner's rule for the hub's "Use these flows as designed?":
+    # - "Yes, use them all" approves every flow without an answered decision of its own; a flow's own answered
+    #   decision stands, whenever it was given.
+    # - "Change some" leaves every flow pending, except a flow whose own answered decision is newer than the hub's
+    #   answer; an older one was given before the owner chose to change some, so it no longer counts.
+    # - No hub answer: each flow's own answered decision counts.
+    # Either way a flow is done only after a real run.
+    choice, hub_ts = hub_choice
+    for jid, row in state["jobs"].items():
+        mine = own.get(jid)
+        if mine and choice == HUB_OPTION_CHANGE_SOME and not _answered_after(mine[1], hub_ts):
+            mine = None
+        if mine:
+            decision, ts_iso = mine
+        elif choice == HUB_OPTION_USE_ALL:
+            decision, ts_iso = HUB_OPTION_USE_ALL, hub_ts
             row["lawh_status"] = "answered"
-            row["decision"] = HUB_OPTION_USE_ALL
+        elif choice == HUB_OPTION_CHANGE_SOME:
+            decision, ts_iso = HUB_OPTION_CHANGE_SOME, hub_ts
+            row["lawh_status"] = "answered"
+        else:
+            decision, ts_iso = None, None
+        row["decision"] = decision
+        row["approved_at"] = None
+        if decision in ("approve", "approve-move-tier", HUB_OPTION_USE_ALL):
             if row["traces_captured"] and row["executed_roles_valid"] and row["terminal_ends_valid"]:
                 row["status"] = "done"
                 row["approved_at"] = ts_iso
             else:
                 row["status"] = "blocked_invalid_evidence"
-                row["approved_at"] = None
+        elif decision == "request-changes":
+            row["status"] = "changes_requested"
+        else:
+            row["status"] = "pending"
 
     done_ct = sum(
         1
@@ -3533,11 +3546,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=None, help="Output directory for self-contained Lawh HTML + decisions.json")
     parser.add_argument("--area", default=None, help="Optional single area to render")
     parser.add_argument(
-        "--product-decisions",
+        "--being-redesigned",
         type=Path,
-        default=DEFAULT_PRODUCT_DECISIONS,
-        help="JSON list of product decisions, each shown on the area page of the flow it bookmarks "
-        f"(default: {DEFAULT_PRODUCT_DECISIONS.relative_to(REPO_ROOT).as_posix()})",
+        default=DEFAULT_BEING_REDESIGNED,
+        metavar="FILE",
+        help="JSON object {job_id: short note}: the flows being redesigned, labelled on their page and the hub "
+        f"(default: {DEFAULT_BEING_REDESIGNED.relative_to(REPO_ROOT).as_posix()})",
     )
     parser.add_argument(
         "--since-ref",
@@ -3557,7 +3571,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--init-status", action="store_true", help="Initialize review-status.yaml with all 120 jobs")
     parser.add_argument("--sync-status", action="append", type=Path, default=[], help="Lawh decisions JSON file(s) to sync")
     parser.add_argument("--status-file", type=Path, default=DEFAULT_STATUS_FILE, help=f"Path to the status file (default: {DEFAULT_STATUS_FILE.relative_to(REPO_ROOT).as_posix()})")
-    parser.add_argument("--publish", action="store_true", help="Publish the single page (every flow, the hub decision and any product decisions) to Lawh")
+    parser.add_argument("--publish", action="store_true", help="Publish the single page (every flow and the hub decision) to Lawh")
     parser.add_argument("--publish-by-area", action="store_true", help="Publish the 6 area pages and the hub page to Lawh")
     parser.add_argument("--project", default="tamma", help="Lawh project slug (default: tamma)")
     parser.add_argument("--slug", default="flow-catalog-review", help="Lawh page slug (default: flow-catalog-review)")
@@ -3630,7 +3644,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.out is not None:
         split = args.split_by_area or args.publish_by_area
         try:
-            product_decisions = load_product_decisions(args.product_decisions, catalog["jobs"])
+            redesign = load_being_redesigned(args.being_redesigned, catalog["jobs"])
             changes = changes_since(args.flows_repo, args.since_ref, args.flows_ref, bundle) if args.since_ref else {}
             change_reasons: dict[str, str] = {}
             if args.change_reasons is not None:
@@ -3646,9 +3660,9 @@ def main(argv: list[str] | None = None) -> int:
                 area_filter=args.area,
                 split_by_area=split,
                 lawh_base_url=f"https://lawh.hamzalabs.dev/p/{args.project}",
-                product_decisions=product_decisions,
                 changes=changes,
                 change_reasons=change_reasons,
+                redesign=redesign,
             )
         except (ValueError, json.JSONDecodeError) as err:
             raise SystemExit(str(err)) from None

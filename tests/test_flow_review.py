@@ -12,9 +12,8 @@ Verifies:
      one (`dry_run_elsa_runner` from the expected/brain/ recordings, `dry_run_lite_runner` from
      --lite-dry-runs), or `trace_source: "pending_real_run"` with `trace: None`. A dry run is never a real run.
   2. The Local 17-flow Rust parser matches the catalog 1-to-1.
-  3. Strictly 120 flow sections and one decision on the hub ("Use these flows as designed?"), plus only the
-     product decisions of review/product-decisions.json; self-contained dark/light HTML, zero external CDNs,
-     zero secrets or personal machine paths.
+  3. Strictly 120 flow sections and exactly one decision, on the hub ("Use these flows as designed?"), none on
+     the area pages; self-contained dark/light HTML, zero external CDNs, zero secrets or personal machine paths.
   4. Full HTML escaping (no raw `<script>` or attribute-breakout XSS).
   5. Area-split Lawh bundles: 6 area pages holding the 120 flows and a hub listing all 120 with links, with
      the slugs Lawh already has.
@@ -38,6 +37,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT_PATH = REPO_ROOT / "tools" / "flow_review.py"
@@ -293,14 +293,14 @@ def _make_captured_bundle_fixture(base_bundle: dict) -> dict:
     return fixture
 
 
-def _verified_lawh_approval(job_id: str, option_id: str = "approve") -> dict:
+def _verified_lawh_approval(job_id: str, option_id: str = "approve", answered_at: int = 1797900000000) -> dict:
     return {
         "key": f"job-{job_id}",
         "status": "answered",
         "answer": {
             "optionId": option_id,
             "decides": True,
-            "answeredAt": 1797900000000,
+            "answeredAt": answered_at,
             "notes": "",
         },
     }
@@ -898,39 +898,101 @@ class PlainWords(unittest.TestCase):
             self.assertTrue(re.search(r"(sha|commit|parts)[\w\"\'\]\)]*\s*$", before, re.I),
                             f"a slice cuts text: ...{before[-30:]}{m.group(0)}")
 
-    def test_the_product_decisions_file_ships_empty_and_is_checked(self) -> None:
-        self.assertEqual(json.loads((REPO_ROOT / "review" / "product-decisions.json").read_text(encoding="utf-8")), [])
-        jobs = [self.JOB, {**self.JOB, "job_id": "z", "area": "understand_and_design"}]
-        good = {"key": "y-scope", "question": "Should Y also file issues?", "context": "Y only reports today.",
-                "options": [{"id": "no", "label": "No, keep it reporting"}, {"id": "yes", "label": "Yes"}], "section": "job-y"}
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "product-decisions.json"
-            self.assertEqual(FRP.load_product_decisions(path, jobs), [])
-            path.write_text(json.dumps([good]), encoding="utf-8")
-            self.assertEqual(FRP.load_product_decisions(path, jobs), [good])
-            for bad in ({**good, "section": "job-nope"}, {**good, "key": "use-flows-as-designed"}, {**good, "options": good["options"][:1]},
-                        {**good, "key": "job-y"}, {**good, "question": " "}):
-                path.write_text(json.dumps([bad]), encoding="utf-8")
-                with self.assertRaises(ValueError):
-                    FRP.load_product_decisions(path, jobs)
-
-    def test_a_product_decision_shows_on_the_area_page_of_its_flow_only(self) -> None:
+    def test_the_hub_carries_the_one_decision_and_area_pages_none(self) -> None:
+        self.assertFalse((REPO_ROOT / "review" / "product-decisions.json").exists(), "product decisions are back")
+        self.assertFalse(hasattr(FRP, "load_product_decisions"))
         bundle = DryRuns()._bundle()
         z = {**self.JOB, "job_id": "z", "area": "understand_and_design", "lite_id": "wf-x", "full_id": "flow-y"}
         catalog = {"jobs": [z, self.JOB]}
-        dec = {"key": "y-scope", "question": "Should Y also file issues?", "context": "C",
-               "options": [{"id": "no", "label": "No"}, {"id": "yes", "label": "Yes"}], "section": "job-y"}
         with tempfile.TemporaryDirectory() as tmp:
-            summary = FRP.generate_review_package(Path(tmp), catalog, bundle, {}, split_by_area=True, product_decisions=[dec])
-            by_area = {a["area"]: a for a in summary["areas"]}
-            code = Path(by_area["code_and_test"]["dir"])
-            self.assertEqual(json.loads((code / "decisions.json").read_text(encoding="utf-8")), [dec])
-            page = (code / "index.html").read_text(encoding="utf-8")
-            self.assertTrue("Open question for you: Should Y also file issues?" in visible_text(page))
-            design = Path(by_area["understand_and_design"]["dir"])
-            self.assertEqual(json.loads((design / "decisions.json").read_text(encoding="utf-8")), [])
+            summary = FRP.generate_review_package(Path(tmp), catalog, bundle, {}, split_by_area=True)
+            for area in summary["areas"]:
+                self.assertEqual(json.loads((Path(area["dir"]) / "decisions.json").read_text(encoding="utf-8")), [])
             hub_decs = json.loads((Path(tmp) / "decisions.json").read_text(encoding="utf-8"))
             self.assertEqual([d["key"] for d in hub_decs], ["use-flows-as-designed"])
+            single = FRP.generate_review_package(Path(tmp) / "one", catalog, bundle, {})
+            self.assertEqual(single["decisions_count"], 1)
+            one_area = FRP.generate_review_package(Path(tmp) / "area", catalog, bundle, {}, area_filter="code_and_test")
+            self.assertEqual(one_area["decisions_count"], 0)
+        self.assertFalse("Open question for you" in FRP.render_html(catalog["jobs"], bundle, {}, title="T", subtitle="S"))
+
+    def test_a_lite_approval_step_keeps_its_own_question_and_never_borrows_an_action(self) -> None:
+        wf = {"workflow_id": "wf-g", "title": "G", "stages": [
+            {"stage_id": "run_updater", "title": "Run the updater", "role": "implementer"},
+            {"stage_id": "approve_each_file", "title": "Approve every changed snapshot file", "kind": "review",
+             "role": "reviewer", "exact_calls": [{"type": "provider_turn"}]},
+            {"stage_id": "verify", "title": "Verify the snapshots", "role": "reviewer"},
+            {"stage_id": "approve", "title": "Approve the requirements", "kind": "gate",
+             "human_approval_action": "doc.accept.requirements", "human_approval_question": "Accept these requirements?"},
+            {"stage_id": "wait", "title": "Collate human answers", "kind": "work"},
+            {"stage_id": "store", "title": "Store them"},
+        ]}
+        job = {"job_id": "g", "title": "G", "area": "code_and_test", "implemented_tiers": ["lite"], "lite_id": "wf-g",
+               "pool": "Desktop", "reach": ["O"]}
+        entry = FRP.build_lite_entry(job, wf, "abc1234", {})
+        gates = {g["stage_id"]: g for g in entry["human_gates"]}
+        self.assertEqual(gates["approve_each_file"]["action"], None)
+        self.assertEqual(gates["approve"]["action"], "doc.accept.requirements")
+        self.assertEqual(gates["wait"]["action"], None)
+        self.assertFalse(any(g["action"] == "doc.accept.plan" for g in entry["human_gates"]))
+        asks = FRP.plain_asks(entry, {})
+        self.assertEqual(asks, [
+            "Before step 3 of 6 (Verify the snapshots), it asks: Approve every changed snapshot file?",
+            "Before step 5 of 6 (Collate human answers), it asks: Accept these requirements?",
+            "Before step 6 of 6, the last step (Store them), it asks: May it go on?",
+        ])
+        self.assertFalse(any("plan" in a for a in asks))
+        self.assertEqual(FRP.plain_never_alone([entry], {}), ["Accept the requirements"])
+        page = FRP.render_html([job], {"entries": {"lite:wf-g": entry}}, {}, title="T", subtitle="S")
+        self.assertEqual(visible_problems(page), [])
+
+    def test_only_the_tiers_that_ask_are_named(self) -> None:
+        def tier(name: str, gated: bool) -> dict:
+            stages = [{"stage_id": "work", "title": "Do the work"}, {"stage_id": "push", "title": "Push it"}]
+            gates = [{"stage_id": "push", "action": "git.push", "question": "Push?"}] if gated else []
+            return {"tier": name, "stages": stages, "human_gates": gates, "pools": ["desktop"]}
+
+        matrix = {"git.push": {"about": "Push the run's own branch."}}
+        lines = FRP.plain_tiers([tier("local", True), tier("lite", False), tier("full", True)], matrix)
+        self.assertTrue("Only Local and Full ask you before they do these: push the run's own branch." in lines, lines)
+        self.assertFalse(any(line.startswith("Only Full asks") for line in lines), lines)
+        lines = FRP.plain_tiers([tier("lite", False), tier("full", True)], matrix)
+        self.assertTrue("Only Full asks you before it does these: push the run's own branch." in lines, lines)
+        lines = FRP.plain_tiers([tier("lite", True), tier("full", True)], matrix)
+        self.assertFalse(any(line.startswith("Only ") for line in lines), lines)
+
+    def test_when_it_runs_says_only_what_the_catalog_knows(self) -> None:
+        when = FRP.plain_when({"reach": ["O", "M", "S", "D", "A"]})
+        self.assertTrue("It can also be started automatically (by another flow, an event or a schedule) where that is set up." in when)
+        self.assertFalse(any("on a schedule, when something happens" in w for w in when))
+        self.assertTrue("It can be started in the Desktop app, on your own computer." in when)
+        self.assertTrue("It can be started from Admin Studio." in when)
+
+    def test_flows_being_redesigned_are_labelled_on_their_page_and_the_hub(self) -> None:
+        redesign = FRP.load_being_redesigned(FRP.DEFAULT_BEING_REDESIGNED, None)
+        note = "Being redesigned in more detail: it will first find out what it works on and how to reach it."
+        self.assertEqual(redesign, {"host-maintenance": note, "security-scan": note})
+        bundle = DryRuns()._bundle()
+        marks = {"y": "It will first find out what it works on."}
+        page = FRP.render_html([self.JOB], bundle, {}, title="T", subtitle="S", redesign=marks)
+        section = re.search(r'<section id="job-y".*?</section>', page, re.S).group(0)
+        self.assertTrue("Being redesigned: It will first find out what it works on." in visible_text(section))
+        # A note that already says so is shown as it is.
+        self.assertEqual(FRP.redesign_label(note), note)
+        self.assertTrue('data-redesign="true"' in section)
+        hub = FRP.render_hub([self.JOB], bundle, title="T", lawh_base_url="https://x.invalid/p/t", redesign=marks)
+        line = re.search(r'<li id="hub-job-y">.*?</li>', hub, re.S).group(0)
+        self.assertTrue("Being redesigned" in visible_text(line))
+        self.assertFalse("Being redesigned" in visible_text(self._page()))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "being-redesigned.json"
+            for bad in ([], {"y": ""}, {"y": 3}, {"nope": "A note."}):
+                path.write_text(json.dumps(bad), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    FRP.load_being_redesigned(path, [self.JOB])
+            path.write_text(json.dumps(marks), encoding="utf-8")
+            self.assertEqual(FRP.load_being_redesigned(path, [self.JOB]), marks)
+            self.assertEqual(FRP.load_being_redesigned(Path(tmp) / "absent.json", [self.JOB]), {})
 
     def test_since_ref_marks_the_flows_whose_newest_version_changed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -979,6 +1041,41 @@ class PlainWords(unittest.TestCase):
         hub["answer"]["optionId"] = "change-some"
         state = FRP.sync_review_status({"jobs": jobs}, {"entries": {}}, [[hub]])
         self.assertEqual([r["status"] for r in state["jobs"].values()], ["pending", "pending"])
+
+    def test_the_hub_answer_and_per_flow_records_mix_by_the_owners_rule(self) -> None:
+        """Use them all: every flow without its own answer, done only after a real run. Change some: all
+        pending, except a flow with its own answered decision newer than the hub's."""
+        jobs = [{"job_id": j, "title": j, "area": "code_and_test", "implemented_tiers": ["full"], "full_id": j}
+                for j in ("job-triage", "b", "c")]
+        bundle = {"entries": {f"full:{j['job_id']}": {} for j in jobs}}
+        older, hub_at, newer = 1797800000000, 1797900000000, 1798000000000
+
+        def hub(option: str) -> dict:
+            item = _verified_lawh_approval("x", option, hub_at)
+            item["key"] = "use-flows-as-designed"
+            return item
+
+        def sync(*items: dict, real_run: bool = True) -> dict:
+            with mock.patch.object(FRP, "validate_trace_entry", return_value=(real_run, real_run, real_run, [])):
+                return {jid: r["status"] for jid, r in FRP.sync_review_status({"jobs": jobs}, bundle, [list(items)])["jobs"].items()}
+
+        open_record = {"key": "job-job-triage", "status": "open"}
+        self.assertEqual(sync(hub("use-all"), open_record)["job-triage"], "done")
+        self.assertEqual(sync(hub("use-all"), open_record, real_run=False)["job-triage"], "blocked_invalid_evidence")
+        unverified = {**_verified_lawh_approval("job-triage", "request-changes"), "answer": {"optionId": "request-changes"}}
+        self.assertEqual(sync(hub("use-all"), unverified)["job-triage"], "done")
+        got = sync(hub("use-all"), _verified_lawh_approval("b", "request-changes", older))
+        self.assertEqual(got, {"job-triage": "done", "b": "changes_requested", "c": "done"})
+
+        got = sync(hub("change-some"), _verified_lawh_approval("b", "request-changes", older),
+                   _verified_lawh_approval("c", "approve", older))
+        self.assertEqual(got, {"job-triage": "pending", "b": "pending", "c": "pending"})
+        got = sync(hub("change-some"), _verified_lawh_approval("b", "request-changes", newer),
+                   _verified_lawh_approval("c", "approve", newer), open_record)
+        self.assertEqual(got, {"job-triage": "pending", "b": "changes_requested", "c": "done"})
+        got = sync(hub("change-some"), _verified_lawh_approval("c", "approve", newer), real_run=False)
+        self.assertEqual(got["c"], "blocked_invalid_evidence")
+        self.assertEqual(sync(_verified_lawh_approval("c", "approve", older))["c"], "done")
 
 
 class WithDesktop(unittest.TestCase):
@@ -1426,13 +1523,25 @@ class WithDesktop(unittest.TestCase):
         self.assertEqual(len(sections), 120)
         for job in self.catalog["jobs"]:
             text = visible_text(sections[job["job_id"]])
-            gates = sum(len(t.get("human_gates") or []) for t in FRP._tier_entries_for_job(job, self.bundle))
+            entries = FRP._tier_entries_for_job(job, self.bundle)
+            gates = sum(len(t.get("human_gates") or []) for t in entries)
             asks = re.findall(r"Before step \d+ of \d+", text)
             if gates:
                 self.assertGreaterEqual(len(asks), 1, f"{job['job_id']}: no approval question shown")
                 self.assertFalse("Nothing is held back" in text, job["job_id"])
             else:
                 self.assertEqual(asks, [], job["job_id"])
+            # Every gate's question, in step order within its tier.
+            for entry in entries:
+                order = {st["stage_id"]: i for i, st in enumerate(entry["stages"])}
+                n = len(entry["stages"])
+                pos = 0
+                for gate in sorted(entry.get("human_gates") or [], key=lambda g: order.get(g["stage_id"], n)):
+                    question = FRP.plain_question(gate, self.matrix)
+                    found = text.find("it asks: " + question, pos)
+                    self.assertGreaterEqual(found, 0, f"{job['job_id']} {entry['tier']}: the {gate['stage_id']} question is "
+                                            "missing or out of step order")
+                    pos = found
         leak = visible_text(sections["secret-leak-response"])
         self.assertTrue(re.search(r"Before step (\d+) of \1, the last step \(.*?\), it asks: .*?rewriting git history", leak),
                         "secret-leak-response does not say it asks before rewriting history, as the last step")

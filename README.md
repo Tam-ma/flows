@@ -117,10 +117,9 @@ See [docs/STORE.md](docs/STORE.md) for the store contract, the reader rules and 
 what it does, when it runs, its steps, what it asks before acting (in step order), what it never does by
 itself, how it can end and how its Local, Lite and Full versions differ. Keys, levels, roles, versions, stage ids
 and the dry runs sit in a closed "Details" block per flow. The hub (`flow-catalog-review`) is the starting page:
-every flow in one line, linking to its area page, and one decision, "Use these flows as designed?". Other
-decisions come from [`review/product-decisions.json`](review/product-decisions.json) (empty for now): each
-entry has a `key`, a `question`, a `context`, its `options` with the recommended one first, and the flow it
-bookmarks as `section: "job-<job id>"`; it shows on that flow's area page. Every page says that it was checked
+every flow in one line, linking to its area page, and the one decision, "Use these flows as designed?"; the
+area pages carry no decision. A flow listed in [`review/being-redesigned.json`](review/being-redesigned.json)
+(job id to a short note for the owner) is labelled "Being redesigned" on its page and on the hub. Every page says that it was checked
 with a stand-in for Desktop and not yet run on the real app. It reads the catalog, the action matrix and the
 17 Local definitions from a clone of Tam-ma/tamma-desktop, and the Brain, Lite and `expected/brain/` files from
 this repository at `HEAD` (`--flows-repo` and `--flows-ref` change that). It needs Python 3.11+, or 3.10 with
@@ -149,8 +148,9 @@ Save the decisions people answered in Lawh as JSON (one file per page is fine), 
 python3 tools/flow_review.py --desktop <clone> --sync-status answers-1.json --sync-status answers-2.json
 ```
 That rewrites [`review/status.yaml`](review/status.yaml) from the answers and the traces; commit it. "Yes, use
-them all" on the hub approves every flow that has no answer of its own; a job is `done` only when it is approved
-and every tier has a real run.
+them all" on the hub approves every flow that has no answered decision of its own. "Change some of them" leaves
+every flow pending, except one whose own answered decision is newer than the hub's answer. An open per-flow
+record decides nothing. A job is `done` only when it is approved and every tier has a real run.
 
 The Lawh project `tamma`, the page slugs `flow-catalog-review` and `flow-catalog-review-<area>`, and the
 decision key `use-flows-as-designed` must not change: the answers in Lawh are keyed by them. Answers to the
