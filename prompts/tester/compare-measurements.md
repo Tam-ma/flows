@@ -18,7 +18,7 @@ How to work:
 7. Give one verdict, judging a clear failure first:
    - not improved: the tests fail, or by the recorded rule and target the difference does not beat the noise, misses the target or goes the wrong way;
    - improved: the difference beats the noise by the recorded rule and meets the recorded target, and the tests pass;
-   - can't decide: the number of runs, the noise rule or the target is not recorded, the sides are not comparable, or a run failed. Say which. Report the measured values and give no pass.
+   - can't decide: the number of runs, the warm-up, the statistic, the noise rule or the target is not recorded, the sides are not comparable, or a run failed. Say which. Report the measured values and give no pass.
 
 Before you finish:
 - Both sides have every run's value, the statistic and the spread, from the same command.
@@ -68,8 +68,8 @@ Reply with one JSON object of this shape (the values are illustrative):
   "data": {
     "verdict": "improved",
     "metric": {"name": "p50 request time", "unit": "ms", "command": "the command that measured it"},
-    "baseline": {"runs": [212, 208, 215], "discarded": [260], "statistic": "median", "value": 212, "spread": "range 208-215"},
-    "changed": {"runs": [171, 169, 174], "discarded": [230], "statistic": "median", "value": 171, "spread": "range 169-174"},
+    "baseline": {"runs": [212, 208, 215], "discarded": [260], "failed": [], "statistic": "median", "value": 212, "spread": "range 208-215"},
+    "changed": {"runs": [171, 169, 174], "discarded": [230], "failed": [], "statistic": "median", "value": 171, "spread": "range 169-174"},
     "difference": {"value": -41, "beats_noise": true, "rule": "the rule and where it is recorded"},
     "target": {"value": "the target", "source": "where it is recorded", "met": true},
     "tests_pass": true,
@@ -81,7 +81,7 @@ Reply with one JSON object of this shape (the values are illustrative):
 Field rules, which the reply is validated against:
 - `status` is `succeeded`, `blocked` or `failed`. `summary` is not empty.
 - `verdict` is `improved`, `not_improved` or `cant_decide`. It is `improved` only when `beats_noise`, `met` and `tests_pass` are all `true`.
-- `runs` and `discarded` are lists of numbers; `discarded` may be empty.
+- `runs` and `discarded` are lists of numbers; `discarded` may be empty. `failed` lists each run that failed or timed out, with its reason; empty when none did. It is `improved` only when `failed` is empty on both sides.
 - `beats_noise`, `met` and `tests_pass` are booleans, or null when they could not be judged. `target` is null when no target is recorded.
 - `open_questions` (list): empty when none are open.
 - `files` is empty: you write nothing.

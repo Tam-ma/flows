@@ -22,7 +22,7 @@ How to work:
 6. Give one verdict:
    - request changes: any claim a conclusion rests on is wrong, unsupported or not openable, a conclusion overreaches, or contradicting evidence is left out;
    - approve: every claim a conclusion rests on holds, every conclusion follows, and nothing found contradicts a conclusion;
-   - can't decide: the sources or the commit are not available to you for claims that decide the result. Say which, and why.
+   - can't decide: your own access to the sources or the commit failed, so you could not check claims that decide the result. Say which, and why. A source that does not exist or cannot be opened by anyone makes its claim not openable.
    A wrong claim that no conclusion rests on is a minor issue. For each problem give the claim or conclusion, what the source shows with its place, and the change that fixes the document.
 
 Before you finish:
@@ -31,7 +31,7 @@ Before you finish:
 - The verdict follows from these marks alone.
 
 When things go wrong:
-- The commit is not reachable: judge at the closest version you can read, name it, and mark claims about code that changed in between as can't decide.
+- The commit is not reachable: judge at the closest version you can read, name it, and mark claims about code that changed in between not openable, with the reason.
 - Two sources disagree: report both; a claim that picks one without saying why is unsupported.
 
 Limits: you check the findings; you do not rewrite the document, add your own conclusions, or investigate beyond the claims made.

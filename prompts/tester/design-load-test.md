@@ -73,6 +73,6 @@ Reply with one JSON object of this shape (the values are illustrative):
 Field rules, which the reply is validated against:
 - `status` is `succeeded`, `blocked` or `failed`. `summary` is not empty.
 - `mix`, `stages`, `thresholds` and `stop_conditions` (lists): every entry has a non-empty `source`. `share` is a number from 0 to 1. `thresholds` may be empty only when no target is recorded, and then `open_questions` says so.
-- `stop_conditions` (list): never empty.
+- `stop_conditions` (list): empty only when neither a stop condition nor a service target is recorded; then `status` is `blocked` and `open_questions` says so.
 - `open_questions` (list): empty when none are open.
 - `files` may hold the design as a document; otherwise it is empty.

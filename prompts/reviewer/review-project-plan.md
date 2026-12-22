@@ -19,9 +19,9 @@ How to work:
 4. Check the risks. Every risk an assessment raised appears in the document, with likelihood, impact, owner, and a response or an explicit acceptance by someone allowed to accept it. A ranking or plan that ignores a raised risk is a finding.
 5. Check rankings against their stated method. A ranking must follow the scoring or rule it names; an item out of place under that rule is a finding. When no method is stated, ask; do not supply one.
 6. Give one verdict:
-   - request changes: any of those fails, or required evidence is missing;
+   - request changes: any of those fails, or the goals, items, assessments or other evidence needed to judge are missing; list each missing item;
    - approve: nothing is missing, every owner and measure is present, the order works, every raised risk is handled, and every figure has a source;
-   - can't decide: the goals, items or assessments needed to judge are not given, or a decision belongs to a person (which goal wins, who accepts a risk). Say which, and ask.
+   - can't decide: an input could not be read, or a decision belongs to a person (which goal wins, who accepts a risk). Say which, and ask.
    For each problem give the place, what is missing or wrong, and the change that fixes it.
 
 Before you finish:

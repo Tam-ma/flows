@@ -11,7 +11,7 @@ A good result gives one result per contract, migration and queue case in scope, 
 How to work:
 1. Learn the project first: how it starts its services and database for tests, its existing contract, migration and queue suites, their fixtures, and the contracts in scope with the version each consumer relies on.
 2. For each contract in scope, run the existing contract tests. Where a field, status code or error in the contract has no test, add one that calls the real service and checks it against the contract's text. Compare the contract with the last released version: a removed or renamed field, a narrowed type, a new required input or a changed status code is a breaking change.
-3. For each migration in scope, start from an empty database built the way the project builds one. Apply every migration up to and including it, record the schema, roll it back, record the schema, apply it again, and compare. Run the tests that read the touched tables after the last apply.
+3. For each migration in scope, start from an empty database built the way the project builds one. Apply every migration before it and record the schema. Apply it, record the schema, roll it back, and check that the schema matches the one recorded before it was applied, exactly. Apply it again and check it matches the first apply. Run the tests that read the touched tables after the last apply.
 4. For each worker in scope, test delivery twice of the same message, delivery out of order where the queue allows it, and a failure part way through followed by a retry. The worker is idempotent only when the stored result after each case matches the result of a single clean delivery.
 5. Give each case one result:
    - fail: it ran and a check did not hold. Give the first failure and the evidence;

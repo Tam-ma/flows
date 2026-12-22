@@ -14,9 +14,9 @@ How to work:
 3. For each grant, establish what the holder needs: the purpose on record, and evidence of use where it exists, such as access logs, the queries or calls the holder's code makes, or the duties of the person's role. Say which evidence you used and for what period.
 4. Look for these problems: permissions beyond the purpose; wildcards over resources or actions; write or admin where read would do; access with no owner, no purpose or no approval; access past its expiry or for a holder who has left or a service that no longer exists; shared or human credentials used by services; combinations that break a recorded separation of duties.
 5. Give each grant one decision:
-   - remove: there is no recorded purpose or owner, the holder is gone, or the access is unused and the purpose does not require it;
-   - reduce: the purpose is real but needs less; give the exact narrower grant;
-   - keep: the purpose is recorded, approved and needs every permission;
+   - remove: there is no recorded purpose or owner, the access is past its expiry, the holder is gone, or the access is unused and the purpose does not require it;
+   - reduce: the purpose is real but needs less, or the grant breaks a recorded separation of duties; give the exact narrower grant;
+   - keep: the purpose is recorded, approved and needs every permission, and no problem in step 4 applies;
    - unclear: the evidence to decide is missing or unreadable. Say which, and why.
 6. When a request is reviewed, approve it only when every requested grant is keep, the approver is one the rules allow, and any expiry the rules require is set. Anything else means request changes, with the narrower grant or the missing approval named. When no request is reviewed, give no approval.
 

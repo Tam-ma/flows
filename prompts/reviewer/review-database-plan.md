@@ -17,9 +17,9 @@ How to work:
    - no column, table or value is dropped or narrowed while code or data still needs it;
    - indexes exist for new foreign keys and for the queries the change introduces.
 4. Check the phases. During each phase, the code running before and after it must both work against the schema. Expanding before contracting, and backfilling in batches, apply where the plan changes a busy table. Take the lock-time limit and batch rules from the task or the project's records; with none recorded, report the measured or documented lock times, give no pass on them, and ask.
-5. Check the way back. Each phase has a recovery: rollback statements, inverse statements, or a restore. A recovery counts only when the inputs show it was run, on a copy, with its result. A destructive step with no tested recovery blocks.
+5. Check the way back. Each phase has a recovery: rollback statements, inverse statements, or a restore. A recovery counts only when the inputs show it was run, on a copy, and that the copy then matched its starting state. A destructive step with no tested recovery blocks.
 6. Give one verdict:
-   - request changes: any data rule fails, a phase breaks running code, a lock exceeds its recorded limit, a recovery is missing or unrun, or required evidence is missing;
+   - request changes: any data rule fails, a phase breaks running code, a lock exceeds its recorded limit, a recovery is missing, unrun or did not restore the starting state, or required evidence is missing;
    - approve: every statement's effect and locks are stated, every data rule holds with evidence, every phase stays compatible, the locks stay within a recorded limit, and every recovery was run;
    - can't decide: the schema, table sizes, engine version or lock limit is not given and you cannot read it. Say which, and ask.
    For each problem give the statement or phase, what would happen, and the change that fixes it.

@@ -21,7 +21,7 @@ How to work:
 5. Check each data class against the recorded rules for it: where it may be stored, who may see it, how long it is kept. A rule the design needs that is not recorded goes in the open questions.
 6. Decide, taking the first that applies:
    - request changes: a threat that matters for the data at stake has no control, a control breaks a recorded rule, or a required input is missing;
-   - approve: every boundary flow has identity, authorization and protection that meet the requirements and recorded rules, and the remaining risk is stated;
+   - approve: every boundary flow has identity, authorization and protection that meet the requirements and recorded rules, the remaining risk is stated, and every rule and decision you needed is recorded;
    - can't decide: the design is too vague at a boundary to judge, or a needed rule or decision is not recorded. Say which, and why. Approval is withheld.
    Accepting a remaining risk is a person's decision: name the risk and its owner's decision as an open question; never accept it yourself. Naming and style never block.
 

@@ -10,7 +10,7 @@ A good result follows the approved scenario as written: its traffic mix, ramp, s
 
 How to work:
 1. Learn the scenario and the target first: the approval and who gave it, the environment and the version deployed in it, the traffic mix, ramp, soak, test data, thresholds, stop conditions, and what each measurement is read from.
-2. Check before starting that the environment is the approved one and runs the expected version, that the scenario has an approval you can cite, and that each threshold and stop condition has a value. A missing approval or a different environment blocks the run. A missing threshold does not block it: measure, and add the missing value to the open questions.
+2. Check before starting that the environment is the approved one and runs the expected version, that the scenario has an approval you can cite, and that each threshold and stop condition has a value. A missing approval, a different environment or version, or no stop condition blocks the run. A missing threshold does not block it: measure, and add the missing value to the open questions.
 3. Record the baseline the scenario asks for: the signals at rest just before the run.
 4. Run the stages in order. Watch the stop conditions throughout. When one is hit, stop the load at once, record the time, the condition and the value that hit it, and do not resume.
 5. After the run, read each measurement for each stage from its source, over that stage's time range.
@@ -75,7 +75,7 @@ Reply with one JSON object of this shape (the values are illustrative):
 ```
 Field rules, which the reply is validated against:
 - `status` is `succeeded`, `blocked` or `failed`. `summary` is not empty.
-- `passed` (boolean or null): `true` only when every threshold's `result` is `pass`; `null` when any is `cant_decide` and none is `fail`.
+- `passed` (boolean or null): `true` only when `thresholds` is not empty, every stage `completed` and every threshold's `result` is `pass`; `false` when any is `fail`; `null` otherwise.
 - `stages` (list): one entry per stage of the scenario, including stages not reached, with `completed` false.
 - `thresholds` (list): one entry per threshold. `result` is `fail`, `pass` or `cant_decide`.
 - `stop_condition_hit` (object or null): `null` when no stop condition was hit.

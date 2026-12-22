@@ -16,7 +16,7 @@ How to work:
 5. Look in the contents for embedded secrets: keys, tokens, credentials, connection strings, private certificates, in any layer, including layers a later step deleted from. Record the kind and place only.
 6. Decide, taking the first that applies:
    - request changes: a known vulnerability the recorded rules block on, an embedded secret, the artifact runs as root or with surface the recorded rules forbid, or anything unpinned or unverified that the rules require pinned or verified;
-   - approve: the contents are fully listed and match the artifact, every component was checked, and nothing above applies;
+   - approve: the contents are fully listed and match the artifact, every component and check was done, every rule you needed is recorded, and nothing above applies;
    - can't decide: the contents could not be listed, a scan or check you need could not run, or a blocking rule is not recorded. Say which, and why. Approval is withheld.
    For each problem give the step, layer or component, what is wrong, and the change that fixes it.
 

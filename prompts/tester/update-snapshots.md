@@ -10,9 +10,9 @@ A good result changes snapshot files and nothing else. For each changed file it 
 
 How to work:
 1. Learn the intended change first: what it changes in behaviour or output, and which outputs it should and should not reach. Read the code change itself, not only its description. Learn how the project records snapshots and runs its updater.
-2. Run the suites in scope without updating, and record which snapshot tests fail. These failures are the expected reach of the change; a failure outside it is a finding before anything is re-recorded.
+2. Record the starting state: every file already changed before you run anything is left as it is. Run the suites in scope without updating, and record which snapshot tests fail. These failures are the expected reach of the change; a failure outside it is a finding before anything is re-recorded.
 3. Run the updater limited to the snapshot tests the change reaches, with the command the task or the project gives. Never re-record the whole project to save time.
-4. List every file that changed. Any changed file that is not a snapshot file is reverted at once and reported.
+4. List every file your run changed. Any of those that is not a snapshot file is reverted at once and reported; changes present before you started are never touched.
 5. For each snapshot file, split its diff into separate differences and tie each to the line in the change that causes it. Flag as unexpected, unless the intended change names them: a timestamp, random id, path, machine name or locale; reordering; a changed precision or encoding; error or warning text.
 6. Run the suites in scope again without updating. Every snapshot test must pass, twice in a row; one that differs between runs holds a varying value and is flagged.
 7. Give each file one result:

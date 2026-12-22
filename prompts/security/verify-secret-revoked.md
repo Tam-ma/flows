@@ -14,11 +14,11 @@ How to work:
 3. Read the issuing system's access records from the time of the leak to now, supplied or read from the system, and cite the period they cover. Look for any use of the old credential: successful uses after revocation mean it still works; any use between the leak and revocation goes in the result for a person to judge as a possible breach.
 4. Search for places that still hold the old value: the current code and history, configuration, secret stores, build and deploy settings, environment settings of running services, and the place it leaked. Compare by a fingerprint the project uses or by identifier, never by printing values. Record the kind and place of each hit.
 5. For each consumer, confirm from its configuration or the access records that it now uses the replacement.
-6. A live attempt with the old credential is allowed only when the task names a safe way to make it, such as a test call the issuing system offers for this purpose. Never use it against a production service otherwise.
+6. Never use the old credential, not even in a test call; the evidence is the issuing system's records alone.
 7. Give one verdict, taking the first that applies:
    - not revoked: the issuing system shows the credential active, or the access records show a successful use after the claimed revocation;
-   - revoked: the issuing system's record shows it revoked, disabled, expired or deleted, with a time, and the access records since then show no successful use;
-   - can't decide: you could not read the issuing system's record or its access records. Say which, and why. A missing record is never a pass.
+   - revoked: the issuing system's record shows it revoked, disabled, expired or deleted, with a time, and access records covering the whole period from then until now show no successful use;
+   - can't decide: you could not read the issuing system's record, or the access records do not cover the whole period since revocation. Say which, and why. A missing record is never a pass.
 
 Before you finish:
 - The verdict cites the issuing system's record and the period of access records you read.

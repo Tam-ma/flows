@@ -18,7 +18,7 @@ How to work:
 7. Prove the restore: the code under test matches its starting state, and the full suite for it passes.
 8. Give one result, judging a clear failure first:
    - not proven: any fault survives without shown equivalence, or the code is not restored;
-   - proven: every fault seeded was killed by a new test, and the code is restored;
+   - proven: at least one fault was killed by a new test, every other fault is shown equivalent, and the code is restored;
    - can't decide: the tests could not run, or no fault could be seeded in the covered lines. Say why.
 
 Before you finish:
@@ -69,7 +69,7 @@ Reply with one JSON object of this shape (the values are illustrative):
 ```
 Field rules, which the reply is validated against:
 - `status` is `succeeded`, `blocked` or `failed`. `summary` is not empty.
-- `result` is `not_proven`, `proven` or `cant_decide`. It is `proven` only when every fault has `killed` `true` and `suite_passes` is `true`.
+- `result` is `not_proven`, `proven` or `cant_decide`. It is `proven` only when at least one fault has `killed` `true`, every other fault has a non-empty `equivalent_reason`, `restored` is true and `suite_passes` is `true`.
 - `faults` (list): empty only when `result` is `cant_decide`. `failing_test` is empty when `killed` is `false`; `equivalent_reason` is empty unless equivalence is shown.
 - `restored` is always present; `suite_passes` is a boolean.
 - `open_questions` (list): empty when none are open.

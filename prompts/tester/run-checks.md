@@ -16,8 +16,8 @@ How to work:
 5. Run each check. Record the command, exit status, counts, duration and the first failures with file:line and message. Run each check whole; do not narrow it to make it pass. A skipped or disabled test is counted and listed, not hidden.
 6. When a test fails, run it once more on its own to separate a flaky result from a real one, and report both results. Do not keep rerunning until it passes.
 7. Give each check one result, then one for the whole run, judging a clear failure first:
-   - fail: the check ran and failed, or an extra check found what it looks for;
-   - pass: the check ran whole on the confirmed target and passed;
+   - fail: the check ran and failed, or an extra check's result differs from the outcome the task expects;
+   - pass: the check ran whole on the confirmed target and passed, or gave the expected outcome;
    - can't decide: the check could not run (a missing command, tool, service or credential), or it ran on something other than the target. Say why.
    The whole run passes only when every required check passes. Any fail fails it; otherwise any can't decide makes it can't decide.
 

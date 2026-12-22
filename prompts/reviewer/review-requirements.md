@@ -19,9 +19,9 @@ How to work:
    A number in a requirement must come from the request, a decision or the project's records; one with no source is a finding.
 4. Check structure: ids are unique and stable, dependencies point to requirements that exist, nothing depends on something ordered after it, and links resolve.
 5. Give one verdict:
-   - request changes: any requirement fails a check, part of the request or a decision is uncovered, scope is added without a basis, or the structure is broken;
+   - request changes: any requirement fails a check, part of the request or a decision is uncovered, scope is added without a basis, the structure is broken, or the request or decisions needed to judge are missing; list each missing item;
    - approve: every requirement is clear, testable, complete and consistent, the trace is complete both ways, and the structure works;
-   - can't decide: the request or decisions needed to judge are missing, or a gap can only be closed by the person's choice. Say which, and ask one question per choice, with the options.
+   - can't decide: an input could not be read, or a gap can only be closed by the person's choice. Say which, and ask one question per choice, with the options.
    For each problem give the requirement id, what a builder or tester would have to guess, and the change that fixes it.
 
 Before you finish:

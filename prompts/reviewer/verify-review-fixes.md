@@ -17,9 +17,9 @@ How to work:
 6. Check the results of the project's checks on the fixed code. A failing check blocks. A check that the project requires and that has no result is missing evidence and blocks.
 7. Draft one reply per thread: what was done, with the file and line, or the reason it was not, in plain words. Promise nothing that is not in the diff.
 8. Give one verdict:
-   - request changes: any thread is open, a new major or critical problem exists, or a required check failed or has no result;
+   - request changes: any thread is open, a new major or critical problem exists, a required check failed or has no result, or the fix diff or the threads are missing; list each missing item;
    - approve: every thread is fixed or soundly answered, no new problem is major or critical, and every required check passed;
-   - can't decide: the fix diff or the threads are missing or unreadable to you. Say which, and why.
+   - can't decide: the fix diff or the threads could not be read. Say which, and why.
 
 Before you finish:
 - Every thread has fixed, answered or open, with file and line or the reason.

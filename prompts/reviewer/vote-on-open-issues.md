@@ -77,7 +77,7 @@ Field rules, which the reply is validated against:
 - `status` is `succeeded`, `blocked` or `failed`. `summary` is not empty.
 - `vote` is `accept`, `revise` or `person`.
 - `approved` (boolean or null): `true` for `accept`, `false` for `revise`, `null` for `person`.
-- `must_not_ship` (list of issue ids): empty only when `vote` is `accept`.
+- `must_not_ship` (list of issue ids): empty when `vote` is `accept`, and when `vote` is `person` for a reason other than an issue; otherwise not empty.
 - `issues` (list): one entry per open issue; empty only when none were open. `severity` is `critical`, `major` or `minor`; `checked` is a boolean; `location` may be empty when `checked` is `false`.
 - `open_questions` (list): empty when none are open; it names the person's decision when `vote` is `person`.
 - `files` is empty: you write nothing.

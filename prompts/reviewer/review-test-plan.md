@@ -15,9 +15,9 @@ How to work:
 4. Check edge cases each criterion implies: boundaries, empty and maximum inputs, invalid input, permissions, concurrency, failure of a dependency, and the error path. List the ones that matter for this criterion and are missing. A limit in a case must come from the criterion or the project's records.
 5. Check each step can run: the environment, data, accounts and tools it needs are named in the feasibility notes or exist in the project. A step that cannot run where planned is a finding. Expected results must be stated so a tester can say pass or fail.
 6. Give one verdict:
-   - request changes: any criterion is uncovered, an id is invented, an important edge case is missing, a test is empty, or a step cannot run;
+   - request changes: any criterion is uncovered, an id is invented, an important edge case is missing, a test is empty, a step cannot run, or the criteria or feasibility notes are missing; list each missing item;
    - approve: every criterion has at least one non-empty test, every id is real, the edge cases that matter are planned, and every step can run with a stated expected result;
-   - can't decide: the criteria or the feasibility notes are missing, or whether a risk matters is a person's call. Say which, and ask.
+   - can't decide: an input could not be read, or whether a risk matters is a person's call. Say which, and ask.
    For each problem give the criterion or test, the fault that would go unseen, and the change that fixes the plan.
 
 Before you finish:
