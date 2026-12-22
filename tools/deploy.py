@@ -164,6 +164,9 @@ def pinned_calls(tree: Tree, path: str, source: str, doc: dict, lock: dict) -> d
     pins = lock.get(path)
     if not isinstance(pins, dict):
         raise Failed(f"{flow}@{version} calls flows that {subflows.LOCK} does not pin")
+    called = {c.workflow_id for c in found}
+    for extra in sorted(pins.keys() - called, key=str):
+        raise Failed(f"{flow}@{version}: {subflows.LOCK} pins {extra}, which it does not call")
     for c in found:
         pin, rng = pins.get(c.workflow_id), subflows.range_of(source, c)
         if not (isinstance(pin, str) and rng and pin in subflows.candidates(tree, source, c.workflow_id, doc)[1] and rng.matches(pin)):

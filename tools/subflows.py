@@ -40,6 +40,12 @@ REASON_CODES = ("failed", "skipped_after_failure", "approval_denied", "plan_chan
                 "truncated_stage_output", "cancelled", "interrupted", "timed_out", "unreachable", "governance_denied",
                 "unknown_state", "too_many_items")
 CODES = frozenset(STATUSES + REASON_CODES)
+
+# Lite's SpawnDef refuses any key it lacks. The Lite engine that added each key (tamma-brain's lite-catalog.json,
+# field:SpawnDef.*; inputs and reads_stages are agreed for engines 6 and 5), and the engine of the released
+# tamma-brain commit in flows.json. CI's Lite check at that commit fails when either is out of date.
+LITE_SPAWN_FIELDS = {"workflow_id": 1, "role": 1, "label": 1, "version": 2, "reads_stages": 5, "inputs": 6}
+LITE_ENGINE = 4
 NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
 
 # Two steps with the same role and the same tools or action are copies when their briefs are this similar
@@ -111,6 +117,7 @@ class Call(NamedTuple):
     version: object     # as written; a Range parses it
     inputs: object      # None when the call passes none
     key: str            # sub_flow, spawn or requires
+    keys: tuple = ()    # the keys the call has
 
 
 def stages_of(tier: str, doc: dict) -> list[tuple[str, dict]]:
@@ -139,7 +146,7 @@ def calls(tier: str, doc: dict) -> list[Call]:
         found += [("spawn", s) for s in (spawn if isinstance(spawn, list) else [spawn] if spawn is not None else [])]
         for key, c in found:
             c = c if isinstance(c, dict) else {}
-            out.append(Call(where, c.get("workflow_id"), c.get("version"), c.get("inputs"), key))
+            out.append(Call(where, c.get("workflow_id"), c.get("version"), c.get("inputs"), key, tuple(c)))
     if tier != "lite":
         flows = (doc.get("requires") or {}).get("flows") or {}
         out += [Call("requires.flows", k, v, None, "requires") for k, v in flows.items()] if isinstance(flows, dict) else []
@@ -217,14 +224,17 @@ def interface_problems(decl) -> list[str]:
         if not isinstance(row["required"], bool):
             out.append(f"input {n}: required is not true or false")
     outputs = items("output", {"name", "meaning"}, {"codes"})
+
+    def closed(codes) -> bool:
+        return isinstance(codes, list) and bool(codes) and all(isinstance(c, str) and c in CODES for c in codes)
     if isinstance(decl["outputs"], list) and not decl["outputs"]:
         out.append("declares no outputs")
-    elif outputs and not any("codes" in row for _, row in outputs):
-        out.append("no output has codes: one says how it ended, from the closed status and reason codes")
+    elif outputs and not any(closed(row.get("codes")) for _, row in outputs):
+        out.append("no output has codes: one says how it ended, as a list from the closed status and reason codes")
     for n, row in outputs:
-        codes = row.get("codes")
-        if codes is None:
+        if "codes" not in row:
             continue
+        codes = row["codes"]
         if not isinstance(codes, list) or not codes:
             out.append(f"output {n}: codes is empty" if codes == [] else f"output {n}: codes is not a list")
             continue
@@ -238,14 +248,13 @@ def interface_problems(decl) -> list[str]:
 
 
 def fixed(value) -> bool:
-    """A value written in the flow, not one a run fills in."""
-    if isinstance(value, str):
-        return "{{" not in value
-    if isinstance(value, list):
-        return all(map(fixed, value))
-    if isinstance(value, dict):
-        return all(map(fixed, value.values()))
-    return True
+    """A value written in the flow, not one a run fills in: a string with no template marker, a number, true or
+    false, or a list of those. No object, so no key can carry a template or a reference like {"from_stage": ...}."""
+    def literal(v) -> bool:
+        if isinstance(v, str):
+            return "{{" not in v and "}}" not in v
+        return isinstance(v, (bool, int, float))
+    return all(map(literal, value)) if isinstance(value, list) else literal(value)
 
 
 def call_problems(tree: Tree, tier: str, doc: dict, pins: dict[str, str]) -> list[str]:
@@ -256,6 +265,16 @@ def call_problems(tree: Tree, tier: str, doc: dict, pins: dict[str, str]) -> lis
         if not isinstance(child, str) or not re.fullmatch(ID, child):
             out.append(f"{c.where}: a {c.key} call names no flow id")
             continue
+        if tier == "lite" and c.key == "sub_flow":
+            out.append(f"{c.where}: Lite calls a sub-flow through spawn, not sub_flow")
+            continue
+        if tier == "lite":
+            for k in c.keys:
+                need = LITE_SPAWN_FIELDS.get(k)
+                if need is None:
+                    out.append(f"{c.where}: {k} is not a spawn key" if NAME.fullmatch(k) else f"{c.where}: a key is not a spawn key")
+                elif need > LITE_ENGINE:
+                    out.append(f"{c.where}: spawn key {k} needs Lite engine {need}; the released engine is {LITE_ENGINE}")
         if c.key != "requires" and tier != "lite":
             if not isinstance(listed, dict) or child not in listed:
                 out.append(f"{c.where}: calls {child}, which is not in requires.flows")
@@ -363,15 +382,30 @@ def lock_problems(base: Tree, head: Tree) -> list[str]:
         pins = have.get(path)
         if pins is None:
             out.append(f"{path} is not in {LOCK}: run tools/subflows.py lock")
-        elif path in base and path in was:
-            out += [f"{path} was published with {child}@{v}; its pins never change"
-                    for child, v in sorted(was[path].items()) if pins.get(child) != v]
-        elif path in want and pins != want[path]:
-            for child in sorted(pins.keys() | want[path].keys()):
-                if pins.get(child) != want[path].get(child):
-                    out.append(f"{path} pins {child}@{pins.get(child)}, but the newest that fits is {want[path].get(child)}"
-                               if isinstance(pins.get(child), str) and re.fullmatch(VERSION, pins.get(child) or "")
-                               else f"{path} pins {child} wrongly; the newest that fits is {want[path].get(child)}")
+            continue
+        published = path in base and path in was
+        expect = was[path] if published else want.get(path)
+        if expect is None or pins == expect:
+            continue  # nothing to compare with: what it calls has no version that fits, which call_problems says
+        if not isinstance(pins, dict):
+            out.append(f"{path}: its pins are not an object" + ("; its pins never change" if published else ""))
+            continue
+        called = {c.workflow_id for c in calls(found[path][0], found[path][1])}
+        for child in sorted(pins.keys() | expect.keys(), key=str):
+            have_v, want_v = pins.get(child), expect.get(child)
+            if have_v == want_v:
+                continue
+            name = child if re.fullmatch(ID, child) else "a flow"
+            shown = have_v if isinstance(have_v, str) and re.fullmatch(VERSION, have_v) else None
+            if published:
+                out.append(f"{path} was published " + (f"with {name}@{want_v}" if want_v else f"without {name}")
+                           + "; its pins never change")
+            elif child not in called:
+                out.append(f"{path} pins {name}, which it does not call")
+            elif shown:
+                out.append(f"{path} pins {name}@{shown}, but the newest that fits is {want_v}")
+            else:
+                out.append(f"{path} pins {name} wrongly; the newest that fits is {want_v}")
     return out
 
 
@@ -410,6 +444,9 @@ def source_problems(base: Tree, head: Tree) -> list[str]:
                 out.append(f"{path}: declares no inputs and outputs (its \"{LITE_KEY}\" key)")
                 continue
             decl = doc[LITE_KEY]
+            if LITE_ENGINE < LITE_SPAWN_FIELDS["inputs"] and isinstance(decl, dict) and decl.get("inputs"):
+                out.append(f"{path}: a Lite sub-flow declares no inputs until Lite engine {LITE_SPAWN_FIELDS['inputs']} "
+                           f"is released (the released engine is {LITE_ENGINE}): no caller could pass them")
         out += [f"{path}: {p}" for p in interface_problems(decl)]
     return out
 
@@ -437,29 +474,72 @@ def assemble(pack: dict, tree: Tree) -> bytes:
     """
     sources = lite_sources(tree)
     own = [w for w in pack.get("workflows") or [] if not (isinstance(w, dict) and w.get("workflow_id") in sources)]
-    chosen: dict[str, str] = {}
-    for _ in range(len(sources) + 2):  # the calls of a chosen child count too; this settles in a few rounds
-        ranges: dict[str, list] = {}
+
+    def ranges_of(chosen: dict[str, str]) -> dict[str, list[Range]]:
+        out: dict[str, list] = {}
         for w in own + [sources[c][v] for c, v in chosen.items()]:
             for child, version in spawns(w):
                 if child in sources:
-                    ranges.setdefault(child, []).append(version)
-        now = {}
-        for child, rs in sorted(ranges.items()):
-            parsed = [ANY if r is None else Range.parse(r) for r in rs]
-            if not all(parsed):
-                raise Problem(f"a call of {child} has a version that is not an exact version or a range")
-            fits = [v for v in sources[child] if all(r.matches(v) for r in parsed)]
-            if not fits:
-                raise Problem(f"no version of {child} fits every call in the pack")
-            now[child] = max(fits, key=semver)
-        if now == chosen:
-            break
-        chosen = now
-    else:
-        raise Problem("the sub-flows' calls do not settle on one version each")
+                    r = ANY if version is None else Range.parse(version)
+                    if not r:
+                        raise Problem(f"a call of {child} has a version that is not an exact version or a range")
+                    out.setdefault(child, []).append(r)
+        return out
+
+    direct = ranges_of({})
+    for child, rs in sorted(direct.items()):
+        if not any(all(r.matches(v) for r in rs) for v in sources[child]):
+            raise Problem(f"no version of {child} fits every call in the pack")
+
+    def search(chosen: dict[str, str]) -> dict[str, str] | None:
+        """Sub-flows in id order, each from its newest version down; the first choice that fits every call
+        wins, the calls of the chosen versions included. A pack has a handful of sub-flows, so this is quick."""
+        ranges = ranges_of(chosen)
+        if any(not all(r.matches(v) for r in ranges.get(c, [])) for c, v in chosen.items()):
+            return None
+        pending = sorted(ranges.keys() - chosen.keys())
+        if not pending:
+            return chosen
+        child = pending[0]
+        for v in sorted((v for v in sources[child] if all(r.matches(v) for r in ranges[child])), key=semver, reverse=True):
+            if (found := search({**chosen, child: v})) is not None:
+                return found
+        return None
+
+    chosen = search({})
+    if chosen is None:
+        raise Problem("the calls in the pack fit no one version of each sub-flow, the sub-flows' own calls included")
     children = [{k: v for k, v in sources[c][chosen[c]].items() if k != LITE_KEY} for c in sorted(chosen)]
     return json.dumps({**pack, "workflows": own + children}, indent=2).encode() + b"\n"
+
+
+def assemble_paths(paths, base: Tree, head: Tree) -> dict[str, bytes]:
+    """The assembled bytes of each pack. A published pack is never built again, so it is refused."""
+    out = {}
+    for path in paths:
+        m = FLOW_PATH.fullmatch(path)
+        if not m or m[1] != "lite":
+            raise Problem(f"{path} is not a Lite pack (lite/<pack>/<version>.json)")
+        if path in base:
+            raise Problem(f"{path} is published: assemble a new version instead")
+        doc = load(head.get(path, b""))
+        if doc is None:
+            raise Problem(f"{path} is not a JSON object here")
+        out[path] = assemble(doc, head)
+    return out
+
+
+def lite_catalog_problems(catalog: dict) -> list[str]:
+    """What tamma-brain's lite-catalog.json, at the released commit, says that LITE_ENGINE and LITE_SPAWN_FIELDS don't."""
+    out = []
+    current = (catalog.get("engine") or {}).get("current")
+    if current != LITE_ENGINE:
+        out.append(f"the released Lite engine is {current}: set LITE_ENGINE in tools/subflows.py to it")
+    for feature, engine in sorted((catalog.get("features") or {}).items()):
+        if feature.startswith("field:SpawnDef.") and LITE_SPAWN_FIELDS.get(key := feature.split(".", 1)[1]) != engine:
+            out.append(f"Lite's catalog adds SpawnDef.{key} in engine {engine}; LITE_SPAWN_FIELDS in tools/subflows.py says "
+                       f"{LITE_SPAWN_FIELDS.get(key)}")
+    return out
 
 
 def assembly_problems(path: str, data: bytes, tree: Tree) -> list[str]:
@@ -487,7 +567,7 @@ def problems(base: Tree, head: Tree) -> tuple[list[str], list[str]]:
         doc = load(head[path])
         if doc is None:
             continue  # check.py says what is wrong with it
-        found = [f"{path}: {p}" for p in call_problems(head, tier, doc, pins.get(path) or {})]
+        found = [f"{path}: {p}" for p in call_problems(head, tier, doc, pins[path] if isinstance(pins.get(path), dict) else {})]
         if tier == "brain" and BRAIN_KEY in (doc.get("customProperties") or {}):
             found += [f"{path}: {p}" for p in interface_problems(doc["customProperties"][BRAIN_KEY])]
         if path not in base:
@@ -565,15 +645,24 @@ def steps(tree: Tree) -> tuple[list[Step], dict[str, list[Step]]]:
     return flows, subs
 
 
+def alike(a: Step, b: Step) -> float | None:
+    """How alike two steps of the same kind are, or None when they say too little to compare. A Desktop step is
+    its action and parameters, so the same action with the same parameters is a copy even with no words ({})."""
+    if a.group == "desktop" and a.text == b.text:
+        return 1.0
+    if len(words(a.text)) < MIN_WORDS or len(words(b.text)) < MIN_WORDS:
+        return None
+    return similarity(a.text, b.text)
+
+
 def copies(tree: Tree, threshold: float = THRESHOLD) -> list[str]:
-    """Steps that do what a step of a shared sub-flow does, instead of calling it."""
+    """Steps that do what a step of a shared sub-flow does, instead of calling it. Advisory: word overlap cannot
+    see that one "not" turns a step around, so a person reads each one."""
     flows, subs = steps(tree)
     out = []
     for s in flows:
-        if len(words(s.text)) < MIN_WORDS:
-            continue
-        best = max(((similarity(s.text, t.text), t) for t in subs.get(s.group, [])
-                    if t.kind == s.kind and len(words(t.text)) >= MIN_WORDS), key=lambda x: x[0], default=None)
+        scored = ((alike(s, t), t) for t in subs.get(s.group, []) if t.kind == s.kind)
+        best = max(((r, t) for r, t in scored if r is not None), key=lambda x: x[0], default=None)
         if best and best[0] >= threshold:
             out.append(f"{s.flow} step {s.stage} is like sub-flow {best[1].flow} step {best[1].stage} "
                        f"({best[0]:.2f}): call the sub-flow instead")
@@ -583,7 +672,7 @@ def copies(tree: Tree, threshold: float = THRESHOLD) -> list[str]:
 def similar_pairs(tree: Tree, threshold: float = THRESHOLD) -> list[tuple[float, Step, Step]]:
     """Every pair of steps in different flows, as similar as a copy: what would be worth a shared sub-flow."""
     flows, subs = steps(tree)
-    every = [s for s in flows + [s for g in subs.values() for s in g] if len(words(s.text)) >= MIN_WORDS]
+    every = flows + [s for g in subs.values() for s in g]
     by: dict = {}
     for s in every:
         by.setdefault((s.group, s.kind), []).append(s)
@@ -591,7 +680,7 @@ def similar_pairs(tree: Tree, threshold: float = THRESHOLD) -> list[tuple[float,
     for group in by.values():
         for i, a in enumerate(group):
             for b in group[i + 1:]:
-                if a.flow != b.flow and (r := similarity(a.text, b.text)) >= threshold:
+                if a.flow != b.flow and (r := alike(a, b)) is not None and r >= threshold:
                     out.append((r, a, b))
     return sorted(out, key=lambda x: (-x[0], x[1].flow, x[1].stage, x[2].flow, x[2].stage))
 
@@ -604,6 +693,7 @@ def main(argv: list[str] | None = None) -> int:
     lk = sub.add_parser("lock")
     lk.add_argument("--base", default="origin/main")
     asm = sub.add_parser("assemble")
+    asm.add_argument("--base", default="origin/main", help="what is published: a pack there is never built again")
     asm.add_argument("packs", nargs="+", type=Path)
     cp = sub.add_parser("copies")
     cp.add_argument("--all", action="store_true")
@@ -620,17 +710,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{path}: a sub-flow it calls has no version that fits; tools/check.py says which", file=sys.stderr)
         return 1 if missing else 0
     if a.cmd == "assemble":
-        for f in a.packs:
-            f = f.resolve()
-            rel = f.relative_to(ROOT).as_posix()
-            m = FLOW_PATH.fullmatch(rel)
-            if not m or m[1] != "lite":
-                ap.error(f"{rel} is not a Lite pack")
-            try:
-                f.write_bytes(assemble(json.loads(f.read_bytes()), head))
-            except Problem as e:
-                print(f"{rel}: {e}", file=sys.stderr)
-                return 1
+        try:
+            built = assemble_paths([f.resolve().relative_to(ROOT).as_posix() for f in a.packs], commit_tree(ROOT, a.base), head)
+        except (Problem, ValueError) as e:
+            print(e, file=sys.stderr)
+            return 1
+        for rel, data in built.items():  # nothing is written unless every pack assembles
+            (ROOT / rel).write_bytes(data)
             print(f"assembled {rel}", file=sys.stderr)
         return 0
     if a.all:

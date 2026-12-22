@@ -356,6 +356,12 @@ EXAMPLE_KEY = "example-only:" + "A" * 42 + "E"  # signs nothing real
 
 
 def check_lite(clone: Path, base: Tree, head: Tree, released: bool) -> None:
+    if released:  # the Lite sub-flow rules allow only the spawn keys this engine takes
+        wrong = subflows.lite_catalog_problems(json.loads((clone / "schemas/flows/v1/lite-catalog.json").read_text("utf-8")))
+        for w in wrong:
+            print(f"lite: {w}", file=sys.stderr)
+        if wrong:
+            raise subprocess.CalledProcessError(1, "lite catalog")
     folder, published = clone / "lite", any(p.startswith("lite/") for p in base)
     if published:
         place(base, "lite", folder)

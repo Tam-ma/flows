@@ -116,8 +116,16 @@ copying its steps. [`tools/subflows.py`](tools/subflows.py) has the rules; `chec
 **A call** is the agreed format: a step's `sub_flow` (Brain and Desktop) or an entry of its `spawn` (Lite) with
 `workflow_id`, `version`, `inputs` and, optionally, `reads_stages`. `version` is exact (`1.2.0`) or a range
 (`^1.2`, `^1.2.0`, `~1.2`, the ranges tamma-brain takes). `inputs` are values written in the flow, never ones a
-run fills in (no `{{...}}`). In Brain and Desktop the id is also in `requires.flows`, at the same version. A new
-version fails the check when:
+run fills in: each is a string with no `{{` or `}}`, a number, `true`/`false`, or a list of those. No object, so
+neither a key nor a reference like `{"from_stage": ...}` can carry a run's value. In Brain and Desktop the id is
+also in `requires.flows`, at the same version.
+
+Lite takes only what its released engine takes: tamma-brain's `SpawnDef` refuses any key it lacks. Today (engine 4)
+that is `workflow_id`, `role`, `label` and `version`; `reads_stages` comes with engine 5 and `inputs` with engine 6.
+Until then a Lite spawn with either key fails, and a Lite sub-flow declares no inputs. `LITE_ENGINE` and
+`LITE_SPAWN_FIELDS` in `tools/subflows.py` say this; CI's Lite check at the released commit fails when tamma-brain's
+catalog says otherwise, so moving `released` in `flows.json` past engine 6 means raising them in the same pull
+request. A Lite step calls a sub-flow through `spawn` only. A new version fails the check when:
 - the flow it calls is not here (in its tier; a Local flow may call a shared one; a Lite child is in the pack);
 - no version of it fits the range, or the version is neither exact nor a range;
 - it passes an input the sub-flow does not declare, leaves out one it requires, or passes one that is not fixed;
@@ -128,8 +136,11 @@ first two.
 
 **Pins.** Products run exact versions; Desktop resolves no range. [`subflows/lock.json`](subflows/lock.json) holds,
 for every version that calls a flow, the exact version of each: the newest that fits when the caller is published.
-`python3 tools/subflows.py lock` writes it; commit it with the new version. Once the caller is on `main` its pins
-never change, though newer sub-flow versions come later: a caller moves to them in a new version of its own. The
+`python3 tools/subflows.py lock` writes it; commit it with the new version. An entry pins exactly the flows the
+version calls, no more. Once the caller is on `main` its entry never changes, not even by an added pin, though
+newer sub-flow versions come later: a caller moves to them in a new version of its own. Two pull requests that
+publish callers at once each lock against `main`; the second to merge fails until it runs `lock` again, which keeps
+the first one's entry and picks up any newer sub-flow. The
 file keeps its ranges byte for byte, and the deploy puts the pins into the store index as the version's `calls`
 ([docs/STORE.md](docs/STORE.md)). The deploy refuses a caller the lock does not pin, a pin that does not fit or is
 not here, and a published version whose pins changed.
@@ -140,7 +151,7 @@ not here, and a published version whose pins changed.
  "outputs": [{"name": "review", "meaning": "The review document"},
              {"name": "status", "meaning": "How it ended", "codes": ["succeeded", "failed", "approval_denied"]}]}
 ```
-Names are ids (`a-z`, `0-9`, `_`). Every output has a meaning, and at least one has `codes`: how it ended, from
+Names are ids (`a-z`, `0-9`, `_`). Every output has a meaning, and at least one has `codes`, a non-empty list: how it ended, from
 the closed statuses (`succeeded failed skipped unknown failed_and_undone`) and reason codes (`failed
 skipped_after_failure approval_denied plan_changed missing_stage_output truncated_stage_output cancelled
 interrupted timed_out unreachable governance_denied unknown_state too_many_items`). Each tier keeps it where its
@@ -157,8 +168,11 @@ version inside. A Desktop declaration names a shared flow version that is here.
 
 **Lite pack assembly.** A Lite child has to be in its caller's pack, so a Lite sub-flow's source lives once, in
 `subflows/lite/`, as a `child_only` playbook, and `python3 tools/subflows.py assemble lite/<pack>/<version>.json`
-builds the pack: the pack's own playbooks as they are and in their order, then, by id, the version of each sub-flow
-that fits every call to it in the pack (children's own calls included), without its declaration. Assembling an
+builds the pack: the pack's own playbooks as they are and in their order, then, by id, one version of each sub-flow
+such that every call to it in the pack fits, the chosen children's own calls included, without its declaration. It
+tries sub-flows in id order, each from its newest version down, and takes the first choice that fits every call, so
+an older child is chosen when a newer one calls something the pack can't take. If nothing fits, it says so and
+writes nothing. It refuses a pack that is on `main` (`--base`). Assembling an
 assembled pack gives the same bytes, so the check builds every new pack that uses a sub-flow and fails when the
 committed file differs. A pack stays one file: what is deployed is that committed file, and the pack's own checks
 (`tamma-brain-flows validate` and `versions`, the store read) run on it as on any other pack. A published pack is
@@ -166,10 +180,11 @@ never built again, so a newer sub-flow reaches a pack through a new pack version
 
 **The copy check** lists steps that do what a shared sub-flow's step does instead of calling it: same tier, the
 same role and tools or action, and a brief (Lite: template; Desktop: the action's parameters) at least 0.85 alike
-(difflib's ratio over words, placeholders left out, both at least four words). On `main` in December 2026, steps
+(difflib's ratio over words, placeholders left out, both at least four words; a Desktop step with the same action
+and the same parameters counts even with none, like `{}`). On `main` in December 2026, steps
 that alike are one template with a noun changed (Lite's push and verify steps, 0.85 to 0.97); at 0.80 and below,
 steps share a verb but do different things. Only the newest version of each flow counts. It is a warning in CI,
-never a failure. `python3 tools/subflows.py copies --all` compares every step with every other, which shows what
+never a failure, and a person reads each one: word overlap cannot see that one "not" turns a step around. `python3 tools/subflows.py copies --all` compares every step with every other, which shows what
 is worth sharing.
 
 A `flow/*` branch may add sub-flow sources and lock entries along with its flow versions.

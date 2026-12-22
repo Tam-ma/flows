@@ -3,6 +3,7 @@ import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -126,6 +127,18 @@ class Pins(unittest.TestCase):
         self.bad({**CHILD, "brain/add-logging/1.0.0.json": caller(sub={**call(), "inputs": ["checklist"]})},
                  "inputs is not an object")
 
+    def test_fixed_values(self):
+        for v in ("Logging", 3, 2.5, True, False, [], ["a", 1, True]):
+            self.assertTrue(sf.fixed(v), v)
+        for v in ("{{issue.title}}", "x {{ y }}", None, {"a": 1}, {"{{issue.title}}": 1}, {"from_stage": "plan"},
+                  [["a"]], [{"a": 1}], ["{{x}}"], [None]):
+            self.assertFalse(sf.fixed(v), v)
+        for value in ({"{{issue.title}}": 1}, {"from_stage": "plan"}, ["{{prior.summary}}"]):
+            self.bad({**CHILD, "brain/add-logging/1.0.0.json": caller(sub=call(checklist=value))},
+                     "input checklist is not a fixed value")
+        self.bad({**CHILD, "brain/add-logging/1.0.0.json": caller(sub={**call(), "inputs": {"{{x}}": "a", "checklist": "x"}})},
+                 "passes an input review-and-fix@1.1.0 does not declare")
+
     def test_a_called_flow_declares_its_inputs_and_outputs(self):
         child = {"brain/review-and-fix/1.0.0.json": brain("review-and-fix")}
         self.bad({**child, "brain/add-logging/1.0.0.json": caller()}, "review-and-fix@1.0.0 declares no inputs and outputs")
@@ -177,6 +190,10 @@ class Declarations(unittest.TestCase):
             ({**IFACE, "outputs": [{"name": "review", "meaning": "m"}]}, "no output has codes"),
             ({**IFACE, "outputs": [{"name": "s", "meaning": "m", "codes": ["done"]}]}, "output 0: code done is not in the closed set"),
             ({**IFACE, "outputs": [{"name": "s", "meaning": "m", "codes": []}]}, "output 0: codes is empty"),
+            ({**IFACE, "outputs": [{"name": "s", "meaning": "m", "codes": None}]}, "output 0: codes is not a list"),
+            ({**IFACE, "outputs": [{"name": "s", "meaning": "m", "codes": None}]}, "no output has codes"),
+            ({**IFACE, "outputs": [{"name": "s", "meaning": "m", "codes": "failed"}]}, "output 0: codes is not a list"),
+            ({**IFACE, "outputs": [{"name": "s", "meaning": "m", "codes": ["done"]}]}, "no output has codes"),
             ({**IFACE, "outputs": [{"name": "s", "meaning": "m", "codes": ["failed", "failed"]}]}, "output 0: code failed is listed twice"),
         ]
         for decl, text in cases:
@@ -243,6 +260,49 @@ class Lock(unittest.TestCase):
         moved = {**head, sf.LOCK: sf.lock_bytes(sf.lock_for({}, head))}
         self.assertTrue(any("was published with review-and-fix@1.0.0" in p for p in fails(base, moved)))
 
+    def test_a_published_entry_gains_no_pin(self):
+        base = with_lock({**CHILD, "brain/add-logging/1.0.0.json": caller()})
+        lock = json.loads(base[sf.LOCK])["calls"]
+        for bad in ({**lock["brain/add-logging/1.0.0.json"], "ghost": "9.0.0"}, {}, {"review-and-fix": 1},
+                    {"review-and-fix": "1.1.0", "Bad Id": "1.0.0"}, "1.1.0"):
+            with self.subTest(bad=bad):
+                head = {**base, sf.LOCK: sf.lock_bytes({**lock, "brain/add-logging/1.0.0.json": bad})}
+                found = fails(base, head)
+                self.assertTrue(any("brain/add-logging/1.0.0.json" in p and "pins never change" in p for p in found), found)
+
+    def test_the_real_published_lite_pack_gains_no_pin(self):
+        tree = cr.work_tree(ROOT)
+        lock = json.loads(tree[sf.LOCK])["calls"]
+        lock["lite/reference/1.0.0.json"] = {**lock["lite/reference/1.0.0.json"], "ghost": "9.0.0"}
+        found = fails(tree, {**tree, sf.LOCK: sf.lock_bytes(lock)})
+        self.assertTrue(any("lite/reference/1.0.0.json" in p and "ghost" in p for p in found), found)
+
+    def test_a_new_entry_pins_exactly_what_it_calls(self):
+        head = with_lock({**CHILD, "brain/add-logging/1.0.0.json": caller()})
+        lock = json.loads(head[sf.LOCK])["calls"]
+        lock["brain/add-logging/1.0.0.json"]["ghost"] = "9.0.0"
+        found = fails({}, {**head, sf.LOCK: sf.lock_bytes(lock)})
+        self.assertTrue(any("pins ghost, which it does not call" in p for p in found), found)
+
+    def test_two_publications_at_once(self):
+        """Each branch locked its own caller against the same main. The second to merge has to lock again."""
+        main = with_lock(dict(CHILD))
+        a = with_lock({**main, "brain/add-logging/1.0.0.json": caller()}, main)
+        b = with_lock({**main, "brain/docs-task/1.0.0.json": caller(id="docs-task")}, main)
+        self.assertEqual(fails(main, a), [])
+        self.assertEqual(fails(main, b), [])
+        merged = {**a, "brain/docs-task/1.0.0.json": b["brain/docs-task/1.0.0.json"]}  # b on top of main after a, lock from a
+        self.assertTrue(any("brain/docs-task/1.0.0.json is not in subflows/lock.json" in p for p in fails(a, merged)))
+        merged[sf.LOCK] = b[sf.LOCK]  # or the lock from b, which drops a's entry
+        self.assertTrue(any("brain/add-logging/1.0.0.json is not in subflows/lock.json" in p for p in fails(a, merged)))
+        merged = with_lock(merged, a)
+        self.assertEqual(fails(a, merged), [])
+        # A newer child published meanwhile: the second caller's old pin is stale.
+        newer = {**a, "brain/review-and-fix/1.2.0.json": brain("review-and-fix", "1.2.0", iface=IFACE)}
+        stale = {**newer, "brain/docs-task/1.0.0.json": b["brain/docs-task/1.0.0.json"],
+                 sf.LOCK: sf.lock_bytes({**json.loads(a[sf.LOCK])["calls"], **json.loads(b[sf.LOCK])["calls"]})}
+        self.assertTrue(any("pins review-and-fix@1.1.0, but the newest that fits is 1.2.0" in p for p in fails(newer, stale)))
+
     def test_no_entry_for_what_calls_nothing(self):
         head = {**CHILD, sf.LOCK: sf.lock_bytes({"brain/gone/1.0.0.json": {"x": "1.0.0"}})}
         self.assertTrue(any("brain/gone/1.0.0.json is in subflows/lock.json but calls nothing" in p for p in fails({}, head)))
@@ -284,6 +344,25 @@ class Deploy(unittest.TestCase):
         got = dp.deploy_target("brain", ("brain",), tree, self.store, 1, "c" * 40, KEYS)
         self.assertIn("add-logging@1.0.0: subflows/lock.json pins review-and-fix@2.0.0", got[0]["reason"])
 
+    def test_a_pin_for_a_flow_it_does_not_call_is_not_deployed(self):
+        tree = with_lock({**CHILD, "brain/add-logging/1.0.0.json": caller()})
+        lock = json.loads(tree[sf.LOCK])["calls"]
+        lock["brain/add-logging/1.0.0.json"]["ghost"] = "9.0.0"
+        with self.assertRaisesRegex(dp.Failed, "add-logging@1.0.0: subflows/lock.json pins ghost, which it does not call"):
+            dp.build_flows({**tree, sf.LOCK: sf.lock_bytes(lock)}, ("brain",))
+
+    def test_the_first_deploy_with_calls_over_an_index_without_them(self):
+        tree = with_lock({**CHILD, "brain/add-logging/1.0.0.json": caller()})
+        with unittest.mock.patch.object(dp, "pinned_calls", lambda *a: {}):  # what the deploy did before pins
+            self.assertEqual([r["status"] for r in dp.deploy_target("brain", ("brain",), tree, self.store, 1, "c" * 40, KEYS)],
+                             ["deployed", "deployed"])
+        got = dp.deploy_target("brain", ("brain",), tree, self.store, 2, "d" * 40, KEYS)
+        self.assertEqual([r["status"] for r in got], ["deployed", "deployed"])
+        index = dp.open_index((self.store.root / "production/index.json").read_bytes(), KEYS)
+        self.assertEqual(index["flows"]["add-logging"]["versions"]["1.0.0"]["calls"], {"review-and-fix": "1.1.0"})
+        moved = {**tree, sf.LOCK: sf.lock_bytes({"brain/add-logging/1.0.0.json": {"review-and-fix": "1.0.0"}})}
+        self.assertEqual(dp.deploy_target("brain", ("brain",), moved, self.store, 3, "e" * 40, KEYS)[0]["status"], "failed")
+
     def test_published_calls_never_change(self):
         tree = with_lock({**CHILD, "brain/add-logging/1.0.0.json": caller()})
         self.assertEqual([r["status"] for r in dp.deploy_target("brain", ("brain",), tree, self.store, 1, "c" * 40, KEYS)],
@@ -294,7 +373,8 @@ class Deploy(unittest.TestCase):
         self.assertIn("add-logging@1.0.0 is in the store and changed", got[0]["reason"])
 
 
-SOURCE_IFACE = {"inputs": [{"name": "checklist", "meaning": "What to check", "required": False}],
+# The released Lite engine (4) takes no spawn inputs, so a Lite sub-flow declares none yet.
+SOURCE_IFACE = {"inputs": [],
                 "outputs": [{"name": "status", "meaning": "How it ended", "codes": ["succeeded", "failed"]}]}
 
 
@@ -352,6 +432,40 @@ class Assembly(unittest.TestCase):
         out = json.loads(self.assembled(pack(workflows=[lite_parent("1.0.0")])))
         self.assertEqual(out["workflows"][1]["version"], "1.0.0")
 
+    def test_it_tries_older_versions_before_giving_up(self):
+        """A newer child can call what the pack cannot take; an older child that fits everything is then chosen."""
+        inner = {**lite_child(), "workflow_id": "lite-inner"}
+        sources = {**SOURCES,
+                   "subflows/lite/lite-review-and-fix/1.1.0.json": j(lite_child("1.1.0", spawn=[
+                       {"workflow_id": "lite-inner", "role": "reviewer", "label": "inner", "version": "^2"}])),
+                   "subflows/lite/lite-inner/1.0.0.json": j(inner),
+                   "subflows/lite/lite-inner/2.0.0.json": j({**inner, "version": "2.0.0"})}
+        other = {**lite_parent(), "workflow_id": "lite-other"}
+        other["stages"][1]["spawn"] = [{"workflow_id": "lite-inner", "role": "reviewer", "label": "i", "version": "^1"}]
+        out = json.loads(sf.assemble(pack(workflows=[lite_parent("^1.0"), other]), sources))
+        self.assertEqual([(w["workflow_id"], w["version"]) for w in out["workflows"]][2:],
+                         [("lite-inner", "1.0.0"), ("lite-review-and-fix", "1.0.0")])
+
+    def test_a_transitive_conflict_is_refused(self):
+        inner = {**lite_child(), "workflow_id": "lite-inner"}
+        sources = {"subflows/lite/lite-review-and-fix/1.1.0.json": j(lite_child("1.1.0", spawn=[
+                       {"workflow_id": "lite-inner", "role": "reviewer", "label": "inner", "version": "^2"}])),
+                   "subflows/lite/lite-inner/1.0.0.json": j(inner),
+                   "subflows/lite/lite-inner/2.0.0.json": j({**inner, "version": "2.0.0"})}
+        other = {**lite_parent(), "workflow_id": "lite-other"}
+        other["stages"][1]["spawn"] = [{"workflow_id": "lite-inner", "role": "reviewer", "label": "i", "version": "^1"}]
+        with self.assertRaisesRegex(sf.Problem, "the calls in the pack fit no one version of each sub-flow"):
+            sf.assemble(pack(workflows=[lite_parent("^1.0"), other]), sources)
+
+    def test_assemble_refuses_a_published_pack(self):
+        base = {"lite/reference/1.5.0.json": b"{}"}
+        with self.assertRaisesRegex(sf.Problem, "lite/reference/1.5.0.json is published"):
+            sf.assemble_paths(["lite/reference/1.5.0.json"], base, {**SOURCES, "lite/reference/1.5.0.json": j(pack())})
+        self.assertEqual(sf.assemble_paths(["lite/reference/1.6.0.json"], base, {**SOURCES, "lite/reference/1.6.0.json": j(pack("1.6.0"))}),
+                         {"lite/reference/1.6.0.json": sf.assemble(pack("1.6.0"), SOURCES)})
+        with self.assertRaisesRegex(sf.Problem, "not a Lite pack"):
+            sf.assemble_paths(["brain/x/1.0.0.json"], {}, {"brain/x/1.0.0.json": b"{}"})
+
     def test_every_caller_in_the_pack_must_fit_one_version(self):
         other = {**lite_parent("~1.0"), "workflow_id": "lite-other"}
         out = json.loads(self.assembled(pack(workflows=[lite_parent(), other])))
@@ -394,11 +508,48 @@ class Assembly(unittest.TestCase):
         self.assertEqual(list(objects), ["flows/reference/1.5.0.json"])  # a pack stays one file
         self.assertEqual(objects["flows/reference/1.5.0.json"], head["lite/reference/1.5.0.json"])
 
-    def test_spawn_inputs(self):
+    def test_spawn_inputs_wait_for_lite_engine_6(self):
+        """tamma-brain's SpawnDef takes workflow_id, role, label and version only, and refuses any other key."""
         parent = lite_parent()
         parent["stages"][1]["spawn"][0]["inputs"] = {"colour": "red"}
         head = with_lock({**SOURCES, "lite/reference/1.5.0.json": self.assembled(pack(workflows=[parent]))})
-        self.assertTrue(any("passes input colour, which lite-review-and-fix@1.1.0 does not declare" in p for p in fails({}, head)))
+        found = fails({}, head)
+        self.assertTrue(any("spawn key inputs needs Lite engine 6; the released engine is 4" in p for p in found), found)
+        parent["stages"][1]["spawn"][0] = {**parent["stages"][1]["spawn"][0], "reads_stages": ["code"]}
+        del parent["stages"][1]["spawn"][0]["inputs"]
+        head = with_lock({**SOURCES, "lite/reference/1.5.0.json": self.assembled(pack(workflows=[parent]))})
+        self.assertTrue(any("spawn key reads_stages needs Lite engine 5" in p for p in fails({}, head)))
+        parent["stages"][1]["spawn"][0] = {**parent["stages"][1]["spawn"][0], "colour": 1}
+        del parent["stages"][1]["spawn"][0]["reads_stages"]
+        head = with_lock({**SOURCES, "lite/reference/1.5.0.json": self.assembled(pack(workflows=[parent]))})
+        self.assertTrue(any("colour is not a spawn key" in p for p in fails({}, head)))
+
+    def test_once_engine_6_is_released_inputs_are_checked(self):
+        iface = {**SOURCE_IFACE, "inputs": [{"name": "checklist", "meaning": "What to check", "required": True}]}
+        sources = {"subflows/lite/lite-review-and-fix/1.0.0.json": j({**lite_child(), "subflow": iface})}
+        parent = lite_parent()
+        parent["stages"][1]["spawn"][0]["inputs"] = {"colour": "red"}
+        head = with_lock({**sources, "lite/reference/1.5.0.json": sf.assemble(pack(workflows=[parent]), sources)})
+        self.assertTrue(any("a Lite sub-flow declares no inputs until Lite engine 6" in p for p in fails({}, head)))
+        with unittest.mock.patch.object(sf, "LITE_ENGINE", 6):
+            found = fails({}, head)
+        self.assertEqual(sorted(p.split(": ", 2)[-1] for p in found),
+                         ["leaves out input checklist, which lite-review-and-fix@1.0.0 requires",
+                          "passes input colour, which lite-review-and-fix@1.0.0 does not declare"])
+
+    def test_a_lite_step_calls_through_spawn(self):
+        parent = lite_parent()
+        parent["stages"][0]["sub_flow"] = {"workflow_id": "lite-review-and-fix", "version": "^1"}
+        head = with_lock({**SOURCES, "lite/reference/1.5.0.json": self.assembled(pack(workflows=[parent]))})
+        self.assertTrue(any("Lite calls a sub-flow through spawn" in p for p in fails({}, head)))
+
+    def test_the_released_engine_is_the_one_in_flows_json(self):
+        catalog = {"engine": {"current": 4}, "features": {"field:SpawnDef.workflow_id": 1, "field:SpawnDef.role": 1,
+                                                         "field:SpawnDef.label": 1, "field:SpawnDef.version": 2}}
+        self.assertEqual(sf.lite_catalog_problems(catalog), [])
+        self.assertIn("LITE_ENGINE", sf.lite_catalog_problems({**catalog, "engine": {"current": 6}})[0])
+        moved = {**catalog, "features": {**catalog["features"], "field:SpawnDef.inputs": 4}}
+        self.assertTrue(any("SpawnDef.inputs" in p for p in sf.lite_catalog_problems(moved)))
 
 
 def flow_with(id, stages):
@@ -449,6 +600,39 @@ class Copies(unittest.TestCase):
         warn = sf.copies(head)
         self.assertEqual(len(warn), 1, warn)
         self.assertIn("lite/reference@1.5.0 lite-docs step check is like sub-flow lite-review-and-fix@1.0.0 step review", warn[0])
+
+    def test_lite_negative(self):
+        sources = {"subflows/lite/lite-review-and-fix/1.0.0.json": j(lite_child())}
+        for st in ({**lite_child()["stages"][0], "stage_id": "check", "role": "tester"},
+                   {**lite_child()["stages"][0], "stage_id": "check", "template": "Write the migration plan and its rollback."}):
+            other = {**lite_parent(), "workflow_id": "lite-docs", "stages": [st]}
+            head = {**sources, "lite/reference/1.5.0.json": sf.assemble(pack(workflows=[lite_parent(), other]), sources)}
+            self.assertEqual(sf.copies(head), [], st)
+
+    def desktop(self, action="repos.find", params=None):
+        doc = lambda id, st: j({"id": id, "version": "1.0.0", "requires": {"engine": ">=1"}, "stages": st})
+        shared = [{"kind": "action", "stage_id": "find", "action": "repos.find", "params": {}},
+                  {"kind": "action", "stage_id": "record", "action": "repos.record", "params": {"on_gone": "mark_missing"}}]
+        return {"shared/repos.sync/1.0.0.json": doc("repos.sync", shared),
+                "subflows/shared/repos.sync/1.0.0.json": j({"id": "repos.sync", "version": "1.0.0", **IFACE}),
+                "local/project.scan/1.0.0.json": doc("project.scan", [
+                    {"kind": "action", "stage_id": "look", "action": action, "params": params if params is not None else {}}])}
+
+    def test_desktop_same_action_and_parameters(self):
+        warn = sf.copies(self.desktop())
+        self.assertEqual(len(warn), 1, warn)  # {} has no words, but the same action with the same parameters is a copy
+        self.assertIn("local/project.scan@1.0.0 step look is like sub-flow repos.sync@1.0.0 step find (1.00)", warn[0])
+        self.assertEqual(len(sf.copies(self.desktop("repos.record", {"on_gone": "mark_missing"}))), 1)
+
+    def test_desktop_negative(self):
+        self.assertEqual(sf.copies(self.desktop("repos.report")), [])
+        self.assertEqual(sf.copies(self.desktop(params={"max_depth": 9})), [])
+        self.assertEqual(sf.copies(self.desktop("repos.record", {"on_gone": "delete"})), [])
+
+    def test_a_flipped_meaning_is_not_caught(self):
+        """Word overlap cannot see that one "not" turns a step around; a person reads every warning."""
+        self.assertGreaterEqual(sf.similarity("Run the full test suite and linters and modify the code to fix failures",
+                                              "Run the full test suite and linters and do not modify the code to fix failures"), sf.THRESHOLD)
 
     def test_the_check_prints_them_and_still_passes(self):
         head = with_lock({**CHILD, "brain/docs-task/1.0.0.json": flow_with("docs-task", [stage("review", brief=self.BRIEF)])})
