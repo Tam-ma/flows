@@ -26,6 +26,7 @@ import json
 import re
 
 from layout import ID, VERSION, meets, minimum, requires, semver
+import routes
 
 REGISTRY = "engine-features.json"
 NEEDS = "engine-needs.json"
@@ -219,7 +220,10 @@ def can_run_before(spec: dict, stages: list[dict], start: int, to: int) -> bool:
 
 
 def reads_stages_problems(spec: dict) -> list[str]:
-    """Stages are named by their place (1 = first): a message never holds a value from the file."""
+    """Stages are named by their place (1 = first): a message never holds a value from the file. A version that uses
+    routes (engine 5) follows tools/routes.py instead: its graph decides which stage can run before which."""
+    if routes.uses_routes(spec):
+        return []
     stages = [s if isinstance(s, dict) else {} for s in (spec.get("stages") if isinstance(spec.get("stages"), list) else [])]
     ids = [s.get("stage_id") for s in stages]
     out = []
@@ -361,10 +365,11 @@ def brain_spec_fields(catalog: dict) -> dict[str, int]:
 
 
 def spec_uses(node, path: list[str]) -> bool:
+    """As tamma's RequiredEngine counts a field: there and not null; a flag only when true. An empty list counts."""
+    if not path:
+        return node is not None and node is not False
     if isinstance(node, list):
         return any(spec_uses(v, path) for v in node)
-    if not path:
-        return True
     return isinstance(node, dict) and path[0] in node and spec_uses(node[path[0]], path[1:])
 
 

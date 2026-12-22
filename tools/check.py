@@ -24,6 +24,9 @@ CI splits the checks into the jobs that --jobs lists, each with --only, --produc
    with no reading in review/step-reads.json; the newest published versions are counted. Brain's
    dry runs note the same for the order their steps really ran in. Notes fail nothing until Desktop
    forwards reads_stages: then step_outputs.READS_STAGES is set, and a new version's findings fail.
+6. Routes (tools/routes.py): a new Brain version that uses Full's routing fields (engine 5) has to pass
+   tamma's routing rules, and declare the engine they need. At the product check, tamma's catalog has
+   to put those fields at the engine routes.py expects.
 
 --record rewrites the expected results of the Brain flows (expected/brain/) from
 runs at tamma's main. Review that difference like code.
@@ -53,6 +56,7 @@ import brain_scenarios  # noqa: E402
 import deploy  # noqa: E402
 import features  # noqa: E402
 import held  # noqa: E402
+import routes  # noqa: E402
 from layout import (  # noqa: E402
     FLOW_PATH, ID, ROOT, SOURCES, VERSION, Tree, commit_tree, git, check_layout, identity, load_layout, meets, minimum, requires, semver, sha256, work_tree,
 )
@@ -186,6 +190,19 @@ def step_output_problems(base: Tree, head: Tree, readings: dict) -> tuple[list[s
     return failed, notes
 
 
+def route_problems(base: Tree, head: Tree) -> list[str]:
+    """What tamma's routing checker refuses in each new Brain version that uses routes."""
+    out = []
+    for path in sorted(p for p in head if p not in base and parts(p) and parts(p)[0] == "brain"):
+        try:
+            doc = json.loads(head[path])
+        except ValueError:
+            continue  # problems() says so
+        if isinstance(doc, dict):
+            out += [f"{path}: {f}" for f in routes.findings(doc)]
+    return out
+
+
 def beyond_a_publish(branch: str, base: Tree, head: Tree, modes: dict[str, str]) -> list[str]:
     """What a flow/* branch changes besides flow versions and their expected results. The flow editor merges
     those on its own, so everything else has to go through another branch and its review."""
@@ -247,6 +264,12 @@ def build_runner(clone: Path) -> None:
 
 
 def check_brain(clone: Path, base: Tree, head: Tree, released: bool, record: bool = False, part: str = "") -> None:
+    catalog = clone / "apps/tamma-elsa/flows/brain/catalog/activity-catalog.json"
+    wrong = routes.catalog_problems(json.loads(catalog.read_text("utf-8"))) if catalog.exists() else []
+    for w in wrong:
+        print(f"brain: {w}", file=sys.stderr)
+    if wrong:
+        raise subprocess.CalledProcessError(1, "routes")
     definitions = clone / "apps/tamma-elsa/flows/brain/definitions"
     shutil.rmtree(definitions, ignore_errors=True)
     place(head, "brain", definitions)
@@ -664,6 +687,7 @@ def main(argv: list[str] | None = None) -> int:
         found += failed
         for n in notes:
             print(f"note  {n}", file=sys.stderr)
+    found += route_problems(base, head)
     failed, step_notes = step_output_problems(base, head, step_outputs.load_readings())
     found += failed
     for n in step_notes:

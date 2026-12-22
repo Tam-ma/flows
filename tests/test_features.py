@@ -156,9 +156,10 @@ class Activation(unittest.TestCase):
         r = json.loads(reg())
         self.assertEqual([ft.supported(r, t) for t in ("desktop", "brain", "lite")], [set(), set(), set()])
         r = json.loads(reg(desktop="0.1.69"))
-        self.assertEqual(sorted(r["features"]), ["for-each-target", "on-fail-route", "plan-approval", "step-outputs", "subflow-call"])
-        self.assertEqual(ft.supported(r, "desktop"), set(r["features"]))
-        self.assertEqual(ft.supported(r, "brain"), set(r["features"]))  # Brain's steps run on Desktop
+        self.assertEqual(sorted(r["features"]), ["for-each-target", "on-fail-route", "plan-approval", "routes", "step-outputs", "subflow-call"])
+        released = set(r["features"]) - {"routes"}  # no Desktop release has routes yet
+        self.assertEqual(ft.supported(r, "desktop"), released)
+        self.assertEqual(ft.supported(r, "brain"), released)  # Brain's steps run on Desktop
         self.assertEqual(ft.supported(r, "lite"), set())
         self.assertEqual(ft.supported(ft.EMPTY, "desktop"), set())
 

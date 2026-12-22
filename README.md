@@ -131,6 +131,7 @@ while there is none):
 | `subflow-call` | a step calls a sub-flow by id and exact version | `workflow_id` with `version` (Brain: also `sub_flow`, or a shared flow in `requires.flows`) |
 | `for-each-target` | a step repeats per target | `for_each` |
 | `on-fail-route` | a failed step goes to another; undo stages | `on_fail`, `only_on_fail` |
+| `routes` | Full's routing: a step reports a declared result, a person picks a named choice | `routes`, `result`, `choices` (Brain only; Local and shared take no routes yet) |
 
 A version declares the ones it uses:
 - **Brain**: `customProperties["tamma:needsEngine"]`, a list of feature ids. tamma's schema allows other keys
@@ -152,6 +153,19 @@ field without a word. A Brain or Lite version whose `requires` the released tamm
 is held back the same way. `reads_stages` in a Brain catalog spec also has to follow Full's rules: only on
 `work` and `review_vote` stages; ids of letters, digits and `. _ - :`, at most 64 characters; no gate, itself or
 repeats; at most 8; and a later stage only when revise steps (not a gate's) lead back within `max_revise_rounds`.
+A version that uses routes follows the routing rules below instead. A field set to `null` or `false` counts as
+not used, as in tamma.
+
+**Routes (Full engine 5).** A Brain catalog spec that has `loops`, `outcomes`, or a stage with `routes`, `result`,
+`choices` or `finally: true` routes its run itself. tamma's author docs are in its `flows/brain/README.md`
+("Routing"). `tools/routes.py` applies tamma's checker to every new such version, word for word, so a mistake
+shows before the product check, without .NET: closed route keys, a route for every result and choice, targets
+that exist, a `loop` on every way back (a person's choice too), `reset` and `retry` only on a person's choice, undo
+stages reached only by `failed`, `denied` or `timed_out`, every stage reachable and able to end the run, no
+`failed`, `blocked` or the like completing the run unless a person picks it, no stage that changes something
+reading a stage the run can skip or whose approval can be refused (undo and `finally` stages too), no named
+choices on an undo gate, `max_retries: 0` written out next to `on_fail`, and no `hash_changed`, `depth_limit` or
+`next_flow` yet. Such a version declares `requires.engine` `">=5"`, and the `routes` feature when it has `routes`, `result` or `choices`.
 
 **What the targets have.** `targets` in `engine-features.json` pins what each target's released commit offers:
 Desktop's version and engine API version, tamma's engine, and tamma-brain's engine and gateway. A version whose
