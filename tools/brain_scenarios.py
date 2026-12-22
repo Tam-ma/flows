@@ -4,6 +4,10 @@ Every version a person can start runs on tamma's flow runner with a stubbed clie
 step passing, failing, blocked, and recovering after trouble; with sub-flows; and once for each other answer to,
 and the expiry of, each question a v3 run asks. check.py calls this at the product's main.
 
+Each run also passes its steps' outputs on as a real Desktop would, which is none but what tools/step_outputs.py
+lists: the stubbed client has no output to pass, and a step that needs an earlier output Desktop would not pass
+it is a note of the check, not a silent pass.
+
 An expected file lists each directive once under "directives" (texts, limits, options) and each receipt under
 "receipts", and under "runs" what happened in order, by those names. `check.py --record` rewrites the files, and a check that finds a
 difference leaves what it got in actual/brain/ (an artifact of the CI run). Review the difference.
@@ -20,6 +24,8 @@ import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
+
+import step_outputs
 
 # What a client that could not do a step reports, over the step's normal outputs.
 TROUBLE = {"tests_passed": False, "lint_passed": False, "review_approved": False, "changed": False, "outcome": None,
@@ -203,8 +209,28 @@ def clean(value, ids: dict[str, str], asked: dict[str, int]):
     return out
 
 
-def run_version(runner: list[str], definitions: Path, flow: str, version: str, cases: dict, pool: ThreadPoolExecutor) -> dict:
-    """What this version does in every scenario. `definitions` has to be a folder of that name."""
+def step_findings(events: list[dict], flow: str, version: str, readings: dict) -> list[str]:
+    """What the steps of one run read from earlier steps that a real Desktop would not pass them. Each flow run
+    (the root, each sub-flow) keeps its own outputs."""
+    runs: dict[tuple, list[step_outputs.Step]] = {}
+    for e in events:
+        decision = e.get("decision") if e["type"] == "bridge.directive" else None
+        if not isinstance(decision, dict) or decision.get("kind") != "execute":
+            continue
+        body = decision.get("body") or {}
+        who = (flow, version, "") if e.get("root", True) else (e.get("run_flow_id"), e.get("run_flow_version"), e.get("elsa_instance_id"))
+        ai = any(c.get("type") == "provider_turn" for c in body.get("exact_calls") or [])
+        runs.setdefault(who, []).append(step_outputs.step(
+            body.get("stage_id", ""), body.get("role", ""), body.get("brief"), ai, body.get("reads_stages"),
+            readings.get(f"brain/{who[0]}/{who[1]}")))
+    return [("" if who[0] == flow else f"{who[0]}@{who[1]}: ") + step_outputs.text(f)
+            for who, steps in runs.items() for f in step_outputs.run_findings(steps)]
+
+
+def run_version(runner: list[str], definitions: Path, flow: str, version: str, cases: dict, pool: ThreadPoolExecutor,
+                readings: dict | None = None) -> tuple[dict, list[str]]:
+    """(what this version does in every scenario, what its steps read that a real Desktop would not pass them).
+    `definitions` has to be a folder of that name."""
     requires = json.loads((definitions / flow / f"{version}.json").read_bytes()).get("requires") or {}
     done: dict[str, list[dict]] = {}
     with tempfile.TemporaryDirectory() as tmp:
@@ -249,7 +275,10 @@ def run_version(runner: list[str], definitions: Path, flow: str, version: str, c
     trace = Trace()
     runs = {name: trace.lines(events, views=re.fullmatch(r"v[123], pass(, sub-flows)?", name) is not None)
             for name, events in done.items()}
-    return {"directives": trace.directives, "receipts": trace.receipts, "runs": runs}
+    found = dict.fromkeys(f for events in done.values() for f in step_findings(events, flow, version, readings or {}))
+    if f"brain/{flow}/{version}" not in (readings or {}):
+        found = {"no reading in review/step-reads.json; its steps are judged by their briefs' wording": None, **found}
+    return {"directives": trace.directives, "receipts": trace.receipts, "runs": runs}, [f"{flow}@{version}: {f}" for f in found]
 
 
 def text(result: dict) -> str:
@@ -266,15 +295,17 @@ def flow_list(manifest: dict) -> tuple[dict[str, dict[str, list[str]]], list[str
     return pools, [r["flow_id"] for r in manifest["roots"]], missing
 
 
-def check(runner: list[str], definitions: Path, expected: Path, actual: Path, record: bool, part: str = "") -> tuple[list[str], list[str]]:
-    """(what is wrong, what differs from the expected results or has none yet), as text to show. The new results go to
-    `actual`; with `record` the expected ones are rewritten instead. `part` is one version to run, as id@version, or
-    "checks" for all but the runs; without it, everything."""
+def check(runner: list[str], definitions: Path, expected: Path, actual: Path, record: bool, part: str = "",
+          readings: dict | None = None) -> tuple[list[str], list[str], list[str]]:
+    """(what is wrong, what differs from the expected results or has none yet, notes), as text to show. The new
+    results go to `actual`; with `record` the expected ones are rewritten instead. `part` is one version to run, as
+    id@version, or "checks" for all but the runs; without it, everything. The notes are the steps that read an
+    earlier step's output a real Desktop would not pass them, by `readings` (step_outputs.load_readings())."""
     if not os.environ.get("CI") and shutil.which("nice"):
         runner = ["nice", "-n", "15", *runner]
     r = subprocess.run([*runner, "manifest", "--flows", str(definitions)], capture_output=True, timeout=300)
     if r.returncode:
-        return [f"manifest: exit {r.returncode}: {r.stderr.decode(errors='replace')[-1000:]}"], []
+        return [f"manifest: exit {r.returncode}: {r.stderr.decode(errors='replace')[-1000:]}"], [], []
     manifest = json.loads(r.stdout)
     pools, roots, wrong = flow_list(manifest)
     # What the runner itself says only another flow starts. A part that runs nothing has to be one of these.
@@ -293,19 +324,22 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
             print(f"{part}: only other flows start it, so it runs in their jobs", file=sys.stderr)
         elif not whole and not versions:
             wrong.append(f"{part}: runs nothing, and the runner does not say that only other flows start it")
+    notes: list[str] = []
     with ThreadPoolExecutor(WORKERS) as pool, ThreadPoolExecutor(max(1, len(versions))) as flows:
-        def one(job: tuple[str, str]) -> dict | str:
+        def one(job: tuple[str, str]) -> tuple[dict, list[str]] | str:
             flow, version = job
             extra = expected / flow / "cases.json"
             cases = json.loads(extra.read_bytes()) if extra.exists() else {}
             try:
-                return run_version(runner, definitions, flow, version, cases, pool)
+                return run_version(runner, definitions, flow, version, cases, pool, readings)
             except (Broken, subprocess.TimeoutExpired) as e:
                 return f"{flow}@{version}, {e}"
         for (flow, version), result in zip(versions, flows.map(one, versions)):
             if isinstance(result, str):
                 wrong.append(result)
                 continue
+            result, found = result
+            notes += found
             results[f"{flow}/{version}.json"] = result
             print(f"{flow}@{version}: {len(result['runs'])} scenarios", file=sys.stderr, flush=True)
     different = []
@@ -327,4 +361,4 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
     if whole:
         kept = {expected / name for name in known} | set(expected.glob("*/cases.json"))
         wrong += [f"{f} belongs to no flow version" for f in sorted(set(expected.rglob("*.json")) - kept)]
-    return wrong, different
+    return wrong, different, notes
