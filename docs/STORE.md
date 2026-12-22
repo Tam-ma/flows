@@ -84,12 +84,8 @@ In the `lite` index a flow is a pack, so the flag is one level down, per workflo
 - `index.json` is at most 1 MiB and a version at most 4 MiB; the deploy refuses more. Today's indexes are
   a few KiB. Cap what you read before verifying it.
 
-## holds.json, for now
-
-The Lite store also has `<channel>/holds.json`, a signed `tamma.flow-holds.v1` document that tamma-brain's gateway
-still reads and only logs. It lists the disabled ids of each tier. Deploy keeps writing it, with a `seq` that only
-goes up, until tamma-brain confirms that reader is gone; then it goes. Nothing reads it to refuse a start: the
-index's `enabled` does that.
+An older `<channel>/holds.json` may still be in the Lite store. Deploy no longer writes it, and no product reads it:
+the index's `enabled` is the only switch.
 
 ## What a reader does
 
@@ -153,9 +149,6 @@ Every run leaves the artifact `flow-deploy-report` with `flow-deploy-report.json
   lacks, `requires` what the pinned Desktop, tamma or tamma-brain engine does not meet. Every object written,
   held ones included, is read back.
 - `disabled` lists the ids the index read back has off: flow ids, or for Lite workflow ids.
-- `holds` has one entry per channel for holds.json: `{"channel", "status", "at", "reason", "seq"}`. Each is signed,
-  checked against the trusted keys before it is written, and read back; production only after staging. A failed
-  holds channel makes `ok` false.
 - `active`, `seq` and `commit` are read back from the store. They are `null` when that was not reached.
   A product whose engine is older than `active` needs runs the version chosen by the rule above.
 - A re-run has the same `run_id` and a higher `run_attempt`. A rollback is an ordinary new version.
