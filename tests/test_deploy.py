@@ -206,32 +206,61 @@ class Deploy(unittest.TestCase):
         self.deploy()
         self.assertEqual(self.deploy({}, 2)[0]["status"], "failed")
 
-    def test_aws_answers(self):
-        s = dp.R2Store("b", "acct", {})
+    def test_the_request_signature_is_aws_signature_version_4(self):
+        # AWS's own worked example: "Example: GET Object", Signature Version 4 for Amazon S3.
+        from datetime import datetime, timezone
+        auth = dp.sigv4("GET", "examplebucket.s3.amazonaws.com", "/test.txt",
+                        {"Range": "bytes=0-9", "x-amz-content-sha256": dp.hashlib.sha256(b"").hexdigest(),
+                         "x-amz-date": "20130524T000000Z"},
+                        dp.hashlib.sha256(b"").hexdigest(), "AKIAIOSFODNN7EXAMPLE",
+                        "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "us-east-1", datetime(2013, 5, 24, tzinfo=timezone.utc))
+        self.assertEqual(auth, "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, "
+                               "SignedHeaders=host;range;x-amz-content-sha256;x-amz-date, "
+                               "Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41")
 
-        def says(code, err="", out="{}"):
-            s._aws = lambda *a: (code, out, err)
-        says(254, "An error occurred (NoSuchKey) when calling the GetObject operation: The specified key does not exist.")
+    def test_store_answers(self):
+        s = dp.R2Store("b", "acct", {})
+        sent = []
+
+        def says(status, body=b"", etag='"t"'):
+            def request(method, key="", data=b"", headers=None):
+                sent.append((method, key, headers or {}))
+                return status, {"ETag": etag}, body
+            s._request = request
+        says(404, b"<Error><Code>NoSuchKey</Code></Error>")
         self.assertIsNone(s.get("k"))
-        says(254, "An error occurred (PreconditionFailed) when calling the PutObject operation: At least one of the pre-conditions")
+        says(200, b"x")
+        self.assertEqual(s.get("k"), (b"x", '"t"'))
+        says(412, b"<Error><Code>PreconditionFailed</Code></Error>")
         self.assertFalse(s.create("k", b""))
         self.assertFalse(s.replace("k", b"", "t"))
-        says(0)
-        self.assertTrue(s.create("k", b""))
-        for err in ("An error occurred (AccessDenied) when calling X: Access Denied", "Could not connect to the endpoint URL", "",
-                    "An error occurred (ConditionalRequestConflict) when calling the PutObject operation: x"):
-            says(254, err)
+        self.assertEqual(sent[-2][2]["If-None-Match"], "*")
+        self.assertEqual(sent[-1][2]["If-Match"], "t")
+        says(200)
+        self.assertTrue(s.create("staging/index.json", b""))
+        self.assertEqual(sent[-1][2]["Cache-Control"], "no-cache")
+        self.assertTrue(s.create("staging/flows/a/1.0.0.json", b""))
+        self.assertIn("immutable", sent[-1][2]["Cache-Control"])
+        for status, body in ((403, b"<Error><Code>AccessDenied</Code></Error>"), (500, b""),
+                             (409, b"<Error><Code>ConditionalRequestConflict</Code></Error>")):
+            says(status, body)
             for call in (lambda: s.get("k"), lambda: s.create("k", b""), s.ensure):
                 with self.assertRaises(dp.Failed):
                     call()
         calls = []
 
-        def aws(*a):
-            calls.append(a[0])
-            return (254, "", "An error occurred (404) when calling the HeadBucket operation: Not Found") if a[0] == "head-bucket" else (0, "", "")
-        s._aws = aws
+        def request(method, key="", data=b"", headers=None):
+            calls.append(method)
+            return (404 if method == "HEAD" else 200), {}, b""
+        s._request = request
         s.ensure()
-        self.assertEqual(calls, ["head-bucket", "create-bucket"])
+        self.assertEqual(calls, ["HEAD", "PUT"])
+
+    def test_a_store_that_cannot_be_reached_is_a_failure(self):
+        s = dp.R2Store("b", "acct", {"AWS_ACCESS_KEY_ID": "id", "AWS_SECRET_ACCESS_KEY": "secret"})
+        s.host = "127.0.0.1:9"  # nothing listens there
+        with self.assertRaisesRegex(dp.Failed, "cannot reach the store for b"):
+            s.get("k")
 
     def test_sizes_readers_rely_on(self):
         big = {**BASE, "local/chat/1.0.1.json": flow("chat", "1.0.1", note="x" * dp.MAX_VERSION)}

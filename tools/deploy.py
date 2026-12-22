@@ -15,12 +15,15 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import hmac
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -76,58 +79,85 @@ class FolderStore:
         return True
 
 
+def sigv4(method: str, host: str, path: str, headers: dict[str, str], payload_hash: str, key_id: str, secret: str,
+          region: str, when: datetime) -> str:
+    """The Authorization header of an S3 request (AWS Signature Version 4), for a path already encoded and no query.
+    Every header given is signed; it has to be sent as given."""
+    stamp, day = when.strftime("%Y%m%dT%H%M%SZ"), when.strftime("%Y%m%d")
+    signed = {k.lower(): " ".join(str(v).split()) for k, v in {**headers, "host": host}.items()}
+    names = ";".join(sorted(signed))
+    canonical = "\n".join([method, path, "", *(f"{k}:{signed[k]}" for k in sorted(signed)), "", names, payload_hash])
+    scope = f"{day}/{region}/s3/aws4_request"
+    to_sign = "\n".join(["AWS4-HMAC-SHA256", stamp, scope, hashlib.sha256(canonical.encode()).hexdigest()])
+    key = ("AWS4" + secret).encode()
+    for part in (day, region, "s3", "aws4_request"):
+        key = hmac.new(key, part.encode(), hashlib.sha256).digest()
+    signature = hmac.new(key, to_sign.encode(), hashlib.sha256).hexdigest()
+    return f"AWS4-HMAC-SHA256 Credential={key_id}/{scope}, SignedHeaders={names}, Signature={signature}"
+
+
 class R2Store:
-    """An R2 bucket through its S3 API, which has conditional writes."""
+    """An R2 bucket through its S3 API, which has conditional writes. One HTTPS request a call, signed here: no process
+    and no library a call, so that many go side by side (each())."""
 
     def __init__(self, bucket: str, account: str, env: dict[str, str]):
         self.bucket, self.env = bucket, env
-        self.endpoint = f"https://{account}.r2.cloudflarestorage.com"
+        self.host = f"{account}.r2.cloudflarestorage.com"
 
-    def _aws(self, *args: str):
-        r = subprocess.run(["aws", "--endpoint-url", self.endpoint, "--output", "json", "s3api", *args],
-                           env=self.env, capture_output=True, text=True)
-        return r.returncode, r.stdout, r.stderr
+    def _request(self, method: str, key: str = "", body: bytes = b"", headers: dict[str, str] | None = None):
+        """(status, response headers, body). Anything but an HTTP answer is Failed."""
+        path = "/" + urllib.parse.quote(self.bucket, safe="") + ("/" + urllib.parse.quote(key, safe="/-_.~") if key else "")
+        payload = hashlib.sha256(body).hexdigest()
+        when = datetime.now(timezone.utc)
+        sent = {**(headers or {}), "x-amz-content-sha256": payload, "x-amz-date": when.strftime("%Y%m%dT%H%M%SZ")}
+        sent["Authorization"] = sigv4(method, self.host, path, sent, payload, self.env.get("AWS_ACCESS_KEY_ID", ""),
+                                      self.env.get("AWS_SECRET_ACCESS_KEY", ""), "auto", when)
+        req = urllib.request.Request(f"https://{self.host}{path}", data=body if method == "PUT" else None,
+                                     method=method, headers=sent)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return r.status, r.headers, r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers, e.read()
+        except (urllib.error.URLError, OSError) as e:
+            raise Failed(f"cannot reach the store for {self.bucket}: {type(e).__name__}") from None
 
-    def _fail(self, what: str, err: str):
-        # The CLI's message names the error and operation, not the object's content.
-        raise Failed(f"{what} in {self.bucket}: {err.strip().splitlines()[-1] if err.strip() else 'no message'}")
+    def _fail(self, what: str, status: int, body: bytes):
+        # S3's error names the error, not the object's content.
+        code = re.search(rb"<Code>([A-Za-z]+)</Code>", body or b"")
+        raise Failed(f"{what} in {self.bucket}: HTTP {status}" + (f" ({code[1].decode()})" if code else ""))
 
     def ensure(self) -> None:
-        code, _, err = self._aws("head-bucket", "--bucket", self.bucket)
-        if code and "404" in err:
-            code, _, err = self._aws("create-bucket", "--bucket", self.bucket)
-        if code:
-            self._fail("cannot open the bucket", err)
+        status, _, body = self._request("HEAD")
+        if status == 404:
+            status, _, body = self._request("PUT")
+        if status != 200:
+            self._fail("cannot open the bucket", status, body)
 
     def get(self, key: str):
-        with tempfile.TemporaryDirectory() as tmp:
-            f = Path(tmp) / "object"
-            code, out, err = self._aws("get-object", "--bucket", self.bucket, "--key", key, str(f))
-            if code:
-                if "(NoSuchKey)" in err or "(NoSuchBucket)" in err:
-                    return None
-                self._fail(f"cannot read {key}", err)
-            return f.read_bytes(), json.loads(out)["ETag"]
+        status, headers, body = self._request("GET", key)
+        if status == 404:
+            return None
+        if status != 200:
+            self._fail(f"cannot read {key}", status, body)
+        return body, headers["ETag"]
 
-    def _put(self, key: str, data: bytes, *condition: str) -> bool:
-        with tempfile.NamedTemporaryFile() as f:
-            f.write(data)
-            f.flush()
-            code, _, err = self._aws("put-object", "--bucket", self.bucket, "--key", key, "--body", f.name,
-                                     "--content-type", "application/json", "--cache-control",
-                                     "no-cache" if key.endswith("/index.json") else "public, max-age=31536000, immutable",
-                                     *condition)
-        if code and "(PreconditionFailed)" in err:
+    def _put(self, key: str, data: bytes, condition: dict[str, str]) -> bool:
+        status, _, body = self._request("PUT", key, data, {
+            "Content-Type": "application/json",
+            "Cache-Control": "no-cache" if key.endswith("/index.json") else "public, max-age=31536000, immutable",
+            **condition})
+        if status == 412:
             return False
-        if code:
-            self._fail(f"cannot write {key}", err)
+        if status != 200:
+            self._fail(f"cannot write {key}", status, body)
         return True
 
     def create(self, key: str, data: bytes) -> bool:
-        return self._put(key, data, "--if-none-match", "*")
+        return self._put(key, data, {"If-None-Match": "*"})
 
     def replace(self, key: str, data: bytes, tag: str) -> bool:
-        return self._put(key, data, "--if-match", tag)
+        return self._put(key, data, {"If-Match": tag})
 
 
 def r2_env() -> tuple[str, dict[str, str]]:
@@ -146,11 +176,7 @@ def r2_env() -> tuple[str, dict[str, str]]:
             continue
     if not token_id:
         raise Failed("Cloudflare does not accept the API token")
-    env = {k: v for k, v in os.environ.items() if k not in ("CLOUDFLARE_API_TOKEN", "FLOWS_SIGNING_KEY")}
-    env.update(AWS_ACCESS_KEY_ID=token_id, AWS_SECRET_ACCESS_KEY=hashlib.sha256(token.encode()).hexdigest(),
-               AWS_REGION="auto", AWS_CLI_ERROR_FORMAT="legacy", AWS_REQUEST_CHECKSUM_CALCULATION="when_required",
-               AWS_RESPONSE_CHECKSUM_VALIDATION="when_required", AWS_EC2_METADATA_DISABLED="true")
-    return account, env
+    return account, {"AWS_ACCESS_KEY_ID": token_id, "AWS_SECRET_ACCESS_KEY": hashlib.sha256(token.encode()).hexdigest()}
 
 
 # --- the index ----------------------------------------------------------------
