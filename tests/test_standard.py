@@ -436,8 +436,12 @@ class Reach(unittest.TestCase):
         self.assertEqual(rule(brain(plan, ai("apply", brief="Apply the plan"))[0], "reach"), [])
         self.assertEqual(rule(brain(plan, ai("apply", brief="Apply the output of `plan`"))[0], "reach"),
                          ["reach: stage 2: its brief names stage 1, which is not in its reads_stages"])
-        # A later stage, or a longer id that only contains it, is not named.
-        self.assertEqual(rule(brain(ai("apply", brief="Apply draft_plan_v2"), ai("draft_plan"))[0], "reach"), [])
+        # A longer id that only contains an earlier stage's id does not name it.
+        self.assertEqual(rule(brain(ai("draft_plan"), ai("apply", brief="Apply draft_plan_v2"))[0], "reach"), [])
+        self.assertEqual(rule(brain(ai("draft_plan"), ai("apply", brief="Apply draft_plan"))[0], "reach"),
+                         ["reach: stage 2: its brief names stage 1, which is not in its reads_stages"])
+        # A later stage is not an earlier step's output.
+        self.assertEqual(rule(brain(ai("apply", brief="Apply draft_plan"), ai("draft_plan"))[0], "reach"), [])
 
     def test_a_lite_step_that_reads_a_document_needs_one_made_before_it(self):
         plan = lstage("plan", docs=("plan",), on_pass={"goto": "code"})
@@ -451,8 +455,20 @@ class Reach(unittest.TestCase):
             "(requires.documents)"])
         # A summary requirement is met by a plan, so it counts as one; a sentence that says not asks for nothing.
         self.assertEqual(rule(s.findings("lite", wf(lstage("plan", docs=("summary",), on_pass={"goto": "code"}), code), MATRIX)[0], "reach"), [])
-        self.assertEqual(rule(s.findings("lite", wf(lstage("code", docs=("patch",), template="There is no plan to follow; use the issue.")),
-                                         MATRIX)[0], "reach"), [])
+        alone = lambda template: rule(s.findings("lite", wf(lstage("code", docs=("patch",), template=template)), MATRIX)[0], "reach")
+        self.assertEqual(alone("Use the plan."), ["reach: playbook 1, stage 1: its template reads the plan, and no stage that can "
+                                                  "run before it produces one (requires.documents)"])
+        self.assertEqual(alone("Do not use the plan."), [])
+
+    def test_codex_3_each_document_after_a_read_verb_is_checked(self):
+        plan = lstage("plan", docs=("plan",), on_pass={"goto": "code"})
+        wf = lambda template: {"workflows": [{"workflow_id": "w", "title": "Code", "entry": "plan", "stages": [
+            plan, lstage("code", docs=("patch",), template=template)]}]}
+        for template in ("Use the plan and the patch.", "Use the plan, the patch.", "Use the plan or the latest patch."):
+            self.assertEqual(rule(s.findings("lite", wf(template), MATRIX)[0], "reach"), [
+                "reach: playbook 1, stage 2: its template reads the patch, and no stage that can run before it produces one "
+                "(requires.documents)"], template)
+        self.assertEqual(rule(s.findings("lite", wf("Use the plan and the issue."), MATRIX)[0], "reach"), [])
 
     def test_a_lite_step_naming_an_earlier_stage_needs_its_document(self):
         wf = {"workflows": [{"workflow_id": "w", "title": "Docs", "entry": "draft_diagram", "stages": [
@@ -480,6 +496,33 @@ class ReadTools(unittest.TestCase):
         for brief in ("Open a pull request with the change", "Never push or open a PR", "This step cannot read the pull request",
                       "Review the drafted child issues", "File the drafted issues", "Read the issue and plan the change"):
             self.assertEqual(rule(brain(ai("x", ["read"], brief=brief))[0], "read_tools"), [], brief)
+
+    def test_codex_1_pull_as_a_noun_and_feedback_the_step_is_given_are_no_ask(self):
+        for brief in ("Answer the pull request review comments one by one",
+                      "Address each pull request review thread"):
+            self.assertEqual(rule(brain(ai("x", ["read"], brief=brief))[0], "read_tools"), [], brief)
+        # Comments an earlier step collected, or that the step is given, are not read from the forge.
+        self.assertEqual(rule(brain(ai("x", ["read"], brief="Read the collected PR review comments and fix each"))[0], "read_tools"), [])
+        given = lstage("fix", template="Read the PR review comments in {{prior.summary}} and fix each.")
+        self.assertEqual(rule(lite(given)[0], "read_tools"), [])
+        # Without either, reading them is an ask; pull as a verb still is.
+        self.assertEqual(len(rule(brain(ai("x", ["read"], brief="Read the PR review comments and fix each"))[0], "read_tools")), 1)
+        self.assertEqual(len(rule(brain(ai("x", ["read"], brief="Pull the open PRs on this repository"))[0], "read_tools")), 1)
+        # Collecting or gathering them is reading them.
+        self.assertEqual(len(rule(brain(ai("x", ["read"], brief="Collect all unresolved pull request review comments"))[0], "read_tools")), 1)
+        self.assertEqual(len(rule(brain(ai("x", ["read"], brief="Gather the related issues"))[0], "read_tools")), 1)
+
+    def test_codex_2_a_literal_url_or_a_numbered_issue_is_an_ask(self):
+        for brief, tool in (("Fetch https://example.org/docs and summarise it", "web_fetch"),
+                            ("Open https://example.org/docs/page.html. Note what it says", "web_fetch"),
+                            ("Read issue #42 before you start", "tracker_read"),
+                            ("Read issues 42 and 43", "tracker_read"),
+                            ("Read PR #7 for context", "forge_read")):
+            fail = rule(brain(ai("look", ["read"], brief=brief))[0], "read_tools")
+            self.assertEqual(len(fail), 1, (brief, fail))
+            self.assertTrue(fail[0].endswith(f"no {tool}"), (brief, fail))
+            self.assertNotIn("example.org", fail[0])
+        self.assertEqual(rule(brain(ai("look", ["read", "web_fetch"], brief="Fetch https://example.org/docs"))[0], "read_tools"), [])
 
     def test_a_lite_template_and_its_provider_turn_tools(self):
         st = lstage("look", template="Read the open pull requests.",

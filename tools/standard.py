@@ -50,9 +50,11 @@ reach       A step that names an earlier step's output gets it. In Brain, a brie
             the test report, the review or the patch (READS_DOCUMENT) needs a stage that can run before it to
             produce that document kind (`requires.documents` or `document_aliases`). Only stage ids and
             document kinds are matched, never a guess at other words.
-read_tools  A step whose text asks it to open or read pull requests, issues or tickets, or web links and remote
-            pages (READ_ASKS, a short explicit table) has the tool that reads them in its allowed tools:
-            forge_read, tracker_read or web_fetch. "The issue" alone is not one: the run's issue is in its input.
+read_tools  A step whose text asks it to read pull requests, issues or tickets (one named by number too), or web
+            links, remote pages and literal http(s) URLs (READ_ASKS, a short explicit table) has the tool that
+            reads them in its allowed tools: forge_read, tracker_read or web_fetch. "The issue" alone is not one:
+            the run's issue is in its input. Nor is review feedback the step is given: one an earlier step
+            collected, or any when the step reads earlier output (`reads_stages`, a Lite `{{prior.…}}`).
 
 Brain specs are read wherever tamma reads them: customProperties["tamma:catalogSpec"] and an InitCatalogFlow
 activity's specJson (tools/features.py's catalog_specs).
@@ -181,21 +183,39 @@ def all_actions(stage: dict, m: Matrix) -> set[str]:
 # --- reach and read_tools ---------------------------------------------------------------------------------------
 
 # A Lite template that says it gets an earlier step's document of one of these kinds (tamma-brain's DocumentKind).
+_DOC = (r"(?:the|this run's|its)\s+(?:(?:newest|latest|approved|current|earlier|prior|existing|stated|reproduction)\s+)?"
+        r"(?:plan|test report|review|patch)\b")
+# The verb, then one document or several joined by commas, "and" or "or": each is checked on its own.
 READS_DOCUMENT = re.compile(
     r"\b(?:you get|you are given|given|read|reads|using|use|follow|follows|from|against|answer|answers|per)\s+"
-    r"(?:the|this run's|its)\s+(?:(?:newest|latest|approved|current|earlier|prior|existing|stated|reproduction)\s+)?"
-    r"(plan|test report|review|patch)\b", re.I)
+    + _DOC + r"(?:\s*(?:,\s*(?:and\s+|or\s+)?|\s+and\s+|\s+or\s+)" + _DOC + r")*", re.I)
+DOCUMENT_NAME = re.compile(r"\b(plan|test report|review|patch)\b", re.I)
 DOCUMENT_KIND = {"plan": "plan", "test report": "test_report", "review": "review", "patch": "patch"}
 # What a step's text asks it to read, the tool that reads it, and the words for it. A verb has to come first.
 # "Open", "review" and "list" are left out: to open a PR or an issue is to make one, a step lists what it reports,
 # and the issues a step reviews are often drafts of an earlier step. A sentence that says never, not or cannot asks
 # for nothing.
-READ_VERB = r"\b(?:read|reads|fetch|fetches|inspect|inspects|look at|looks at|go through|goes through|pull|pulls)\s+(?:[\w'-]+(?:,?\s+|/)){0,4}?"
+# "Pull" is a verb only when no "request" follows it: "pull request review comments" asks for nothing. Opening or
+# visiting a link is reading it. A literal http(s) URL is read as the word URL, before sentences are split.
+READ_VERB = (r"\b(?:read|reads|fetch|fetches|inspect|inspects|look at|looks at|go through|goes through|collect|collects"
+             r"|gather|gathers|pull(?!\s+requests?\b)"
+             r"|pulls(?!\s+requests?\b))\s+")
+WEB_VERB = r"\b(?:read|reads|fetch|fetches|inspect|inspects|look at|looks at|go through|goes through|open|opens|visit|visits)\s+"
+FILLER = r"((?:[\w'#-]+(?:,?\s+|/)){0,4}?)"
 NOT = re.compile(r"\b(?:never|not|cannot|can't|don't|do not|no)\b", re.I)
-READ_ASKS: list[tuple[str, str, re.Pattern]] = [
-    ("pull requests", "forge_read", re.compile(READ_VERB + r"(?:pull requests?|PRs?|merge requests?|PR comments|review comments|review threads)\b", re.I)),
-    ("issues", "tracker_read", re.compile(READ_VERB + r"(?:issues|tickets?|backlog|issue tracker|linked issues?|related issues?|bug reports)\b", re.I)),
-    ("web links", "web_fetch", re.compile(READ_VERB + r"(?:urls?|links?|web ?pages?|websites?|documentation pages?|docs pages?|remote docs|online docs|online documentation)\b", re.I)),
+URL = re.compile(r"https?://[^\s)>\]\"']+", re.I)
+# Words in front of the object that say the step already has it: an earlier step collected it, or it is given.
+GIVEN = re.compile(r"\b(?:collected|gathered|given|provided|supplied|forwarded|attached|above|below)\b", re.I)
+# (what, the tool that reads it, the pattern, whether it is feedback an earlier step can hand the step)
+READ_ASKS: list[tuple[str, str, re.Pattern, bool]] = [
+    ("pull requests", "forge_read", re.compile(READ_VERB + FILLER + r"(?:pull requests?|PRs?|merge requests?)\b"
+                                               r"(?!\s+(?:review\s+)?(?:comments|threads))", re.I), False),
+    ("pull requests", "forge_read", re.compile(READ_VERB + FILLER + r"(?:PR (?:review )?comments|review comments|review threads)\b",
+                                               re.I), True),
+    ("issues", "tracker_read", re.compile(READ_VERB + FILLER + r"(?:issues|issue\s+#?\d+|tickets?|backlog|issue tracker|linked issues?"
+                                          r"|related issues?|bug reports)\b", re.I), False),
+    ("web links", "web_fetch", re.compile(WEB_VERB + FILLER + r"(?:urls?|links?|web ?pages?|websites?|documentation pages?|docs pages?"
+                                          r"|remote docs|online docs|online documentation)\b", re.I), False),
 ]
 
 
@@ -207,12 +227,19 @@ def names_stage(text: str, sid) -> bool:
     return bool(quoted or (re.search(r"[_-]", sid) and re.search(r"(?<![\w-])" + re.escape(sid) + r"(?![\w-])", text)))
 
 
-def read_asks(text) -> list[tuple[str, str]]:
-    """(what, the tool that reads it) for each READ_ASKS entry the text asks for."""
+def read_asks(text, given: bool = False) -> list[tuple[str, str]]:
+    """(what, the tool that reads it) for each READ_ASKS entry the text asks for. `given`: the step is handed earlier
+    output (Brain `reads_stages`, a Lite `{{prior.…}}`), so the review feedback it reads is that, not the forge."""
     if not isinstance(text, str):
         return []
-    said = [c for c in re.split(r"[.;:!?\n]+", text) if not NOT.search(c)]
-    return [(what, tool) for what, tool, pat in READ_ASKS if any(pat.search(c) for c in said)]
+    said = [c for c in re.split(r"[.;:!?\n]+", URL.sub(" URL ", text)) if not NOT.search(c)]
+    out = []
+    for what, tool, pat, feedback in READ_ASKS:
+        if (what, tool) in out or feedback and given:
+            continue
+        if any(not GIVEN.search(m.group(1)) for c in said for m in pat.finditer(c)):
+            out.append((what, tool))
+    return out
 
 
 def brain_reach_findings(stages: list[dict]) -> list[str]:
@@ -225,10 +252,10 @@ def brain_reach_findings(stages: list[dict]) -> list[str]:
     return out
 
 
-def read_tool_findings(text, tools, where: str, field: str) -> list[str]:
+def read_tool_findings(text, tools, where: str, field: str, given: bool = False) -> list[str]:
     have = {t for t in tools or [] if isinstance(t, str)}
     return [f"read_tools: {where}: its {field} asks it to read {what}, and its allowed_tools has no {tool}"
-            for what, tool in read_asks(text) if tool not in have]
+            for what, tool in read_asks(text, given) if tool not in have]
 
 
 def lite_edges(stage: dict) -> list:
@@ -275,7 +302,8 @@ def lite_reach_findings(workflow: dict, k: int) -> list[str]:
                 out.append(f"reach: {where}: its template names {at(j)}, whose requires.documents is empty")
         made = set().union(set(), *(produces(stages[j]) for j in before[i]))
         said = [c for c in re.split(r"[.;:!?\n]+", text or "") if not NOT.search(c)]
-        for kind in dict.fromkeys(DOCUMENT_KIND[m.group(1).lower()] for c in said for m in READS_DOCUMENT.finditer(c)):
+        kinds = (DOCUMENT_KIND[d.lower()] for c in said for m in READS_DOCUMENT.finditer(c) for d in DOCUMENT_NAME.findall(m.group(0)))
+        for kind in dict.fromkeys(kinds):
             if kind not in made:
                 out.append(f"reach: {where}: its template reads the {kind}, and no stage that can run before it "
                            "produces one (requires.documents)")
@@ -494,7 +522,7 @@ def spec_findings(spec: dict, m: Matrix) -> tuple[list[str], list[str], set[str]
     out += brain_reach_findings(stages)
     for i, st in enumerate(stages):
         if st.get("kind") in AI and not calls_only(st):
-            out += read_tool_findings(st.get("brief"), st.get("allowed_tools"), at(i), "brief")
+            out += read_tool_findings(st.get("brief"), st.get("allowed_tools"), at(i), "brief", given=bool(st.get("reads_stages")))
     # Only the success path keeps a promise: an undo stage runs only after something failed.
     done = set().union(set(), *(all_actions(s, m) for j, s in enumerate(stages) if normal[j]))
     return out, warn, done
@@ -553,7 +581,8 @@ def lite_findings(doc: dict, m: Matrix) -> tuple[list[str], list[str]]:
             turns = [c for c in st.get("exact_calls") or [] if isinstance(c, dict) and c.get("type") == "provider_turn"]
             if turns or not st.get("exact_calls"):  # without exact_calls a stage gets its role's default tools
                 tools = [t for c in turns for t in c.get("allowed_tools") or []]  # none of them reads a remote
-                out += read_tool_findings(st.get("template"), tools, f"playbook {k + 1}, {at(i)}", "template")
+                out += read_tool_findings(st.get("template"), tools, f"playbook {k + 1}, {at(i)}", "template",
+                                          given=bool(re.search(r"\{\{\s*prior\.", st.get("template") or "")))
     for w in doc.get("workflows") or []:
         wid = name(w.get("workflow_id"))
         stages = [s for s in w.get("stages") or [] if isinstance(s, dict)]

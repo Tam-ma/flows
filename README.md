@@ -108,10 +108,13 @@ to by its position, never by what the file wrote:
 - `reach`: a step that names an earlier step's output gets it. In Brain, a brief that names an earlier stage by its
   id (an id with `_` or `-`, or any id in backticks or quotes) lists it in `reads_stages`. In Lite, a template that
   names an earlier stage needs that stage to declare `requires.documents`, and one that gets or works from the plan,
-  the test report, the review or the patch needs a stage that can run before it to produce that document.
-- `read_tools`: a step asked to read pull requests, issues or tickets, or web links and remote pages (a short table
-  of verbs and objects in `tools/standard.py`) has `forge_read`, `tracker_read` or `web_fetch` in its allowed tools.
-  Making one ("open a pull request") or a sentence that says not is no ask.
+  the test report, the review or the patch needs a stage that can run before it to produce that document; each
+  document named after the verb is checked on its own.
+- `read_tools`: a step asked to read pull requests, issues or tickets (one named by number too), or web links,
+  remote pages and literal http(s) URLs (a short table of verbs and objects in `tools/standard.py`) has
+  `forge_read`, `tracker_read` or `web_fetch` in its allowed tools. Making one ("open a pull request"), "pull
+  request" as a noun, a sentence that says not, and review feedback the step is given (an earlier step collected it,
+  or the step reads earlier output) are no ask.
 - `approval` (a warning): a Brain bookkeeping step whose action Desktop asks approval for at run time, with no earlier
   gate for it. From Full's engine 4 an action that comes back still needing approval ends the run.
 
