@@ -338,9 +338,15 @@ class CheckRepo(unittest.TestCase):
                              ["README.md", "brain/alpha/1.0.0.json", "vendor/foo"])
 
     def test_jobs(self):
-        # One job a tier: it builds the product once and runs every check of that tier from the build.
-        self.assertEqual(cr.ci_jobs(["brain", "lite"], {"brain": "b", "lite": "l"}),
-                         [{"n": 0, "tier": "brain", "main": "b"}, {"n": 1, "tier": "lite", "main": "l"}])
+        # One job a tier: it builds the product once and runs every check of that tier from the build. Brain's is
+        # split: its tests at each commit in one part, and its versions over shards that run side by side.
+        self.assertEqual(cr.ci_jobs(["brain", "lite"], {"brain": "b", "lite": "l"}, shards=2),
+                         [{"n": 0, "tier": "brain", "main": "b", "part": "tests"},
+                          {"n": 1, "tier": "brain", "main": "b", "part": "0/2", "shard": 0},
+                          {"n": 2, "tier": "brain", "main": "b", "part": "1/2", "shard": 1},
+                          {"n": 3, "tier": "lite", "main": "l"}])
+        self.assertEqual([j["part"] for j in cr.ci_jobs(["brain"], {"brain": "b"})],
+                         ["tests", *(f"{k}/{cr.SHARDS}" for k in range(cr.SHARDS))])
         self.assertEqual(cr.ci_jobs([], {}), [])
 
     def test_different_results_are_reported_apart_from_failures(self):
@@ -354,6 +360,10 @@ class CheckRepo(unittest.TestCase):
         self.assertEqual(cr.changed_tiers(base, {**base, "lite/pack/1.0.0.json": lite()}), ["lite"])
         self.assertEqual(cr.changed_tiers(base, {**base, "expected/brain/alpha/1.0.0.json": b""}), ["brain"])
         self.assertEqual(cr.changed_tiers(base, {**base, "docs/x.md": b""}), [])
+        # No flow names a prompt yet: a change only under prompts/ runs no product check, and no Brain version.
+        prompts = {**base, "prompts/brain/review.md": b"x", "prompts/README.md": b"x"}
+        self.assertEqual(cr.changed_tiers(base, prompts, ("brain", "lite", "shared", "local")), [])
+        self.assertEqual(cr.brain_versions(base, prompts), set())
         # Tooling that is not part of the product checks, and the tests, run no product build.
         for other in ("tools/flow_review.py", "tools/ci_report.py", "tests/test_check.py", "review/x.html", "README.md",
                       ".github/workflows/deploy.yml"):
@@ -474,6 +484,102 @@ class CheckRepo(unittest.TestCase):
              unittest.mock.patch.object(cr, "problems", return_value=[]), unittest.mock.patch.object(cr, "changed_modes", return_value={}):
             self.assertEqual(cr.main(["--only", "local", "--product", "released", "--tooling", "local=x", "--main", "m"]), 0)
             self.assertEqual(pc.call_args[0][0], "local")
+
+
+class BrainShards(unittest.TestCase):
+    """CI splits Brain's check into its tests and shards of its versions. Together they are the one check."""
+
+    @staticmethod
+    def head() -> dict:
+        head = {}
+        for i in range(40):
+            for v in ("1.0.0", "1.1.0", "2.0.0")[: 1 + i % 3]:
+                head[f"brain/f{i:02}/{v}.json"] = brain(f"f{i:02}", v)
+        return head
+
+    def test_each_version_is_in_exactly_one_shard_by_its_name_alone(self):
+        names = sorted({f"{m[2]}@{m[3]}" for p in [*cr.work_tree(cr.ROOT), *self.head()]
+                        if (m := cr.FLOW_PATH.fullmatch(p)) and m[1] == "brain"})
+        self.assertGreater(len(names), 50)
+        for shards in (1, 2, cr.SHARDS):
+            parts = [{v for v in names if cr.shard_of(v, shards) == k} for k in range(shards)]
+            self.assertEqual(sum(map(len, parts)), len(names), "disjoint")
+            self.assertEqual(set().union(*parts), set(names), "every version")
+        # The same shard whatever else runs, so a shard's kept runs are the ones it runs again.
+        self.assertEqual([cr.shard_of(n) for n in names], [cr.shard_of(n) for n in reversed(names)][::-1])
+        self.assertTrue(all(sum(cr.shard_of(n) == k for n in names) for k in range(cr.SHARDS)), "no shard is empty")
+
+    def parts_of(self, part, versions, released=False):
+        """What check_brain does as one part: (commands it runs, dry runs, (versions, whole) of the scenario check)."""
+        ran, dry, scenarios = [], [], []
+        base = {}
+        with tempfile.TemporaryDirectory() as tmp, \
+                unittest.mock.patch.object(cr, "run", lambda cmd, cwd, **env: ran.append(tuple(cmd))), \
+                unittest.mock.patch.object(cr, "build_runner", lambda clone: ran.append(("build",))), \
+                unittest.mock.patch.object(cr, "dry_run", lambda clone, definitions, old, new: dry.append((old, new))), \
+                unittest.mock.patch.object(cr, "check_brain_results",
+                                           lambda clone, definitions, record, chosen, whole=True:
+                                           scenarios.append((None if chosen is None else sorted(chosen), whole))):
+            clone = Path(tmp)
+            (clone / "apps/tamma-elsa/tools/Tamma.FlowRunner").mkdir(parents=True)
+            cr.check_brain(clone, base, self.head(), released, versions=versions, part=part)
+        return ran, dry, scenarios
+
+    def test_the_parts_run_exactly_what_one_check_runs(self):
+        everything = sorted(f"f{i:02}@{v}" for i in range(40) for v in ("1.0.0", "1.1.0", "2.0.0")[: 1 + i % 3])
+        for versions in (None, {"f01@1.0.0", "f01@1.1.0", "f07@1.0.0", "f30@2.0.0"}):
+            for released in (False, True):
+                with self.subTest(versions=versions, released=released):
+                    ran, dry, scenarios = self.parts_of(None, versions, released)
+                    parts = [self.parts_of(p, versions, released) for p in ("tests", *(f"{k}/{cr.SHARDS}" for k in range(cr.SHARDS)))]
+                    tests = [c for r, _, _ in parts for c in r if c[:2] == ("dotnet", "test")]
+                    self.assertEqual(tests, [c for c in ran if c[:2] == ("dotnet", "test")])
+                    self.assertEqual(len(tests), 1, "the tests run once, in the tests part")
+                    self.assertEqual([c for c in parts[0][0] if c[:2] == ("dotnet", "test")], tests)
+                    self.assertNotIn(("build",), parts[0][0], "the tests part needs no runner")
+                    shard_dry = [d for _, ds, _ in parts[1:] for d in ds]
+                    self.assertEqual(sorted(shard_dry, key=str), sorted(dry, key=str), "every dry run, once")
+                    self.assertTrue(dry)
+                    self.assertEqual(len(set(shard_dry)), len(shard_dry))
+                    self.assertEqual(parts[0][1], [])
+                    if released:  # the expected results are main's: no scenarios at the released commit
+                        self.assertEqual([s for _, _, ss in parts for s in ss], [])
+                        continue
+                    self.assertEqual(len(scenarios), 1)
+                    want = everything if versions is None else sorted(versions)
+                    got = [v for _, _, ss in parts[1:] for chosen, _ in ss for v in chosen]
+                    self.assertEqual(sorted(got), want, "every version's scenarios, once")
+                    self.assertEqual(len(got), len(set(got)))
+                    self.assertEqual([whole for _, _, ss in parts[1:] for _, whole in ss],
+                                     [True] + [False] * (cr.SHARDS - 1), "the whole-tier files: in shard 0 alone")
+
+    def test_a_part_is_brain_and_well_formed(self):
+        for wrong in (["--part", "tests"], ["--only", "lite", "--part", "0/6"], ["--only", "brain", "--part", "6/6"],
+                      ["--only", "brain", "--part", "x"], ["--only", "brain", "--part", "0/0"]):
+            with self.subTest(wrong), self.assertRaises(SystemExit), \
+                    unittest.mock.patch("sys.stderr", new=unittest.mock.MagicMock()):
+                cr.main(wrong)
+
+    def test_a_kept_runner_is_named_by_its_commit_and_how_it_is_built(self):
+        name = cr.runner_name("c" * 40)
+        self.assertTrue(name.startswith("c" * 40 + "-"))
+        with unittest.mock.patch.object(cr, "RUNNER_BUILD", [*cr.RUNNER_BUILD, "-p:Other=true"]):
+            self.assertNotEqual(cr.runner_name("c" * 40), name)
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(cr, "CACHE", tmp), \
+                unittest.mock.patch.object(cr, "git", return_value=b"c" * 40 + b"\n"), \
+                unittest.mock.patch.object(cr, "run") as run:
+            kept = Path(tmp) / "runners" / name
+            kept.mkdir(parents=True)
+            (kept / "Tamma.FlowRunner.dll").write_text("x")
+            clone = Path(tmp) / "clone"
+            cr.build_runner(clone)
+            run.assert_not_called()
+            self.assertTrue((clone / "runner/Tamma.FlowRunner.dll").is_file())
+            (kept / "Tamma.FlowRunner.dll").unlink()  # another recipe's runner is never used
+            (Path(tmp) / "runners" / ("c" * 40) / "Tamma.FlowRunner.dll").parent.mkdir()
+            (Path(tmp) / "runners" / ("c" * 40) / "Tamma.FlowRunner.dll").write_text("old")
+            cr.build_runner(clone)
+            run.assert_called_once()
 
 
 class DotnetPin(unittest.TestCase):

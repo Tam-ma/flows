@@ -503,14 +503,16 @@ def flow_list(manifest: dict) -> tuple[dict[str, dict[str, list[str]]], list[str
 def check(runner: list[str], definitions: Path, expected: Path, actual: Path, record: bool, only=None,
           readings: dict | None = None, memo: tuple[Path, str] | None = None, calls: set[str] | None = None,
           held: set[str] = frozenset(), excused: dict[str, set[str]] | None = None,
-          waiting: dict[str, list[str]] | None = None) -> tuple[list[str], list[str], list[str]]:
+          waiting: dict[str, list[str]] | None = None, whole: bool = True) -> tuple[list[str], list[str], list[str]]:
     """(what is wrong, what differs from the expected results or has none yet, notes), as text to show. The new
     results go to `actual`; with `record` the expected ones are rewritten instead. `only` is the versions to run, as
     id@version; without it, every one. The list of pools and the files of expected/ are checked either way. The notes
     are the steps that read an earlier step's output a real Desktop would not pass them, by `readings`
     (step_outputs.load_readings()). `memo` is run_version's. With `calls` (known_calls()), a call of another type is
     refused: wrong, or a note for a flow in `held` (disabled), for a version `waiting` (id@version: what the pins
-    lack for it) keeps inactive, or for a call type `excused` names for its flow."""
+    lack for it) keeps inactive, or for a call type `excused` names for its flow. With `whole` false this is one part
+    of a check split by version (check.SHARDS), and another part checks what belongs to no one version: the flows the
+    bridge starts, pools.json, and the files of expected/ that belong to no version."""
     if not os.environ.get("CI") and shutil.which("nice"):
         runner = ["nice", "-n", "15", *runner]
     r = subprocess.run([*runner, "manifest", "--flows", str(definitions)], capture_output=True, timeout=300)
@@ -518,9 +520,11 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
         return [f"manifest: exit {r.returncode}: {r.stderr.decode(errors='replace')[-1000:]}"], [], []
     manifest = json.loads(r.stdout)
     pools, roots, wrong = flow_list(manifest)
+    if not whole:
+        wrong = []
     # What the runner itself says only another flow starts. A part that runs nothing has to be one of these.
     started_by_others = {c["flow_id"] for c in manifest["children"]}
-    results = {"pools.json": pools}
+    results = {"pools.json": pools} if whole else {}
     shutil.rmtree(actual, ignore_errors=True)  # an earlier check's
     versions = [(flow, version) for flow in sorted(set(roots) & set(pools)) for version in pools[flow]]
     known = {"pools.json"} | {f"{flow}/{version}.json" for flow, version in versions}
@@ -591,5 +595,6 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
     kept = ({expected / name for name in known} | {expected / Path(name).parent / "cases" / Path(name).name for name in known}
             | set(expected.glob("*/cases.json")))
     # Named from expected/ with forward slashes: the logs are public, so never an absolute or temporary path.
-    wrong += [f"{f.relative_to(expected).as_posix()} belongs to no flow version" for f in sorted(set(expected.rglob("*.json")) - kept)]
+    if whole:
+        wrong += [f"{f.relative_to(expected).as_posix()} belongs to no flow version" for f in sorted(set(expected.rglob("*.json")) - kept)]
     return wrong, different, notes
