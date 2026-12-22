@@ -617,7 +617,7 @@ class TheRoutesFeatureIsSeenOnlyOnStages(Base):
 
 
 class FieldsFromLaterEnginesAreLeftToTamma(Base):
-    """This port covers engine 5. A spec that also uses a field of engine 6, 7, 8 or 9 is checked by tamma's own
+    """This port covers engine 5. A spec that also uses a field of engine 6 to 11 is checked by tamma's own
     checker in the product check, so check.py neither refuses nor passes it here."""
 
     LATER = (' "loops": {"edits": {}} ', ' "inputs": {"size": {"values": ["s", "l"], "from_labels": {"*": "s"}}} ',
@@ -629,7 +629,10 @@ class FieldsFromLaterEnginesAreLeftToTamma(Base):
              ' "call": {"type": "git_action", "key": "push"} ', ' "after": [{"type": "git_action", "key": "commit"}] ',
              ' "questions_from": {"stage": "a", "field": "q"} ', ' "brief": {"fill": "Fix {input.size}"} ',
              ' "human_approval_question": {"fill": "Fix {a.n}?"} ',
-             ' "routes": {"failed": {"ask": {"questions_from": {"stage": "a", "field": "q"}}}} ')
+             ' "routes": {"failed": {"ask": {"questions_from": {"stage": "a", "field": "q"}}}} ',
+             ' "seats": ["tester", "reviewer"] ', ' "pass": "majority" ',
+             ' "routes": {"failed": {"end": "done", "next_flow": "x"}} ',
+             ' "routes": {"failed": {"ask": {"choices": {"go": {"end": "done", "next_flow": "x"}}}}} ')
 
     def test_each_later_field(self):
         for top in self.LATER:
@@ -704,5 +707,42 @@ class EngineNineNeedsDesktopFeatures(TheRoutesFeatureIsSeenOnlyOnStages):
         self.assertEqual(self.found(doc), [], "a plain brief and a call left null are not engine 9")
 
 
+class EnginesTenAndElevenNeedDesktopFeatures(TheRoutesFeatureIsSeenOnlyOnStages):
+    """A review by several seats needs a Desktop that declares `seats`; a child flow per target needs one that
+    declares `for_each_flows`. No Desktop release does yet. `next_flow` needs no capability."""
+
+    def test(self):
+        reg = json.loads(self.reg)["features"]
+        for feature, stage, kind in (("seats", '"routes": {"pass": "next"}, "seats": ["tester", "reviewer"], "pass": "all"', "review_vote"),
+                                     ("for-each-flows", '"routes": {"completed": "next"}, "for_each": {"from_stage": "a", "max": 2}, '
+                                                        '"sub_flow": {"workflow_id": "x", "version": "1.0.0"}', "work")):
+            with self.subTest(feature=feature):
+                self.assertIsNone(reg[feature]["desktop"])
+                self.assertEqual(reg[feature]["detect"]["desktop"], [])
+                doc = string_spec(Flow("", S("a", '"routes": {"pass": "next"}'), S("b", stage, kind)), ">=10")
+                doc["customProperties"]["tamma:needsEngine"] = ["routes", "for-each-target", "subflow-call"]
+                found = self.found(doc)
+                self.assertEqual(len(found), 1, found)
+                self.assertTrue(found[0].startswith("brain/sample/1.0.0.json: uses %s (stages." % feature), found)
+                doc["customProperties"]["tamma:needsEngine"] += [feature]
+                self.assertEqual(self.found(doc), [])
+        doc = string_spec(Flow("", S("a", '"routes": {"pass": "next"}, "for_each": {"from_stage": "a"}')), ">=7")
+        doc["customProperties"]["tamma:needsEngine"] = ["routes", "for-each-target"]
+        self.assertEqual(self.found(doc), [], "a step of its own per target is not engine 11")
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+class OfferedFlowsAreFoundOnEveryRoute(unittest.TestCase):
+    """check.py's dry run lets requires.flows list a flow an end only offers, which no run starts."""
+    def test(self):
+        spec = {"stages": [
+            {"stage_id": "a", "routes": {"pass": {"end": "done", "next_flow": "one"}}},
+            {"stage_id": "b", "routes": {"failed": {"goto": "a", "loop": "l", "else": {"end": "done", "next_flow": "two"}}}},
+            {"stage_id": "c", "routes": {"blocked": {"ask": {"choices": {"go": {"end": "done", "next_flow": "three"}}}}}},
+            {"stage_id": "d", "routes": {"pass": "next"}},
+        ]}
+        self.assertEqual(routes.offered_flows(spec), {"one", "two", "three"})
+        self.assertEqual(routes.offered_flows({}), set())
