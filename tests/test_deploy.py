@@ -445,7 +445,8 @@ class Prompts(unittest.TestCase):
         caller = json.dumps({"definitionId": "beta", "requires": {"engine": ">=1", "flows": {"alpha": "1.0.0"}},
                              "customProperties": {"tamma:flowVersion": "1.0.0", "tamma:catalogSpec": spec}}).encode()
         big = {**BASE, "prompts/security/_system.md": md("s" * (60 << 10) + "\n"),
-               "prompts/security/threat-model.md": md("a" * (60 << 10) + "\n"), "brain/beta/1.0.0.json": caller}
+               "prompts/security/threat-model.md": md("a" * (60 << 10) + "\n"), "brain/beta/1.0.0.json": caller,
+               "subflows/lock.json": json.dumps({"calls": {"brain/beta/1.0.0.json": {"alpha": "1.0.0"}}}).encode()}
         for target in (("brain", ("brain",)), ("desktop", ("shared", "local"))):
             with self.subTest(target=target[0]):
                 got = self.deploy({**big, "brain/alpha/1.0.0.json": self.brain_naming(brief="b" * ((7 << 10) + 1))}, target=target)
