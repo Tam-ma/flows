@@ -426,15 +426,50 @@ impl ExactCall {
                                                                                   "build": {"receipt": {"status": "blocked"}}}}))
         self.assertEqual(self.check(record=True), "")
         got = json.loads((self.expected / "alpha/1.0.0.json").read_text())
-        self.assertIn("Build it. trigger=agent-push", json.dumps(got["directives"]))
-        self.assertTrue(any(str(x).startswith("  -> build blocked") for x in got["runs"]["v3, push only"]))
-        self.assertIn("v3, push only, approve answered no", got["runs"], "the follow-ups start the same way")
-        self.assertEqual(json.dumps(got["runs"]["v3, pass"]).count("trigger"), 0)
+
+        def built(run: str) -> list[str]:
+            """The text of each build step the runner handed out in `run`: what it was started with shows in it."""
+            return [got["directives"][line]["body"]["text"] for line in got["runs"][run] if str(line).startswith("build #")]
+        for run in ("v1, push only", "v3, push only", "v3, push only, approve answered no"):  # a follow-up starts the same way
+            with self.subTest(run=run):
+                self.assertEqual(built(run), ["Build it. trigger=agent-push"] * 2)
+                self.assertIn("  -> build blocked #2", got["runs"][run])
+        self.assertEqual(built("v3, pass"), ["Build it."], "a run without the case gets no inputs")
+
+    def test_messages_name_files_from_expected_without_any_absolute_path(self):
+        out = self.check()
+        self.assertIn("alpha/1.0.0.json does not exist; record it", out.splitlines())
+        self.check(record=True)
+        self.put(flow(text="Other."))
+        out = self.check()
+        self.assertIn("--- alpha/1.0.0.json (expected)", out.splitlines())
+        self.assertNotIn(str(self.expected), out)
+
+    def test_cases_that_are_not_json_are_wrong_without_their_text(self):
+        (self.expected / "alpha/cases").mkdir(parents=True)
+        (self.expected / "alpha/cases/1.0.0.json").write_text('{"SECRET-MARKER": ')
+        out = self.check()
+        self.assertIn("alpha@1.0.0: its cases are not JSON", out)
+        self.assertNotIn("SECRET-MARKER", out)
+
+    def test_how_inputs_become_runner_options_is_part_of_the_run_cache_key(self):
+        before = b.run_code()
+
+        def started(case):  # another way to turn a case's inputs into options
+            return [], case
+        with unittest.mock.patch.object(b, "started", started):
+            self.assertNotEqual(b.run_code(), before)
+        with unittest.mock.patch.object(b, "INPUTS", "$start"):
+            self.assertNotEqual(b.run_code(), before)
+        self.assertEqual(b.run_code(), before)
 
     def test_results_of_no_version(self):
         self.check(record=True)
         (self.expected / "alpha/0.9.0.json").write_text("{}")
-        self.assertIn("belongs to no flow version", self.check())
+        out = self.check()
+        # Named from expected/, with forward slashes on every OS: the logs are public, so no absolute or temporary path.
+        self.assertIn("alpha/0.9.0.json belongs to no flow version", out.splitlines())
+        self.assertNotIn(str(self.expected), out)
 
     def test_an_answer_goes_to_the_question_that_offers_it(self):
         steps = b.with_answer({"*": b.FAILED}, "ask", 1, {"choice": "later"})
