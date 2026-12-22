@@ -47,7 +47,7 @@
           "reads_stages": [
             "incorporate"
           ],
-          "brief": "Use the product_owner `score-ambiguity` prompt. Needs: the request this run was started for, and the clarified requirement from incorporate when there is one. Decide whether the request is clear enough to write requirements for. Report the result proceed when a reasonable engineer would not have to guess, clarify when they would have to guess what is wanted, or escalate when a person must decide: the request conflicts with itself or with the project, or is not something Tamma should do. Produces: that result, reported as the verdict. Changes nothing.",
+          "brief": "Use the product_owner `score-ambiguity` prompt. Needs: the request this run was started for, and the clarified requirement from incorporate when there is one. Decide whether the request is clear enough to write requirements for. Report the result proceed when a reasonable engineer would not have to guess, clarify when they would have to guess what is wanted, or escalate when a person must decide: the request conflicts with itself or with the project, or is not something Tamma should do. Escalate hands the request to a person: no questions are asked and nothing is written. Produces: that result, reported as the verdict. Changes nothing.",
           "acceptance_checks": [
             "The result is proceed, clarify or escalate.",
             "The result follows from the request and the clarified requirement, not from a guess."
@@ -62,7 +62,9 @@
               "goto": "write"
             },
             "clarify": "next",
-            "escalate": "next",
+            "escalate": {
+              "end": "handed_off"
+            },
             "failed": {
               "ask": {
                 "timeout": "none"
@@ -104,7 +106,7 @@
             "assess",
             "incorporate"
           ],
-          "brief": "Use the product_owner `clarify-requirements` prompt. Needs: the request, the assessment, and the clarified requirement when there is one. Write 1 to 5 plain questions that remove the guesswork. Each question asks one thing in at most 500 characters and has up to 5 short suggested answers of at most 160 characters. Do not ask a question that was already asked in this run. Produces: the questions, kept on this computer, their number reported as questions, and the outcome asked; or the outcome nothing_new and 0 questions when every open question was already asked. Changes nothing.",
+          "brief": "Use the product_owner `clarify-requirements` prompt. Needs: the request, the assessment, and from incorporate, when it ran, the clarified requirement and every question already asked in this run. Write 1 to 5 plain questions that remove the guesswork. Each question asks one thing in at most 500 characters and has up to 5 short suggested answers of at most 160 characters. Do not ask a question that was already asked in this run. Produces: the questions, kept on this computer, with the clarified requirement so far carried forward unchanged beside them, so the next step keeps it, their number reported as questions, and the outcome asked; or the outcome nothing_new and 0 questions when every open question was already asked. Changes nothing.",
           "acceptance_checks": [
             "1 to 5 questions, or the outcome nothing_new with 0 questions.",
             "No question repeats one already asked in this run.",
@@ -161,6 +163,15 @@
                   ]
                 },
                 "result": "nothing_new"
+              },
+              {
+                "if": {
+                  "gt": [
+                    "questions",
+                    0
+                  ]
+                },
+                "result": "asked"
               }
             ],
             "local": {
@@ -214,7 +225,7 @@
             "ask",
             "write"
           ],
-          "brief": "Use the product_owner `incorporate-answers` prompt. Needs: the person's latest answers to the questions from ask, or the change they asked for at approve, both kept on this computer, and the requirements document from write when there is one. Fold the answers or the change into the clarified requirement. Produces: the clarified requirement, kept on this computer, and the outcome new_questions only when the answers open a real question that was not asked before, else settled. Either way the request is checked again next. Changes nothing in the project.",
+          "brief": "Use the product_owner `incorporate-answers` prompt. Needs: the person's latest answers to the questions from ask, or the change they asked for at approve, both kept on this computer, the clarified requirement so far that ask carried forward, and the requirements document from write when there is one. Fold the answers or the change into the clarified requirement. Produces: the clarified requirement, kept on this computer, holding every answer so far and not only the latest, with every question asked in this run listed beside it, and the outcome new_questions only when the answers open a real question that was not asked before, else settled. Either way the request is checked again next, unless the question rounds are used up: then the requirements are written next, and each open question is stated there as an assumption. Changes nothing in the project.",
           "acceptance_checks": [
             "The clarified requirement includes every answer or the change.",
             "The result is new_questions only for a question not asked before."
@@ -280,7 +291,7 @@
             "ask",
             "incorporate"
           ],
-          "brief": "Write the requirements: what is being built, the acceptance criteria (each testable, ids AC1, AC2, ...), what is out of scope, and the assumptions. State every assumption made where a question was not answered or was skipped. Mark each criterion as checkable here or not: it is not checkable here when it cannot be checked in this repository or on this computer, for example because it needs a production system, a device or account this computer does not have, or a person's judgement after release; give the reason. Later steps never try to check such a criterion, and the run's final result lists it once for the person. Change nothing in the project. Reads from `assess`, `ask` and `incorporate`: the request, the assessment and the clarified requirement when there is one. Reply data: `criteria` (list of (id, text, checkable_here: bool, why_not)): every acceptance criterion; why_not is empty when checkable_here is true; always present; `out_of_scope` (list of string): empty when nothing is left out; `assumptions` (list of (assumption, because)): empty when none was made; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: a document titled 'Requirements' with the sections 'What is built', 'Acceptance criteria', 'Not checkable here', 'Out of scope', 'Assumptions'; report its sha256 as the hash requirements. Return `blocked` when the request leaves a choice only the person can make, with each thing the person must answer in open_questions. Return `failed` when a step it reads gave nothing it can use. Otherwise return `succeeded`.",
+          "brief": "Write the requirements: what is being built, the acceptance criteria (each testable, ids AC1, AC2, ...), what is out of scope, and the assumptions. State every assumption made where a question was not answered, was skipped, or was left open when the question rounds were used up. Mark each criterion as checkable here or not: it is not checkable here when it cannot be checked in this repository or on this computer, for example because it needs a production system, a device or account this computer does not have, or a person's judgement after release; give the reason. Later steps never try to check such a criterion; the document lists each one once, in its section 'Not checkable here', for the person. Change nothing in the project. Reads from `assess`, `ask` and `incorporate`: the request, the assessment and the clarified requirement when there is one. Reply data: `criteria` (list of (id, text, checkable_here: bool, why_not)): every acceptance criterion; why_not is empty when checkable_here is true; always present; `out_of_scope` (list of string): empty when nothing is left out; `assumptions` (list of (assumption, because)): empty when none was made; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Reply files: a document titled 'Requirements' with the sections 'What is built', 'Acceptance criteria', 'Not checkable here', 'Out of scope', 'Assumptions'; report its sha256 as the hash requirements. Return `blocked` when the request leaves a choice only the person can make, with each thing the person must answer in open_questions. Return `failed` when a step it reads gave nothing it can use. Otherwise return `succeeded`.",
           "acceptance_checks": [
             "One requirements document is reported with its sha256 as the hash requirements.",
             "Every acceptance criterion is testable and has an id.",
