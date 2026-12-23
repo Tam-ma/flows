@@ -43,9 +43,11 @@
     },
     "tamma:catalogSpec": {
       "workflow_id": "write-and-prove-tests",
-      "max_steps": 60,
+      "max_steps": 200,
       "loops": {
-        "extra": {},
+        "extra": {
+          "max": 2
+        },
         "rounds": {
           "max": 2
         }
@@ -65,7 +67,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Copy what the caller handed over into from_caller, then take the plan: the `test_plan` field of the caller step that has one, and its `environment` field. Check each case: a unique case_id, a target, at least one path in code_paths, a behaviour and an assertion that states what is checked, a test_file and the command that runs it. A case that fails a check is left out and listed; change no case's meaning. Take the caller's state_request commit and worktree_before, which later steps compare against. Reply data: `from_caller` (object (inputs, steps: list of (step, summary, data, files))): what the caller handed to this flow, copied as received: this flow's inputs (kind, policy) and each caller step result it received. Later steps of this flow read only this copy; always present; `test_plan` (list of (case_id, target, code_paths: list of path, case_kind, behaviour, setup, assertion, test_file, command)): the cases to write, as received; empty when none passes the checks; `environment` (object (how, commands, isolation)): how the tests get what they run against (a clean database, a started server, a booted device), as the caller gave it; always present; `invalid` (list of (case_id, problem)): each case left out and why; empty when all pass; `base` (object (commit, worktree_before)): from the caller's state_request; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when no caller step handed over a `test_plan` field (name the steps received in open_questions).",
+          "brief": "Copy what the caller handed over into from_caller, then take the plan: the `test_plan` field of the caller step that has one, and its `environment` field. Check each case: a unique case_id, a target, at least one path in code_paths, a behaviour and an assertion that states what is checked, a test_file and the command that runs it. A case that fails a check is left out and listed; change no case's meaning. Take the caller's state_request commit and worktree_before, which later steps compare against. Reply data: `plan_result` (string): some when the caller handed at least one target to test; none when it handed none; always present; `from_caller` (object (inputs, steps: list of (step, summary, data, files))): what the caller handed to this flow, copied as received: this flow's inputs (kind, policy) and each caller step result it received. Later steps of this flow read only this copy; always present; `test_plan` (list of (case_id, target, code_paths: list of path, case_kind, behaviour, setup, assertion, test_file, command)): the cases to write, as received; empty when none passes the checks; `environment` (object (how, commands, isolation)): how the tests get what they run against (a clean database, a started server, a booted device), as the caller gave it; always present; `invalid` (list of (case_id, problem)): each case left out and why; empty when all pass; `base` (object (commit, worktree_before)): from the caller's state_request; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when no caller step handed over a `test_plan` field (name the steps received in open_questions).",
           "acceptance_checks": [
             "Every case received is in test_plan or in invalid, none in both",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -100,6 +102,17 @@
             "none": {
               "goto": "return_tests"
             }
+          },
+          "output": {
+            "report": {
+              "plan_result": {
+                "enum": [
+                  "some",
+                  "none"
+                ]
+              }
+            },
+            "result_from": "plan_result"
           }
         },
         {
@@ -158,6 +171,7 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -182,7 +196,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 0,
-          "brief": "For each target, seed its faults one at a time in the code under test, run its tests, and restore the file to its exact bytes before the next fault, even when the run errors; show each restored file's git blob id (git hash-object) matches the one before the fault. Then run the new tests clean once more. Default: seed 3 faults per target, each the smallest change to the code under test that breaks a behaviour one of its cases asserts (a flipped condition, a changed constant, a removed call, a dropped field); a fault the project's tests cannot reach at all is not seeded and is listed with the reason. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the policy input in from_caller, then the Conventions and decisions facts of the caller's gather_repo_facts. Report `proof`: proven only when every target has its faults with at least one killed, every survivor has a reason and a disposition, and the clean control run passes; not_proven when any of these does not hold. Keep every failing run in the reply. This step is not retried: a measured failure stands, and only a changed test earns a new proof. Change only the managed worktree; make no commit and leave the remote untouched. Act on the issues of `review_tests` whose owner is `prove_faults`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `receive_plan`: `test_plan`, `environment`, `base`, `open_questions`; from `write_tests`: `tests`, `defects`, `clean_run`, `open_questions`; from `review_tests`: `issues`, `open_questions` (absent on the first pass). Reply data: `mutants` (list of (target, fault, path, line, command, failing_test, killed, restored)): each seeded fault; always present; `survivors` (list of (target, fault, reason, disposition: test_needed | equivalent | accepted)): faults no test caught; empty when every fault was killed; `control` (object (command, passed)): the clean run after every restore; always present; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from base.commit, untracked files included; made_by is before_run for a file of base.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established, including each the review found unsupported; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a seeded fault cannot be restored to the file's exact bytes.",
+          "brief": "For each target, seed its faults one at a time in the code under test, run its tests, and restore the file to its exact bytes before the next fault, even when the run errors; show each restored file's git blob id (git hash-object) matches the one before the fault. Then run the new tests clean once more. Default: seed 3 faults per target, each the smallest change to the code under test that breaks a behaviour one of its cases asserts (a flipped condition, a changed constant, a removed call, a dropped field); a fault the project's tests cannot reach at all is not seeded and is listed with the reason. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the policy input in from_caller, then the Conventions and decisions facts of the caller's gather_repo_facts. Report `proof`: proven only when every target has its faults with at least one killed, every survivor has a reason and a disposition, and the clean control run passes; not_proven when any of these does not hold. Keep every failing run in the reply. This step is not retried: a measured failure stands, and only a changed test earns a new proof. Change only the managed worktree; make no commit and leave the remote untouched. Act on the issues of `review_tests` whose owner is `prove_faults`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `receive_plan`: `test_plan`, `environment`, `base`, `open_questions`; from `write_tests`: `tests`, `defects`, `clean_run`, `open_questions`; from `review_tests`: `issues`, `open_questions` (absent on the first pass). Reply data: `fault_proof` (string): proven when the new tests fail on every planted fault and pass once it is undone; not_proven when a planted fault survives the new tests; always present; `mutants` (list of (target, fault, path, line, command, failing_test, killed, restored)): each seeded fault; always present; `survivors` (list of (target, fault, reason, disposition: test_needed | equivalent | accepted)): faults no test caught; empty when every fault was killed; `control` (object (command, passed)): the clean run after every restore; always present; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from base.commit, untracked files included; made_by is before_run for a file of base.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established, including each the review found unsupported; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a seeded fault cannot be restored to the file's exact bytes.",
           "acceptance_checks": [
             "Every review issue owned by prove_faults is answered in changes_made",
             "Every mutant has restored true",
@@ -224,6 +238,7 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -248,6 +263,17 @@
                 }
               }
             }
+          },
+          "output": {
+            "report": {
+              "fault_proof": {
+                "enum": [
+                  "proven",
+                  "not_proven"
+                ]
+              }
+            },
+            "result_from": "fault_proof"
           }
         },
         {
@@ -315,6 +341,17 @@
                   "stop": "halt"
                 }
               }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
             }
           }
         },
@@ -329,7 +366,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Return the result to the caller. When receive_plan found no case, say so and return nothing_to_test. Add nothing the steps read do not say. Reads from `receive_plan`: `invalid`, `open_questions`; from `write_tests`: `tests`, `defects`, `unknowns`, `open_questions`; from `prove_faults`: `proof`, `mutants`, `survivors`, `manifest`, `unknowns`, `open_questions`; from `review_tests`: `approved`, `issues`, `open_questions`. Reply data: `tests` (list of (case_id, test_id, path, command, passes)): as write_tests gave them; empty when nothing_to_test; `defects` (list): as write_tests gave them; empty when there are none; `faults` (object (killed, survived, survivors)): from prove_faults; empty when nothing_to_test; `invalid` (list of (case_id, problem)): as receive_plan gave them; empty when none; `manifest` (list): the last prove_faults manifest, as it is; empty when nothing_to_test; `unknowns` (list of (item, source, reason)): those of every step read; empty when there are none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Tests' with the sections 'Tests written', 'Defects found', 'Faults seeded', 'Left out'. Return `blocked` when something only the person can supply is missing. Return `failed` when receive_plan gave no result.",
+          "brief": "Return the result to the caller. When receive_plan found no case, say so and return nothing_to_test. Add nothing the steps read do not say. Reads from `receive_plan`: `invalid`, `open_questions`; from `write_tests`: `tests`, `defects`, `unknowns`, `open_questions`; from `prove_faults`: `proof`, `mutants`, `survivors`, `manifest`, `unknowns`, `open_questions`; from `review_tests`: `approved`, `issues`, `open_questions`. Reply data: `tests_result` (string): tested when tests were written and proven for at least one target; nothing_to_test when no target was given; always present; `tests` (list of (case_id, test_id, path, command, passes)): as write_tests gave them; empty when nothing_to_test; `defects` (list): as write_tests gave them; empty when there are none; `faults` (object (killed, survived, survivors)): from prove_faults; empty when nothing_to_test; `invalid` (list of (case_id, problem)): as receive_plan gave them; empty when none; `manifest` (list): the last prove_faults manifest, as it is; empty when nothing_to_test; `unknowns` (list of (item, source, reason)): those of every step read; empty when there are none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Tests' with the sections 'Tests written', 'Defects found', 'Faults seeded', 'Left out'. Return `blocked` when something only the person can supply is missing. Return `failed` when receive_plan gave no result.",
           "acceptance_checks": [
             "Every case of the plan is in tests, defects or invalid",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -370,6 +407,17 @@
             "nothing_to_test": {
               "end": "nothing_to_test"
             }
+          },
+          "output": {
+            "report": {
+              "tests_result": {
+                "enum": [
+                  "tested",
+                  "nothing_to_test"
+                ]
+              }
+            },
+            "result_from": "tests_result"
           }
         }
       ]
@@ -377,7 +425,8 @@
     "tamma:needsEngine": [
       "orchestrator-asks",
       "routes",
-      "step-outputs"
+      "step-outputs",
+      "step-report"
     ]
   },
   "variables": [
