@@ -165,9 +165,22 @@ def follow_ups(name: str, args: list[str], steps: dict, events: list[dict]):
         again = f"{name}, {stage}" + (f" (time {n + 1})" if n else "")
         for option in question.get("options") or []:
             if option["id"] != given:
-                yield f"{again} answered {option['id']}", args, with_answer(steps, stage, n, {"choice": option["id"]}, flow, m)
+                yield (f"{again} answered {option['id']}", args, with_answer(steps, stage, n, {"choice": option["id"]}, flow, m),
+                       (stage, n, option["id"]))
         if question.get("expires_at_ms"):
-            yield f"{again} expired", args, with_answer(steps, stage, n, {"expired": True}, flow, m)
+            yield f"{again} expired", args, with_answer(steps, stage, n, {"expired": True}, flow, m), (stage, n, "expired")
+
+
+def not_as_named(events: list[dict], stage: str, n: int, want: str) -> str | None:
+    """Why a follow-up run did not answer as its name says: the question `stage` asks after `n` others got another
+    answer, or none; None when it got `want`."""
+    for s, k, _, given, flow, _ in questions(events):
+        if (s, k) == (stage, n):
+            if given == want:
+                return None
+            return (f"{f'{flow}/' if flow else ''}{stage} (question {n + 1}) was to be answered {want}, but the run "
+                    f"answered {given or 'nothing'}")
+    return f"{stage} (question {n + 1}) was to be answered {want}, but the run did not ask it"
 
 
 def answer_key(steps: dict, stage: str, flow: str | None) -> str:
@@ -321,8 +334,8 @@ def step_findings(events: list[dict], flow: str, version: str, readings: dict) -
 
 def run_code() -> str:
     """The code that decides which runs a version gets and how they are started; not what is made of their events."""
-    code = [inspect.getsource(f) for f in (scenarios, one_bad_step, questions, follow_ups, answer_key, with_answer,
-                                                       unanswered, runs_of, started)]
+    code = [inspect.getsource(f) for f in (scenarios, one_bad_step, questions, follow_ups, not_as_named, answer_key,
+                                                       with_answer, unanswered, runs_of, started)]
     # In the order they are written: the scenarios follow it, and so do the names and numbers in their results.
     return json.dumps([code, TROUBLE, PROFILES, PROTOCOLS, SUB_FLOWS, REFUSED, INPUTS])
 
@@ -499,8 +512,12 @@ def runs_of(runner: list[str], definitions: Path, flow: str, version: str, cases
                      for p in protocols for what, labels in SUB_FLOWS.items() for name, (inputs, steps) in cases.items()]
         more += one_bad_step(done["v3, pass"])
         run_all(more)
-        run_all([again for name, args, steps in jobs + more if name.startswith("v3")
-                 for again in follow_ups(name, args, steps, done[name])])
+        again = [a for name, args, steps in jobs + more if name.startswith("v3") for a in follow_ups(name, args, steps, done[name])]
+        run_all([a[:3] for a in again])
+        for name, _, _, (stage, n, want) in again:
+            why = not_as_named(done[name], stage, n, want)
+            if why:  # names and stage ids only: no runner output
+                raise Broken(f"{name}: {why}")
     return done
 
 
