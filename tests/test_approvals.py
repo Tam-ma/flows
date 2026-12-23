@@ -6,6 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import approvals as a  # noqa: E402
 import check  # noqa: E402
+import features  # noqa: E402
 
 # A made-up slice of Desktop's action matrix: id -> (level, group).
 MATRIX = a.Matrix({
@@ -376,6 +377,72 @@ class InTheCheck(unittest.TestCase):
         self.assertIn("BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'HEAD' }}", ci)
         # The shared test setup checks the matrix out for the check step that follows it.
         self.assertIn("/" + a.MATRIX.as_posix(), (root / ".github/actions/tests/action.yml").read_text(encoding="utf-8"))
+
+
+def held_registry(desktop=None):
+    """An engine-features.json with preview-teardown, which the pinned Desktop 0.1.69 has only from `desktop`."""
+    entry = {"what": "Desktop runs a preview.teardown call.", "desktop": desktop, "detect": {"brain": [], "desktop": []}}
+    return {"schema": features.SCHEMA, "features": {"preview-teardown": entry},
+            "targets": {"desktop": {"release": "0.1.69", "engine": "2", "floor": "0.1.69", "floor_engine": "2"},
+                        "brain": {"engine": "16"}, "lite": {"engine": "6", "gateway": "0.6.0"}}}
+
+
+def teardown(fid="preview", declares=("preview-teardown",)):
+    d = flow(ai("build"), call("teardown", "tracker_action", "preview.teardown"), fid=fid)
+    if declares is not None:
+        d["customProperties"][features.BRAIN_KEY] = list(declares)
+    return d
+
+
+UNKNOWN = "teardown: preview.teardown is not an action in Desktop's action matrix"
+
+
+class HeldCalls(unittest.TestCase):
+    """A call whose key a feature brings, in a version that declares the feature while the pinned Desktop lacks it:
+    the version is held until the feature is released, so the call is a note, not a failure."""
+
+    def test_a_declared_feature_the_pinned_desktop_lacks_holds_its_call(self):
+        self.assertEqual(features.held_calls(teardown(), held_registry()), {"preview.teardown": "preview-teardown"})
+
+    def test_a_held_call_is_a_note_not_a_failure(self):
+        fail, warn = a.brain_findings(teardown(), MATRIX, steps={}, held={"preview.teardown": "preview-teardown"})
+        self.assertEqual(fail, [])
+        self.assertEqual(warn, ["teardown: preview.teardown waits for the preview-teardown feature, which the pinned "
+                                "Desktop does not have yet, so the version is held"])
+
+    def test_a_version_that_does_not_declare_the_feature_still_fails(self):
+        self.assertEqual(features.held_calls(teardown(declares=None), held_registry()), {})
+        self.assertEqual(features.held_calls(teardown(declares=["routes"]), held_registry()), {})
+        self.assertEqual(a.brain_findings(teardown(declares=None), MATRIX, steps={})[0], [UNKNOWN])
+
+    def test_a_feature_the_pinned_desktop_has_holds_nothing(self):
+        self.assertEqual(features.held_calls(teardown(), held_registry(desktop="0.1.60")), {})
+
+    def test_a_registry_without_the_feature_holds_nothing(self):
+        self.assertEqual(features.held_calls(teardown(), {**held_registry(), "features": {}}), {})
+
+    def test_a_held_feature_covers_only_its_own_key(self):
+        d = teardown()
+        d["customProperties"]["tamma:catalogSpec"]["stages"].append(call("other", "tracker_action", "made.up"))
+        fail, _ = a.brain_findings(d, MATRIX, steps={}, held=features.held_calls(d, held_registry()))
+        self.assertEqual(fail, ["other: made.up is not an action in Desktop's action matrix"])
+
+    def test_every_call_key_names_a_feature_of_the_registry(self):
+        reg = json.loads((Path(__file__).resolve().parent.parent / features.REGISTRY).read_text(encoding="utf-8"))
+        for key, feature in features.CALL_FEATURES.items():
+            with self.subTest(key):
+                self.assertIn(feature, reg["features"])
+
+    def test_the_check_holds_the_call_and_fails_the_undeclared_one(self):
+        tree = lambda *flows: {f"brain/{d['definitionId']}/{d['customProperties']['tamma:flowVersion']}.json":
+                               json.dumps(d).encode() for d in flows}
+        head = {**tree(teardown(fid="held"), teardown(fid="undeclared", declares=None)),
+                features.REGISTRY: json.dumps(held_registry()).encode()}
+        self.assertEqual(features.registry_problems(held_registry()), [])
+        fail, notes = approval_problems({}, head, MATRIX)
+        self.assertEqual(fail, [f"brain/undeclared/1.0.0.json: {UNKNOWN}"])
+        self.assertIn("brain/held/1.0.0.json: warning: teardown: preview.teardown waits for the preview-teardown "
+                      "feature, which the pinned Desktop does not have yet, so the version is held", notes)
 
 
 RUN = "Run the approved deploy exactly as the plan says."

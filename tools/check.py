@@ -191,6 +191,10 @@ def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple
     """(failures of new versions, notes): the notes are warnings of new versions, and what the newest published
     version of each flow that has no new one breaks."""
     out, notes, newest = [], [], {}
+    try:
+        reg = features.registry(head)
+    except ValueError:
+        reg = features.EMPTY  # the structure check says so
     for path in head:
         p = parts(path)
         if p and ((p[0], p[1]) not in newest or p[2] > parts(newest[p[0], p[1]])[2]):
@@ -201,7 +205,8 @@ def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple
         try:
             doc = json.loads(head[path])
             facts = procedure_steps.of(head, *FLOW_PATH.fullmatch(path).group(2, 3))
-            fail, warn = approvals.findings(parts(path)[0], doc, matrix, facts)
+            held = features.held_calls(doc, reg) if parts(path)[0] == "brain" else {}
+            fail, warn = approvals.findings(parts(path)[0], doc, matrix, facts, held)
             more, also = standard.findings(parts(path)[0], doc, matrix, facts)
             fail, warn = fail + more, warn + also
         except ValueError:

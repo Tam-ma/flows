@@ -167,8 +167,10 @@ def said(stage: dict) -> str | None:
     return None
 
 
-def brain_findings(doc: dict, matrix: Matrix, steps: dict | None = None) -> tuple[list[str], list[str]]:
-    """(failures, warnings)"""
+def brain_findings(doc: dict, matrix: Matrix, steps: dict | None = None,
+                   held: dict[str, str] | None = None) -> tuple[list[str], list[str]]:
+    """(failures, warnings). `held`: {call key: feature} for the calls the version is held for (features.held_calls):
+    such a key is a warning while Desktop's matrix lacks it, not a failure."""
     try:
         spec = catalog_spec(doc)
     except ValueError:
@@ -189,7 +191,10 @@ def brain_findings(doc: dict, matrix: Matrix, steps: dict | None = None) -> tupl
         alts = call_alternatives(st, matrix)
         done = does(st, matrix) | set(alts[:1]) | runs.get(i, set())
         for key in dict.fromkeys(filter(None, (st.get("human_approval_action"), st.get("action_key"), *alts))):
-            if key not in matrix:
+            if key not in matrix and key in (held or {}):
+                warn.append(f"{sid}: {name(key)} waits for the {held[key]} feature, which the pinned Desktop does not "
+                            "have yet, so the version is held")
+            elif key not in matrix:
                 out.append(f"{sid}: {name(key)} is not an action in Desktop's action matrix")
         if (kind in ("work", "review_vote") and asks in matrix and not matrix.decision(asks)
                 and not can_do(st, asks, matrix) and asks not in runs.get(i, set())):
@@ -230,10 +235,11 @@ def lite_findings(doc: dict) -> list[str]:
     return out
 
 
-def findings(tier: str, doc: dict, matrix: Matrix, steps: dict | None = None) -> tuple[list[str], list[str]]:
+def findings(tier: str, doc: dict, matrix: Matrix, steps: dict | None = None,
+             held: dict[str, str] | None = None) -> tuple[list[str], list[str]]:
     """(failures, warnings) of one flow file of a tier; a Brain version's with its procedure facts."""
     if tier == "brain":
-        return brain_findings(doc, matrix, steps)
+        return brain_findings(doc, matrix, steps, held)
     if tier == "lite":
         return lite_findings(doc), []
     return [], []

@@ -279,6 +279,18 @@ def teardown_brought(reg: dict) -> bool:
     return e.get("desktop") is not None or (str(engine).isdigit() and int(engine) >= TEARDOWN_ENGINE)
 
 
+# The call keys a Desktop feature brings: a version that declares the feature while the pinned Desktop lacks it is held
+# for the feature (held), so the approval check notes such a call instead of failing it (tools/approvals.py).
+CALL_FEATURES = {RELEASE_KEY: "release-publish", TEARDOWN_KEY: "preview-teardown"}
+
+
+def held_calls(doc: dict, reg: dict) -> dict[str, str]:
+    """{call key: feature} for the calls of CALL_FEATURES whose feature a Brain version declares and the pinned
+    Desktop does not have yet. A feature the version does not declare holds nothing: its call still fails."""
+    mine, have = set(declared("brain", "", "", doc, {})), supported(reg, "brain")
+    return {k: f for k, f in CALL_FEATURES.items() if f in mine and f in reg.get("features", {}) and f not in have}
+
+
 # (feature, the engine table's field, whether a pin brings it): release-publish is in every pinned table already.
 TABLE_CALLS = [("release-publish", RELEASE_FIELD, lambda reg: True),
                ("preview-teardown", TEARDOWN_FIELD, teardown_brought)]
