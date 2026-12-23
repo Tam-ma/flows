@@ -587,6 +587,10 @@ class Check(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(found(stage("ok", "gate"), stage("apply", reads=reads), stage("report")), [f"stage 2: reads_stages {text}"])
         self.assertEqual(found(stage("a"), stage("b", reads=["a", "a"])), ["stage 2: reads_stages repeats a stage"])
+        # CatalogFlowPolicy.ValidateReadsStages (tamma 5444175a) refuses only a gate without questions_from: one that
+        # asks questions from a list keeps the answers as its output.
+        asks = {**stage("ok", "gate"), "questions_from": {"stage": "research", "field": "questions"}}
+        self.assertEqual(found(stage("research"), asks, stage("apply", reads=["ok"])), [])
         many = [stage(f"s{i}") for i in range(9)]
         self.assertEqual(found(*many, stage("last", reads=[s["stage_id"] for s in many] + ["nope"])), ["stage 10: reads_stages names more than 8 stages"])
         only = ("stage 2: reads_stages is only allowed on work and review_vote stages, a stage with call, and a gate that "

@@ -242,35 +242,36 @@ def lite_paths(playbook: dict, limit: int = 500) -> list[list[str]]:
 
 
 def item_sources(stage: dict) -> list:
-    """The `from` of each `items` param of a stage's calls (`call` and `after`), as written."""
+    """The `items` param of each of a stage's calls (`call` and `after`) that has one, as written."""
     calls = [stage.get("call"), *(stage.get("after") if isinstance(stage.get("after"), list) else [])]
-    return [c["params"]["items"].get("from") for c in calls
-            if isinstance(c, dict) and isinstance(c.get("params"), dict) and isinstance(c["params"].get("items"), dict)]
+    return [c["params"]["items"] for c in calls
+            if isinstance(c, dict) and isinstance(c.get("params"), dict) and "items" in c["params"]]
 
 
 def item_findings(doc: dict) -> list[str]:
-    """What tamma refuses in a call's items (CatalogFlowPolicy.Calls.cs ValidateParam, 5444175a): a source that is not
-    stage.field, or whose stage is not in the calling stage's reads_stages or is a gate; and, which the engine leaves
-    to its reads_stages rules, a stage the flow does not have or one that runs after the call. Stage ids only."""
+    """What tamma refuses in a call's items (CatalogFlowPolicy.Calls.cs ValidateParam, 5444175a): anything but an
+    object whose one property, from, is stage.field; a stage not in the calling stage's reads_stages; a gate, one with
+    questions_from too. Also a stage the flow does not have. Whether the stage can run before the call is left to the
+    reads_stages rules (features.reads_stages_problems, or routes in a routed flow), as the engine leaves it: a stage
+    after the call that a revise sends back to it is read on the next round. Stage ids only."""
     spec = (doc.get("customProperties") or {}).get("tamma:catalogSpec")
     stages = [s for s in (spec.get("stages") or []) if isinstance(s, dict)] if isinstance(spec, dict) else []
     ids = [s.get("stage_id") for s in stages]
     out = []
-    for i, s in enumerate(stages):
+    for s in stages:
         reads = s.get("reads_stages") if isinstance(s.get("reads_stages"), list) else []
-        for source in item_sources(s):
-            path = split(source)
-            at = f"step {s.get('stage_id')}: its call's items name"
+        for items in item_sources(s):
+            source = items.get("from") if isinstance(items, dict) and set(items) == {"from"} else None
+            path = split(source) if isinstance(source, str) else None
+            at = f"step {s.get('stage_id')}: its call's items"
             if path is None:
-                out.append(f"{at} no stage.field")
+                out.append(f'{at} are not {{"from": "stage.field"}} and nothing else')
             elif path[0] not in ids:
-                out.append(f"{at} {path[0]}, a stage the flow does not have")
+                out.append(f"{at} name {path[0]}, a stage the flow does not have")
             elif path[0] not in reads:
-                out.append(f"{at} {path[0]}, which is not in its reads_stages")
+                out.append(f"{at} name {path[0]}, which is not in its reads_stages")
             elif stages[ids.index(path[0])].get("kind") == "gate":
-                out.append(f"{at} {path[0]}, a gate, which has no list")
-            elif ids.index(path[0]) >= i:
-                out.append(f"{at} {path[0]}, which runs after it")
+                out.append(f"{at} name {path[0]}, a gate, which has no list")
     return out
 
 

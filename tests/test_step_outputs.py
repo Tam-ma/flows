@@ -5,6 +5,7 @@ import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+import features as ft  # noqa: E402
 import step_outputs as so  # noqa: E402
 from layout import ROOT  # noqa: E402
 
@@ -228,7 +229,7 @@ class Flows(unittest.TestCase):
         def found(params, reads, **kw):
             return so.findings("brain", self.items_flow(params, reads, **kw))
         # A source that names no stage.field gives no list, so the stage it declares is not passed either.
-        bad = ["step create: its call's items name no stage.field",
+        bad = ["step create: its call's items are not {\"from\": \"stage.field\"} and nothing else",
                "step create (orchestrator) reads the output of draft_issues; a real Desktop passes it nothing"]
         self.assertEqual(found({"items": {"from": "draft_issues"}}, ["draft_issues"]), bad, "no field")
         self.assertEqual(found({"items": {"from": "draft_issues."}}, ["draft_issues"]), bad, "a trailing dot")
@@ -244,18 +245,38 @@ class Flows(unittest.TestCase):
                          "a stage id may hold dots")
         self.assertEqual(found({"items": {"from": "nowhere.issues"}}, ["nowhere"]),
                          ["step create: its call's items name nowhere, a stage the flow does not have"])
-        later = {"stage_id": "later", "role": "orchestrator", "kind": "work", "brief": "Later."}
-        self.assertEqual(found({"items": {"from": "later.issues"}}, ["later"], after=later),
-                         ["step create: its call's items name later, which runs after it"])
-        gate = {"stage_id": "ok", "role": "orchestrator", "kind": "gate"}
-        doc = self.items_flow({"items": {"from": "ok.issues"}}, ["ok"])
-        doc["customProperties"]["tamma:catalogSpec"]["stages"].insert(0, gate)
-        self.assertEqual(so.findings("brain", doc), ["step create: its call's items name ok, a gate, which has no list"])
+        shape = "step create: its call's items are not {\"from\": \"stage.field\"} and nothing else"
+        for items in ({"from": "draft_issues.issues", "extra": True}, "draft_issues.issues", ["draft_issues.issues"], {"from": 3}, None):
+            with self.subTest(items=items):
+                self.assertIn(shape, found({"items": items}, ["draft_issues"]),
+                              "ValidateParam: an object with exactly one property, from, a string")
+        for items in ({"from": "ok.issues"}, {"from": "ok.issues", "extra": True}):
+            with self.subTest(items=items):
+                gate = {"stage_id": "ok", "role": "orchestrator", "kind": "gate",
+                        "questions_from": {"stage": "draft_issues", "field": "questions"}}
+                doc = self.items_flow({"items": items}, ["ok"])
+                doc["customProperties"]["tamma:catalogSpec"]["stages"].insert(1, gate)
+                self.assertIn("step create: its call's items name ok, a gate, which has no list"
+                              if len(items) == 1 else shape, so.findings("brain", doc),
+                              "a gate gives no list, one with questions_from too")
         after = {"stage_id": "work", "role": "developer", "kind": "work", "brief": "Do it.", "reads_stages": ["rate"],
                  "after": [{"type": "tracker_action", "key": "tracker.issue.label", "params": {"items": {"from": "draft_issues.labels"}}}]}
         doc = self.items_flow({"items": {"from": "draft_issues.issues"}}, ["draft_issues"], after=after)
         self.assertEqual(so.findings("brain", doc), ["step work: its call's items name draft_issues, which is not in its reads_stages"],
                          "an after call is held to the same rules")
+
+    def test_when_an_items_source_runs_is_left_to_the_reads_stages_rules(self):
+        """tamma 5444175a checks only the source's shape, its reads_stages and the gate in ValidateParam; whether the
+        stage can run before the call is ValidateReadsStages' question, with the revise budget (CanRunBefore) or, in a
+        routed flow, the route graph. A stage after the call that sends the run back to it is read on the next round."""
+        later = {"stage_id": "later", "role": "orchestrator", "kind": "work", "brief": "Later."}
+        doc = self.items_flow({"items": {"from": "later.issues"}}, ["later"], after=later)
+        self.assertEqual(so.item_findings(doc), [])
+        spec = doc["customProperties"]["tamma:catalogSpec"]
+        self.assertEqual(ft.reads_stages_problems(spec), ["stage 3: reads_stages names stage 4, which always runs later"])
+        doc["customProperties"]["tamma:catalogSpec"]["stages"][3]["on_revise_stage"] = "create"
+        self.assertEqual(ft.reads_stages_problems(spec), [], "the revise round runs later before create")
+        self.assertEqual(so.item_findings(doc), [])
 
     def test_a_fill_names_any_stage_id_the_flow_can_have(self):
         """Stage ids are letters, digits and . _ : - (features.STAGE_ID); a dotted id is the longest one known."""

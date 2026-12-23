@@ -363,7 +363,7 @@ def reads_stages_problems(spec: dict) -> list[str]:
                 out.append(f"{at}: reads_stages names a stage the flow does not have")
             elif j == i:
                 out.append(f"{at}: reads_stages must not name the stage itself")
-            elif stages[j].get("kind") == "gate":
+            elif stages[j].get("kind") == "gate" and stages[j].get("questions_from") is None:  # its answers are its output
                 out.append(f"{at}: reads_stages names stage {j + 1}, a gate, which has no output")
             elif not can_run_before(spec, stages, j, i):
                 out.append(f"{at}: reads_stages names stage {j + 1}, which always runs later")

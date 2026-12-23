@@ -658,6 +658,14 @@ class TheEngineFeatureTooling(Base):
             with self.subTest(fields=fields):
                 self.assertNotIn(only, routes.validate(Flow(LOOPS, S("a"), Gate("b", fields))))
 
+    def test_a_gate_with_questions_from_may_be_read(self):
+        """CatalogFlowPolicy.ValidateReadsStages (tamma 5444175a): `{ IsGate: true, QuestionsFrom: null }` is the gate
+        that has no output; one with questions_from keeps the answers."""
+        gate = "stage 3: reads_stages 1 names stage 2, which is a gate and has no output"
+        asks = ' "reads_stages": ["a"], "questions_from": {"stage": "a", "field": "q"} '
+        self.assertNotIn(gate, routes.validate(Flow(LOOPS, S("a"), Gate("ok", asks), S("c", ' "reads_stages": ["ok"] '))))
+        self.assertIn(gate, routes.validate(Flow(LOOPS, S("a"), Gate("ok"), S("c", ' "reads_stages": ["ok"] '))))
+
     def test_the_reads_rules_of_a_version_without_routes_do_not_apply(self):
         # Reading a later stage the run loops back from: fine with routes, refused by #791's rules without them.
         spec = Flow(LOOPS, S("a"), S("b", ' "reads_stages": ["c"] '), R("c", ' "revise": {"goto": "b", "loop": "l"} '))
