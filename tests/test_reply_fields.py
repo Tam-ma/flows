@@ -111,6 +111,30 @@ class Differences(unittest.TestCase):
         # An optional field may be null.
         self.assertEqual(self.found(GOOD.replace('"line": "12"', '"line": null')), [])
 
+    def test_a_shape_that_refuses_other_fields(self):
+        shapes = {**SHAPES, "review": {**SHAPES["review"], "extraFields": "refused"}}
+        doc = {**DOC, "shapes": shapes}
+        found = lambda body: [d for d in rf.differences(tree(body), doc) if d.startswith("security/review")]  # noqa: E731
+        self.assertEqual(found(GOOD), [])
+        for old, new, want in (('"decision": ', '"other": 1, "decision": ', "other: extra: says states it"),
+                               ('"line": "12"}', '"line": "12", "extra": {"a": 1}}', "issues[].extra: extra")):
+            with self.subTest(want=want):
+                got = found(GOOD.replace(old, new))
+                self.assertTrue(any(want in d for d in got), got)
+        # An empty key is a field too; a list's items are not.
+        got = found(GOOD.replace('"decision": ', '"": "x", "decision": '))
+        self.assertTrue(any('"": extra' in d for d in got), got)
+        loose = {**doc, "shapes": {**shapes, "review": {**shapes["review"], "fields": {
+            **SHAPES["review"]["fields"], "links": {"type": "array", "required": False}}}}}
+        self.assertEqual([d for d in rf.differences(tree(GOOD.replace('"decision": ', '"links": ["x"], "decision": ')),
+                                                     loose) if d.startswith("security/review")], [])
+        # Only the shape's own word refuses: the list's word stays ignored.
+        self.assertEqual(self.found(GOOD.replace('"decision": ', '"other": 1, "decision": ')), [])
+        data = json.dumps({**DOC, "shapes": {**SHAPES, "review": {**SHAPES["review"], "extraFields": "maybe"}}}).encode()
+        pin = json.dumps({"repository": "r", "commit": "a" * 40, "path": "p", "sha256": sha256(data)}).encode()
+        with self.assertRaisesRegex(rf.Invalid, "review: extraFields is ignored or refused"):
+            rf.load({rf.FIELDS: data, rf.PIN: pin})
+
     def test_cells(self):
         got = rf.differences(tree(GOOD), DOC)
         self.assertIn("security/gone: tamma reads it; there is no prompts/security/gone.md", got)

@@ -1,6 +1,7 @@
 ---
-version: 1
+version: 2
 variables: messages
+required: messages
 enableTools: false
 maxTokens: 2048
 ---
