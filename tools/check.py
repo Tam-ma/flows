@@ -724,10 +724,13 @@ def check_desktop(clone: Path, base: Tree, head: Tree, released: bool) -> None:
             (work / side / tier).mkdir(parents=True)
             place(tree, tier, work / side / tier)
     against = [a for tier in DESKTOP for a in ("--against", str(work / "published" / tier))]
-    desktop_check(clone, [str(work / "new" / t) for t in DESKTOP] + against, desktop_files(head))
+    # The released app is never offered a version it cannot run (runnable). At main, a version made for a newer
+    # engine than main's is held: main has to refuse it for its engine alone, and check every other one.
+    offer = None if released else desktop_offer(clone)
+    desktop_check(clone, [str(work / "new" / t) for t in DESKTOP] + against, desktop_files(head), offer)
     if not released:  # the samples a store reader is tested with have to be flows the app takes
         desktop_check(clone, [str(ROOT / "examples/flows" / t) for t in DESKTOP], desktop_files(work_tree(ROOT), "examples/flows/"),
-                      desktop_offer(clone))
+                      offer)
 
 
 def desktop_files(tree: Tree, prefix: str = "") -> dict[tuple[str, str], dict]:

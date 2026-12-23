@@ -558,6 +558,23 @@ class CheckRepo(unittest.TestCase):
             with self.subTest(report=report), self.assertRaises(subprocess.CalledProcessError):
                 run(code, report, fs, offer)
 
+    def test_desktop_main_refuses_a_version_for_a_newer_engine_only_for_that(self):
+        """At main, the shared and Local versions are checked with main's engine as the offer, so a held version made
+        for a newer engine has to be refused for that alone; the released app is never offered one (runnable)."""
+        held = json.dumps({"id": "a.b", "version": "1.0.0", "requires": {"engine": ">=9"}}).encode()
+        with tempfile.TemporaryDirectory() as tmp, \
+             unittest.mock.patch.object(cr, "desktop_offer", return_value={"engine": "3"}) as offer, \
+             unittest.mock.patch.object(cr, "desktop_check") as dc:
+            cr.check_desktop(Path(tmp) / "main", {}, {"shared/a.b/1.0.0.json": held}, released=False)
+            self.assertEqual([c.args[3] for c in dc.call_args_list], [{"engine": "3"}, {"engine": "3"}])
+            offer.assert_called_once()
+        with tempfile.TemporaryDirectory() as tmp, \
+             unittest.mock.patch.object(cr, "desktop_offer") as offer, \
+             unittest.mock.patch.object(cr, "desktop_check") as dc:
+            cr.check_desktop(Path(tmp) / "released", {}, {}, released=True)
+            self.assertEqual([c.args[3] for c in dc.call_args_list], [None])
+            offer.assert_not_called()
+
     def test_only_names_either_desktop_folder(self):
         with unittest.mock.patch.object(cr, "changed_tiers", return_value=["shared"]), \
              unittest.mock.patch.object(cr, "product_check", return_value={"status": "passed", "only_results_differ": False}) as pc, \

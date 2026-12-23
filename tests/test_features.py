@@ -164,14 +164,14 @@ class Activation(unittest.TestCase):
         r = json.loads(reg())
         self.assertEqual([ft.supported(r, t) for t in ("desktop", "brain", "lite")], [set(), set(), set()])
         r = json.loads(reg(desktop="0.1.69"))
-        self.assertEqual(sorted(r["features"]), ["calls-and-fill", "delivery-result", "file-issue", "for-each-flows", "for-each-target", "hash-lock", "on-fail-route",
-                                                 "open-wait", "orchestrator-asks", "plan-approval", "preview-teardown", "release-publish", "routes", "seats",
+        self.assertEqual(sorted(r["features"]), ["calls-and-fill", "delivery-result", "file-issue", "for-each-flows", "for-each-target", "hash-lock", "local-flows",
+                                                 "on-fail-route", "open-wait", "orchestrator-asks", "plan-approval", "preview-teardown", "release-publish", "routes", "seats",
                                                  "stage-prompts", "step-outputs", "step-report", "subflow-call"])
         # Desktop 0.1.69 starts a sub-flow but passes it no inputs and gives the caller none of its output.
         self.assertIsNone(r["features"]["subflow-call"]["desktop"])
         released = set(r["features"]) - {"routes", "step-report", "hash-lock", "open-wait", "calls-and-fill", "seats", "for-each-flows", "file-issue",
                                          "stage-prompts", "subflow-call", "orchestrator-asks", "delivery-result",
-                                         "release-publish", "preview-teardown"}  # no Desktop release has these yet
+                                         "release-publish", "preview-teardown", "local-flows"}  # no Desktop release has these yet
         self.assertEqual(ft.supported(r, "brain"), released)  # Brain's steps run on Desktop
         # 0.1.69 handles reads_stages, for_each and on_fail in the Brain runs it drives, not in shared and local flows.
         self.assertEqual(ft.supported(r, "desktop"), released - {"step-outputs", "for-each-target", "on-fail-route"})
@@ -1103,6 +1103,32 @@ class ThePreviewTeardown(unittest.TestCase):
                 self.assertEqual(got, ["p: uses the catalog spec field tracker_action preview.teardown, from engine 18; "
                                        "its requires.engine is lower"])
                 self.assertEqual(ft.catalog_problems("brain", catalog, {"p": brain(stages=self.sends(where), engine=18)}), [])
+
+
+class TheLocalFlows(unittest.TestCase):
+    """Desktop 0.1.72 will run a shared flow as a local flow called by id (the client declares local_flows; tamma engine
+    19 sends local_flow.run): the flow gives back a top-level result. No release does yet: such a version stays held."""
+
+    def doc(self, engine=4):
+        d = json.loads(shared(id="run.worktrees.prepare", engine=engine))
+        return {**d, "result": {"repository": {"type": "string"}}}
+
+    def test_the_registry_lists_it_with_no_release_yet(self):
+        self.assertIsNone(REAL["features"]["local-flows"]["desktop"])
+        self.assertIsNone(REAL["features"]["local-flows"]["desktop_local"])
+        self.assertEqual(REAL["features"]["local-flows"]["detect"], {"brain": [], "desktop": [["result"]]})
+
+    def test_a_top_level_result_uses_it(self):
+        self.assertIn("local-flows", ft.used("shared", self.doc(), REAL))
+        self.assertNotIn("local-flows", ft.used("shared", json.loads(shared()), REAL))
+        self.assertNotIn("local-flows", ft.used("brain", json.loads(brain()), REAL))
+
+    def test_a_version_that_declares_it_is_held(self):
+        side = {"shared/run.worktrees.prepare@1.0.0": {"features": ["local-flows"], "min_desktop": "0.1.72"}}
+        got = ft.held("desktop", "shared", "run.worktrees.prepare", "1.0.0", self.doc(), REAL, side)
+        self.assertEqual(got["waiting_for"], ["local-flows"])
+        self.assertEqual(got["min_desktop"], "0.1.72")
+        self.assertEqual(got["requires"], {"engine": ">=4"})
 
 
 if __name__ == "__main__":
