@@ -528,6 +528,24 @@ copy. Every Brain version added may list only names in the copy's `accepted_name
 as they are. A change of the Desktop pin brings the new release's copy with it, and at the released commit the product
 check compares the copy with Desktop's file (`tools/brain_tools.py`).
 
+### Stage fields, and the facts kept beside a flow
+
+A Brain step carries only the fields tamma's `CatalogStageSpec` knows: from engine 17 tamma refuses a version with
+any other. [`contracts/tamma/stage-fields.json`](contracts/tamma/stage-fields.json) lists them at the tamma commit
+`flows.json` releases Brain flows against, with `known`, the published versions that already carry another field
+(none). Every Brain version, whatever engine it declares, keeps to the list, and at the released commit the product
+check reads the list from tamma again (`tools/stage_fields.py`). Its `later` names the fields a later tamma commit
+adds, each with the engine that adds it (`read_only`, engine 17). A version may carry one only when its
+`requires.engine` is at least that engine, so the brain target's pinned engine holds it; at tamma's main the product
+check finds each of them in `CatalogStageSpec`.
+
+A fact this repository keeps about a step therefore goes beside the flow. [`procedure-steps.json`](procedure-steps.json)
+says, by flow, version and stage id, which step runs an approved action by the project's recorded procedure
+(`by_procedure`: the action) and which later step confirms its live result (`confirms`: that step's stage id). The
+approval checks read it (`tools/standard.py`); a published version's facts never change; the file is not deployed
+(`tools/procedure_steps.py`). [`procedures.json`](procedures.json) says which actions may be done by a recorded
+procedure at all.
+
 ## Calling other flows
 
 A flow names the flows it starts in `requires.flows`, by id and version range. An id means a flow of the

@@ -419,8 +419,10 @@ class Stage:
         self.requires_approval = self.gate or not _blank(raw.get("human_approval_action"))
         self.sub_flow = raw.get("sub_flow") is not None
         self.calls_change = any(_call_changes(c) for c in _calls_of(raw))
-        # ChangesSomething (CatalogFlowPolicy.Routes.cs:899-903 at b36f4da7)
-        self.changes = (self.sub_flow or any(t not in READ_ONLY_TOOLS for t in raw.get("allowed_tools") or [])
+        # ChangesSomething (CatalogFlowPolicy.Routes.cs:899-903 at b36f4da7; a read_only step changes nothing by its
+        # tools, Routes.cs:903 at f61e0c2)
+        self.changes = (self.sub_flow or (raw.get("read_only") is not True
+                                          and any(t not in READ_ONLY_TOOLS for t in raw.get("allowed_tools") or []))
                         or not _blank(raw.get("action_key")) or not _blank(raw.get("human_approval_action"))
                         or self.calls_change)
         self.when = raw.get("when") is not None
