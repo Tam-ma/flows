@@ -224,7 +224,18 @@ def reads_delivery(spec: dict) -> bool:
 
 RELEASE_KEY = "git.release.publish"
 RELEASE = "a stage's call or after sends git.release.publish"
-RELEASE_ENGINE = 16  # tamma BrainEngine.SpecReleasePublish (f64987a); kept beside the key so an older table cannot lower it
+
+
+RELEASE_FIELD = f"tracker_action {RELEASE_KEY}"
+
+
+def release_table_problems(catalog) -> list[str]:
+    """At the released Brain pin, tamma's engine table must still name the release call: catalog_problems is then the
+    only check of a version that sends it, and a table that renamed or grouped the entry would let it pass at any engine."""
+    if RELEASE_FIELD in (catalog_table("brain", catalog) or {}):
+        return []
+    return [f"brain: tamma's engine table names no {RELEASE_FIELD}, so a version that sends it is checked against no "
+            "engine; update tools/features.py"]
 
 
 def stage_calls(stage: dict) -> list[dict]:
@@ -370,7 +381,9 @@ def reads_allowed(s: dict) -> bool:
 
 def reads_stages_problems(spec: dict) -> list[str]:
     """Stages are named by their place (1 = first): a message never holds a value from the file. A version that uses
-    routes (engine 5) follows tools/routes.py instead: its graph decides which stage can run before which."""
+    routes (routes.uses_routes, which newer fields such as a call, a when or inputs also make one) follows
+    tools/routes.py instead: its graph decides which stage can run before which, and routes.findings applies these
+    rules to it, through reach_problems for a spec with later fields."""
     if routes.uses_routes(spec):
         return []
     stages = [s if isinstance(s, dict) else {} for s in (spec.get("stages") if isinstance(spec.get("stages"), list) else [])]
@@ -516,9 +529,6 @@ def problems(base, head, parts) -> list[str]:
                         out.append(f"{path}: customProperties.{BRAIN_KEY}: {why}")
                 for spec in catalog_specs(doc):
                     out += [f"{path}: {w}" for w in reads_stages_problems(spec)]
-                if any(sends_release(spec) for spec in catalog_specs(doc)) and \
-                        minimum((doc.get("requires") or {}).get("engine") or ">=1") < (RELEASE_ENGINE,):
-                    out.append(f"{path}: sends {RELEASE_KEY}, which needs engine {RELEASE_ENGINE}; its requires.engine is lower")
             have = set(declared(tier, flow, version, doc, needs))
             where = f"customProperties.{BRAIN_KEY}" if tier == "brain" else f"{NEEDS} under {tier}/{flow}@{version}"
             for f, shown in sorted(used(tier, doc, reg, shared_ids).items()):
