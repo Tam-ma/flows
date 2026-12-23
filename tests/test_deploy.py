@@ -459,7 +459,7 @@ class Prompts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / dp.DESKTOP_STORE_SOURCE
             src.parent.mkdir(parents=True)
-            self.assertEqual(dp.reader_pin_problems(Path(tmp)), [f"--desktop: no {dp.DESKTOP_STORE_SOURCE}"])
+            self.assertEqual(dp.reader_pin_problems(Path(tmp)), [f"Desktop clone: no {dp.DESKTOP_STORE_SOURCE}"])
             src.write_text("fn entry(id: &str) -> Option<Entry> {\n    None\n}\n", encoding="utf-8")  # 0.1.69: no prompt reader
             self.assertEqual(dp.reader_pin_problems(Path(tmp)), [])
             src.write_text("fn prompt_entry(key: &str) -> Option<ListedPrompt> {\n    None\n}\n", encoding="utf-8")

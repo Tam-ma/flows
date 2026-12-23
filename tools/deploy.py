@@ -387,8 +387,8 @@ def built_index_problems(tree: Tree) -> list[str]:
 
 
 # The pinned Desktop's own reader, which store_problems follows: the sha256 of each function at tamma-desktop
-# 343b46f (v0.1.70), crates/tamma-workflows/src/flow_store.rs. Checked against the clone --desktop gives (CI's is the
-# pinned release): another text means the reader changed, and store_problems has to be read against it again. A
+# 343b46f (v0.1.70), crates/tamma-workflows/src/flow_store.rs. Checked by tools/check.py against the released Desktop
+# commit (check_desktop), not --desktop, which in CI is a few files of Desktop's main: another text means the reader changed, and store_problems has to be read against it again. A
 # Desktop with no prompt reader (0.1.69) reads no prompts.
 DESKTOP_STORE_SOURCE = "crates/tamma-workflows/src/flow_store.rs"
 DESKTOP_STORE_READER = {"entry": "2e6e1d0544f7d1a3", "prompt_entry": "f508bcba6d7e8249", "prompt_path": "1cd92d4e1616e4fe",
@@ -399,7 +399,7 @@ def reader_pin_problems(clone: Path) -> list[str]:
     try:
         src = (clone / DESKTOP_STORE_SOURCE).read_text("utf-8")
     except OSError:
-        return [f"--desktop: no {DESKTOP_STORE_SOURCE}"]
+        return [f"Desktop clone: no {DESKTOP_STORE_SOURCE}"]
     if "\nfn prompt_entry(" not in "\n" + src:
         return []
     out = []
@@ -407,7 +407,7 @@ def reader_pin_problems(clone: Path) -> list[str]:
         m = re.search(r"(?:^|\n)fn %s\(.*?\n}\n" % re.escape(name), src, re.S)
         got = m and hashlib.sha256(("\n" + m.group(0).lstrip("\n")).encode()).hexdigest()[:16]
         if got != want:
-            out.append(f"{DESKTOP_STORE_SOURCE}: fn {name} in the --desktop clone is not the one deploy.store_problems "
+            out.append(f"{DESKTOP_STORE_SOURCE}: fn {name} in this Desktop clone is not the one deploy.store_problems "
                        "follows (tamma-desktop 343b46f): read the reader again and update both")
     return out
 

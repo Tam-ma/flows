@@ -905,3 +905,37 @@ class HeldBrainVersions(unittest.TestCase):
         self.assertEqual(got["coded"], {"desktop-coding"}, "the coded flows of the tamma the runner is built from")
         self.assertNotIn("pool_list", got, "pools come from each flow's own file (tamma#817): no list of tamma's is read")
         self.assertEqual(got["excused"], cr.brain_scenarios.EXCUSED, "EXCUSED is passed as before")
+
+
+class DesktopReaderPin(unittest.TestCase):
+    """The store reader deploy.store_problems follows is checked at the released Desktop commit, where the whole
+    source is; the structure job's --desktop holds only a few files of Desktop's main."""
+
+    def test_the_released_desktop_must_have_the_reader_deploy_follows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clone = Path(tmp)
+            src = clone / cr.deploy.DESKTOP_STORE_SOURCE
+            src.parent.mkdir(parents=True)
+            src.write_text("fn prompt_entry(key: &str) -> Option<ListedPrompt> {\n    None\n}\n", encoding="utf-8")
+            with unittest.mock.patch.object(cr, "desktop_check") as ran, \
+                    unittest.mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    cr.check_desktop(clone, {}, {}, released=True)
+            ran.assert_not_called()
+            self.assertIn("not the one deploy.store_problems follows", err.getvalue())
+
+    def test_main_and_a_release_without_a_prompt_reader_are_not_held_to_it(self):
+        for released, source in ((True, "fn entry(id: &str) -> Option<Entry> {\n    None\n}\n"),  # 0.1.69
+                                 (False, "fn prompt_entry(key: &str) -> Option<ListedPrompt> {\n    None\n}\n")):
+            with self.subTest(released=released), tempfile.TemporaryDirectory() as tmp:
+                clone = Path(tmp)
+                src = clone / cr.deploy.DESKTOP_STORE_SOURCE
+                src.parent.mkdir(parents=True)
+                src.write_text(source, encoding="utf-8")
+                with unittest.mock.patch.object(cr, "desktop_check") as ran, \
+                        unittest.mock.patch.object(cr, "desktop_offer"), unittest.mock.patch.object(cr, "place"):
+                    cr.check_desktop(clone, {}, {}, released=released)
+                self.assertTrue(ran.called)
+
+    def test_the_structure_check_does_not_read_the_reader_from_its_few_files(self):
+        self.assertNotIn("reader_pin_problems(Path(desktop))", (cr.ROOT / "tools/check.py").read_text("utf-8"))
