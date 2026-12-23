@@ -494,6 +494,10 @@ class Procedures(unittest.TestCase):
         results = [run("deploy", result=["done", "nothing_to_do"], routes={"nothing_to_do": {"goto": "report"}}),
                    check_live("health", ["deploy"]), report(), back("undo")]
         self.assertEqual(self.gap(*results), why)
+        # A changed approval (hash_changed) stops the step before it runs anything: no success, so no check needed.
+        changed = [run("deploy", routes={"hash_changed": {"end": "plan_changed"}}), check_live("health", ["deploy"]),
+                   report(), back("undo")]
+        self.assertEqual(brain(gate("approve", "deploy.production"), *changed), ([], []))
         # Every success route that reaches the check, by any route, counts.
         for routes_ in ({"pass": {"goto": "health"}}, {}, {"pass": {"goto": "wait"}}):
             with self.subTest(routes=routes_):

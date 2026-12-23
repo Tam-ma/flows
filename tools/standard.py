@@ -586,7 +586,10 @@ def by_procedure() -> frozenset:
 
 
 READ_ONLY_TOOLS = {"read", "grep", "glob"}
-FAILURES = {"failed", "blocked", "denied", "timed_out", "escalated", "halted"}  # route keys a step takes when it fails
+# The route keys a step takes when it did not succeed: it failed or was stopped, its approval no longer matches
+# (hash_changed), it waits for one (needs_approval), or a child ran too deep; a sub-flow's escalated and halted.
+FAILURES = {"failed", "blocked", "denied", "timed_out", routes.HASH_CHANGED, routes.DEPTH_LIMIT, routes.NEEDS_APPROVAL,
+            "escalated", "halted"}
 ENDINGS = ("end", "halt", "escalate", "invalid")
 MAX_DEPTH = 64  # nested elses and choices followed; routes.py allows far fewer
 
