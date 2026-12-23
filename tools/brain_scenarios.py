@@ -157,13 +157,15 @@ def questions(events: list[dict]) -> list[tuple[str, int, dict, str | None]]:
 
 
 def follow_ups(name: str, args: list[str], steps: dict, events: list[dict]):
-    """The same run again for each other answer to each question it met, and for the expiry of the question."""
+    """The same run again for each other answer to each question it met, and for the expiry of a question that has
+    a deadline. A question without one never expires, so its expiry is no run of the flow."""
     for stage, n, question, given in questions(events):
         again = f"{name}, {stage}" + (f" (time {n + 1})" if n else "")
         for option in question.get("options") or []:
             if option["id"] != given:
                 yield f"{again} answered {option['id']}", args, with_answer(steps, stage, n, {"choice": option["id"]})
-        yield f"{again} expired", args, with_answer(steps, stage, n, {"expired": True})
+        if question.get("expires_at_ms"):
+            yield f"{again} expired", args, with_answer(steps, stage, n, {"expired": True})
 
 
 def with_answer(steps: dict, stage: str, n: int, answer: dict) -> dict:
@@ -174,25 +176,6 @@ def with_answer(steps: dict, stage: str, n: int, answer: dict) -> dict:
     given = {k: v for k, v in entries[n].items() if k not in ("choice", "answer", "expired")}  # the answer replaces the case's
     entries[n] = {**given, **answer}
     return {**steps, stage: entries}
-
-
-def with_deadlines(definitions: Path, target: Path) -> None:
-    """A copy of the flows in which every question has a deadline. Most have none, and then never expire."""
-    def walk(value):
-        if isinstance(value, dict):
-            if str(value.get("type", "")).endswith(".WaitForHumanResponseActivity") and value["timeoutSeconds"]["expression"]["type"] != "Literal":
-                value["timeoutSeconds"]["expression"] = {"type": "Literal", "value": 3600}
-            for v in value.values():
-                walk(v)
-        elif isinstance(value, list):
-            for v in value:
-                walk(v)
-    for f in definitions.glob("*/*.json"):
-        doc = json.loads(f.read_bytes())
-        walk(doc)
-        out = target / f.parent.name / f.name
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(doc), "utf-8")
 
 
 class Trace:
@@ -306,7 +289,7 @@ def step_findings(events: list[dict], flow: str, version: str, readings: dict) -
 
 def run_code() -> str:
     """The code that decides which runs a version gets and how they are started; not what is made of their events."""
-    code = [inspect.getsource(f) for f in (scenarios, one_bad_step, questions, follow_ups, with_answer, with_deadlines, runs_of, started)]
+    code = [inspect.getsource(f) for f in (scenarios, one_bad_step, questions, follow_ups, with_answer, runs_of, started)]
     # In the order they are written: the scenarios follow it, and so do the names and numbers in their results.
     return json.dumps([code, TROUBLE, PROFILES, PROTOCOLS, SUB_FLOWS, REFUSED, INPUTS])
 
@@ -408,14 +391,10 @@ def runs_of(runner: list[str], definitions: Path, flow: str, version: str, cases
     """The events of every scenario of a version, by scenario."""
     done: dict[str, list[dict]] = {}
     with tempfile.TemporaryDirectory() as tmp:
-        expiring = Path(tmp) / "definitions"
-        with_deadlines(definitions, expiring)
-
         def args_of(n: int, name: str, args: list[str], steps: dict) -> list[str]:
             f = Path(tmp) / f"stubs-{n}.json"
             f.write_text(json.dumps({"steps": steps}), "utf-8")
-            folder = expiring if name.endswith(" expired") else definitions
-            return ["dry-run", "--definition", str(folder / flow / f"{version}.json"), "--views", "--stubs", str(f), *args]
+            return ["dry-run", "--definition", str(definitions / flow / f"{version}.json"), "--views", "--stubs", str(f), *args]
 
         def judge(name: str, code: int, out: bytes, err: str) -> list[dict]:
             events = [json.loads(x) for x in out.splitlines() if x.startswith(b"{")]
