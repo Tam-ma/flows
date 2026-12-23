@@ -86,6 +86,11 @@ class BrainStepTools(unittest.TestCase):
                 found = bt.problems({}, {**tree(), bt.FILE: bad})
                 self.assertEqual(len(found), 1, found)
                 self.assertTrue(found[0].startswith(f"{bt.FILE}: "), found)
+        other = json.dumps({"schema": bt.SCHEMA, "desktop": {**json.loads(pin(data))["desktop"], "repository": "Other/Repo"}}).encode()
+        self.assertEqual(bt.problems({}, {**tree(), bt.FILE: other}),
+                         [f"{bt.FILE}: desktop.repository is Other/Repo; the file is tamma-desktop's, Tam-ma/tamma-desktop"])
+        self.assertEqual(bt.desktop_problems({bt.FILE: other}, Path(".")),
+                         [f"{bt.FILE}: desktop.repository is Other/Repo; the file is tamma-desktop's, Tam-ma/tamma-desktop"])
         wrong = json.dumps({"schema": "x"}).encode()
         self.assertEqual(bt.problems({}, {**tree(wrong)}),
                          [f"{bt.COPY}: not tamma.brain-allowed-tools.v1 with accepted_names and no_tool_yet_names, lists of names"])

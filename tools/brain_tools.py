@@ -27,6 +27,7 @@ SCHEMA = "flows.brain-tools.v1"
 DESKTOP_SCHEMA = "tamma.brain-allowed-tools.v1"
 PATH = "crates/tamma-workflows/flows/brain-allowed-tools.v1.json"
 PIN = ("repository", "path", "commit", "sha256")
+REPOSITORY = "Tam-ma/tamma-desktop"
 
 
 class Invalid(Exception):
@@ -47,6 +48,8 @@ def read_pin(tree: Tree) -> dict:
             and re.fullmatch(r"[0-9a-f]{40}", d["commit"]) and re.fullmatch(r"[0-9a-f]{64}", d["sha256"])):
         raise Invalid(f'{FILE}: {{"schema": "{SCHEMA}", "desktop": {{{", ".join(PIN)}}}}}: a full commit and a sha256 '
                       "in lower-case hex")
+    if d["repository"] != REPOSITORY:
+        raise Invalid(f"{FILE}: desktop.repository is {d['repository']}; the file is tamma-desktop's, {REPOSITORY}")
     if "\\" in d["path"] or d["path"].startswith("/") or ":" in d["path"] or any(p in ("", ".", "..") for p in d["path"].split("/")):
         raise Invalid(f"{FILE}: desktop.path is a path in Desktop's repository: relative, with no . or .. part")
     return d

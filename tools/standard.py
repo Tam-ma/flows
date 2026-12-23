@@ -12,9 +12,9 @@ understand  A step that changes something outside the repository (an action that
 verify      Every acting step (one that acts on the world per tools/approvals.py, or pushes) has a later step that
             reads the same target: the cloud or the environment after a deploy, the database after a migration,
             the forge after a merge or a push, the tracker, the forge or the messages after a send. A git_action
-            push or merge call counts as its action_key does; a later step that lists its stage in reads_stages,
+            push, open_pull_request or merge call is checked whatever its action's level; a later step that lists its stage in reads_stages,
             names the result's fields Desktop saves for it in its brief or checks (commit, and remote, pull_request
-            or merged) and has a failed route reads that result, and counts as reading the forge. Undo stages
+            or merged) and has a failed route (or on_fail) reads that result, and counts as reading the forge. Undo stages
             (`only_on_fail`) neither count nor need it: a run that went well skips them, and an undo shows its
             own action done. Lite is left out: no Lite tool reads a remote, and a deliver stage's receipt says
             what landed.
@@ -179,12 +179,12 @@ def reads(stage: dict, m: Matrix) -> set[str]:
 
 # The action a bookkeeping stage's `call` does (engine 9): git_action keys by the matrix action they stand for; a
 # tracker_action key is the action itself. A verify_gate changes nothing. A call keeps the flow's promise of its action;
-# Desktop runs it itself, and it counts only when its receipt says done (tamma's "only done is done"). A push or a
-# merge (DELIVERY) still has a later step check what landed, as its action_key did: the forge, or the result Desktop
+# Desktop runs it itself, and it counts only when its receipt says done (tamma's "only done is done"). A push, a pull
+# request or a merge (DELIVERY) still has a later step check what landed, as its action_key did: the forge, or the result Desktop
 # saves for the call.
 def all_actions(stage: dict, m: Matrix) -> set[str]:
-    """Every action a Brain stage can do, acting on the world or not. A git_action push or merge call (DELIVERY)
-    counts as its action_key did: a later step verifies it."""
+    """Every action a Brain stage can do, acting on the world or not. A git_action push,
+    open_pull_request or merge call (DELIVERY) is its action: a later step checks it."""
     if stage.get("kind") == "bookkeeping":
         if isinstance(stage.get("action_key"), str):
             return {m.canon(stage["action_key"])}
@@ -413,13 +413,14 @@ def reads_delivery_result(reader: dict, stage: dict | None) -> bool:
             or stage.get("stage_id") not in reader["reads_stages"]:
         return False
     routes_ = reader.get("routes")
-    if not (isinstance(routes_, dict) and routes_.get("failed")):
+    # on_fail is the failed route spelled the other way (tools/routes.py, RouteFor).
+    if not ((isinstance(routes_, dict) and routes_.get("failed")) or isinstance(reader.get("on_fail"), dict)):
         return False
     checks = reader.get("acceptance_checks") if isinstance(reader.get("acceptance_checks"), list) else []
     brief = reader.get("brief")
     brief = brief.get("fill") if isinstance(brief, dict) else brief  # a filled brief: its template
     text = " ".join(x for x in [brief, *checks] if isinstance(x, str))
-    return all(re.search(rf"(?<![a-z_]){f}(?![a-z_])", text) for f in DELIVERY[key])
+    return all(re.search(rf"(?<![A-Za-z0-9_]){f}(?![A-Za-z0-9_])", text) for f in DELIVERY[key])  # whole names only
 
 
 def clauses(text: str) -> list[str]:
@@ -598,7 +599,8 @@ def spec_findings(spec: dict, m: Matrix) -> tuple[list[str], list[str], set[str]
             if not understood(before, key, m):
                 out.append(f"understand: {sid}: does {name(key)} with no earlier step that reads its target ({target(key, m)})")
         if normal[i]:  # an undo stage's evidence is its own action done (see undo_findings)
-            for key in sorted(k for k in acts if acting(k, m)):
+            # A delivery call (push, pull request, merge) is checked whatever its action's level.
+            for key in sorted(k for k in acts if acting(k, m) or delivery_key(st)):
                 if not verified(later, key, m, st):
                     out.append(f"verify: {sid}: does {name(key)} with no later step that reads its target ({target(key, m)})")
         if normal[i] and any(prod(k, m) for k in does(st, m) if k in m) and brain_route(stages, i) == "none":
