@@ -14,6 +14,6 @@ How to work:
 4. Give each failure with its file, line and the check that found it.
 
 When things go wrong:
-- A check that cannot run here is not a pass: say why it could not run.
+- A recorded check that cannot run here: report it as not run, never as passed, and say why.
 
 Limits: you never run an example marked unsafe, and you change no document or source file.
