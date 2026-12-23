@@ -260,7 +260,9 @@ def sends_release(spec: dict) -> bool:
 
 
 PR_DELIVERY_CALLS = (("git_action", "merge_pull_request"), ("tracker_action", "forge.pr.checks.wait"))
-PR_DELIVERY = "a stage's call sends git_action merge_pull_request or tracker_action forge.pr.checks.wait"
+PR_DELIVERY = "a stage's call or after sends git_action merge_pull_request or tracker_action forge.pr.checks.wait"
+PR_DELIVERY_FIELDS = tuple(f"{kind} {key}" for kind, key in PR_DELIVERY_CALLS)
+PR_DELIVERY_ENGINE = 18
 
 
 def sends_pr_delivery(spec: dict) -> bool:
@@ -277,6 +279,17 @@ def sends_teardown(spec: dict) -> bool:
     return sends_call(spec, "tracker_action", TEARDOWN_KEY)
 
 
+TRACKER_READ = "a read_only stage's allowed_tools include tracker_read"
+
+
+def reads_tracker_read_only(spec: dict) -> bool:
+    """A read_only stage of `spec` may use tracker_read (read-only-tracker-read): Desktop 0.1.71 holds a read_only
+    step to reading, but its tracker_read reaches only GitHub issues there; the local tracker comes in 0.1.72."""
+    return any(isinstance(st, dict) and st.get("read_only") is True and isinstance(st.get("allowed_tools"), list)
+               and "tracker_read" in st["allowed_tools"]
+               for st in (spec.get("stages") if isinstance(spec.get("stages"), list) else []))
+
+
 TEARDOWN_FIELD = f"tracker_action {TEARDOWN_KEY}"
 TEARDOWN_ENGINE = 18
 
@@ -286,6 +299,25 @@ def teardown_brought(reg: dict) -> bool:
     e = reg["features"].get("preview-teardown") or {}
     engine = (reg["targets"].get("brain") or {}).get("engine")
     return e.get("desktop") is not None or (str(engine).isdigit() and int(engine) >= TEARDOWN_ENGINE)
+
+
+def pr_delivery_brought(reg: dict) -> bool:
+    """A pin brings the pr-delivery calls: a Desktop release has them, or the pinned tamma is at engine 18 or later."""
+    e = reg["features"].get("pr-delivery") or {}
+    engine = (reg["targets"].get("brain") or {}).get("engine")
+    return e.get("desktop") is not None or (str(engine).isdigit() and int(engine) >= PR_DELIVERY_ENGINE)
+
+
+def pr_delivery_engine_problem(doc: dict) -> str | None:
+    """A version that sends a pr-delivery call needs engine 18, which brought both, whatever the pinned engine table
+    says: catalog_problems checks against the table only once it names the calls."""
+    r = doc.get("requires")
+    need = r.get("engine") if isinstance(r, dict) else None
+    if not isinstance(need, str):
+        need = ">=1"  # no requirement, or one that is not text, takes engine 1
+    if minimum(need) >= (PR_DELIVERY_ENGINE,):
+        return None
+    return f"uses pr-delivery ({PR_DELIVERY}), from engine {PR_DELIVERY_ENGINE}; its requires.engine is lower"
 
 
 # The call keys a Desktop feature brings: a version that declares the feature while the pinned Desktop lacks it is held
@@ -306,7 +338,8 @@ def held_calls(doc: dict, reg: dict) -> dict[str, str]:
 
 # (feature, the engine table's field, whether a pin brings it): release-publish is in every pinned table already.
 TABLE_CALLS = [("release-publish", RELEASE_FIELD, lambda reg: True),
-               ("preview-teardown", TEARDOWN_FIELD, teardown_brought)]
+               ("preview-teardown", TEARDOWN_FIELD, teardown_brought),
+               *(("pr-delivery", field, pr_delivery_brought) for field in PR_DELIVERY_FIELDS)]
 
 
 def seen(shape: list[str], doc: dict) -> bool:
@@ -341,6 +374,8 @@ def used(tier: str, doc: dict, reg: dict, shared_ids=frozenset()) -> dict[str, s
         out["pr-delivery"] = PR_DELIVERY
     if tier == "brain" and "preview-teardown" in reg["features"] and any(sends_teardown(spec) for spec in catalog_specs(doc)):
         out["preview-teardown"] = TEARDOWN
+    if tier == "brain" and "read-only-tracker-read" in reg["features"] and any(reads_tracker_read_only(spec) for spec in catalog_specs(doc)):
+        out["read-only-tracker-read"] = TRACKER_READ
     if tier == "brain" and "subflow-call" in reg["features"]:
         named = (doc.get("requires") or {}).get("flows") or {}
         if isinstance(named, dict) and set(named) & set(shared_ids):
@@ -591,9 +626,12 @@ def problems(base, head, parts) -> list[str]:
                     out += [f"{path}: {w}" for w in reads_stages_problems(spec)]
             have = set(declared(tier, flow, version, doc, needs))
             where = f"customProperties.{BRAIN_KEY}" if tier == "brain" else f"{NEEDS} under {tier}/{flow}@{version}"
-            for f, shown in sorted(used(tier, doc, reg, shared_ids).items()):
+            found = used(tier, doc, reg, shared_ids)
+            for f, shown in sorted(found.items()):
                 if f not in have:
                     out.append(f"{path}: uses {f} ({shown}) but does not declare it in {where}")
+            if "pr-delivery" in found and pr_delivery_engine_problem(doc):
+                out.append(f"{path}: {pr_delivery_engine_problem(doc)}")
         except (AttributeError, TypeError, ValueError):
             out.append(f"{path}: its shape is not one the engine-feature check can read")
     return out + required_problems(head, reg, ids_problem, shared_ids)

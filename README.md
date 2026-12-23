@@ -309,8 +309,9 @@ shared and Local flows may use has to be in the released Desktop's flow schema.
 | `delivery-result` | Desktop saves a push, open_pull_request or merge call's result (`commit`, `branch`, `remote`, `pull_request`, `merged`) as its stage's result, for a later step that reads it (no Desktop release has it yet) | a stage whose `reads_stages` names such a call's stage (found by `tools/features.py`; Brain only) |
 | `calls-and-fill` | Full engine 9: exact calls without a model, texts the client fills, questions the client keeps (the client declares `calls_and_fill`) | `call`, `after`, `questions_from`, or a `fill` brief or question on a catalog spec's stage (Brain only); an ask's `questions_from` inside `routes` is not looked for |
 | `release-publish` | Full engine 16: a step sends a `git.release.publish` call, which publishes a release at an exact tag and commit (the client declares `release_publish`; no Desktop release has it yet) | a stage's `call` or `after` that sends it (found by `tools/features.py`; Brain only); its version also needs `requires.engine` `>=16` (checked against tamma's engine table, which must name the call at the released pin) |
-| `pr-delivery` | Engine 18: a step merges the run's own pull request on the code host at the checked head (`git_action merge_pull_request`), or waits for a pull request's checks in one step (`tracker_action forge.pr.checks.wait`) (the client declares `pr_delivery`; no Desktop release has it yet) | a stage's `call` that sends either (found by `tools/features.py`; Brain only); its version also needs `requires.engine` `>=18` |
+| `pr-delivery` | Engine 18: a step merges the run's own pull request on the code host at the checked head (`git_action merge_pull_request`), or waits for a pull request's checks in one step (`tracker_action forge.pr.checks.wait`) (the client declares `pr_delivery`; no Desktop release has it yet) | a stage's `call` or `after` that sends either (found by `tools/features.py`; Brain only); its version also needs `requires.engine` `>=18`, which the check enforces |
 | `preview-teardown` | Full engine 18, Desktop 0.1.71: a step sends a `preview.teardown` call, which removes only a preview environment Desktop recorded creating, by the id the create step reported, filled into its one param `environment_id` (the client declares `preview_teardown`; no Desktop release has it yet). Once a Desktop release has it or the pinned tamma is at engine 18, the pinned engine table must name the call | a stage's `call` or `after` that sends it (found by `tools/features.py`; Brain only) |
+| `read-only-tracker-read` | Desktop 0.1.72: a `read_only` step that reads the tracker. Desktop 0.1.71 holds a read_only step to reading, but its `tracker_read` reaches only GitHub issues there; Tamma's local tracker comes in 0.1.72 (no Desktop release has it yet) | a stage with `read_only` true and `tracker_read` in `allowed_tools` (found by `tools/features.py`; Brain only) |
 
 A version declares the ones it uses:
 - **Brain**: `customProperties["tamma:needsEngine"]`, a list of feature ids. tamma's schema allows other keys
@@ -537,14 +538,65 @@ any other. [`contracts/tamma/stage-fields.json`](contracts/tamma/stage-fields.js
 check reads the list from tamma again (`tools/stage_fields.py`). Its `later` names the fields a later tamma commit
 adds, each with the engine that adds it (`read_only`, engine 17). A version may carry one only when its
 `requires.engine` is at least that engine, so the brain target's pinned engine holds it; at tamma's main the product
-check finds each of them in `CatalogStageSpec`.
+check finds each of them in `CatalogStageSpec`. A `read_only` step holds to tamma's rules for it: a work or
+review_vote step with no approved action, whose tools are only `read`, `grep`, `glob` and `bash`, and from engine 18
+(Tam-ma/tamma#853) also `git_read`, `forge_read` and `tracker_read`.
 
 A fact this repository keeps about a step therefore goes beside the flow. [`procedure-steps.json`](procedure-steps.json)
 says, by flow, version and stage id, which step runs an approved action by the project's recorded procedure
-(`by_procedure`: the action) and which later step confirms its live result (`confirms`: that step's stage id). The
-approval checks read it (`tools/standard.py`); a published version's facts never change; the file is not deployed
-(`tools/procedure_steps.py`). [`procedures.json`](procedures.json) says which actions may be done by a recorded
-procedure at all.
+(`by_procedure`: the action) and which later step confirms its live result (`confirms`: that step's stage id), and
+which step checks something (`held`: its results that say the check held, separated by spaces). The approval checks
+read it (`tools/standard.py`); a published version's facts never change, except that held marks may be added to it;
+the file is not deployed (`tools/procedure_steps.py`). [`procedures.json`](procedures.json) says which actions may be
+done by a recorded procedure at all.
+
+### Route-walker rules
+
+`tools/standard.py` walks where a Brain version's routes can take a run (`tools/walk.py`, read as tamma's `EdgesOf`
+reads them) and holds every version to these rules: `stops` (a stage a person may refuse routes denied, on a way
+that goes on or stops), `acceptance` (no successful end goes round the acceptance gates), `nothing` (a run ends as
+nothing_to_do only after a step that looked and decided, with nothing changed), `unknown` (a check routes an unknown
+result itself), `question` (a filled gate question fits the client's cap), `orchestrator` (the choices only a person
+may make) and `merge` (a merge comes only after a passed wait for the run's own pull request's checks). The newest
+published version of each flow is held to them too: each finding it has is listed in
+[`known-findings.json`](known-findings.json) by flow, version, stage and rule, and an entry that no longer occurs
+fails (`tools/known_findings.py`). A rule that cannot read a spec's shape reports that at the stage `spec`.
+
+They need Desktop's action matrix, so `check.py` runs them only with `--desktop <tamma-desktop clone>` (CI has one);
+without it, it says they were skipped. Only Brain versions are walked: a shared or local flow is a Desktop flow,
+whose stages route by `on` to `complete`, `escalate`, `next` or a step, with no asks, gates, loops, outcomes or
+Orchestrator answers for these rules to read. Lite playbooks have rules of their own.
+
+The rules read structure, not words, with these limits:
+- A step that checks something is a live check (`confirms`) or one marked `held` in `procedure-steps.json`; a step
+  that neither marks is not held to the `unknown` rule, whatever its results are called.
+- An Orchestrator choice forward winds the run up when the stage it goes to decides nothing and either changes
+  nothing and goes straight to the end, or is off the run's own way (only a choice or a failure leads to it) and
+  leads only to the end. A choice forward to a stage on the run's own way that changes something counts as going
+  on, even when that stage then ends the run.
+- `changes` reads a stage as the engine does for calls, `action_key` and approved actions (a read-only call changes
+  nothing), and reads its tools by the matrix: a tool whose action only reads changes nothing. A sub-flow call
+  changes something only when the version `subflows/lock.json` pins for the caller has a stage that does, through
+  the sub-flows that version calls; a pin it cannot read counts as a change, as the engine counts every sub-flow.
+- On its own `denied` route a step that is one action (not an AI turn, with one `action_key`, call or approved
+  action, and no `for_each` or `sub_flow`) changed nothing: a person refused its action, so it never ran. This holds
+  only the first time the run leaves it: once the run comes back to it by a loop or a retry, its denied route follows
+  a change. A step earlier on the way that changed something still counts, and so does a `failed` route, which may
+  come partway. The `acceptance` rule's declined ends do not use this exemption.
+- The `orchestrator` rule holds only the choices the engine lets the Orchestrator pick: tamma's AskWaitOf and
+  KeepsGoing (CatalogFlowPolicy.Routes.cs:451-455 and :463-474 at 74cb1fb) offer halt, end, escalate, a goto to an
+  undo stage or to one that may run nothing, and a capped goto whose else does not keep going to a person only.
+
+`infra.apply`, `infra.apply.production` and `dns.apply` can delete or replace what is live. A step that runs one by
+procedure is reachable only through an earlier plan step that saves the tool's plan with its hash, reads it in
+machine-readable form (`terraform show -json`, or the provider's change set) and declares the result `removes` when
+anything would be deleted or replaced, or when the plan cannot be read in full. Its `removes` route is a question
+only a person answers (no `answers`), listing what would be removed, and none of its choices, nor the plan step's
+failures, leads on to the apply: while `infra.destroy` is off, a yes ends the run with the plan handed over. The plan
+step always runs (no `when`, `for_each`, `sub_flow` or `finally`). The run does not come back to the apply, or go on
+from such an apply to one of another action, without passing a plan step again, and an undo or finally step never runs one. The apply step checks the saved plan's hash and
+applies exactly that plan. The structure check holds the route rules (`removal_gap` in `tools/standard.py`); the
+plan's reading and the hash are in the step briefs, and review reads them.
 
 ## Calling other flows
 
