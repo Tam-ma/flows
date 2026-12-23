@@ -542,7 +542,7 @@ def lite_flow(workflows=None, v="1.0.0"):
 
 
 class LiteRefuses(unittest.TestCase):
-    """What tamma-brain's Lite gateway (0b1e191, engine 6) would refuse, refused here first."""
+    """What tamma-brain's Lite gateway (e4a2f4a, engine 6) would refuse, refused here first."""
 
     def tree(self, **more):
         return {**GOOD, "lite/pack/1.0.0.json": lite_flow(), **more}
@@ -567,7 +567,7 @@ class LiteRefuses(unittest.TestCase):
             self.assertIsNone(pr.lite_text(none), none)
 
     def test_the_least_step_text(self):
-        # tamma-brain watermark.rs shortest_block_len, for the LINES and HEADING at 0b1e191.
+        # tamma-brain watermark.rs shortest_block_len, for the LINES and HEADING at e4a2f4a.
         self.assertEqual(pr.LITE_SHORTEST_BLOCK, 461)
         brief = ("# Work order: Build\n\nRole: Developer · Attempt 1\nIssue: x\n\nFix x.\n"
                  "\n## Acceptance checks\n\n- Tests pass\n")
