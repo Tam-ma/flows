@@ -260,7 +260,7 @@
     "stage_id": "rerun_and_classify",
     "role": "tester",
     "recommended_tier": "balanced",
-    "brief": "Run the chosen test under the matrix with its quarantine lifted for these runs only (the framework's option to run it, or the marker removed and put back to its exact bytes afterwards), with a command that can be replayed exactly, and classify the result: flaky when it both passed and failed, with the cause found; cause_unknown when it both passed and failed and no cause could be shown; deterministic when it failed every run, with the failing assertion; not_reproduced when it never failed. Every run executes the test: a skip, a retry or a timeout counts against executed. Default: the matrix is 6 cells: random order with seeds 1, 2 and 3, each with parallel on and off. Runs per cell N = 3 divided by the CI failure rate, rounded up, then held between 10 and 200; N = 200 when the test has no CI history or a CI failure rate of 0. The total is 6 times N. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of list_quarantined. Reads from `list_quarantined`: `test`, `constraints`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `cause_kind` (string): flaky when the test fails only sometimes on unchanged code; deterministic when it fails every time on unchanged code; not_reproduced when it passes on every rerun; cause_unknown when the reruns cannot tell; always present; `runs` (object (test_id, command, schedule: list of (order, seed, parallel), n_per_cell, total, executed, passes, failures, skipped, failing_cells)): the schedule and its result; always present; `ci_failure_rate` (object (failed, runs)): from CI history; empty when the test has no CI history; `cause` (object (class, location, evidence)): the cause class (order, time, shared state, network, resource, other, or for a deterministic failure the failing assertion) with file:line; empty when outcome is cause_unknown or not_reproduced; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the test cannot run at all.",
+    "brief": "First check the chosen test's quarantine marker is as list_quarantined found it, and put it back to those bytes when it is not. Run the chosen test under the matrix with its quarantine lifted for these runs only (the framework's option to run it, or the marker removed and put back to its exact bytes afterwards), with a command that can be replayed exactly, and classify the result: flaky when it both passed and failed, with the cause found; cause_unknown when it both passed and failed and no cause could be shown; deterministic when it failed every run, with the failing assertion; not_reproduced when it never failed. Every run executes the test: a skip, a retry or a timeout counts against executed. Default: the matrix is 6 cells: random order with seeds 1, 2 and 3, each with parallel on and off. Runs per cell N = 3 divided by the CI failure rate, rounded up, then held between 10 and 200; N = 200 when the test has no CI history or a CI failure rate of 0. The total is 6 times N. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of list_quarantined. Reads from `list_quarantined`: `test`, `constraints`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `cause_kind` (string): flaky when the test fails only sometimes on unchanged code; deterministic when it fails every time on unchanged code; not_reproduced when it passes on every rerun; cause_unknown when the reruns cannot tell; always present; `runs` (object (test_id, command, schedule: list of (order, seed, parallel), n_per_cell, total, executed, passes, failures, skipped, failing_cells)): the schedule and its result; always present; `ci_failure_rate` (object (failed, runs)): from CI history; empty when the test has no CI history; `cause` (object (class, location, evidence)): the cause class (order, time, shared state, network, resource, other, or for a deterministic failure the failing assertion) with file:line; empty when outcome is cause_unknown or not_reproduced; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the test cannot run at all.",
     "acceptance_checks": [
      "runs names the command, the schedule, N per cell, the total and executed",
      "executed equals total, or the shortfall is explained",
@@ -277,6 +277,7 @@
        "read",
        "grep",
        "glob",
+       "write",
        "test_run",
        "git_read",
        "forge_read"
@@ -343,7 +344,7 @@
     "stage_id": "unquarantine",
     "role": "tester",
     "recommended_tier": "balanced",
-    "brief": "Remove only the chosen test's quarantine marker, and its entry in a quarantine list or CI setting, the project's way. Change nothing else, and close no issue. Change only the managed worktree; make no commit and leave the remote untouched. Reads from `list_quarantined`: `test`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `files_changed` (list of (path, why)): every file this step changed in the worktree; empty when it changed none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Remove only the chosen test's quarantine marker, and its entry in a quarantine list or CI setting, the project's way. Change nothing else, and close no issue. Change only the managed worktree; make no commit and leave the remote untouched. Act on the issues of `review_fix` whose owner is `unquarantine`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `list_quarantined`: `test`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `review_fix`: `issues`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `files_changed` (list of (path, why)): every file this step changed in the worktree; empty when it changed none; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "Only the chosen test's quarantine is lifted",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -376,7 +377,7 @@
     "stage_id": "prove_green",
     "role": "tester",
     "recommended_tier": "balanced",
-    "brief": "Replay the same command and schedule, with the same N per cell, now without any quarantine, then the test's own suite with the commands the repository facts name. Report proven only when executed equals the total with 0 failures, 0 skips and no timeout, and the suite passes; not_proven otherwise. Keep every failing run in the reply. This step is not retried: a measured failure stands, and only a changed fix earns a new proof. Reads from `rerun_and_classify`: `runs`, `policy_used`, `open_questions`; from `unquarantine`: `files_changed`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `list_quarantined`: `commit`, `worktree_before`, `open_questions`. Open the files with read. Reply data: `green_proof` (string): proven when every test ran and none failed on every run; not_proven when a test failed or did not run; unknown when a source could not be read or a check could not run, so nothing is confirmed either way; always present; `runs` (object (test_id, command, schedule, n_per_cell, total, executed, passes, failures, skipped, failing_cells)): the replay; always present; `suite` (list of (check, command, passed, counts, failing_tests)): each check the repository facts name for this code (tests, lint, type check, build), run once; always present; `not_run` (list of (check, command, reason)): checks the repository facts name that could not run; empty when every check ran; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from list_quarantined.commit, untracked files included; made_by is before_run for a file of list_quarantined.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Replay the same command and schedule, with the same N per cell, now without any quarantine, then the test's own suite with the commands the repository facts name. Report proven only when executed equals the total with 0 failures, 0 skips and no timeout, and the suite passes; not_proven otherwise. Keep every failing run in the reply. A measured failure stands: the step runs again only when it could not run the tests, and only a changed fix earns a new proof. Reads from `rerun_and_classify`: `runs`, `policy_used`, `open_questions`; from `unquarantine`: `files_changed`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `list_quarantined`: `commit`, `worktree_before`, `open_questions`. Open the files with read. Reply data: `green_proof` (string): proven when every test ran and none failed on every run; not_proven when a test failed or did not run; unknown when a source could not be read or a check could not run, so nothing is confirmed either way; always present; `runs` (object (test_id, command, schedule, n_per_cell, total, executed, passes, failures, skipped, failing_cells)): the replay; always present; `suite` (list of (check, command, passed, counts, failing_tests)): each check the repository facts name for this code (tests, lint, type check, build), run once; always present; `not_run` (list of (check, command, reason)): checks the repository facts name that could not run; empty when every check ran; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from list_quarantined.commit, untracked files included; made_by is before_run for a file of list_quarantined.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "runs has the same command, schedule and N per cell as rerun_and_classify",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -461,7 +462,7 @@
     "stage_id": "report",
     "role": "tech_writer",
     "recommended_tier": "balanced",
-    "brief": "Report the run. The change stays in the worktree: nothing was committed and the remote is untouched. Give the test, its class and cause, the fix, the proof, and the quarantined tests left in order; left includes closing the linked issue after the change merges. A step the run did not reach gives nothing: say so in not_done. Add nothing the steps read do not say. Reads from `list_quarantined`: `quarantined`, `test`, `open_questions`; from `rerun_and_classify`: `runs`, `cause`, `open_questions`; from `fix_cause`: `fix`, `files_changed`, `open_questions`; from `prove_green`: `runs`, `suite`, `manifest`, `open_questions`; from `review_fix`: `approved`, `issues`, `open_questions`. Reply data: `done` (list of string): what changed or was found, one line each, with the files or evidence; always present; `not_done` (list of (item, why)): what was out of scope, failed, was skipped or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `files` (list of (path, status, made_by)): the latest manifest it reads, as it is; empty when no step it reads gives one, or nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left', 'Files'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave anything it can use.",
+    "brief": "Report the run. The change stays in the worktree: nothing was committed and the remote is untouched. Give the test, its class and cause, the fix, the proof, and the quarantined tests left in order; left includes closing the linked issue after the change merges. When unquarantine ran and prove_green is not proven, say first that the test's quarantine is lifted in the worktree while it still fails, and put back the quarantine, or a new fix, in left. A step the run did not reach, or that failed, gives nothing: say so in not_done; that is never a reason to fail. Add nothing the steps read do not say. Reads from `list_quarantined`: `quarantined`, `test`, `open_questions`; from `rerun_and_classify`: `cause_kind`, `runs`, `cause`, `open_questions`; from `fix_cause`: `fix`, `files_changed`, `unknowns`, `open_questions`; from `unquarantine`: `files_changed`, `open_questions`; from `prove_green`: `green_proof`, `runs`, `suite`, `manifest`, `open_questions`; from `review_fix`: `approved`, `issues`, `open_questions`. Reply data: `done` (list of string): what changed or was found, one line each, with the files or evidence; always present; `not_done` (list of (item, why)): what was out of scope, failed, was skipped or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `files` (list of (path, status, made_by)): the latest manifest it reads, as it is; empty when no step it reads gives one, or nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left', 'Files'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result of this run can be read at all.",
     "acceptance_checks": [
      "files is the latest manifest it reads, with files made before the run marked so",
      "Every unknown and open question of the run is in left",
@@ -484,6 +485,7 @@
      "list_quarantined",
      "rerun_and_classify",
      "fix_cause",
+     "unquarantine",
      "prove_green",
      "review_fix"
     ]
@@ -749,24 +751,57 @@
     "message": "The run ended as 'stopped_by_person'."
    }
   },
-  "list_quarantined #8": {
+  "fix_cause #2": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "fix_cause",
+    "role": "developer",
+    "recommended_tier": "balanced",
+    "brief": "Fix the classified cause with the smallest change: in the test when the test is wrong, in the code when the code is. When rerun_and_classify did not reproduce the failure, there is no cause to fix: change nothing and say so in fix. Add no retry, sleep or skip, and weaken no assertion. Stay inside the constraints: no test is deleted, skipped or weakened unless an approval names it. Change only the managed worktree; make no commit and leave the remote untouched. Act on the issues of `review_fix` whose owner is `fix_cause`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `rerun_and_classify`: `cause`, `runs`, `open_questions`; from `list_quarantined`: `test`, `constraints`, `open_questions`; from `review_fix`: `issues`, `open_questions` (absent on the first pass); from `prove_green`: `runs`, `open_questions` (absent on the first pass). Reply data: `files_changed` (list of (path, why)): every file this step changed in the worktree; empty when it changed none; `fix` (string): what the change does to the cause; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "acceptance_checks": [
+     "No retry, sleep, skip or weaker assertion is added",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "developer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob",
+       "write",
+       "test_run",
+       "git_read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "rerun_and_classify",
+     "list_quarantined",
+     "prove_green"
+    ]
+   }
+  },
+  "prove_green #5": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-list_quarantined-1",
-    "stage_id": "list_quarantined",
+    "wait_id": "ask-prove_green-1",
+    "stage_id": "prove_green",
     "kind": "escalation",
-    "reason_code": "output_invalid",
-    "question": "'List the quarantined tests' needs a decision (output_invalid). What should happen next?",
+    "reason_code": "asked_by_flow",
+    "question": "'Prove 0 failures under the same schedule' needs a decision (asked_by_flow). What should happen next?",
     "options": [
      {
-      "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "id": "check_again",
+      "label": "Check again"
      },
      {
-      "id": "ask_person",
-      "label": "Ask person",
-      "orchestrator": true
+      "id": "leave",
+      "label": "Leave"
      }
     ],
     "expires": "never"
@@ -776,29 +811,6 @@
    "kind": "await_human",
    "body": {
     "wait_id": "ask-rerun_and_classify-1",
-    "stage_id": "rerun_and_classify",
-    "kind": "escalation",
-    "reason_code": "output_invalid",
-    "question": "'Rerun and classify the failures' needs a decision (output_invalid). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
-     },
-     {
-      "id": "ask_person",
-      "label": "Ask person",
-      "orchestrator": true
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "rerun_and_classify #3": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-rerun_and_classify-2",
     "stage_id": "rerun_and_classify",
     "kind": "escalation",
     "reason_code": "asked_by_flow",
@@ -820,7 +832,7 @@
     "expires": "never"
    }
   },
-  "rerun_and_classify #4": {
+  "rerun_and_classify #3": {
    "kind": "escalate",
    "body": {
     "stage_id": "rerun_and_classify",
@@ -828,30 +840,7 @@
     "message": "The run ended as 'stopped_by_person'."
    }
   },
-  "prove_green #5": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-prove_green-1",
-    "stage_id": "prove_green",
-    "kind": "escalation",
-    "reason_code": "output_invalid",
-    "question": "'Prove 0 failures under the same schedule' needs a decision (output_invalid). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
-     },
-     {
-      "id": "ask_person",
-      "label": "Ask person",
-      "orchestrator": true
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "fix_cause #2": {
+  "fix_cause #3": {
    "kind": "execute",
    "body": {
     "stage_id": "fix_cause",
@@ -884,6 +873,40 @@
      "list_quarantined",
      "review_fix",
      "prove_green"
+    ]
+   }
+  },
+  "unquarantine #2": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "unquarantine",
+    "role": "tester",
+    "recommended_tier": "balanced",
+    "brief": "Remove only the chosen test's quarantine marker, and its entry in a quarantine list or CI setting, the project's way. Change nothing else, and close no issue. Change only the managed worktree; make no commit and leave the remote untouched. Act on the issues of `review_fix` whose owner is `unquarantine`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `list_quarantined`: `test`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `review_fix`: `issues`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `files_changed` (list of (path, why)): every file this step changed in the worktree; empty when it changed none; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "acceptance_checks": [
+     "Only the chosen test's quarantine is lifted",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tester",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob",
+       "write",
+       "git_read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "list_quarantined",
+     "gather_repo_facts",
+     "review_fix"
     ]
    }
   },
@@ -983,7 +1006,7 @@
     "message": "Stage 'return_repo_facts' failed."
    }
   },
-  "rerun_and_classify #5": {
+  "rerun_and_classify #4": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-rerun_and_classify-1",
@@ -1006,7 +1029,32 @@
     "expires": "never"
    }
   },
-  "fix_cause #3": {
+  "rerun_and_classify #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-rerun_and_classify-2",
+    "stage_id": "rerun_and_classify",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Rerun and classify the failures' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "fix_cause #4": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-fix_cause-1",
@@ -1029,7 +1077,7 @@
     "expires": "never"
    }
   },
-  "fix_cause #4": {
+  "fix_cause #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-fix_cause-2",
@@ -1054,7 +1102,7 @@
     "expires": "never"
    }
   },
-  "fix_cause #5": {
+  "fix_cause #6": {
    "kind": "escalate",
    "body": {
     "stage_id": "fix_cause",
@@ -1062,7 +1110,7 @@
     "message": "The run ended as 'stopped_by_person'."
    }
   },
-  "unquarantine #2": {
+  "unquarantine #3": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-unquarantine-1",
@@ -1085,7 +1133,7 @@
     "expires": "never"
    }
   },
-  "unquarantine #3": {
+  "unquarantine #4": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-unquarantine-2",
@@ -1110,7 +1158,7 @@
     "expires": "never"
    }
   },
-  "unquarantine #4": {
+  "unquarantine #5": {
    "kind": "escalate",
    "body": {
     "stage_id": "unquarantine",
@@ -1351,7 +1399,7 @@
     "expires": "never"
    }
   },
-  "list_quarantined #9": {
+  "list_quarantined #8": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-list_quarantined-2",
@@ -1374,7 +1422,7 @@
     "expires": "never"
    }
   },
-  "list_quarantined #10": {
+  "list_quarantined #9": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-list_quarantined-3",
@@ -1399,7 +1447,7 @@
     "expires": "never"
    }
   },
-  "list_quarantined #11": {
+  "list_quarantined #10": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-list_quarantined-3",
@@ -1422,7 +1470,7 @@
     "expires": "never"
    }
   },
-  "list_quarantined #12": {
+  "list_quarantined #11": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-list_quarantined-4",
@@ -1491,7 +1539,7 @@
     "expires": "never"
    }
   },
-  "list_quarantined #13": {
+  "list_quarantined #12": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-list_quarantined-2",
@@ -1519,7 +1567,7 @@
     "message": "The wait at stage 'list_quarantined' was not answered in time."
    }
   },
-  "list_quarantined #14": {
+  "list_quarantined #13": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-list_quarantined-2",
@@ -1636,189 +1684,22 @@
     "expires": "never"
    }
   },
-  "list_quarantined #15": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-list_quarantined-2",
-    "stage_id": "list_quarantined",
-    "kind": "escalation",
-    "reason_code": "output_invalid",
-    "question": "'List the quarantined tests' needs a decision (output_invalid). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
-     },
-     {
-      "id": "ask_person",
-      "label": "Ask person",
-      "orchestrator": true
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "list_quarantined #16": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-list_quarantined-3",
-    "stage_id": "list_quarantined",
-    "kind": "escalation",
-    "reason_code": "output_invalid",
-    "question": "'List the quarantined tests' needs a decision (output_invalid). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
-     },
-     {
-      "id": "ask_person",
-      "label": "Ask person",
-      "orchestrator": true
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "rerun_and_classify #6": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-rerun_and_classify-2",
-    "stage_id": "rerun_and_classify",
-    "kind": "escalation",
-    "reason_code": "output_invalid",
-    "question": "'Rerun and classify the failures' needs a decision (output_invalid). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
-     },
-     {
-      "id": "ask_person",
-      "label": "Ask person",
-      "orchestrator": true
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "rerun_and_classify #7": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-rerun_and_classify-3",
-    "stage_id": "rerun_and_classify",
-    "kind": "escalation",
-    "reason_code": "asked_by_flow",
-    "question": "'Rerun and classify the failures' needs a decision (asked_by_flow). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again"
-     },
-     {
-      "id": "report",
-      "label": "Report"
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "rerun_and_classify #8": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-rerun_and_classify-3",
-    "stage_id": "rerun_and_classify",
-    "kind": "escalation",
-    "reason_code": "output_invalid",
-    "question": "'Rerun and classify the failures' needs a decision (output_invalid). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
-     },
-     {
-      "id": "ask_person",
-      "label": "Ask person",
-      "orchestrator": true
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "rerun_and_classify #9": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-rerun_and_classify-4",
-    "stage_id": "rerun_and_classify",
-    "kind": "escalation",
-    "reason_code": "asked_by_flow",
-    "question": "'Rerun and classify the failures' needs a decision (asked_by_flow). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again"
-     },
-     {
-      "id": "report",
-      "label": "Report"
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
-     }
-    ],
-    "expires": "never"
-   }
-  },
   "prove_green #11": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-prove_green-2",
     "stage_id": "prove_green",
     "kind": "escalation",
-    "reason_code": "output_invalid",
-    "question": "'Prove 0 failures under the same schedule' needs a decision (output_invalid). What should happen next?",
+    "reason_code": "asked_by_flow",
+    "question": "'Prove 0 failures under the same schedule' needs a decision (asked_by_flow). What should happen next?",
     "options": [
      {
-      "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "id": "check_again",
+      "label": "Check again"
      },
      {
-      "id": "ask_person",
-      "label": "Ask person",
-      "orchestrator": true
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "prove_green #12": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-prove_green-3",
-    "stage_id": "prove_green",
-    "kind": "escalation",
-    "reason_code": "output_invalid",
-    "question": "'Prove 0 failures under the same schedule' needs a decision (output_invalid). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
-     },
-     {
-      "id": "ask_person",
-      "label": "Ask person",
-      "orchestrator": true
+      "id": "leave",
+      "label": "Leave"
      }
     ],
     "expires": "never"
@@ -1920,7 +1801,7 @@
     "expires": "never"
    }
   },
-  "rerun_and_classify #10": {
+  "rerun_and_classify #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-rerun_and_classify-2",
@@ -1943,7 +1824,32 @@
     "expires": "never"
    }
   },
-  "rerun_and_classify #11": {
+  "rerun_and_classify #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-rerun_and_classify-3",
+    "stage_id": "rerun_and_classify",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Rerun and classify the failures' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "rerun_and_classify #8": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-rerun_and_classify-3",
@@ -1966,7 +1872,32 @@
     "expires": "never"
    }
   },
-  "fix_cause #6": {
+  "rerun_and_classify #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-rerun_and_classify-4",
+    "stage_id": "rerun_and_classify",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Rerun and classify the failures' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "fix_cause #7": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-fix_cause-2",
@@ -1989,7 +1920,7 @@
     "expires": "never"
    }
   },
-  "fix_cause #7": {
+  "fix_cause #8": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-fix_cause-3",
@@ -2014,7 +1945,7 @@
     "expires": "never"
    }
   },
-  "fix_cause #8": {
+  "fix_cause #9": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-fix_cause-3",
@@ -2037,7 +1968,7 @@
     "expires": "never"
    }
   },
-  "fix_cause #9": {
+  "fix_cause #10": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-fix_cause-4",
@@ -2062,7 +1993,7 @@
     "expires": "never"
    }
   },
-  "unquarantine #5": {
+  "unquarantine #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-unquarantine-2",
@@ -2085,7 +2016,7 @@
     "expires": "never"
    }
   },
-  "unquarantine #6": {
+  "unquarantine #7": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-unquarantine-3",
@@ -2110,7 +2041,7 @@
     "expires": "never"
    }
   },
-  "unquarantine #7": {
+  "unquarantine #8": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-unquarantine-3",
@@ -2133,7 +2064,7 @@
     "expires": "never"
    }
   },
-  "unquarantine #8": {
+  "unquarantine #9": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-unquarantine-4",
@@ -2946,9 +2877,8 @@
      "summary": "no quarantined test"
     }
    ],
-   "result": "none",
    "report": {
-    "quarantine_result": "chosen"
+    "quarantine_result": "none"
    },
    "executed_role": "tester"
   },
@@ -2962,9 +2892,8 @@
      "summary": "failed every run"
     }
    ],
-   "result": "deterministic",
    "report": {
-    "cause_kind": "flaky"
+    "cause_kind": "deterministic"
    },
    "executed_role": "tester"
   },
@@ -2978,9 +2907,8 @@
      "summary": "never failed"
     }
    ],
-   "result": "not_reproduced",
    "report": {
-    "cause_kind": "flaky"
+    "cause_kind": "not_reproduced"
    },
    "executed_role": "tester"
   },
@@ -2994,9 +2922,8 @@
      "summary": "one run failed"
     }
    ],
-   "result": "not_proven",
    "report": {
-    "green_proof": "proven"
+    "green_proof": "not_proven"
    },
    "executed_role": "tester"
   },
@@ -3010,9 +2937,23 @@
      "summary": "the check could not run"
     }
    ],
-   "result": "unknown",
    "report": {
-    "green_proof": "proven"
+    "green_proof": "unknown"
+   },
+   "executed_role": "tester"
+  },
+  "rerun_and_classify succeeded #4": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "failed sometimes, no cause shown"
+    }
+   ],
+   "report": {
+    "cause_kind": "cause_unknown"
    },
    "executed_role": "tester"
   },
@@ -6006,16 +5947,8 @@
    "started as v1",
    "list_quarantined #1",
    "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #8",
-   "  -> ask_person",
-   "list_quarantined #3",
-   "  -> stop",
-   "list_quarantined #4",
-   "finished: escalate:stopped_by_person"
+   "complete #1",
+   "finished: complete"
   ],
   "v1, the test fails every run": [
    "started as v1",
@@ -6042,16 +5975,18 @@
    },
    "rerun_and_classify #1",
    "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #2",
-   "  -> ask_person",
-   "rerun_and_classify #3",
-   "  -> stop",
-   "rerun_and_classify #4",
-   "finished: escalate:stopped_by_person"
+   "fix_cause #1",
+   "  -> fix_cause succeeded #1",
+   "unquarantine #1",
+   "  -> unquarantine succeeded #1",
+   "prove_green #1",
+   "  -> prove_green succeeded #1",
+   "review_fix #1",
+   "  -> review_fix succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v1, the failure is not reproduced": [
    "started as v1",
@@ -6078,16 +6013,18 @@
    },
    "rerun_and_classify #1",
    "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #2",
-   "  -> ask_person",
-   "rerun_and_classify #3",
-   "  -> stop",
-   "rerun_and_classify #4",
-   "finished: escalate:stopped_by_person"
+   "fix_cause #1",
+   "  -> fix_cause succeeded #1",
+   "unquarantine #1",
+   "  -> unquarantine succeeded #1",
+   "prove_green #1",
+   "  -> prove_green succeeded #1",
+   "review_fix #1",
+   "  -> review_fix succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v1, the fix is not proven once": [
    "started as v1",
@@ -6120,12 +6057,18 @@
    "  -> unquarantine succeeded #1",
    "prove_green #1",
    "  -> prove_green succeeded #2",
-   "prove_green #5",
-   "  -> ask_person",
-   "prove_green #3",
-   "  -> stop",
-   "prove_green #4",
-   "finished: escalate:stopped_by_person"
+   "fix_cause #2",
+   "  -> fix_cause succeeded #1",
+   "unquarantine #1",
+   "  -> unquarantine succeeded #1",
+   "prove_green #1",
+   "  -> prove_green succeeded #1",
+   "review_fix #1",
+   "  -> review_fix succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v1, the reruns cannot run": [
    "started as v1",
@@ -6159,10 +6102,40 @@
    "prove_green #1",
    "  -> prove_green succeeded #3",
    "prove_green #5",
-   "  -> ask_person",
-   "prove_green #3",
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, the reruns cannot tell the cause": [
+   "started as v1",
+   "list_quarantined #1",
+   "  -> list_quarantined succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "rerun_and_classify #1",
+   "  -> rerun_and_classify succeeded #4",
+   "rerun_and_classify #2",
    "  -> stop",
-   "prove_green #4",
+   "rerun_and_classify #3",
    "finished: escalate:stopped_by_person"
   ],
   "v1, routing only: the fix review asks for changes once": [
@@ -6198,9 +6171,9 @@
    "  -> prove_green succeeded #1",
    "review_fix #1",
    "  -> review_fix succeeded #2",
-   "fix_cause #2",
+   "fix_cause #3",
    "  -> fix_cause succeeded #1",
-   "unquarantine #1",
+   "unquarantine #2",
    "  -> unquarantine succeeded #1",
    "prove_green #1",
    "  -> prove_green succeeded #1",
@@ -6215,16 +6188,8 @@
    "started as v3",
    "list_quarantined #1",
    "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #8",
-   "  -> ask_person",
-   "list_quarantined #3",
-   "  -> stop",
-   "list_quarantined #4",
-   "finished: escalate:stopped_by_person"
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the test fails every run": [
    "started as v3",
@@ -6251,16 +6216,18 @@
    },
    "rerun_and_classify #1",
    "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #2",
-   "  -> ask_person",
-   "rerun_and_classify #3",
-   "  -> stop",
-   "rerun_and_classify #4",
-   "finished: escalate:stopped_by_person"
+   "fix_cause #1",
+   "  -> fix_cause succeeded #1",
+   "unquarantine #1",
+   "  -> unquarantine succeeded #1",
+   "prove_green #1",
+   "  -> prove_green succeeded #1",
+   "review_fix #1",
+   "  -> review_fix succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the failure is not reproduced": [
    "started as v3",
@@ -6287,16 +6254,18 @@
    },
    "rerun_and_classify #1",
    "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #2",
-   "  -> ask_person",
-   "rerun_and_classify #3",
-   "  -> stop",
-   "rerun_and_classify #4",
-   "finished: escalate:stopped_by_person"
+   "fix_cause #1",
+   "  -> fix_cause succeeded #1",
+   "unquarantine #1",
+   "  -> unquarantine succeeded #1",
+   "prove_green #1",
+   "  -> prove_green succeeded #1",
+   "review_fix #1",
+   "  -> review_fix succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the fix is not proven once": [
    "started as v3",
@@ -6329,12 +6298,18 @@
    "  -> unquarantine succeeded #1",
    "prove_green #1",
    "  -> prove_green succeeded #2",
-   "prove_green #5",
-   "  -> ask_person",
-   "prove_green #3",
-   "  -> stop",
-   "prove_green #4",
-   "finished: escalate:stopped_by_person"
+   "fix_cause #2",
+   "  -> fix_cause succeeded #1",
+   "unquarantine #1",
+   "  -> unquarantine succeeded #1",
+   "prove_green #1",
+   "  -> prove_green succeeded #1",
+   "review_fix #1",
+   "  -> review_fix succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the reruns cannot run": [
    "started as v3",
@@ -6368,10 +6343,40 @@
    "prove_green #1",
    "  -> prove_green succeeded #3",
    "prove_green #5",
-   "  -> ask_person",
-   "prove_green #3",
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the reruns cannot tell the cause": [
+   "started as v3",
+   "list_quarantined #1",
+   "  -> list_quarantined succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "rerun_and_classify #1",
+   "  -> rerun_and_classify succeeded #4",
+   "rerun_and_classify #2",
    "  -> stop",
-   "prove_green #4",
+   "rerun_and_classify #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, routing only: the fix review asks for changes once": [
@@ -6407,9 +6412,9 @@
    "  -> prove_green succeeded #1",
    "review_fix #1",
    "  -> review_fix succeeded #2",
-   "fix_cause #2",
+   "fix_cause #3",
    "  -> fix_cause succeeded #1",
-   "unquarantine #1",
+   "unquarantine #2",
    "  -> unquarantine succeeded #1",
    "prove_green #1",
    "  -> prove_green succeeded #1",
@@ -6424,16 +6429,8 @@
    "started as v1",
    "list_quarantined #1",
    "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #8",
-   "  -> ask_person",
-   "list_quarantined #3",
-   "  -> stop",
-   "list_quarantined #4",
-   "finished: escalate:stopped_by_person"
+   "complete #1",
+   "finished: complete"
   ],
   "v1, the test fails every run, sub-flows": [
    "started as v1",
@@ -6460,16 +6457,18 @@
    },
    "rerun_and_classify #1",
    "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #2",
-   "  -> ask_person",
-   "rerun_and_classify #3",
-   "  -> stop",
-   "rerun_and_classify #4",
-   "finished: escalate:stopped_by_person"
+   "fix_cause #1",
+   "  -> fix_cause succeeded #1",
+   "unquarantine #1",
+   "  -> unquarantine succeeded #1",
+   "prove_green #1",
+   "  -> prove_green succeeded #1",
+   "review_fix #1",
+   "  -> review_fix succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v1, the failure is not reproduced, sub-flows": [
    "started as v1",
@@ -6496,16 +6495,18 @@
    },
    "rerun_and_classify #1",
    "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #2",
-   "  -> ask_person",
-   "rerun_and_classify #3",
-   "  -> stop",
-   "rerun_and_classify #4",
-   "finished: escalate:stopped_by_person"
+   "fix_cause #1",
+   "  -> fix_cause succeeded #1",
+   "unquarantine #1",
+   "  -> unquarantine succeeded #1",
+   "prove_green #1",
+   "  -> prove_green succeeded #1",
+   "review_fix #1",
+   "  -> review_fix succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v1, the fix is not proven once, sub-flows": [
    "started as v1",
@@ -6538,12 +6539,18 @@
    "  -> unquarantine succeeded #1",
    "prove_green #1",
    "  -> prove_green succeeded #2",
-   "prove_green #5",
-   "  -> ask_person",
-   "prove_green #3",
-   "  -> stop",
-   "prove_green #4",
-   "finished: escalate:stopped_by_person"
+   "fix_cause #2",
+   "  -> fix_cause succeeded #1",
+   "unquarantine #1",
+   "  -> unquarantine succeeded #1",
+   "prove_green #1",
+   "  -> prove_green succeeded #1",
+   "review_fix #1",
+   "  -> review_fix succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v1, the reruns cannot run, sub-flows": [
    "started as v1",
@@ -6577,10 +6584,40 @@
    "prove_green #1",
    "  -> prove_green succeeded #3",
    "prove_green #5",
-   "  -> ask_person",
-   "prove_green #3",
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, the reruns cannot tell the cause, sub-flows": [
+   "started as v1",
+   "list_quarantined #1",
+   "  -> list_quarantined succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "rerun_and_classify #1",
+   "  -> rerun_and_classify succeeded #4",
+   "rerun_and_classify #2",
    "  -> stop",
-   "prove_green #4",
+   "rerun_and_classify #3",
    "finished: escalate:stopped_by_person"
   ],
   "v1, routing only: the fix review asks for changes once, sub-flows": [
@@ -6616,9 +6653,9 @@
    "  -> prove_green succeeded #1",
    "review_fix #1",
    "  -> review_fix succeeded #2",
-   "fix_cause #2",
+   "fix_cause #3",
    "  -> fix_cause succeeded #1",
-   "unquarantine #1",
+   "unquarantine #2",
    "  -> unquarantine succeeded #1",
    "prove_green #1",
    "  -> prove_green succeeded #1",
@@ -6633,16 +6670,8 @@
    "started as v1",
    "list_quarantined #1",
    "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #8",
-   "  -> ask_person",
-   "list_quarantined #3",
-   "  -> stop",
-   "list_quarantined #4",
-   "finished: escalate:stopped_by_person"
+   "complete #1",
+   "finished: complete"
   ],
   "v1, the test fails every run, sub-flows, docs": [
    "started as v1",
@@ -6669,16 +6698,18 @@
    },
    "rerun_and_classify #1",
    "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #2",
-   "  -> ask_person",
-   "rerun_and_classify #3",
-   "  -> stop",
-   "rerun_and_classify #4",
-   "finished: escalate:stopped_by_person"
+   "fix_cause #1",
+   "  -> fix_cause succeeded #1",
+   "unquarantine #1",
+   "  -> unquarantine succeeded #1",
+   "prove_green #1",
+   "  -> prove_green succeeded #1",
+   "review_fix #1",
+   "  -> review_fix succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v1, the failure is not reproduced, sub-flows, docs": [
    "started as v1",
@@ -6705,16 +6736,18 @@
    },
    "rerun_and_classify #1",
    "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #2",
-   "  -> ask_person",
-   "rerun_and_classify #3",
-   "  -> stop",
-   "rerun_and_classify #4",
-   "finished: escalate:stopped_by_person"
+   "fix_cause #1",
+   "  -> fix_cause succeeded #1",
+   "unquarantine #1",
+   "  -> unquarantine succeeded #1",
+   "prove_green #1",
+   "  -> prove_green succeeded #1",
+   "review_fix #1",
+   "  -> review_fix succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v1, the fix is not proven once, sub-flows, docs": [
    "started as v1",
@@ -6747,12 +6780,18 @@
    "  -> unquarantine succeeded #1",
    "prove_green #1",
    "  -> prove_green succeeded #2",
-   "prove_green #5",
-   "  -> ask_person",
-   "prove_green #3",
-   "  -> stop",
-   "prove_green #4",
-   "finished: escalate:stopped_by_person"
+   "fix_cause #2",
+   "  -> fix_cause succeeded #1",
+   "unquarantine #1",
+   "  -> unquarantine succeeded #1",
+   "prove_green #1",
+   "  -> prove_green succeeded #1",
+   "review_fix #1",
+   "  -> review_fix succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v1, the reruns cannot run, sub-flows, docs": [
    "started as v1",
@@ -6786,10 +6825,40 @@
    "prove_green #1",
    "  -> prove_green succeeded #3",
    "prove_green #5",
-   "  -> ask_person",
-   "prove_green #3",
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, the reruns cannot tell the cause, sub-flows, docs": [
+   "started as v1",
+   "list_quarantined #1",
+   "  -> list_quarantined succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "rerun_and_classify #1",
+   "  -> rerun_and_classify succeeded #4",
+   "rerun_and_classify #2",
    "  -> stop",
-   "prove_green #4",
+   "rerun_and_classify #3",
    "finished: escalate:stopped_by_person"
   ],
   "v1, routing only: the fix review asks for changes once, sub-flows, docs": [
@@ -6825,9 +6894,9 @@
    "  -> prove_green succeeded #1",
    "review_fix #1",
    "  -> review_fix succeeded #2",
-   "fix_cause #2",
+   "fix_cause #3",
    "  -> fix_cause succeeded #1",
-   "unquarantine #1",
+   "unquarantine #2",
    "  -> unquarantine succeeded #1",
    "prove_green #1",
    "  -> prove_green succeeded #1",
@@ -6842,16 +6911,8 @@
    "started as v3",
    "list_quarantined #1",
    "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #8",
-   "  -> ask_person",
-   "list_quarantined #3",
-   "  -> stop",
-   "list_quarantined #4",
-   "finished: escalate:stopped_by_person"
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the test fails every run, sub-flows": [
    "started as v3",
@@ -6878,16 +6939,18 @@
    },
    "rerun_and_classify #1",
    "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #2",
-   "  -> ask_person",
-   "rerun_and_classify #3",
-   "  -> stop",
-   "rerun_and_classify #4",
-   "finished: escalate:stopped_by_person"
+   "fix_cause #1",
+   "  -> fix_cause succeeded #1",
+   "unquarantine #1",
+   "  -> unquarantine succeeded #1",
+   "prove_green #1",
+   "  -> prove_green succeeded #1",
+   "review_fix #1",
+   "  -> review_fix succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the failure is not reproduced, sub-flows": [
    "started as v3",
@@ -6914,16 +6977,18 @@
    },
    "rerun_and_classify #1",
    "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #2",
-   "  -> ask_person",
-   "rerun_and_classify #3",
-   "  -> stop",
-   "rerun_and_classify #4",
-   "finished: escalate:stopped_by_person"
+   "fix_cause #1",
+   "  -> fix_cause succeeded #1",
+   "unquarantine #1",
+   "  -> unquarantine succeeded #1",
+   "prove_green #1",
+   "  -> prove_green succeeded #1",
+   "review_fix #1",
+   "  -> review_fix succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the fix is not proven once, sub-flows": [
    "started as v3",
@@ -6956,12 +7021,18 @@
    "  -> unquarantine succeeded #1",
    "prove_green #1",
    "  -> prove_green succeeded #2",
-   "prove_green #5",
-   "  -> ask_person",
-   "prove_green #3",
-   "  -> stop",
-   "prove_green #4",
-   "finished: escalate:stopped_by_person"
+   "fix_cause #2",
+   "  -> fix_cause succeeded #1",
+   "unquarantine #1",
+   "  -> unquarantine succeeded #1",
+   "prove_green #1",
+   "  -> prove_green succeeded #1",
+   "review_fix #1",
+   "  -> review_fix succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the reruns cannot run, sub-flows": [
    "started as v3",
@@ -6995,10 +7066,40 @@
    "prove_green #1",
    "  -> prove_green succeeded #3",
    "prove_green #5",
-   "  -> ask_person",
-   "prove_green #3",
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the reruns cannot tell the cause, sub-flows": [
+   "started as v3",
+   "list_quarantined #1",
+   "  -> list_quarantined succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "rerun_and_classify #1",
+   "  -> rerun_and_classify succeeded #4",
+   "rerun_and_classify #2",
    "  -> stop",
-   "prove_green #4",
+   "rerun_and_classify #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, routing only: the fix review asks for changes once, sub-flows": [
@@ -7034,9 +7135,9 @@
    "  -> prove_green succeeded #1",
    "review_fix #1",
    "  -> review_fix succeeded #2",
-   "fix_cause #2",
+   "fix_cause #3",
    "  -> fix_cause succeeded #1",
-   "unquarantine #1",
+   "unquarantine #2",
    "  -> unquarantine succeeded #1",
    "prove_green #1",
    "  -> prove_green succeeded #1",
@@ -7051,16 +7152,8 @@
    "started as v3",
    "list_quarantined #1",
    "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #8",
-   "  -> ask_person",
-   "list_quarantined #3",
-   "  -> stop",
-   "list_quarantined #4",
-   "finished: escalate:stopped_by_person"
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the test fails every run, sub-flows, docs": [
    "started as v3",
@@ -7087,16 +7180,18 @@
    },
    "rerun_and_classify #1",
    "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #2",
-   "  -> ask_person",
-   "rerun_and_classify #3",
-   "  -> stop",
-   "rerun_and_classify #4",
-   "finished: escalate:stopped_by_person"
+   "fix_cause #1",
+   "  -> fix_cause succeeded #1",
+   "unquarantine #1",
+   "  -> unquarantine succeeded #1",
+   "prove_green #1",
+   "  -> prove_green succeeded #1",
+   "review_fix #1",
+   "  -> review_fix succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the failure is not reproduced, sub-flows, docs": [
    "started as v3",
@@ -7123,16 +7218,18 @@
    },
    "rerun_and_classify #1",
    "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #2",
-   "  -> ask_person",
-   "rerun_and_classify #3",
-   "  -> stop",
-   "rerun_and_classify #4",
-   "finished: escalate:stopped_by_person"
+   "fix_cause #1",
+   "  -> fix_cause succeeded #1",
+   "unquarantine #1",
+   "  -> unquarantine succeeded #1",
+   "prove_green #1",
+   "  -> prove_green succeeded #1",
+   "review_fix #1",
+   "  -> review_fix succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the fix is not proven once, sub-flows, docs": [
    "started as v3",
@@ -7165,12 +7262,18 @@
    "  -> unquarantine succeeded #1",
    "prove_green #1",
    "  -> prove_green succeeded #2",
-   "prove_green #5",
-   "  -> ask_person",
-   "prove_green #3",
-   "  -> stop",
-   "prove_green #4",
-   "finished: escalate:stopped_by_person"
+   "fix_cause #2",
+   "  -> fix_cause succeeded #1",
+   "unquarantine #1",
+   "  -> unquarantine succeeded #1",
+   "prove_green #1",
+   "  -> prove_green succeeded #1",
+   "review_fix #1",
+   "  -> review_fix succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the reruns cannot run, sub-flows, docs": [
    "started as v3",
@@ -7204,10 +7307,40 @@
    "prove_green #1",
    "  -> prove_green succeeded #3",
    "prove_green #5",
-   "  -> ask_person",
-   "prove_green #3",
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the reruns cannot tell the cause, sub-flows, docs": [
+   "started as v3",
+   "list_quarantined #1",
+   "  -> list_quarantined succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "rerun_and_classify #1",
+   "  -> rerun_and_classify succeeded #4",
+   "rerun_and_classify #2",
    "  -> stop",
-   "prove_green #4",
+   "rerun_and_classify #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, routing only: the fix review asks for changes once, sub-flows, docs": [
@@ -7243,9 +7376,9 @@
    "  -> prove_green succeeded #1",
    "review_fix #1",
    "  -> review_fix succeeded #2",
-   "fix_cause #2",
+   "fix_cause #3",
    "  -> fix_cause succeeded #1",
-   "unquarantine #1",
+   "unquarantine #2",
    "  -> unquarantine succeeded #1",
    "prove_green #1",
    "  -> prove_green succeeded #1",
@@ -7450,11 +7583,11 @@
    "  -> rerun_and_classify failed #1",
    "rerun_and_classify #1",
    "  -> rerun_and_classify failed #1",
-   "rerun_and_classify #5",
-   "  -> ask_person",
-   "rerun_and_classify #3",
-   "  -> stop",
    "rerun_and_classify #4",
+   "  -> ask_person",
+   "rerun_and_classify #5",
+   "  -> stop",
+   "rerun_and_classify #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, fix_cause fails": [
@@ -7488,11 +7621,11 @@
    "  -> fix_cause failed #1",
    "fix_cause #1",
    "  -> fix_cause failed #1",
-   "fix_cause #3",
-   "  -> ask_person",
    "fix_cause #4",
-   "  -> stop",
+   "  -> ask_person",
    "fix_cause #5",
+   "  -> stop",
+   "fix_cause #6",
    "finished: escalate:stopped_by_person"
   ],
   "v3, unquarantine fails": [
@@ -7528,11 +7661,11 @@
    "  -> unquarantine failed #1",
    "unquarantine #1",
    "  -> unquarantine failed #1",
-   "unquarantine #2",
-   "  -> ask_person",
    "unquarantine #3",
-   "  -> stop",
+   "  -> ask_person",
    "unquarantine #4",
+   "  -> stop",
+   "unquarantine #5",
    "finished: escalate:stopped_by_person"
   ],
   "v3, prove_green fails": [
@@ -7732,17 +7865,17 @@
    "  -> prove_green succeeded #1",
    "review_fix #1",
    "  -> review_fix succeeded #3",
-   "fix_cause #2",
+   "fix_cause #3",
    "  -> fix_cause succeeded #1",
-   "unquarantine #1",
+   "unquarantine #2",
    "  -> unquarantine succeeded #1",
    "prove_green #1",
    "  -> prove_green succeeded #1",
    "review_fix #1",
    "  -> review_fix succeeded #3",
-   "fix_cause #2",
+   "fix_cause #3",
    "  -> fix_cause succeeded #1",
-   "unquarantine #1",
+   "unquarantine #2",
    "  -> unquarantine succeeded #1",
    "prove_green #1",
    "  -> prove_green succeeded #1",
@@ -7765,9 +7898,9 @@
    "  -> retry",
    "list_quarantined #1",
    "  -> list_quarantined failed #1",
-   "list_quarantined #9",
+   "list_quarantined #8",
    "  -> ask_person",
-   "list_quarantined #10",
+   "list_quarantined #9",
    "  -> stop",
    "list_quarantined #4",
    "finished: escalate:stopped_by_person"
@@ -7790,9 +7923,9 @@
    "  -> list_quarantined failed #1",
    "list_quarantined #1",
    "  -> list_quarantined failed #1",
-   "list_quarantined #11",
+   "list_quarantined #10",
    "  -> ask_person",
-   "list_quarantined #12",
+   "list_quarantined #11",
    "  -> stop",
    "list_quarantined #4",
    "finished: escalate:stopped_by_person"
@@ -7830,7 +7963,7 @@
    "  -> retry",
    "list_quarantined #1",
    "  -> list_quarantined blocked #1",
-   "list_quarantined #13",
+   "list_quarantined #12",
    "  -> abort",
    "list_quarantined #6",
    "finished: escalate:aborted_by_person"
@@ -7852,7 +7985,7 @@
    "  -> retry",
    "list_quarantined #1",
    "  -> list_quarantined failed #2",
-   "list_quarantined #14",
+   "list_quarantined #13",
    "  -> stop",
    "list_quarantined #4",
    "finished: escalate:stopped_by_person"
@@ -8113,9 +8246,9 @@
    "  -> retry",
    "list_quarantined #1",
    "  -> list_quarantined failed #1",
-   "list_quarantined #9",
+   "list_quarantined #8",
    "  -> ask_person",
-   "list_quarantined #10",
+   "list_quarantined #9",
    "  -> stop",
    "list_quarantined #4",
    "finished: escalate:stopped_by_person"
@@ -8138,9 +8271,9 @@
    "  -> list_quarantined failed #1",
    "list_quarantined #1",
    "  -> list_quarantined failed #1",
-   "list_quarantined #11",
+   "list_quarantined #10",
    "  -> ask_person",
-   "list_quarantined #12",
+   "list_quarantined #11",
    "  -> stop",
    "list_quarantined #4",
    "finished: escalate:stopped_by_person"
@@ -8178,7 +8311,7 @@
    "  -> retry",
    "list_quarantined #1",
    "  -> list_quarantined blocked #1",
-   "list_quarantined #13",
+   "list_quarantined #12",
    "  -> abort",
    "list_quarantined #6",
    "finished: escalate:aborted_by_person"
@@ -8200,7 +8333,7 @@
    "  -> retry",
    "list_quarantined #1",
    "  -> list_quarantined failed #2",
-   "list_quarantined #14",
+   "list_quarantined #13",
    "  -> stop",
    "list_quarantined #4",
    "finished: escalate:stopped_by_person"
@@ -8461,9 +8594,9 @@
    "  -> retry",
    "list_quarantined #1",
    "  -> list_quarantined failed #1",
-   "list_quarantined #9",
+   "list_quarantined #8",
    "  -> ask_person",
-   "list_quarantined #10",
+   "list_quarantined #9",
    "  -> stop",
    "list_quarantined #4",
    "finished: escalate:stopped_by_person"
@@ -8486,9 +8619,9 @@
    "  -> list_quarantined failed #1",
    "list_quarantined #1",
    "  -> list_quarantined failed #1",
-   "list_quarantined #11",
+   "list_quarantined #10",
    "  -> ask_person",
-   "list_quarantined #12",
+   "list_quarantined #11",
    "  -> stop",
    "list_quarantined #4",
    "finished: escalate:stopped_by_person"
@@ -8526,7 +8659,7 @@
    "  -> retry",
    "list_quarantined #1",
    "  -> list_quarantined blocked #1",
-   "list_quarantined #13",
+   "list_quarantined #12",
    "  -> abort",
    "list_quarantined #6",
    "finished: escalate:aborted_by_person"
@@ -8548,7 +8681,7 @@
    "  -> retry",
    "list_quarantined #1",
    "  -> list_quarantined failed #2",
-   "list_quarantined #14",
+   "list_quarantined #13",
    "  -> stop",
    "list_quarantined #4",
    "finished: escalate:stopped_by_person"
@@ -8797,442 +8930,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, no test is quarantined, list_quarantined answered retry": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #8",
-   "  -> retry",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #15",
-   "  -> ask_person",
-   "list_quarantined #10",
-   "  -> stop",
-   "list_quarantined #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, no test is quarantined, list_quarantined (time 2) answered retry": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #8",
-   "  -> ask_person",
-   "list_quarantined #3",
-   "  -> retry",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #16",
-   "  -> ask_person",
-   "list_quarantined #12",
-   "  -> stop",
-   "list_quarantined #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, no test is quarantined, list_quarantined (time 2) answered report": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #8",
-   "  -> ask_person",
-   "list_quarantined #3",
-   "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, the test fails every run, rerun_and_classify answered retry": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #2",
-   "  -> retry",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #6",
-   "  -> ask_person",
-   "rerun_and_classify #7",
-   "  -> stop",
-   "rerun_and_classify #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the test fails every run, rerun_and_classify (time 2) answered retry": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #2",
-   "  -> ask_person",
-   "rerun_and_classify #3",
-   "  -> retry",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #8",
-   "  -> ask_person",
-   "rerun_and_classify #9",
-   "  -> stop",
-   "rerun_and_classify #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the test fails every run, rerun_and_classify (time 2) answered report": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #2",
-   "  -> ask_person",
-   "rerun_and_classify #3",
-   "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, the failure is not reproduced, rerun_and_classify answered retry": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #2",
-   "  -> retry",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #6",
-   "  -> ask_person",
-   "rerun_and_classify #7",
-   "  -> stop",
-   "rerun_and_classify #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the failure is not reproduced, rerun_and_classify (time 2) answered retry": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #2",
-   "  -> ask_person",
-   "rerun_and_classify #3",
-   "  -> retry",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #8",
-   "  -> ask_person",
-   "rerun_and_classify #9",
-   "  -> stop",
-   "rerun_and_classify #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the failure is not reproduced, rerun_and_classify (time 2) answered report": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #2",
-   "  -> ask_person",
-   "rerun_and_classify #3",
-   "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, the fix is not proven once, prove_green answered retry": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #1",
-   "fix_cause #1",
-   "  -> fix_cause succeeded #1",
-   "unquarantine #1",
-   "  -> unquarantine succeeded #1",
-   "prove_green #1",
-   "  -> prove_green succeeded #2",
-   "prove_green #5",
-   "  -> retry",
-   "prove_green #1",
-   "  -> prove_green succeeded #1",
-   "review_fix #1",
-   "  -> review_fix succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, the fix is not proven once, prove_green (time 2) answered retry": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #1",
-   "fix_cause #1",
-   "  -> fix_cause succeeded #1",
-   "unquarantine #1",
-   "  -> unquarantine succeeded #1",
-   "prove_green #1",
-   "  -> prove_green succeeded #2",
-   "prove_green #5",
-   "  -> ask_person",
-   "prove_green #3",
-   "  -> retry",
-   "prove_green #1",
-   "  -> prove_green succeeded #1",
-   "review_fix #1",
-   "  -> review_fix succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, the fix is not proven once, prove_green (time 2) answered report": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #1",
-   "fix_cause #1",
-   "  -> fix_cause succeeded #1",
-   "unquarantine #1",
-   "  -> unquarantine succeeded #1",
-   "prove_green #1",
-   "  -> prove_green succeeded #2",
-   "prove_green #5",
-   "  -> ask_person",
-   "prove_green #3",
-   "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, the reruns cannot run, prove_green answered retry": [
+  "v3, the reruns cannot run, prove_green answered check_again": [
    "started as v3",
    "list_quarantined #1",
    "  -> list_quarantined succeeded #1",
@@ -9264,17 +8962,83 @@
    "prove_green #1",
    "  -> prove_green succeeded #3",
    "prove_green #5",
-   "  -> retry",
+   "  -> check_again",
    "prove_green #1",
    "  -> prove_green succeeded #3",
    "prove_green #11",
-   "  -> ask_person",
-   "prove_green #8",
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the reruns cannot tell the cause, rerun_and_classify answered retry": [
+   "started as v3",
+   "list_quarantined #1",
+   "  -> list_quarantined succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "rerun_and_classify #1",
+   "  -> rerun_and_classify succeeded #4",
+   "rerun_and_classify #2",
+   "  -> retry",
+   "rerun_and_classify #1",
+   "  -> rerun_and_classify succeeded #4",
+   "rerun_and_classify #5",
    "  -> stop",
-   "prove_green #4",
+   "rerun_and_classify #3",
    "finished: escalate:stopped_by_person"
   ],
-  "v3, the reruns cannot run, prove_green (time 2) answered retry": [
+  "v3, the reruns cannot tell the cause, rerun_and_classify answered report": [
+   "started as v3",
+   "list_quarantined #1",
+   "  -> list_quarantined succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "rerun_and_classify #1",
+   "  -> rerun_and_classify succeeded #4",
+   "rerun_and_classify #2",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the reruns cannot run, sub-flows, prove_green answered check_again": [
    "started as v3",
    "list_quarantined #1",
    "  -> list_quarantined succeeded #1",
@@ -9306,536 +9070,83 @@
    "prove_green #1",
    "  -> prove_green succeeded #3",
    "prove_green #5",
-   "  -> ask_person",
-   "prove_green #3",
-   "  -> retry",
-   "prove_green #1",
-   "  -> prove_green succeeded #3",
-   "prove_green #12",
-   "  -> ask_person",
-   "prove_green #10",
-   "  -> stop",
-   "prove_green #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the reruns cannot run, prove_green (time 2) answered report": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #1",
-   "fix_cause #1",
-   "  -> fix_cause succeeded #1",
-   "unquarantine #1",
-   "  -> unquarantine succeeded #1",
-   "prove_green #1",
-   "  -> prove_green succeeded #3",
-   "prove_green #5",
-   "  -> ask_person",
-   "prove_green #3",
-   "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, no test is quarantined, sub-flows, list_quarantined answered retry": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #8",
-   "  -> retry",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #15",
-   "  -> ask_person",
-   "list_quarantined #10",
-   "  -> stop",
-   "list_quarantined #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, no test is quarantined, sub-flows, list_quarantined (time 2) answered retry": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #8",
-   "  -> ask_person",
-   "list_quarantined #3",
-   "  -> retry",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #16",
-   "  -> ask_person",
-   "list_quarantined #12",
-   "  -> stop",
-   "list_quarantined #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, no test is quarantined, sub-flows, list_quarantined (time 2) answered report": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #8",
-   "  -> ask_person",
-   "list_quarantined #3",
-   "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, the test fails every run, sub-flows, rerun_and_classify answered retry": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #2",
-   "  -> retry",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #6",
-   "  -> ask_person",
-   "rerun_and_classify #7",
-   "  -> stop",
-   "rerun_and_classify #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the test fails every run, sub-flows, rerun_and_classify (time 2) answered retry": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #2",
-   "  -> ask_person",
-   "rerun_and_classify #3",
-   "  -> retry",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #8",
-   "  -> ask_person",
-   "rerun_and_classify #9",
-   "  -> stop",
-   "rerun_and_classify #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the test fails every run, sub-flows, rerun_and_classify (time 2) answered report": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #2",
-   "  -> ask_person",
-   "rerun_and_classify #3",
-   "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, the failure is not reproduced, sub-flows, rerun_and_classify answered retry": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #2",
-   "  -> retry",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #6",
-   "  -> ask_person",
-   "rerun_and_classify #7",
-   "  -> stop",
-   "rerun_and_classify #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the failure is not reproduced, sub-flows, rerun_and_classify (time 2) answered retry": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #2",
-   "  -> ask_person",
-   "rerun_and_classify #3",
-   "  -> retry",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #8",
-   "  -> ask_person",
-   "rerun_and_classify #9",
-   "  -> stop",
-   "rerun_and_classify #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the failure is not reproduced, sub-flows, rerun_and_classify (time 2) answered report": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #2",
-   "  -> ask_person",
-   "rerun_and_classify #3",
-   "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, the fix is not proven once, sub-flows, prove_green answered retry": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #1",
-   "fix_cause #1",
-   "  -> fix_cause succeeded #1",
-   "unquarantine #1",
-   "  -> unquarantine succeeded #1",
-   "prove_green #1",
-   "  -> prove_green succeeded #2",
-   "prove_green #5",
-   "  -> retry",
-   "prove_green #1",
-   "  -> prove_green succeeded #1",
-   "review_fix #1",
-   "  -> review_fix succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, the fix is not proven once, sub-flows, prove_green (time 2) answered retry": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #1",
-   "fix_cause #1",
-   "  -> fix_cause succeeded #1",
-   "unquarantine #1",
-   "  -> unquarantine succeeded #1",
-   "prove_green #1",
-   "  -> prove_green succeeded #2",
-   "prove_green #5",
-   "  -> ask_person",
-   "prove_green #3",
-   "  -> retry",
-   "prove_green #1",
-   "  -> prove_green succeeded #1",
-   "review_fix #1",
-   "  -> review_fix succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, the fix is not proven once, sub-flows, prove_green (time 2) answered report": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #1",
-   "fix_cause #1",
-   "  -> fix_cause succeeded #1",
-   "unquarantine #1",
-   "  -> unquarantine succeeded #1",
-   "prove_green #1",
-   "  -> prove_green succeeded #2",
-   "prove_green #5",
-   "  -> ask_person",
-   "prove_green #3",
-   "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, the reruns cannot run, sub-flows, prove_green answered retry": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #1",
-   "fix_cause #1",
-   "  -> fix_cause succeeded #1",
-   "unquarantine #1",
-   "  -> unquarantine succeeded #1",
-   "prove_green #1",
-   "  -> prove_green succeeded #3",
-   "prove_green #5",
-   "  -> retry",
+   "  -> check_again",
    "prove_green #1",
    "  -> prove_green succeeded #3",
    "prove_green #11",
-   "  -> ask_person",
-   "prove_green #8",
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the reruns cannot tell the cause, sub-flows, rerun_and_classify answered retry": [
+   "started as v3",
+   "list_quarantined #1",
+   "  -> list_quarantined succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "rerun_and_classify #1",
+   "  -> rerun_and_classify succeeded #4",
+   "rerun_and_classify #2",
+   "  -> retry",
+   "rerun_and_classify #1",
+   "  -> rerun_and_classify succeeded #4",
+   "rerun_and_classify #5",
    "  -> stop",
-   "prove_green #4",
+   "rerun_and_classify #3",
    "finished: escalate:stopped_by_person"
   ],
-  "v3, the reruns cannot run, sub-flows, prove_green (time 2) answered retry": [
+  "v3, the reruns cannot tell the cause, sub-flows, rerun_and_classify answered report": [
+   "started as v3",
+   "list_quarantined #1",
+   "  -> list_quarantined succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "rerun_and_classify #1",
+   "  -> rerun_and_classify succeeded #4",
+   "rerun_and_classify #2",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the reruns cannot run, sub-flows, docs, prove_green answered check_again": [
    "started as v3",
    "list_quarantined #1",
    "  -> list_quarantined succeeded #1",
@@ -9867,536 +9178,17 @@
    "prove_green #1",
    "  -> prove_green succeeded #3",
    "prove_green #5",
-   "  -> ask_person",
-   "prove_green #3",
-   "  -> retry",
-   "prove_green #1",
-   "  -> prove_green succeeded #3",
-   "prove_green #12",
-   "  -> ask_person",
-   "prove_green #10",
-   "  -> stop",
-   "prove_green #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the reruns cannot run, sub-flows, prove_green (time 2) answered report": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #1",
-   "fix_cause #1",
-   "  -> fix_cause succeeded #1",
-   "unquarantine #1",
-   "  -> unquarantine succeeded #1",
-   "prove_green #1",
-   "  -> prove_green succeeded #3",
-   "prove_green #5",
-   "  -> ask_person",
-   "prove_green #3",
-   "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, no test is quarantined, sub-flows, docs, list_quarantined answered retry": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #8",
-   "  -> retry",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #15",
-   "  -> ask_person",
-   "list_quarantined #10",
-   "  -> stop",
-   "list_quarantined #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, no test is quarantined, sub-flows, docs, list_quarantined (time 2) answered retry": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #8",
-   "  -> ask_person",
-   "list_quarantined #3",
-   "  -> retry",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #16",
-   "  -> ask_person",
-   "list_quarantined #12",
-   "  -> stop",
-   "list_quarantined #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, no test is quarantined, sub-flows, docs, list_quarantined (time 2) answered report": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #2",
-   "list_quarantined #8",
-   "  -> ask_person",
-   "list_quarantined #3",
-   "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, the test fails every run, sub-flows, docs, rerun_and_classify answered retry": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #2",
-   "  -> retry",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #6",
-   "  -> ask_person",
-   "rerun_and_classify #7",
-   "  -> stop",
-   "rerun_and_classify #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the test fails every run, sub-flows, docs, rerun_and_classify (time 2) answered retry": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #2",
-   "  -> ask_person",
-   "rerun_and_classify #3",
-   "  -> retry",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #8",
-   "  -> ask_person",
-   "rerun_and_classify #9",
-   "  -> stop",
-   "rerun_and_classify #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the test fails every run, sub-flows, docs, rerun_and_classify (time 2) answered report": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #2",
-   "rerun_and_classify #2",
-   "  -> ask_person",
-   "rerun_and_classify #3",
-   "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, the failure is not reproduced, sub-flows, docs, rerun_and_classify answered retry": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #2",
-   "  -> retry",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #6",
-   "  -> ask_person",
-   "rerun_and_classify #7",
-   "  -> stop",
-   "rerun_and_classify #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the failure is not reproduced, sub-flows, docs, rerun_and_classify (time 2) answered retry": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #2",
-   "  -> ask_person",
-   "rerun_and_classify #3",
-   "  -> retry",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #8",
-   "  -> ask_person",
-   "rerun_and_classify #9",
-   "  -> stop",
-   "rerun_and_classify #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the failure is not reproduced, sub-flows, docs, rerun_and_classify (time 2) answered report": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #3",
-   "rerun_and_classify #2",
-   "  -> ask_person",
-   "rerun_and_classify #3",
-   "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, the fix is not proven once, sub-flows, docs, prove_green answered retry": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #1",
-   "fix_cause #1",
-   "  -> fix_cause succeeded #1",
-   "unquarantine #1",
-   "  -> unquarantine succeeded #1",
-   "prove_green #1",
-   "  -> prove_green succeeded #2",
-   "prove_green #5",
-   "  -> retry",
-   "prove_green #1",
-   "  -> prove_green succeeded #1",
-   "review_fix #1",
-   "  -> review_fix succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, the fix is not proven once, sub-flows, docs, prove_green (time 2) answered retry": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #1",
-   "fix_cause #1",
-   "  -> fix_cause succeeded #1",
-   "unquarantine #1",
-   "  -> unquarantine succeeded #1",
-   "prove_green #1",
-   "  -> prove_green succeeded #2",
-   "prove_green #5",
-   "  -> ask_person",
-   "prove_green #3",
-   "  -> retry",
-   "prove_green #1",
-   "  -> prove_green succeeded #1",
-   "review_fix #1",
-   "  -> review_fix succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, the fix is not proven once, sub-flows, docs, prove_green (time 2) answered report": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #1",
-   "fix_cause #1",
-   "  -> fix_cause succeeded #1",
-   "unquarantine #1",
-   "  -> unquarantine succeeded #1",
-   "prove_green #1",
-   "  -> prove_green succeeded #2",
-   "prove_green #5",
-   "  -> ask_person",
-   "prove_green #3",
-   "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, the reruns cannot run, sub-flows, docs, prove_green answered retry": [
-   "started as v3",
-   "list_quarantined #1",
-   "  -> list_quarantined succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #1",
-   "fix_cause #1",
-   "  -> fix_cause succeeded #1",
-   "unquarantine #1",
-   "  -> unquarantine succeeded #1",
-   "prove_green #1",
-   "  -> prove_green succeeded #3",
-   "prove_green #5",
-   "  -> retry",
+   "  -> check_again",
    "prove_green #1",
    "  -> prove_green succeeded #3",
    "prove_green #11",
-   "  -> ask_person",
-   "prove_green #8",
-   "  -> stop",
-   "prove_green #4",
-   "finished: escalate:stopped_by_person"
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
-  "v3, the reruns cannot run, sub-flows, docs, prove_green (time 2) answered retry": [
+  "v3, the reruns cannot tell the cause, sub-flows, docs, rerun_and_classify answered retry": [
    "started as v3",
    "list_quarantined #1",
    "  -> list_quarantined succeeded #1",
@@ -10420,27 +9212,17 @@
     ]
    },
    "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #1",
-   "fix_cause #1",
-   "  -> fix_cause succeeded #1",
-   "unquarantine #1",
-   "  -> unquarantine succeeded #1",
-   "prove_green #1",
-   "  -> prove_green succeeded #3",
-   "prove_green #5",
-   "  -> ask_person",
-   "prove_green #3",
+   "  -> rerun_and_classify succeeded #4",
+   "rerun_and_classify #2",
    "  -> retry",
-   "prove_green #1",
-   "  -> prove_green succeeded #3",
-   "prove_green #12",
-   "  -> ask_person",
-   "prove_green #10",
+   "rerun_and_classify #1",
+   "  -> rerun_and_classify succeeded #4",
+   "rerun_and_classify #5",
    "  -> stop",
-   "prove_green #4",
+   "rerun_and_classify #3",
    "finished: escalate:stopped_by_person"
   ],
-  "v3, the reruns cannot run, sub-flows, docs, prove_green (time 2) answered report": [
+  "v3, the reruns cannot tell the cause, sub-flows, docs, rerun_and_classify answered report": [
    "started as v3",
    "list_quarantined #1",
    "  -> list_quarantined succeeded #1",
@@ -10464,16 +9246,8 @@
     ]
    },
    "rerun_and_classify #1",
-   "  -> rerun_and_classify succeeded #1",
-   "fix_cause #1",
-   "  -> fix_cause succeeded #1",
-   "unquarantine #1",
-   "  -> unquarantine succeeded #1",
-   "prove_green #1",
-   "  -> prove_green succeeded #3",
-   "prove_green #5",
-   "  -> ask_person",
-   "prove_green #3",
+   "  -> rerun_and_classify succeeded #4",
+   "rerun_and_classify #2",
    "  -> report",
    "report #1",
    "  -> report succeeded #1",
@@ -10492,9 +9266,9 @@
    "  -> retry",
    "list_quarantined #1",
    "  -> list_quarantined failed #1",
-   "list_quarantined #9",
+   "list_quarantined #8",
    "  -> ask_person",
-   "list_quarantined #10",
+   "list_quarantined #9",
    "  -> stop",
    "list_quarantined #4",
    "finished: escalate:stopped_by_person"
@@ -10517,9 +9291,9 @@
    "  -> list_quarantined failed #1",
    "list_quarantined #1",
    "  -> list_quarantined failed #1",
-   "list_quarantined #11",
+   "list_quarantined #10",
    "  -> ask_person",
-   "list_quarantined #12",
+   "list_quarantined #11",
    "  -> stop",
    "list_quarantined #4",
    "finished: escalate:stopped_by_person"
@@ -11250,15 +10024,15 @@
    "  -> rerun_and_classify failed #1",
    "rerun_and_classify #1",
    "  -> rerun_and_classify failed #1",
-   "rerun_and_classify #5",
+   "rerun_and_classify #4",
    "  -> retry",
    "rerun_and_classify #1",
    "  -> rerun_and_classify failed #1",
-   "rerun_and_classify #10",
+   "rerun_and_classify #6",
    "  -> ask_person",
    "rerun_and_classify #7",
    "  -> stop",
-   "rerun_and_classify #4",
+   "rerun_and_classify #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, rerun_and_classify fails, rerun_and_classify (time 2) answered retry": [
@@ -11290,9 +10064,9 @@
    "  -> rerun_and_classify failed #1",
    "rerun_and_classify #1",
    "  -> rerun_and_classify failed #1",
-   "rerun_and_classify #5",
+   "rerun_and_classify #4",
    "  -> ask_person",
-   "rerun_and_classify #3",
+   "rerun_and_classify #5",
    "  -> retry",
    "rerun_and_classify #1",
    "  -> rerun_and_classify failed #1",
@@ -11300,11 +10074,11 @@
    "  -> rerun_and_classify failed #1",
    "rerun_and_classify #1",
    "  -> rerun_and_classify failed #1",
-   "rerun_and_classify #11",
+   "rerun_and_classify #8",
    "  -> ask_person",
    "rerun_and_classify #9",
    "  -> stop",
-   "rerun_and_classify #4",
+   "rerun_and_classify #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, rerun_and_classify fails, rerun_and_classify (time 2) answered report": [
@@ -11336,9 +10110,9 @@
    "  -> rerun_and_classify failed #1",
    "rerun_and_classify #1",
    "  -> rerun_and_classify failed #1",
-   "rerun_and_classify #5",
+   "rerun_and_classify #4",
    "  -> ask_person",
-   "rerun_and_classify #3",
+   "rerun_and_classify #5",
    "  -> report",
    "report #1",
    "  -> report succeeded #1",
@@ -11376,15 +10150,15 @@
    "  -> fix_cause failed #1",
    "fix_cause #1",
    "  -> fix_cause failed #1",
-   "fix_cause #3",
+   "fix_cause #4",
    "  -> retry",
    "fix_cause #1",
    "  -> fix_cause failed #1",
-   "fix_cause #6",
-   "  -> ask_person",
    "fix_cause #7",
+   "  -> ask_person",
+   "fix_cause #8",
    "  -> stop",
-   "fix_cause #5",
+   "fix_cause #6",
    "finished: escalate:stopped_by_person"
   ],
   "v3, fix_cause fails, fix_cause (time 2) answered retry": [
@@ -11418,9 +10192,9 @@
    "  -> fix_cause failed #1",
    "fix_cause #1",
    "  -> fix_cause failed #1",
-   "fix_cause #3",
-   "  -> ask_person",
    "fix_cause #4",
+   "  -> ask_person",
+   "fix_cause #5",
    "  -> retry",
    "fix_cause #1",
    "  -> fix_cause failed #1",
@@ -11428,11 +10202,11 @@
    "  -> fix_cause failed #1",
    "fix_cause #1",
    "  -> fix_cause failed #1",
-   "fix_cause #8",
-   "  -> ask_person",
    "fix_cause #9",
+   "  -> ask_person",
+   "fix_cause #10",
    "  -> stop",
-   "fix_cause #5",
+   "fix_cause #6",
    "finished: escalate:stopped_by_person"
   ],
   "v3, fix_cause fails, fix_cause (time 2) answered report": [
@@ -11466,9 +10240,9 @@
    "  -> fix_cause failed #1",
    "fix_cause #1",
    "  -> fix_cause failed #1",
-   "fix_cause #3",
-   "  -> ask_person",
    "fix_cause #4",
+   "  -> ask_person",
+   "fix_cause #5",
    "  -> report",
    "report #1",
    "  -> report succeeded #1",
@@ -11508,15 +10282,15 @@
    "  -> unquarantine failed #1",
    "unquarantine #1",
    "  -> unquarantine failed #1",
-   "unquarantine #2",
+   "unquarantine #3",
    "  -> retry",
    "unquarantine #1",
    "  -> unquarantine failed #1",
-   "unquarantine #5",
-   "  -> ask_person",
    "unquarantine #6",
+   "  -> ask_person",
+   "unquarantine #7",
    "  -> stop",
-   "unquarantine #4",
+   "unquarantine #5",
    "finished: escalate:stopped_by_person"
   ],
   "v3, unquarantine fails, unquarantine (time 2) answered retry": [
@@ -11552,9 +10326,9 @@
    "  -> unquarantine failed #1",
    "unquarantine #1",
    "  -> unquarantine failed #1",
-   "unquarantine #2",
-   "  -> ask_person",
    "unquarantine #3",
+   "  -> ask_person",
+   "unquarantine #4",
    "  -> retry",
    "unquarantine #1",
    "  -> unquarantine failed #1",
@@ -11562,11 +10336,11 @@
    "  -> unquarantine failed #1",
    "unquarantine #1",
    "  -> unquarantine failed #1",
-   "unquarantine #7",
-   "  -> ask_person",
    "unquarantine #8",
+   "  -> ask_person",
+   "unquarantine #9",
    "  -> stop",
-   "unquarantine #4",
+   "unquarantine #5",
    "finished: escalate:stopped_by_person"
   ],
   "v3, unquarantine fails, unquarantine (time 2) answered report": [
@@ -11602,9 +10376,9 @@
    "  -> unquarantine failed #1",
    "unquarantine #1",
    "  -> unquarantine failed #1",
-   "unquarantine #2",
-   "  -> ask_person",
    "unquarantine #3",
+   "  -> ask_person",
+   "unquarantine #4",
    "  -> report",
    "report #1",
    "  -> report succeeded #1",
@@ -12190,17 +10964,17 @@
    "  -> prove_green succeeded #1",
    "review_fix #1",
    "  -> review_fix succeeded #3",
-   "fix_cause #2",
+   "fix_cause #3",
    "  -> fix_cause succeeded #1",
-   "unquarantine #1",
+   "unquarantine #2",
    "  -> unquarantine succeeded #1",
    "prove_green #1",
    "  -> prove_green succeeded #1",
    "review_fix #1",
    "  -> review_fix succeeded #3",
-   "fix_cause #2",
+   "fix_cause #3",
    "  -> fix_cause succeeded #1",
-   "unquarantine #1",
+   "unquarantine #2",
    "  -> unquarantine succeeded #1",
    "prove_green #1",
    "  -> prove_green succeeded #1",
@@ -12208,17 +10982,17 @@
    "  -> review_fix succeeded #3",
    "review_fix #5",
    "  -> retry",
-   "fix_cause #2",
+   "fix_cause #3",
    "  -> fix_cause succeeded #1",
-   "unquarantine #1",
+   "unquarantine #2",
    "  -> unquarantine succeeded #1",
    "prove_green #1",
    "  -> prove_green succeeded #1",
    "review_fix #1",
    "  -> review_fix succeeded #3",
-   "fix_cause #2",
+   "fix_cause #3",
    "  -> fix_cause succeeded #1",
-   "unquarantine #1",
+   "unquarantine #2",
    "  -> unquarantine succeeded #1",
    "prove_green #1",
    "  -> prove_green succeeded #1",
@@ -12262,17 +11036,17 @@
    "  -> prove_green succeeded #1",
    "review_fix #1",
    "  -> review_fix succeeded #3",
-   "fix_cause #2",
+   "fix_cause #3",
    "  -> fix_cause succeeded #1",
-   "unquarantine #1",
+   "unquarantine #2",
    "  -> unquarantine succeeded #1",
    "prove_green #1",
    "  -> prove_green succeeded #1",
    "review_fix #1",
    "  -> review_fix succeeded #3",
-   "fix_cause #2",
+   "fix_cause #3",
    "  -> fix_cause succeeded #1",
-   "unquarantine #1",
+   "unquarantine #2",
    "  -> unquarantine succeeded #1",
    "prove_green #1",
    "  -> prove_green succeeded #1",
