@@ -43,6 +43,8 @@ class Required(unittest.TestCase):
                 self.assertIn(name, all_fronts)
                 self.assertNotIn("required", all_fronts[name][0])
                 self.assertRegex(why[0], r"^src/\S+\.cs:\d+(?:-\d+)?(?:,\d+(?:-\d+)?)* \S")
+                self.assertGreaterEqual(len(why), 2, "a citation and the reason")
+                self.assertTrue(all(w.strip() for w in why))
 
     def test_each_required_variable_is_an_input_block(self):
         all_fronts = fronts()
