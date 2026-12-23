@@ -274,7 +274,7 @@ traits = { group = "deploy-control" }
     def desktop(self, tmp):
         path = Path(tmp) / a.MATRIX
         path.parent.mkdir(parents=True)
-        path.write_text(self.TOML)
+        path.write_text(self.TOML, encoding="utf-8")
         return Path(tmp)
 
     def test_plain_aliases_name_their_action_and_runtime_aliases_are_left_out(self):
@@ -294,12 +294,12 @@ traits = { group = "deploy-control" }
             desk = self.desktop(tmp)
             bad = Path(tmp) / "brain" / "f" / "1.0.0.json"
             bad.parent.mkdir(parents=True)
-            bad.write_text(json.dumps(flow(ai("ship", ["read"], ask="deploy.dev"))))
+            bad.write_text(json.dumps(flow(ai("ship", ["read"], ask="deploy.dev"))), encoding="utf-8")
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 self.assertEqual(a.main([str(desk), str(bad)]), 1)
             self.assertIn("ship: asks to approve deploy.dev, but none of its tools does it", out.getvalue())
-            bad.write_text(json.dumps(flow(ai("ship", ["deploy_dev"], ask="deploy.dev"))))
+            bad.write_text(json.dumps(flow(ai("ship", ["deploy_dev"], ask="deploy.dev"))), encoding="utf-8")
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(a.main([str(desk), str(bad)]), 0)
 
@@ -354,11 +354,11 @@ class InTheCheck(unittest.TestCase):
 
     def test_ci_runs_the_approval_check(self):
         root = Path(__file__).resolve().parent.parent
-        ci = (root / ".github/workflows/check.yml").read_text()
+        ci = (root / ".github/workflows/check.yml").read_text(encoding="utf-8")
         self.assertIn("tools/check.py --structure-only --base \"$BASE\" --branch \"$BRANCH\" --desktop review/out/desktop", ci)
         self.assertIn("BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'HEAD' }}", ci)
         # The shared test setup checks the matrix out for the check step that follows it.
-        self.assertIn("/" + a.MATRIX.as_posix(), (root / ".github/actions/tests/action.yml").read_text())
+        self.assertIn("/" + a.MATRIX.as_posix(), (root / ".github/actions/tests/action.yml").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
