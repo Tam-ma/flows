@@ -259,6 +259,17 @@ class Failure(unittest.TestCase):
         ok = brain(ai("write", routes={"pass": "next", "timed_out": {"goto": "put_back", "loop": "redo"}}), undo("put_back"))
         self.assertEqual(rule(ok[0] + ok[1], "failure"), [])
 
+    def test_review_109_an_else_branch_is_followed_to_its_undo_stage(self):
+        """routes.py follows both branches of {"goto", "loop", "else"}: each undo stage either names is reached."""
+        ok = brain(LOOK, gate("ok", "dns.apply"),
+                   ai("apply", ["dns_apply"], routes={"pass": "next", "failed": {"goto": "rollback", "loop": "redo",
+                                                                                "else": "escalate"}}),
+                   CHECK, undo("rollback", ["dns_apply"]))
+        self.assertEqual(rule(ok[0] + ok[1], "failure"), [])
+        ok = brain(ai("write", routes={"pass": "next", "failed": {"goto": "write", "loop": "redo",
+                                                                  "else": {"goto": "put_back"}}}), undo("put_back"))
+        self.assertEqual(rule(ok[0], "failure"), [])
+
     def test_review_109_an_explicit_routes_failed_wins_over_on_fail(self):
         """At run time an explicit routes.failed is taken before on_fail, so a halt there keeps the production warning."""
         _, warn = brain(LOOK, gate("ok", "deploy.production"),

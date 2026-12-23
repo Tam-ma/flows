@@ -441,15 +441,31 @@ def failure_route(stage: dict, ids: list[str], i: int) -> str | None:
 FAILURE_KEYS = ("failed", "denied", "timed_out")  # the route keys that may lead to an undo stage (engine 5)
 
 
-def _undo_goto(stages: list[dict], i: int, key: str):
-    """The stage's `routes.<key>` when it is a goto to an undo stage, else None."""
+GOTO_FIELDS = {"goto", "loop", "else", "reset"}  # routes.py _parse_object: a goto that may count a loop, with an else
+
+
+def _route(stages: list[dict], i: int, key: str):
     routes = stages[i].get("routes")
-    r = routes.get(key) if isinstance(routes, dict) else None
-    undo = {s.get("stage_id") for s in stages if s.get("only_on_fail") is True}
-    # {"goto", "loop"} is a goto that also counts a declared loop (routes.py; tamma's CatalogFlowPolicy.Routes.cs).
-    if isinstance(r, dict) and "goto" in r and set(r) <= {"goto", "loop"} and r["goto"] in undo:
-        return {"goto": r["goto"]}
-    return None
+    return routes.get(key) if isinstance(routes, dict) else None
+
+
+def _undo_ids(stages: list[dict]) -> set:
+    return {s.get("stage_id") for s in stages if s.get("only_on_fail") is True}
+
+
+def _gotos(r) -> list[str]:
+    """Every stage a routed goto can go to: its own target, then each else branch in turn (routes.py follows both)."""
+    out = []
+    while isinstance(r, dict) and "goto" in r and set(r) <= GOTO_FIELDS:
+        out.append(r["goto"])
+        r = r.get("else")
+    return out
+
+
+def _undo_goto(stages: list[dict], i: int, key: str):
+    """The stage's `routes.<key>` as {"goto": <undo stage>} when its first branch goes to an undo stage, else None."""
+    gotos = _gotos(_route(stages, i, key))
+    return {"goto": gotos[0]} if gotos and gotos[0] in _undo_ids(stages) else None
 
 
 def fail_route(stages: list[dict], i: int):
@@ -466,7 +482,8 @@ def fail_route(stages: list[dict], i: int):
 def undo_routes(stages: list[dict], i: int) -> list[dict]:
     """Every routed failed, denied or timed_out goto of a stage that leads to an undo stage (engine 5): each one
     reaches that undo stage, whichever of them the run takes."""
-    return [r for key in FAILURE_KEYS if (r := _undo_goto(stages, i, key)) is not None]
+    undo = _undo_ids(stages)
+    return [{"goto": to} for key in FAILURE_KEYS for to in _gotos(_route(stages, i, key)) if to in undo]
 
 
 def brain_route(stages: list[dict], i: int) -> str | None:
