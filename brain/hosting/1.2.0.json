@@ -21,8 +21,8 @@
       "workflow_id": "hosting",
       "max_steps": 500,
       "hashes": [
-        "design",
-        "plan"
+        "design_change",
+        "plan_change"
       ],
       "loops": {
         "write_rounds": {
@@ -365,7 +365,7 @@
             "gather_repo_facts"
           ],
           "hash": {
-            "lock": "design"
+            "lock": "design_change"
           },
           "routes": {
             "failed": {
@@ -442,7 +442,7 @@
             }
           },
           "max_retries": 0,
-          "binds": "design"
+          "binds": "design_change"
         },
         {
           "stage_id": "write_iac",
@@ -473,7 +473,7 @@
             "wait_for_ci"
           ],
           "hash": {
-            "match": "design"
+            "match": "design_change"
           },
           "routes": {
             "failed": {
@@ -567,7 +567,7 @@
             "result_from": "approval"
           },
           "hash": {
-            "lock": "plan"
+            "lock": "plan_change"
           },
           "routes": {
             "failed": {
@@ -1398,7 +1398,7 @@
             }
           },
           "max_retries": 0,
-          "binds": "plan",
+          "binds": "plan_change",
           "when": [
             {
               "stage": "plan_change",
@@ -1422,24 +1422,27 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "A command run here only reads: the project's recorded plan command, run so that it changes no infrastructure and saves no state, with the read-only access the project records for the environment. Print no credential, and mask every value the tool marks sensitive. Just before the apply, run the plan again from the worktree and compare it with the approved plan, address by address. Report `plan`: same when it adds, changes, replaces and destroys exactly the same; changed otherwise, with the differences: something changed in the environment. Reads from `plan_change`: `plan` and its files. Open the files with read. Reply data: `plan` (same | changed): the reported result; always present; `differences` (list of (address, approved, now)): each difference; empty when same; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the plan does not run.",
+          "brief": "A command run here only reads: the project's recorded plan command, run so that it changes no infrastructure and saves no state, with the read-only access the project records for the environment. Print no credential, and mask every value the tool marks sensitive. Just before the apply, run the plan again from the worktree and compare it with the approved plan, address by address. Report `plan`: changed when it does not add, change, replace and destroy exactly the same, with the differences: something changed in the environment. When it is the same, report where the apply goes by scope_hosting's tier: production when the tier is production or unknown, other when it is other. Reads from `plan_change`: `plan` and its files; from `scope_hosting`: `tier`. Open the files with read. Reply data: `plan` (production | other | changed): the reported result; always present; `differences` (list of (address, approved, now)): each difference; empty when same; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the plan does not run.",
           "acceptance_checks": [
-            "plan is same only when differences is empty",
+            "plan is production or other only when differences is empty",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
-            "plan_change"
+            "plan_change",
+            "scope_hosting"
           ],
           "result": [
-            "same",
+            "production",
+            "other",
             "changed"
           ],
           "output": {
             "report": {
               "plan": {
                 "enum": [
-                  "same",
+                  "production",
+                  "other",
                   "changed"
                 ]
               }
@@ -1473,7 +1476,12 @@
                 }
               }
             },
-            "same": "next",
+            "production": {
+              "goto": "apply_production"
+            },
+            "other": {
+              "goto": "apply_other"
+            },
             "changed": {
               "ask": {
                 "timeout": "none",
@@ -1514,12 +1522,9 @@
             "plan_change"
           ],
           "hash": {
-            "match": "plan"
+            "match": "plan_change"
           },
           "routes": {
-            "pass": {
-              "goto": "check_production"
-            },
             "failed": {
               "goto": "report_failed"
             },
@@ -1554,91 +1559,7 @@
                 }
               }
             }
-          },
-          "when": [
-            {
-              "stage": "scope_hosting",
-              "in": [
-                "production",
-                "unknown"
-              ]
-            }
-          ]
-        },
-        {
-          "stage_id": "apply_other",
-          "title": "Apply the approved plan (other environment)",
-          "role": "devops",
-          "kind": "work",
-          "allowed_tools": [
-            "read",
-            "bash"
-          ],
-          "recommended_tier": "balanced",
-          "proof_kind": "action_done",
-          "max_retries": 0,
-          "brief": "This step runs infra.apply by the recorded procedure. First check that the saved plan file of `plan_change` still has its recorded SHA-256; when it does not, run nothing and return `failed`. Then run exactly the apply command of `plan_change`, as approved, which applies that saved plan file, and nothing else: never a fresh plan. Stop at the first error. Record each command run, its exit status, the end of its output and when it ended. Reads from `plan_change`: `commands`, `plan_file`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command fails or reports an error.",
-          "acceptance_checks": [
-            "ran holds exactly the approved command",
-            "The saved plan file's SHA-256 was checked before the apply",
-            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
-            "Every open question of the steps it reads is in its own open_questions"
-          ],
-          "reads_stages": [
-            "plan_change"
-          ],
-          "hash": {
-            "match": "plan"
-          },
-          "routes": {
-            "pass": {
-              "goto": "check_other"
-            },
-            "failed": {
-              "goto": "report_failed"
-            },
-            "hash_changed": {
-              "ask": {
-                "timeout": "none",
-                "reason": "plan_changed_after_approval",
-                "choices": {
-                  "again": {
-                    "goto": "plan_change",
-                    "loop": "person"
-                  },
-                  "stop": {
-                    "goto": "report"
-                  }
-                }
-              }
-            },
-            "denied": {
-              "ask": {
-                "timeout": "none",
-                "reason": "action_denied",
-                "choices": {
-                  "report": {
-                    "goto": "report"
-                  },
-                  "abort": "escalate",
-                  "plan_again": {
-                    "goto": "plan_change",
-                    "loop": "person"
-                  }
-                }
-              }
-            }
-          },
-          "when": [
-            {
-              "stage": "scope_hosting",
-              "in": [
-                "other"
-              ]
-            }
-          ],
-          "human_approval_action": "infra.apply",
-          "human_approval_question": "Apply the saved, reviewed plan in 'Infrastructure plan' to its non-production environment? It removes nothing."
+          }
         },
         {
           "stage_id": "check_production",
@@ -1685,6 +1606,70 @@
               }
             }
           }
+        },
+        {
+          "stage_id": "apply_other",
+          "title": "Apply the approved plan (other environment)",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "action_done",
+          "max_retries": 0,
+          "brief": "This step runs infra.apply by the recorded procedure. First check that the saved plan file of `plan_change` still has its recorded SHA-256; when it does not, run nothing and return `failed`. Then run exactly the apply command of `plan_change`, as approved, which applies that saved plan file, and nothing else: never a fresh plan. Stop at the first error. Record each command run, its exit status, the end of its output and when it ended. Reads from `plan_change`: `commands`, `plan_file`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command fails or reports an error.",
+          "acceptance_checks": [
+            "ran holds exactly the approved command",
+            "The saved plan file's SHA-256 was checked before the apply",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_change"
+          ],
+          "hash": {
+            "match": "plan_change"
+          },
+          "routes": {
+            "failed": {
+              "goto": "report_failed"
+            },
+            "hash_changed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "plan_changed_after_approval",
+                "choices": {
+                  "again": {
+                    "goto": "plan_change",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "goto": "report"
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate",
+                  "plan_again": {
+                    "goto": "plan_change",
+                    "loop": "person"
+                  }
+                }
+              }
+            }
+          },
+          "human_approval_action": "infra.apply",
+          "human_approval_question": "Apply the saved, reviewed plan in 'Infrastructure plan' to its non-production environment? It removes nothing."
         },
         {
           "stage_id": "check_other",

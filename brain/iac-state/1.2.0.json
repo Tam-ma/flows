@@ -21,7 +21,7 @@
       "workflow_id": "iac-state",
       "max_steps": 300,
       "hashes": [
-        "plan"
+        "plan_state_op"
       ],
       "loops": {
         "replan": {},
@@ -340,7 +340,7 @@
             "result_from": "approval"
           },
           "hash": {
-            "lock": "plan"
+            "lock": "plan_state_op"
           },
           "routes": {
             "failed": {
@@ -494,7 +494,7 @@
             }
           },
           "max_retries": 0,
-          "binds": "plan",
+          "binds": "plan_state_op",
           "when": [
             {
               "stage": "plan_state_op",
@@ -538,7 +538,7 @@
             }
           },
           "max_retries": 0,
-          "binds": "plan",
+          "binds": "plan_state_op",
           "when": [
             {
               "stage": "plan_state_op",
@@ -566,24 +566,27 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "A command run here only reads: the project's recorded plan or state-listing command, run so that it changes no infrastructure and saves no state, with the read-only access the project records. Print no credential, and mask every value the tool marks sensitive. Just before the operation, read the state's serial, lineage and lock again and compare them with the backup's. Report `state`: same when they match and nobody holds the lock; changed otherwise: the backup would no longer restore what is there. Reads from `backup_state`: `backup_state`. Reply data: `state` (same | changed): the reported result; always present; `state_now` (object (serial, lineage, resources: number, locked: boolean, read_at)): the state as read now; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the state cannot be read.",
+          "brief": "A command run here only reads: the project's recorded plan or state-listing command, run so that it changes no infrastructure and saves no state, with the read-only access the project records. Print no credential, and mask every value the tool marks sensitive. Just before the operation, read the state's serial, lineage and lock again and compare them with the backup's. Report `state`: changed when they do not match or someone holds the lock: the backup would no longer restore what is there. When they match and nobody holds the lock, report where the operation goes by scope_state's tier: production when the tier is production or unknown, other when it is other. Reads from `backup_state`: `backup_state`; from `scope_state`: `tier`. Reply data: `state` (production | other | changed): the reported result; always present; `state_now` (object (serial, lineage, resources: number, locked: boolean, read_at)): the state as read now; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the state cannot be read.",
           "acceptance_checks": [
             "state_now has its serial, lineage and time",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
-            "backup_state"
+            "backup_state",
+            "scope_state"
           ],
           "result": [
-            "same",
+            "production",
+            "other",
             "changed"
           ],
           "output": {
             "report": {
               "state": {
                 "enum": [
-                  "same",
+                  "production",
+                  "other",
                   "changed"
                 ]
               }
@@ -617,7 +620,12 @@
                 }
               }
             },
-            "same": "next",
+            "production": {
+              "goto": "run_state_op_production"
+            },
+            "other": {
+              "goto": "run_state_op_other"
+            },
             "changed": {
               "ask": {
                 "timeout": "none",
@@ -657,12 +665,9 @@
             "plan_state_op"
           ],
           "hash": {
-            "match": "plan"
+            "match": "plan_state_op"
           },
           "routes": {
-            "pass": {
-              "goto": "check_state_production"
-            },
             "failed": {
               "goto": "report_failed"
             },
@@ -697,90 +702,7 @@
                 }
               }
             }
-          },
-          "when": [
-            {
-              "stage": "scope_state",
-              "in": [
-                "production",
-                "unknown"
-              ]
-            }
-          ]
-        },
-        {
-          "stage_id": "run_state_op_other",
-          "title": "Run the approved state operation (other environment)",
-          "role": "devops",
-          "kind": "work",
-          "allowed_tools": [
-            "read",
-            "bash"
-          ],
-          "recommended_tier": "balanced",
-          "proof_kind": "action_done",
-          "max_retries": 0,
-          "brief": "This step runs infra.apply by the recorded procedure. Run exactly the operation commands of `plan_state_op`, as approved, in order, and nothing else: no apply, and no other address. Stop at the first error. Record each command run, its exit status, the end of its output and when it ended. Reads from `plan_state_op`: `commands`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command fails or reports an error.",
-          "acceptance_checks": [
-            "ran holds exactly the approved commands",
-            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
-            "Every open question of the steps it reads is in its own open_questions"
-          ],
-          "reads_stages": [
-            "plan_state_op"
-          ],
-          "hash": {
-            "match": "plan"
-          },
-          "routes": {
-            "pass": {
-              "goto": "check_state_other"
-            },
-            "failed": {
-              "goto": "report_failed"
-            },
-            "hash_changed": {
-              "ask": {
-                "timeout": "none",
-                "reason": "plan_changed_after_approval",
-                "choices": {
-                  "again": {
-                    "goto": "plan_state_op",
-                    "loop": "person"
-                  },
-                  "stop": {
-                    "goto": "report"
-                  }
-                }
-              }
-            },
-            "denied": {
-              "ask": {
-                "timeout": "none",
-                "reason": "action_denied",
-                "choices": {
-                  "report": {
-                    "goto": "report"
-                  },
-                  "abort": "escalate",
-                  "plan_again": {
-                    "goto": "plan_state_op",
-                    "loop": "person"
-                  }
-                }
-              }
-            }
-          },
-          "when": [
-            {
-              "stage": "scope_state",
-              "in": [
-                "other"
-              ]
-            }
-          ],
-          "human_approval_action": "infra.apply",
-          "human_approval_question": "Run the planned state operation on the non-production stack, exactly as in 'State operation plan', from the verified backup?"
+          }
         },
         {
           "stage_id": "check_state_production",
@@ -827,6 +749,69 @@
               }
             }
           }
+        },
+        {
+          "stage_id": "run_state_op_other",
+          "title": "Run the approved state operation (other environment)",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "action_done",
+          "max_retries": 0,
+          "brief": "This step runs infra.apply by the recorded procedure. Run exactly the operation commands of `plan_state_op`, as approved, in order, and nothing else: no apply, and no other address. Stop at the first error. Record each command run, its exit status, the end of its output and when it ended. Reads from `plan_state_op`: `commands`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command fails or reports an error.",
+          "acceptance_checks": [
+            "ran holds exactly the approved commands",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_state_op"
+          ],
+          "hash": {
+            "match": "plan_state_op"
+          },
+          "routes": {
+            "failed": {
+              "goto": "report_failed"
+            },
+            "hash_changed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "plan_changed_after_approval",
+                "choices": {
+                  "again": {
+                    "goto": "plan_state_op",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "goto": "report"
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate",
+                  "plan_again": {
+                    "goto": "plan_state_op",
+                    "loop": "person"
+                  }
+                }
+              }
+            }
+          },
+          "human_approval_action": "infra.apply",
+          "human_approval_question": "Run the planned state operation on the non-production stack, exactly as in 'State operation plan', from the verified backup?"
         },
         {
           "stage_id": "check_state_other",
