@@ -6,6 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import features as ft  # noqa: E402
+import routes  # noqa: E402
 import step_outputs as so  # noqa: E402
 from layout import ROOT  # noqa: E402
 
@@ -266,16 +267,21 @@ class Flows(unittest.TestCase):
                          "an after call is held to the same rules")
 
     def test_when_an_items_source_runs_is_left_to_the_reads_stages_rules(self):
-        """tamma 5444175a checks only the source's shape, its reads_stages and the gate in ValidateParam; whether the
-        stage can run before the call is ValidateReadsStages' question, with the revise budget (CanRunBefore) or, in a
-        routed flow, the route graph. A stage after the call that sends the run back to it is read on the next round."""
+        """tamma checks only the source's shape, its reads_stages and the gate in ValidateParam; whether the stage can
+        run before the call is ValidateReadsStages' question. A stage with a call makes the version a routed one
+        (UsesRoutes, CatalogFlowPolicy.cs:290-294 at b36f4da7), so the route graph answers it (Routes.cs:794), and
+        on_revise_stage is refused there (ValidateReplacedFields, Routes.cs:553-561): tools/routes.py, not
+        features.reads_stages_problems, says so, through the findings() the structure check runs."""
         later = {"stage_id": "later", "role": "orchestrator", "kind": "work", "brief": "Later."}
         doc = self.items_flow({"items": {"from": "later.issues"}}, ["later"], after=later)
         self.assertEqual(so.item_findings(doc), [])
         spec = doc["customProperties"]["tamma:catalogSpec"]
-        self.assertEqual(ft.reads_stages_problems(spec), ["stage 3: reads_stages names stage 4, which always runs later"])
-        doc["customProperties"]["tamma:catalogSpec"]["stages"][3]["on_revise_stage"] = "create"
-        self.assertEqual(ft.reads_stages_problems(spec), [], "the revise round runs later before create")
+        self.assertEqual(ft.reads_stages_problems(spec), [], "a routed version: the route graph decides")
+        for st in spec["stages"]:
+            st["title"] = st["stage_id"]  # a stage without a title does not deserialize, and findings() stops there
+        self.assertIn("routes: stage 3: reads_stages 1 names stage 4, which always runs later", routes.findings(doc))
+        spec["stages"][3]["on_revise_stage"] = "create"
+        self.assertIn("routes: stage 4: on_revise_stage cannot be used with routes", routes.findings(doc))
         self.assertEqual(so.item_findings(doc), [])
 
     def test_a_fill_names_any_stage_id_the_flow_can_have(self):
