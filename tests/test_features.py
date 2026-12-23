@@ -945,10 +945,44 @@ class TheReleasePublish(unittest.TestCase):
                 st = {**stage("publish", "bookkeeping"), **({"call": other} if other else {})}
                 self.assertNotIn("release-publish", ft.used("brain", json.loads(brain(stages=[stage("a"), st])), r))
 
+    PUBLISH = {"type": "tracker_action", "key": "git.release.publish", "params": {"items": {"from": "a.items"}}}
+
+    def sends(self, where):
+        """A version whose stage sends the call as its `call`, or after its work in `after`."""
+        st = {**stage("publish", "bookkeeping"), "call": self.PUBLISH} if where == "call" else \
+            {**stage("publish"), "after": [{"type": "git_action", "key": "commit"}, self.PUBLISH]}
+        return [stage("a"), st]
+
+    def test_a_call_sent_after_a_step_uses_it_too(self):
+        doc = json.loads(brain(stages=self.sends("after"), needs=["release-publish"]))
+        self.assertEqual(ft.used("brain", doc, REAL).get("release-publish"), "stages.call sends git.release.publish")
+
     def test_a_version_that_sends_it_must_declare_it(self):
-        call = {"type": "tracker_action", "key": "git.release.publish"}
-        doc = json.loads(brain(stages=[{**stage("publish", "bookkeeping"), "call": call}], needs=[]))
-        self.assertIn("release-publish", ft.used("brain", doc, REAL))
+        for where in ("call", "after"):
+            with self.subTest(where=where):
+                head = {ft.REGISTRY: REAL_BYTES, "brain/alpha/1.0.0.json": brain(stages=self.sends(where), needs=[])}
+                self.assertIn("brain/alpha/1.0.0.json: uses release-publish (stages.call sends git.release.publish) but does "
+                              "not declare it in customProperties.tamma:needsEngine", problems({}, head))
+                head["brain/alpha/1.0.0.json"] = brain(stages=self.sends(where), needs=["release-publish"])
+                self.assertFalse([p for p in problems({}, head) if "release-publish" in p])
+
+    def test_no_desktop_release_has_it_so_a_version_that_sends_it_is_held(self):
+        for where in ("call", "after"):
+            with self.subTest(where=where):
+                doc = json.loads(brain(stages=self.sends(where), needs=["release-publish"]))
+                self.assertEqual(ft.held("brain", "brain", "alpha", "1.0.0", doc, REAL, {})["waiting_for"], ["release-publish"])
+
+    def test_tammas_engine_table_names_the_call_by_its_key(self):
+        catalog = {"engine_version": 16, "engines": [{"engine": 1, "spec_fields_added": []},
+                                                     {"engine": 16, "spec_fields_added": ["tracker_action git.release.publish"]}]}
+        for where in ("call", "after"):
+            with self.subTest(where=where):
+                got = ft.catalog_problems("brain", catalog, {"p": brain(stages=self.sends(where), engine=15)})
+                self.assertEqual(got, ["p: uses the catalog spec field tracker_action git.release.publish, from engine 16; "
+                                       "its requires.engine is lower"])
+                self.assertEqual(ft.catalog_problems("brain", catalog, {"p": brain(stages=self.sends(where), engine=16)}), [])
+        other = [stage("a"), {**stage("publish", "bookkeeping"), "call": {**self.PUBLISH, "key": "tracker.doc.publish"}}]
+        self.assertEqual(ft.catalog_problems("brain", catalog, {"p": brain(stages=other, engine=15)}), [])
 
 
 if __name__ == "__main__":
