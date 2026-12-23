@@ -75,6 +75,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import action_keys  # noqa: E402
 import approvals  # noqa: E402
+import brain_tools  # noqa: E402
 import bump  # noqa: E402
 import step_outputs  # noqa: E402
 import brain_scenarios  # noqa: E402
@@ -180,7 +181,7 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
             out.append(f"{path}: bad requires: each one is \">=N\"")
     return (out + features.problems(base, head, parts) + prompts.problems(base, head)
             + reply_fields.problems(head) + bump.problems(base, head) + action_keys.problems(base, head)
-            + steps.problems(head))
+            + steps.problems(head) + brain_tools.problems(base, head))
 
 
 def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple[list[str], list[str]]:
@@ -287,7 +288,8 @@ CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tool
            "tools/step_outputs.py", "tools/features.py", "tools/routes.py", "tools/enabled.py", enabled.FILE, "tools/layout.py",
            "tools/approvals.py", "tools/standard.py", "tools/subflows.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json",
            "review/step-reads.json", features.REQUIRED, "tools/review_status.py", "tools/prompts.py", "tools/reply_fields.py",
-           "tools/bump.py", "tools/action_keys.py", action_keys.FILE, action_keys.COPY, "tools/steps.py")
+           "tools/bump.py", "tools/action_keys.py", action_keys.FILE, action_keys.COPY, "tools/steps.py",
+           "tools/brain_tools.py", brain_tools.FILE, brain_tools.COPY)
 
 
 def changed(base: Tree, head: Tree) -> set[str]:
@@ -830,6 +832,7 @@ def engine_checks(tier: str, clone: Path, commit: str, base: Tree, head: Tree) -
             files = {n: (clone / p).read_text("utf-8") for n, p in DESKTOP_FILES.items() if (clone / p).is_file()}
             wrong += features.pin_problems(tier, features.registry(head), {}, files)
             wrong += action_keys.desktop_problems(head, clone)
+            wrong += brain_tools.desktop_problems(head, clone)
         else:
             wrong += features.pin_problems(tier, features.registry(head), offer_of(tier, clone))
         if tier == "brain":
