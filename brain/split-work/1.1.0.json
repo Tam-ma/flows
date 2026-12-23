@@ -1,0 +1,881 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "split-work",
+  "name": "Work decomposition",
+  "description": "Splits work into ordered stories. Takes an oversized issue, or a requirements document (which becomes an epic): reads its criteria and existing children and, for an issue, decides by a stated size rule whether it needs splitting; gathers the repository facts; drafts ordered stories within a stated size rule mapped to the criteria they cover, naming any criterion none covers; has the split reviewed for value, testability, security and delivery order; hands the approved list to the shared filing part, which a person approves and reads back; and reports the links and the coverage.",
+  "version": 2,
+  "requires": {
+    "engine": ">=15",
+    "flows": {
+      "gather-repo-facts": "1.0.0",
+      "file-tracker-issues": "1.0.0"
+    }
+  },
+  "customProperties": {
+    "tamma:flowVersion": "1.1.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "split-work",
+      "max_steps": 200,
+      "loops": {
+        "rounds": {
+          "max": 2
+        },
+        "extra": {}
+      },
+      "stages": [
+        {
+          "stage_id": "read_parent",
+          "title": "Read what to split",
+          "role": "product_owner",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "tracker_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read what this run was started for and state it. It is one of two things. An issue: read it with its comments, linked issues and sub-issues, list its acceptance criteria by id (as written, or AC1, AC2, ... in the order written when it has none) and every existing child or linked issue, and decide whether it needs splitting. Default: split an issue when it has more than 5 acceptance criteria, touches more than one deployable unit, or is estimated at more than 3 days of work; each story is at most 3 days, and there are 2 to 8 stories under one parent. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Or a requirements document (the request is one, or points to one: a file in the run's folder or the repository, or a tracker document), with the sections 'What is built', 'Acceptance criteria' (ids AC1, AC2, ...), 'Not checkable here', 'Out of scope' and 'Assumptions': it always becomes an epic with ordered stories; take its criteria with their ids unchanged, its out-of-scope items and its assumptions, and look in the tracker for an epic already made from it. Reply data: `source` (object (kind: issue | requirements, ref, link, title)): what was read; always present; `parent` (object (issue, link, title, summary, criteria: list of (id, text, checkable_here))): the issue, or for a requirements document the epic to make (issue and link empty unless an epic from it exists); always present; `out_of_scope` (list of string): from the document; empty for an issue or when it has none; `assumptions` (list of string): from the document; empty for an issue or when it has none; `existing_children` (list of (issue, link, title, state)): sub-issues and issues linked as its parts; empty when there are none; `size` (object (criteria, units, estimate, why)): the size signals read, each with where it came from; for a document, why says it always splits; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the issue has no acceptance criteria and none can be read from its description or comments. Return `failed` when neither an issue nor a requirements document was named or can be read.",
+          "acceptance_checks": [
+            "Every acceptance criterion has its id and its text as written",
+            "split only when the source is a requirements document or the size rule in policy_used holds, with the signal that triggered it",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "result": [
+            "split",
+            "small_enough"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "split": "next",
+            "small_enough": {
+              "goto": "report"
+            }
+          }
+        },
+        {
+          "stage_id": "gather_repo_facts",
+          "title": "Gather the repository facts",
+          "role": "researcher",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "gather-repo-facts",
+            "version": "1.0.0",
+            "inputs": {
+              "focus": "the modules, interfaces and deploy units the work to split touches"
+            },
+            "reads_stages": [
+              "read_parent"
+            ]
+          },
+          "routes": {
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "halted": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "draft_children",
+          "title": "Draft the stories",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Split the work into ordered stories, as many as the size rule in read_parent's policy_used allows. For a requirements document with no epic yet, the first draft is the epic (ref E1: the document's title, its summary, its criteria and its out-of-scope list in the body), and every story names E1 as parent; when an epic made from it already exists, draft no epic, every story names that epic as parent, and no story repeats one of its children; for an issue, every story names the issue as parent. Each story has a title, a body that states its outcome, its own acceptance criteria and the parent criteria it serves, and blocked_by naming the refs of the stories it waits for; no story repeats an existing child's work or covers something out of scope. Map every parent criterion to the stories that cover it; a criterion no story covers is listed in uncovered with the reason, and each uncovered criterion is a line of filing_notes, so the person sees it when approving. Order the stories so each comes after what it is blocked by. Act on the issues of `review_split` whose owner is `draft_children`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `read_parent`: `source`, `parent`, `out_of_scope`, `assumptions`, `existing_children`, `size`, `policy_used`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `review_split`: `issues`, `sampled`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `drafts` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): the issues to file, in tracker.issue.create's item fields plus source; ref is this list's own id; body is at most 20,000 characters and title at most 200; empty when there is nothing to file; ref is E1 for an epic, then S1, S2, ...; parent is E1 or the issue of read_parent; `coverage` (list of (criterion_id, refs)): one per parent criterion; refs is empty when no story covers it; always present; `uncovered` (list of (criterion_id, why)): each criterion no story covers; empty when every one is covered; `order` (list of string): the story refs in the order they can be done; always present; `filing_notes` (list of string): what the person should know when approving the filing: one line per uncovered criterion; empty when every one is covered; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Split plan' with the sections 'Epic', 'Stories', 'Coverage', 'Uncovered criteria', 'Order', 'Unknowns'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "The number of stories is within the size rule in read_parent's policy_used, each with acceptance criteria and the parent criteria it serves",
+            "Every parent criterion is in coverage, and every one with no ref is in uncovered with a reason",
+            "blocked_by names only refs earlier in order or existing issues",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "read_parent",
+            "gather_repo_facts",
+            "review_split"
+          ],
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "review_split",
+          "title": "Review the split",
+          "role": "reviewer",
+          "kind": "review_vote",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "tracker_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "review_approved",
+          "max_retries": 2,
+          "brief": "Check the split from four sides: user value and scope (each story delivers something that can be accepted, and none covers what is out of scope), testability (each story's criteria can be tested on their own), security boundaries (no story leaves a check or permission half-built in a state that can ship), and delivery order (migrations, flags and deploy order). Approve only if every parent criterion is covered or in uncovered with a reason that holds, no story overlaps an existing child, and the order respects blocked_by. Default: open the sources of at least 5 items stated as facts, or all of them when there are fewer. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Each issue's owner is the step that must make the change: `draft_children`. Reads from `read_parent`: `source`, `parent`, `out_of_scope`, `existing_children`, `policy_used`, `open_questions`; from `gather_repo_facts`: `facts`, `open_questions`; from `draft_children`: `drafts`, `coverage`, `uncovered`, `order`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `approved` (true, false or null): true only when every required item is present and supported and every sampled outcome is holds; false when any required item is missing, cannot be opened, is unsupported or is contradicted, each with an issue; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change, ids R1, R2, ...; owner is one of the steps named above; an item whose source does not support it is moved to that owner's unknowns; empty when approved is true; `sampled` (list of (item, source_opened, outcome: holds | wrong | could_not_open, reason)): each item opened; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: a source that cannot be opened is a could_not_open outcome and an issue. Return `failed` when a step it reads gave nothing to check, or a tool error stopped the check; that is an execution failure, never the verdict.",
+          "acceptance_checks": [
+            "sampled holds as many items stated as facts as the sample rule in policy_used asks, each with the source opened; no unknown is sampled",
+            "approved is true only when every sampled outcome is holds and no required item is missing",
+            "When approved is false, issues has one entry per required change, each with its owner",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "read_parent",
+            "gather_repo_facts",
+            "draft_children"
+          ],
+          "routes": {
+            "pass": "next",
+            "revise": {
+              "goto": "draft_children",
+              "loop": "rounds",
+              "else": {
+                "ask": {
+                  "answers": "orchestrator",
+                  "timeout": "none",
+                  "choices": {
+                    "rework": {
+                      "goto": "draft_children",
+                      "loop": "extra"
+                    },
+                    "stop": "halt"
+                  }
+                }
+              }
+            },
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "file_children",
+          "title": "Epic and stories (shared filing part)",
+          "role": "orchestrator",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "file-tracker-issues",
+            "version": "1.0.0",
+            "inputs": {
+              "purpose": "the epic and stories of the split, linked to their parent and to each other"
+            },
+            "reads_stages": [
+              "read_parent",
+              "draft_children",
+              "review_split"
+            ]
+          },
+          "routes": {
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "halted": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "nothing_filed": "next"
+          }
+        },
+        {
+          "stage_id": "report",
+          "title": "Report what was done and what is left",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report the split: the epic and each story with its link (or why it was not filed), each parent criterion with the filed issues that cover it, every criterion no story covers with the reason, every criterion covered only by stories that were not filed, and the order. When read_parent found the issue small enough, say so with the size signals and the rule used. Add nothing the steps read do not say. Reads from `read_parent`: `source`, `parent`, `size`, `policy_used`, `open_questions`; from `draft_children`: `drafts`, `coverage`, `uncovered`, `order`, `open_questions`; from `file_children`: `created`, `duplicates`, `not_filed`, `open_questions` and its files. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `children` (list of (ref, issue, link, serves)): the epic and each story filed; empty when none was filed; `coverage` (list of (criterion_id, issues)): each parent criterion with the filed issues that cover it; always present; `uncovered` (list of (criterion_id, why)): as draft_children gave them; empty when every criterion is covered; `unfiled_coverage` (list of (criterion_id, refs)): criteria whose covering stories were none of them filed; empty when there are none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
+          "acceptance_checks": [
+            "Every item of not_done says why",
+            "Every open question of the steps read is in left or open_questions",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "read_parent",
+            "draft_children",
+            "file_children"
+          ],
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "tamma:needsEngine": [
+      "calls-and-fill",
+      "hash-lock",
+      "open-wait",
+      "orchestrator-asks",
+      "routes",
+      "step-outputs",
+      "subflow-call"
+    ]
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}

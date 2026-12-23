@@ -105,6 +105,34 @@ class Files(unittest.TestCase):
         self.bad({**GOOD, "prompts/security/x.md": prompt("{{ a.b }}\n", variables="a")}, "placeholder")
         self.assertEqual(self.found({**GOOD, "prompts/security/x.md": prompt("{{a}} and {{a}}\n", variables="a")}), [])
 
+    def test_required_is_a_part_of_the_variables_the_prompt_uses(self):
+        # tamma's PublishedPrompt.Read (b16ef562c, PublishedPrompt.cs:47-62) drops a prompt whose `required` is empty or
+        # names a variable `variables` lacks, and the server stops a step that leaves a required one blank
+        # (PromptStoreService.cs:763-770). So a required name is listed, used, and named once.
+        x = "prompts/security/x.md"
+        self.assertEqual(self.found({**GOOD, x: prompt("{{a}} {{b}}\n", variables="a, b", required="a")}), [])
+        self.assertEqual(pr.parse(prompt("{{a}} {{b}}\n", variables="a, b", required="b, a"))[0]["required"], ["b", "a"])
+        self.assertNotIn("required", pr.parse(prompt("{{a}}\n", variables="a"))[0])
+        self.bad({**GOOD, x: prompt("{{a}}\n", variables="a", required="b")}, "required lists b, which variables does not list")
+        self.bad({**GOOD, x: prompt("{{a}}\n", variables="a, b", required="b")}, "required lists b, which it never uses")
+        self.bad({**GOOD, x: prompt("{{a}}\n", variables="a", required="")}, "required names no variable")
+        self.bad({**GOOD, x: prompt("{{a}}\n", variables="a", required="a, a")}, "required is a comma-separated list")
+        self.bad({**GOOD, x: prompt("{{a}}\n", variables="a", required="a b")}, "required is a comma-separated list")
+        # A role's _system text declares no variables, so it requires none.
+        self.bad({**GOOD, "prompts/security/_system.md": prompt("You are it.\n", required="a")},
+                 "required lists a, which variables does not list")
+
+    def test_a_tamma_that_does_not_read_required_refuses_it(self):
+        # Before tamma #827, PublishedPrompt.Read drops a prompt with a front matter key it does not know.
+        old = 'var valid = key switch\n{\n    "version" => IsCount(value, out version),\n    _ => false,\n};'
+        new = old.replace("    _ => false,", '    "required" => (required = Names(value)).Length > 0,\n    _ => false,')
+        tree = {**GOOD, "prompts/security/x.md": prompt("{{a}}\n", variables="a", required="a")}
+        self.assertEqual(pr.reader_problems(tree, old),
+                         ["prompts/security/x.md: lists required, which this tamma does not read: it would drop the prompt"])
+        self.assertEqual(pr.reader_problems(tree, new), [])
+        self.assertEqual(pr.reader_problems(tree, None), [], "a tamma without the file reads no prompts from the store")
+        self.assertEqual(pr.reader_problems(GOOD, old), [], "nothing lists required")
+
     def test_size(self):
         big = prompt("x" * pr.MAX_PROMPT)
         self.bad({**GOOD, "prompts/security/x.md": big}, "over 65536 bytes")
@@ -524,7 +552,7 @@ def lite_flow(workflows=None, v="1.0.0"):
 
 
 class LiteRefuses(unittest.TestCase):
-    """What tamma-brain's Lite gateway (0b1e191, engine 6) would refuse, refused here first."""
+    """What tamma-brain's Lite gateway (e4a2f4a, engine 6) would refuse, refused here first."""
 
     def tree(self, **more):
         return {**GOOD, "lite/pack/1.0.0.json": lite_flow(), **more}
@@ -549,7 +577,7 @@ class LiteRefuses(unittest.TestCase):
             self.assertIsNone(pr.lite_text(none), none)
 
     def test_the_least_step_text(self):
-        # tamma-brain watermark.rs shortest_block_len, for the LINES and HEADING at 0b1e191.
+        # tamma-brain watermark.rs shortest_block_len, for the LINES and HEADING at e4a2f4a.
         self.assertEqual(pr.LITE_SHORTEST_BLOCK, 461)
         brief = ("# Work order: Build\n\nRole: Developer · Attempt 1\nIssue: x\n\nFix x.\n"
                  "\n## Acceptance checks\n\n- Tests pass\n")

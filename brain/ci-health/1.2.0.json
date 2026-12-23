@@ -1,0 +1,1202 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "ci-health",
+  "name": "CI health",
+  "description": "CI repair. States which pipeline is broken, gathers the repository facts and the CI system's docs, reads the failing runs to find the first real error and the suspect commit range, reproduces the failure at the first red commit with the same command, decides between a fix, a revert and no local change with the reason, has the exact change approved, applies it in the worktree, proves the failing command now passes, has the change reviewed and reports what is left for the person.",
+  "version": 3,
+  "requires": {
+    "engine": ">=15",
+    "flows": {
+      "gather-repo-facts": "1.0.0"
+    }
+  },
+  "customProperties": {
+    "tamma:flowVersion": "1.2.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "ci-health",
+      "max_steps": 500,
+      "loops": {
+        "fix_rounds": {
+          "max": 2
+        },
+        "review_fix_rounds": {
+          "max": 2
+        },
+        "person": {}
+      },
+      "outcomes": {
+        "done": "complete",
+        "declined": "complete",
+        "needs_person": "escalate",
+        "action_denied": "escalate"
+      },
+      "hashes": [
+        "decision"
+      ],
+      "stages": [
+        {
+          "stage_id": "state_request",
+          "title": "State the request",
+          "role": "product_owner",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "tracker_read",
+            "forge_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Before anything is changed, read the request (and its tracker issue or pull request, if it has one) and state it. Change nothing here. Reply data: `asked` (string): the broken CI pipeline or job to repair, in one sentence; always present; `pipeline` (object (name, branch, run_link)): the pipeline, branch and a failing run, from the request or the code host; always present; `constraints` (list of (text, source)): requirements and limits the request states, each quoted with where it came from; empty when it states none; `out_of_scope` (list of string): what this run will not do; empty when nothing is left out; `commit` (string): the full HEAD SHA; always present; `worktree_before` (list of (path, status)): files already changed or untracked when the run started, so the report can tell them from this run's work; empty when the worktree was clean; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the request names no pipeline and none is failing on the default branch. Return `failed` when no request text can be read.",
+          "acceptance_checks": [
+            "Every constraint is quoted with where it came from",
+            "worktree_before matches git status at the start",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "gather_repo_facts",
+          "title": "Gather the repository facts",
+          "role": "researcher",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "gather-repo-facts",
+            "version": "1.0.0",
+            "inputs": {
+              "focus": "CI configuration, runner images, the commands the failing jobs run, and the CI system's documentation for the versions in use"
+            },
+            "reads_stages": [
+              "state_request"
+            ]
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "child_escalated",
+                "choices": {
+                  "retry": {
+                    "goto": "gather_repo_facts",
+                    "loop": "person"
+                  },
+                  "escalate": {
+                    "end": "needs_person"
+                  }
+                }
+              }
+            },
+            "halted": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "child_halted",
+                "choices": {
+                  "retry": {
+                    "goto": "gather_repo_facts",
+                    "loop": "person"
+                  },
+                  "escalate": {
+                    "end": "needs_person"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "diagnose_ci_failure",
+          "title": "Find the first real error",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "forge_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read the failing runs on the code host and find the first real error, its class and the commits that may have caused it. A bound the runs do not show is null, never guessed: with no green run in the window, last_green is null. Default: read the last 20 runs of the pipeline on its branch to find the last green run and the failure rate. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of state_request. Reads from `state_request`: `pipeline`, `constraints`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `first_error` (object (job, step, log_line, text, run_link, run_sha)): the first real error, in the first red run; always present; `error_class` (string): code, test, environment, service or unknown; always present; `suspect_range` (object (last_green, first_red, commits: list of (sha, subject))): the commits between the last green and the first red run; last_green is null when no run read is green; always present; `culprit_evidence` (string): proven (the first red run's commit has a green parent, or a bisect shows it), suspected or unknown; always present; `runs_read` (list of (run_link, sha, conclusion)): every run read; always present; `failure_rate` (object (failed, runs)): over the runs read; always present; `command` (string): the exact command the failing step runs; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the code host cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "first_error cites a job, step, log line and run",
+            "Every bound of suspect_range is a run read, or null",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "gather_repo_facts"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "reproduce_locally",
+          "title": "Reproduce the failure at the first red commit",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "test_run"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Run the failing step's command from the diagnosis on the code of suspect_range.first_red, with the commands the repository facts name; a check they name that cannot run is in not_run. The proof this step needs: the same error as first_error, or a stated reason it does not reproduce locally (an environment or service class). When HEAD is not the first red commit, run in a separate checkout of it outside the managed worktree, removed afterwards; never move the managed worktree's HEAD. A result on HEAD says tested_at head and claims nothing about the first red commit. Change no file. Reads from `diagnose_ci_failure`: `first_error`, `error_class`, `suspect_range`, `command`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `state_request`: `commit`, `open_questions`. Open the files with read. Reply data: `checks` (list of (check, command, passed, counts, failing_tests)): every check run, with its command and counts; always present; `not_run` (list of (check, command, reason)): checks the repository facts name that could not run; empty when every check ran; `tested_sha` (string): the commit whose code the command ran on; always present; `tested_at` (string): first_red, or head when the first red commit could not be checked out apart from the worktree; always present; `reproduced` (boolean): true when the same error appears at tested_sha; always present; `difference` (string): why it does not reproduce; empty when reproduced is true; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the command cannot run at all.",
+          "acceptance_checks": [
+            "Every check names its command and counts",
+            "tested_sha is the first red commit, or tested_at says head",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "diagnose_ci_failure",
+            "gather_repo_facts",
+            "state_request"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "decide_fix_or_revert",
+          "title": "Decide between a fix, a revert and no local change",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Decide whether to fix forward, revert the culprit commit or make no local change, with the reason, and plan the change. A revert needs culprit_evidence proven; on a suspicion, fix forward or say what would prove it. A service or environment cause outside the repository is decision_kind no_local_change: then nothing is edited and the run goes to the report. A revert that removes or weakens a test lists it in for_approval. Stay inside the request's constraints and out_of_scope: a change they rule out is not made, and no test is deleted, skipped or weakened unless an approval names it. The app locks this step's saved reply as `decision` and shows that reply at the approval, so the reply holds the 'Fix or revert' document in full. Give no hash yourself. Reads from `diagnose_ci_failure`: `first_error`, `error_class`, `suspect_range`, `culprit_evidence`, `open_questions`; from `reproduce_locally`: `reproduced`, `tested_sha`, `tested_at`, `difference`, `checks`, `open_questions`; from `state_request`: `constraints`, `out_of_scope`, `open_questions`. Reply data: `decision` (string): fix, revert or none; always present; `decision_kind` (string): change for a fix or a revert; no_local_change for none; always present; `reason` (string): why, citing the diagnosis or the reproduction; always present; `culprit` (object (sha, subject)): the commit to revert or whose change is fixed; empty when culprit_evidence is not proven; `plan` (list of (step, files)): the change to make; empty when decision is none; `tests_touched` (list of (test, path, how)): tests the change removes or weakens; empty when it touches none; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Fix or revert' with the sections 'Decision', 'Reason', 'Plan', 'Tests touched'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "decision has a reason that cites the diagnosis or the reproduction",
+            "A revert has culprit_evidence proven",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "diagnose_ci_failure",
+            "reproduce_locally",
+            "state_request"
+          ],
+          "result": [
+            "change",
+            "no_local_change"
+          ],
+          "output": {
+            "report": {
+              "decision_kind": {
+                "enum": [
+                  "change",
+                  "no_local_change"
+                ]
+              }
+            },
+            "result_from": "decision_kind",
+            "local": {
+              "for_approval": {
+                "max_chars": 700
+              }
+            }
+          },
+          "hash": {
+            "lock": "decision"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "change": "next",
+            "no_local_change": {
+              "goto": "report"
+            }
+          }
+        },
+        {
+          "stage_id": "approve_decision",
+          "title": "Approve the fix or revert",
+          "role": "orchestrator",
+          "kind": "gate",
+          "human_approval_action": "doc.accept.plan",
+          "human_approval_question": {
+            "fill": "Approve this fix or revert?\n{decide_fix_or_revert.for_approval}\nThe full plan is in the result of decide_fix_or_revert. Approving lets the run change the managed worktree as listed; it makes no commit and leaves the remote untouched. Declining changes nothing more and goes to the report."
+          },
+          "max_retries": 0,
+          "timeout": "none",
+          "choices": {
+            "approve": "Approve and go on",
+            "decline": "Decline: change nothing"
+          },
+          "binds": "decision",
+          "reads_stages": [
+            "decide_fix_or_revert"
+          ],
+          "routes": {
+            "approve": "next",
+            "decline": {
+              "goto": "report"
+            }
+          }
+        },
+        {
+          "stage_id": "apply_fix_or_revert",
+          "title": "Apply the fix or revert",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "write",
+            "test_run",
+            "git_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 0,
+          "brief": "Apply the approved plan: the smallest fix, or the revert of the culprit's change. Stay inside the request's constraints and out_of_scope: a change they rule out is not made, and no test is deleted, skipped or weakened unless an approval names it. Change only the managed worktree; make no commit and leave the remote untouched. The app starts this step only while the reply it locked as `decision` is still the one the person approved. Follow the 'Fix or revert' document exactly as approved and change nothing that approval did not cover. Give no hash yourself. Act on the issues of `review_fix` whose owner is `apply_fix_or_revert`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `decide_fix_or_revert`: `decision`, `culprit`, `plan`, `tests_touched`, `open_questions` and its files; from `state_request`: `constraints`, `out_of_scope`, `open_questions`; from `review_fix`: `issues`, `open_questions` (absent on the first pass); from `verify_locally`: `checks`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `files_changed` (list of (path, why)): every file this step changed in the worktree; empty when it changed none; `applied` (string): fix or revert, as approved; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason, including each the review found unsupported; empty when every fact was established; `changes_made` (list of (issue_id, change)): one per review issue owned by this step; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "Every review issue owned by apply_fix_or_revert is answered in changes_made",
+            "Only the files in the plan changed, or each other file says why",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "decide_fix_or_revert",
+            "state_request",
+            "review_fix",
+            "verify_locally"
+          ],
+          "hash": {
+            "match": "decision"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "verify_locally",
+          "title": "Prove the failing command now passes",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "test_run"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 0,
+          "brief": "Run the failing step's command, then the rest of the pipeline's local commands, with the commands the repository facts name; a check they name that cannot run is in not_run. The proof this step needs: the command that failed now passes, and no other local check fails. Whether CI passes is left to the CI run after the person commits. Report `proof`: proven only when the failing command passes and every other local check named in the facts ran and passed; not_proven when the command still fails or another check fails. Keep every failing run in the reply. This step is not retried: a measured failure stands, and only a changed fix earns a new proof. Change no file. Act on the issues of `review_fix` whose owner is `verify_locally`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `diagnose_ci_failure`: `command`, `open_questions`; from `reproduce_locally`: `reproduced`, `tested_at`, `open_questions`; from `apply_fix_or_revert`: `files_changed`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `state_request`: `commit`, `worktree_before`, `open_questions`; from `review_fix`: `issues`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `checks` (list of (check, command, passed, counts, failing_tests)): every check run, with its command and counts; always present; `not_run` (list of (check, command, reason)): checks the repository facts name that could not run; empty when every check ran; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from state_request.commit, untracked files included; made_by is before_run for a file of state_request.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `changes_made` (list of (issue_id, change)): one per review issue owned by this step; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a check needed for the proof cannot run at all.",
+          "acceptance_checks": [
+            "Every review issue owned by verify_locally is answered in changes_made",
+            "Every check names its command and counts",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "diagnose_ci_failure",
+            "reproduce_locally",
+            "apply_fix_or_revert",
+            "gather_repo_facts",
+            "state_request",
+            "review_fix"
+          ],
+          "result": [
+            "proven",
+            "not_proven"
+          ],
+          "output": {
+            "report": {
+              "proof": {
+                "enum": [
+                  "proven",
+                  "not_proven"
+                ]
+              }
+            },
+            "result_from": "proof"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "proven": "next",
+            "not_proven": {
+              "goto": "apply_fix_or_revert",
+              "loop": "fix_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "answers": "orchestrator",
+                  "reason": "not_proven",
+                  "choices": {
+                    "retry": {
+                      "goto": "apply_fix_or_revert",
+                      "loop": "person",
+                      "reset": [
+                        "fix_rounds"
+                      ]
+                    },
+                    "report": {
+                      "goto": "report"
+                    },
+                    "escalate": {
+                      "end": "needs_person"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "review_fix",
+          "title": "Review the fix or revert",
+          "role": "reviewer",
+          "kind": "review_vote",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "review_approved",
+          "max_retries": 2,
+          "brief": "Check the change against the decision, the diagnosis and the proof. Default: open at least 5 changed hunks, or all of them when there are fewer. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Approve only if the change matches the approved plan and removes the cause the diagnosis shows, not only the symptom. Each issue's owner is the step that must make the change: `apply_fix_or_revert`, `verify_locally`. Reads from `diagnose_ci_failure`: `first_error`, `error_class`, `suspect_range`, `culprit_evidence`, `open_questions`; from `reproduce_locally`: `reproduced`, `tested_sha`, `difference`, `open_questions`; from `decide_fix_or_revert`: `decision`, `reason`, `plan`, `tests_touched`, `open_questions`; from `apply_fix_or_revert`: `files_changed`, `applied`, `open_questions`; from `verify_locally`: `checks`, `open_questions`; from `state_request`: `constraints`, `out_of_scope`, `open_questions`. Reply data: `approved` (boolean): true only when every required item is present and supported and every sampled outcome is holds; false when any required item is missing, cannot be opened, is unsupported or is contradicted, each with an issue; always present; `issues` (list of (id, owner, where, problem, change)): one per required change, ids R1, R2, ...; owner is one of the steps named above; an item whose source does not support it is moved to that owner's unknowns; empty when approved is true; `sampled` (list of (item, source_opened, outcome: holds | wrong | could_not_open, reason)): each item opened; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: a source that cannot be opened is a could_not_open outcome and an issue. Return `failed` when a step it reads gave nothing to check, or a tool error stopped the check; that is an execution failure, never the verdict.",
+          "acceptance_checks": [
+            "sampled holds as many items stated as facts as the sample rule in policy_used asks, each with the source opened; no unknown is sampled",
+            "approved is true only when every sampled outcome is holds and no required item is missing",
+            "When approved is false, issues has one entry per required change, each with its owner",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "diagnose_ci_failure",
+            "reproduce_locally",
+            "decide_fix_or_revert",
+            "apply_fix_or_revert",
+            "verify_locally",
+            "state_request"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "revise": {
+              "goto": "apply_fix_or_revert",
+              "loop": "review_fix_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "answers": "orchestrator",
+                  "reason": "review_rounds_spent",
+                  "choices": {
+                    "retry": {
+                      "goto": "apply_fix_or_revert",
+                      "loop": "person",
+                      "reset": [
+                        "review_fix_rounds"
+                      ]
+                    },
+                    "report": {
+                      "goto": "report"
+                    },
+                    "escalate": {
+                      "end": "needs_person"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "report",
+          "title": "Report what was done and what is left",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report the run. The change stays in the worktree: nothing was committed and the remote is untouched. A step the run did not reach gives nothing: say so in not_done. Say the culprit, the action taken (or why there is no local change) and the failure rate before, and list the person's commit and the next CI run as left. Reads from `state_request`: `pipeline`, `open_questions`; from `diagnose_ci_failure`: `first_error`, `suspect_range`, `failure_rate`, `error_class`, `open_questions`; from `decide_fix_or_revert`: `decision`, `reason`, `culprit`, `open_questions`; from `verify_locally`: `proof`, `checks`, `manifest`, `unknowns`, `open_questions`; from `apply_fix_or_revert`: `unknowns`, `open_questions`; from `review_fix`: `approved`, `issues`, `open_questions`. Reply data: `done` (list of string): what changed, one line per change, with the files; always present; `not_done` (list of (item, why)): what was out of scope, failed or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `files` (list of (path, status, made_by)): the latest manifest it reads, as it is: the last proof's, or an editor's when that editor changed files after the last proof or no proof ran; empty when no step it reads gives a manifest, or nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left', 'Files'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave anything it can use.",
+          "acceptance_checks": [
+            "files is the latest manifest it reads, with files made before the run marked so",
+            "Every unknown and open question of the run is in left",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "diagnose_ci_failure",
+            "decide_fix_or_revert",
+            "verify_locally",
+            "apply_fix_or_revert",
+            "review_fix"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "pass": {
+              "end": "done"
+            }
+          }
+        }
+      ]
+    },
+    "tamma:needsEngine": [
+      "calls-and-fill",
+      "hash-lock",
+      "open-wait",
+      "orchestrator-asks",
+      "routes",
+      "step-outputs",
+      "step-report",
+      "subflow-call"
+    ]
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}

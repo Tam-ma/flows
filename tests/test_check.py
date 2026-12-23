@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import re
@@ -158,6 +159,32 @@ class CheckRepo(unittest.TestCase):
     def test_every_version_reaches_the_products_main(self):
         self.assertEqual(cr.runs("a", "a"), [("main", "a")])
         self.assertEqual(cr.runs("a", "b"), [("released", "a"), ("main", "b")])
+
+    def test_a_main_older_than_the_released_pin_is_not_checked(self):
+        """A PR's main is the one the last run of main saw: when that is an ancestor of the released pin, it can tell
+        nothing the pin does not. The pin is checked once, as main is: every version, and the expected results."""
+        self.assertEqual(cr.runs("a", "b", main_older=True), [("main", "a")])
+        self.assertEqual(cr.runs("a", "a", main_older=True), [("main", "a")])
+        self.assertEqual(cr.runs("a", "b", main_older=False), [("released", "a"), ("main", "b")])
+
+    def test_whether_main_is_older_than_the_pin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+                   "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+            def commit(msg):
+                subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", msg], cwd=repo, check=True, env=env)
+                return subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True,
+                                      text=True).stdout.strip()
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            old, pin = commit("old main"), commit("the pin")
+            subprocess.run(["git", "checkout", "-q", "-b", "side", old], cwd=repo, check=True)
+            side = commit("a main the pin does not contain")
+            self.assertTrue(cr.main_older(repo, old, pin))       # the cache is older than the pin
+            self.assertFalse(cr.main_older(repo, pin, old))      # main is newer: it is checked as before
+            self.assertFalse(cr.main_older(repo, pin, pin))      # the same commit has its one run
+            self.assertFalse(cr.main_older(repo, side, pin))     # main has work the pin lacks
+            self.assertFalse(cr.main_older(repo, "0" * 40, pin)) # a commit the clone does not have: checked as before
 
     def test_dry_runs_cover_every_new_version_or_the_newest_of_each_flow(self):
         a, b, c = (f"brain/alpha/1.{n}.0.json" for n in (0, 9, 10))
@@ -386,6 +413,15 @@ class CheckRepo(unittest.TestCase):
         base = {"brain/alpha/1.0.0.json": brain()}
         self.assertEqual(cr.changed_tiers(base, {**base, "lite/pack/1.0.0.json": lite()}), ["lite"])
         self.assertEqual(cr.changed_tiers(base, {**base, "expected/brain/alpha/1.0.0.json": b""}), ["brain"])
+        # A prompt that lists `required` runs Brain's check, which asks whether its tamma reads the key; one that does
+        # not runs no product check.
+        listed = b"---\nversion: 1\nvariables: a\nrequired: a\n---\n[a]\n{{a}}\n[/a]\n"
+        plain = b"---\nversion: 1\nvariables: a\n---\n[a]\n{{a}}\n[/a]\n"
+        self.assertEqual(cr.changed_tiers(base, {**base, "prompts/security/x.md": listed}), ["brain"])
+        self.assertEqual(cr.changed_tiers(base, {**base, "prompts/security/x.md": plain}), [])
+        self.assertEqual(cr.changed_tiers({**base, "prompts/security/x.md": plain}, {**base, "prompts/security/x.md": listed}),
+                         ["brain"])
+        self.assertEqual(cr.changed_tiers(base, {**base, "prompts/security/x.md": listed}, tiers=("lite",)), [])
         self.assertEqual(cr.changed_tiers(base, {**base, "docs/x.md": b""}), [])
         # No flow names a prompt yet: a change only under prompts/ runs no product check, and no Brain version.
         prompts = {**base, "prompts/brain/review.md": b"x", "prompts/README.md": b"x"}
@@ -529,6 +565,19 @@ class CheckRepo(unittest.TestCase):
             self.assertEqual(cr.main(["--only", "local", "--product", "released", "--tooling", "local=x", "--main", "m"]), 0)
             self.assertEqual(pc.call_args[0][0], "local")
 
+
+    def test_review_118_an_older_main_checks_the_pin_as_main(self):
+        """The pin is checked in main's place: as main (released=False), so the expected results are still compared."""
+        released = cr.load_layout(cr.ROOT)["sources"]["local"]["tooling"]["released"]
+        with unittest.mock.patch.object(cr, "changed_tiers", return_value=["shared"]), \
+             unittest.mock.patch.object(cr, "main_older", return_value=True), \
+             unittest.mock.patch.object(cr, "product_check", return_value={"status": "passed", "only_results_differ": False}) as pc, \
+             unittest.mock.patch.object(cr, "problems", return_value=[]), unittest.mock.patch.object(cr, "changed_modes", return_value={}):
+            self.assertEqual(cr.main(["--only", "local", "--tooling", "local=x", "--main", "m"]), 0)
+            self.assertEqual(len(pc.call_args_list), 1)
+            tier, _, commit, is_released = pc.call_args[0][:4]
+            self.assertEqual((tier, is_released), ("local", False))
+            self.assertEqual(commit, released)
 
 class BrainShards(unittest.TestCase):
     """CI splits Brain's check into its tests and shards of its versions. Together they are the one check."""
@@ -702,6 +751,27 @@ class BrainShards(unittest.TestCase):
             (Path(tmp) / "runners" / ("c" * 40) / "Tamma.FlowRunner.dll").write_text("old", encoding="utf-8")
             cr.build_runner(clone)
             run.assert_called_once()
+
+
+class BrainReadsRequired(unittest.TestCase):
+    def test_a_brain_check_fails_when_its_tamma_would_drop_a_prompt(self):
+        head = {"prompts/security/_system.md": b"---\nversion: 1\n---\nYou are it.\n",
+                "prompts/security/x.md": b"---\nversion: 1\nvariables: a\nrequired: a\n---\n[a]\n{{a}}\n[/a]\n"}
+        for source, fails in (('    _ => false,', True), ('    "required" => true,\n    _ => false,', False)):
+            with self.subTest(reads_required=not fails), tempfile.TemporaryDirectory() as tmp, \
+                    unittest.mock.patch.object(cr, "run", lambda cmd, cwd, **env: None), \
+                    unittest.mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                clone = Path(tmp)
+                (clone / "apps/tamma-elsa/flows/brain").mkdir(parents=True)
+                reader = clone / cr.prompts.PUBLISHED_PROMPT
+                reader.parent.mkdir(parents=True)
+                reader.write_text(source, encoding="utf-8")
+                if fails:
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        cr.check_brain(clone, {}, head, released=True)
+                    self.assertIn("prompts/security/x.md: lists required", err.getvalue())
+                else:
+                    cr.check_brain(clone, {}, head, released=True)
 
 
 class DotnetPin(unittest.TestCase):
