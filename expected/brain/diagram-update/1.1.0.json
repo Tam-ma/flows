@@ -1139,6 +1139,13 @@
     "expires": "never"
    }
   },
+  "halt #1": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'render_diagram'."
+   }
+  },
   "accept_diagram #2": {
    "kind": "await_human",
    "body": {
@@ -1188,6 +1195,13 @@
      }
     ],
     "expires": "never"
+   }
+  },
+  "halt #2": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'check_redraft'."
    }
   },
   "review_diagram #2": {
@@ -2289,43 +2303,41 @@
     "expires": "never"
    }
   },
-  "report #7": {
-   "kind": "await_human",
+  "report_stopped #1": {
+   "kind": "execute",
    "body": {
-    "wait_id": "ask-report-5",
-    "stage_id": "report",
-    "kind": "escalation",
-    "reason_code": "step_failed",
-    "question": "'Report what was done and what is left' needs a decision (step_failed). What should happen next?",
-    "options": [
+    "stage_id": "report_stopped",
+    "role": "tech_writer",
+    "recommended_tier": "fast",
+    "brief": "The run stopped before the diagram was accepted: a step failed, was refused, or could not go on, and the person chose the report. Say which step stopped it and why, from the step's own result when it saved one, what the run read up to there, and what it changed in the worktree, if anything, which is left as it is. Change nothing. Reads from `state_request`: `open_questions` (absent when it did not run); from `check_worktree`: `worktree`, `open_questions` (absent when it did not run); from `locate_diagram`: `need`, `open_questions` (absent when it did not run); from `check_redraft`: `worktree`, `open_questions` (absent when it did not run); from `draft_diagram`: `open_questions` (absent when it did not run); from `render_diagram`: `render`, `open_questions` (absent when it did not run); from `review_diagram`: `open_questions` (absent when it did not run); from `record_change`: `open_questions` (absent when it did not run). Reply data: `stopped_at` (string): the stage_id of the step that stopped the run; always present; `why` (string): why it stopped, in the step's own words when it gave any; always present; `changed` (list of string): every file the run changed before it stopped; empty when it changed nothing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run stopped' with the sections 'Where', 'Why', 'Changed'. Return `failed` when no earlier step gave a result.",
+    "acceptance_checks": [
+     "stopped_at names a step of this run",
+     "changed lists every file git shows changed by the run",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
      {
-      "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "type": "provider_turn",
+      "role": "tech_writer",
+      "tier": "fast",
+      "allowed_tools": [
+       "read"
+      ]
      }
     ],
-    "expires": "never"
+    "max_retries": 2,
+    "reads_stages": [
+     "state_request"
+    ]
    }
   },
-  "report #8": {
-   "kind": "await_human",
+  "report_stopped #2": {
+   "kind": "escalate",
    "body": {
-    "wait_id": "ask-report-6",
-    "stage_id": "report",
-    "kind": "escalation",
-    "reason_code": "step_failed",
-    "question": "'Report what was done and what is left' needs a decision (step_failed). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again"
-     },
-     {
-      "id": "abort",
-      "label": "Stop the run"
-     }
-    ],
-    "expires": "never"
+    "stage_id": "report_stopped",
+    "reason_code": "undo_failed",
+    "message": "Stage 'state_request' failed (failed), and undo stage 'report_stopped' failed too (stage_failed)."
    }
   },
   "state_request #13": {
@@ -2349,11 +2361,12 @@
     "expires": "after 3600 s"
    }
   },
-  "halt #1": {
-   "kind": "halt",
+  "report_stopped #3": {
+   "kind": "escalate",
    "body": {
-    "code": "wait_expired",
-    "message": "The wait at stage 'state_request' was not answered in time."
+    "stage_id": "report_stopped",
+    "reason_code": "undo_failed",
+    "message": "Stage 'state_request' failed (wait_expired), and undo stage 'report_stopped' failed too (blocked)."
    }
   },
   "state_request #14": {
@@ -2381,25 +2394,12 @@
     "expires": "never"
    }
   },
-  "report #9": {
-   "kind": "await_human",
+  "report_stopped #4": {
+   "kind": "escalate",
    "body": {
-    "wait_id": "ask-report-2",
-    "stage_id": "report",
-    "kind": "escalation",
-    "reason_code": "action_denied",
-    "question": "'Report what was done and what is left' needs a decision (action_denied). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again"
-     },
-     {
-      "id": "abort",
-      "label": "Stop the run"
-     }
-    ],
-    "expires": "never"
+    "stage_id": "report_stopped",
+    "reason_code": "undo_failed",
+    "message": "Stage 'state_request' failed (failed), and undo stage 'report_stopped' failed too (blocked)."
    }
   },
   "commit_diagram #4": {
@@ -2478,6 +2478,21 @@
     "expires": "never"
    }
   },
+  "halt #3": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'review_diagram'."
+   }
+  },
+  "report_stopped #5": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_stopped",
+    "reason_code": "failed_and_undone",
+    "message": "Stage 'state_request' failed (failed). Its undo steps succeeded."
+   }
+  },
   "gather_repo_facts #4": {
    "kind": "await_human",
    "body": {
@@ -2501,6 +2516,14 @@
      }
     ],
     "expires": "never"
+   }
+  },
+  "report_stopped #6": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_stopped",
+    "reason_code": "failed_and_undone",
+    "message": "Stage 'gather_repo_facts' failed (failed). Its undo steps succeeded."
    }
   },
   "check_worktree #7": {
@@ -2582,6 +2605,44 @@
     "expires": "never"
    }
   },
+  "report_stopped #7": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "report_stopped",
+    "role": "tech_writer",
+    "recommended_tier": "fast",
+    "brief": "The run stopped before the diagram was accepted: a step failed, was refused, or could not go on, and the person chose the report. Say which step stopped it and why, from the step's own result when it saved one, what the run read up to there, and what it changed in the worktree, if anything, which is left as it is. Change nothing. Reads from `state_request`: `open_questions` (absent when it did not run); from `check_worktree`: `worktree`, `open_questions` (absent when it did not run); from `locate_diagram`: `need`, `open_questions` (absent when it did not run); from `check_redraft`: `worktree`, `open_questions` (absent when it did not run); from `draft_diagram`: `open_questions` (absent when it did not run); from `render_diagram`: `render`, `open_questions` (absent when it did not run); from `review_diagram`: `open_questions` (absent when it did not run); from `record_change`: `open_questions` (absent when it did not run). Reply data: `stopped_at` (string): the stage_id of the step that stopped the run; always present; `why` (string): why it stopped, in the step's own words when it gave any; always present; `changed` (list of string): every file the run changed before it stopped; empty when it changed nothing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run stopped' with the sections 'Where', 'Why', 'Changed'. Return `failed` when no earlier step gave a result.",
+    "acceptance_checks": [
+     "stopped_at names a step of this run",
+     "changed lists every file git shows changed by the run",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tech_writer",
+      "tier": "fast",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "state_request",
+     "check_worktree"
+    ]
+   }
+  },
+  "report_stopped #8": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_stopped",
+    "reason_code": "failed_and_undone",
+    "message": "Stage 'check_worktree' failed (failed). Its undo steps succeeded."
+   }
+  },
   "locate_diagram #7": {
    "kind": "await_human",
    "body": {
@@ -2661,6 +2722,45 @@
     "expires": "never"
    }
   },
+  "report_stopped #9": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "report_stopped",
+    "role": "tech_writer",
+    "recommended_tier": "fast",
+    "brief": "The run stopped before the diagram was accepted: a step failed, was refused, or could not go on, and the person chose the report. Say which step stopped it and why, from the step's own result when it saved one, what the run read up to there, and what it changed in the worktree, if anything, which is left as it is. Change nothing. Reads from `state_request`: `open_questions` (absent when it did not run); from `check_worktree`: `worktree`, `open_questions` (absent when it did not run); from `locate_diagram`: `need`, `open_questions` (absent when it did not run); from `check_redraft`: `worktree`, `open_questions` (absent when it did not run); from `draft_diagram`: `open_questions` (absent when it did not run); from `render_diagram`: `render`, `open_questions` (absent when it did not run); from `review_diagram`: `open_questions` (absent when it did not run); from `record_change`: `open_questions` (absent when it did not run). Reply data: `stopped_at` (string): the stage_id of the step that stopped the run; always present; `why` (string): why it stopped, in the step's own words when it gave any; always present; `changed` (list of string): every file the run changed before it stopped; empty when it changed nothing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run stopped' with the sections 'Where', 'Why', 'Changed'. Return `failed` when no earlier step gave a result.",
+    "acceptance_checks": [
+     "stopped_at names a step of this run",
+     "changed lists every file git shows changed by the run",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tech_writer",
+      "tier": "fast",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "state_request",
+     "check_worktree",
+     "locate_diagram"
+    ]
+   }
+  },
+  "report_stopped #10": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_stopped",
+    "reason_code": "failed_and_undone",
+    "message": "Stage 'locate_diagram' failed (failed). Its undo steps succeeded."
+   }
+  },
   "draft_diagram #6": {
    "kind": "await_human",
    "body": {
@@ -2684,6 +2784,46 @@
      }
     ],
     "expires": "never"
+   }
+  },
+  "report_stopped #11": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "report_stopped",
+    "role": "tech_writer",
+    "recommended_tier": "fast",
+    "brief": "The run stopped before the diagram was accepted: a step failed, was refused, or could not go on, and the person chose the report. Say which step stopped it and why, from the step's own result when it saved one, what the run read up to there, and what it changed in the worktree, if anything, which is left as it is. Change nothing. Reads from `state_request`: `open_questions` (absent when it did not run); from `check_worktree`: `worktree`, `open_questions` (absent when it did not run); from `locate_diagram`: `need`, `open_questions` (absent when it did not run); from `check_redraft`: `worktree`, `open_questions` (absent when it did not run); from `draft_diagram`: `open_questions` (absent when it did not run); from `render_diagram`: `render`, `open_questions` (absent when it did not run); from `review_diagram`: `open_questions` (absent when it did not run); from `record_change`: `open_questions` (absent when it did not run). Reply data: `stopped_at` (string): the stage_id of the step that stopped the run; always present; `why` (string): why it stopped, in the step's own words when it gave any; always present; `changed` (list of string): every file the run changed before it stopped; empty when it changed nothing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run stopped' with the sections 'Where', 'Why', 'Changed'. Return `failed` when no earlier step gave a result.",
+    "acceptance_checks": [
+     "stopped_at names a step of this run",
+     "changed lists every file git shows changed by the run",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tech_writer",
+      "tier": "fast",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "state_request",
+     "check_worktree",
+     "locate_diagram",
+     "draft_diagram"
+    ]
+   }
+  },
+  "report_stopped #12": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_stopped",
+    "reason_code": "failed_and_undone",
+    "message": "Stage 'draft_diagram' failed (failed). Its undo steps succeeded."
    }
   },
   "snapshot_draft #7": {
@@ -2765,6 +2905,14 @@
     "expires": "never"
    }
   },
+  "report_stopped #13": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_stopped",
+    "reason_code": "failed_and_undone",
+    "message": "Stage 'snapshot_draft' failed (failed). Its undo steps succeeded."
+   }
+  },
   "render_diagram #5": {
    "kind": "await_human",
    "body": {
@@ -2788,6 +2936,47 @@
      }
     ],
     "expires": "never"
+   }
+  },
+  "report_stopped #14": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "report_stopped",
+    "role": "tech_writer",
+    "recommended_tier": "fast",
+    "brief": "The run stopped before the diagram was accepted: a step failed, was refused, or could not go on, and the person chose the report. Say which step stopped it and why, from the step's own result when it saved one, what the run read up to there, and what it changed in the worktree, if anything, which is left as it is. Change nothing. Reads from `state_request`: `open_questions` (absent when it did not run); from `check_worktree`: `worktree`, `open_questions` (absent when it did not run); from `locate_diagram`: `need`, `open_questions` (absent when it did not run); from `check_redraft`: `worktree`, `open_questions` (absent when it did not run); from `draft_diagram`: `open_questions` (absent when it did not run); from `render_diagram`: `render`, `open_questions` (absent when it did not run); from `review_diagram`: `open_questions` (absent when it did not run); from `record_change`: `open_questions` (absent when it did not run). Reply data: `stopped_at` (string): the stage_id of the step that stopped the run; always present; `why` (string): why it stopped, in the step's own words when it gave any; always present; `changed` (list of string): every file the run changed before it stopped; empty when it changed nothing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run stopped' with the sections 'Where', 'Why', 'Changed'. Return `failed` when no earlier step gave a result.",
+    "acceptance_checks": [
+     "stopped_at names a step of this run",
+     "changed lists every file git shows changed by the run",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tech_writer",
+      "tier": "fast",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "state_request",
+     "check_worktree",
+     "locate_diagram",
+     "draft_diagram",
+     "render_diagram"
+    ]
+   }
+  },
+  "report_stopped #15": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_stopped",
+    "reason_code": "failed_and_undone",
+    "message": "Stage 'render_diagram' failed (failed). Its undo steps succeeded."
    }
   },
   "review_diagram #8": {
@@ -2869,6 +3058,48 @@
     "expires": "never"
    }
   },
+  "report_stopped #16": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "report_stopped",
+    "role": "tech_writer",
+    "recommended_tier": "fast",
+    "brief": "The run stopped before the diagram was accepted: a step failed, was refused, or could not go on, and the person chose the report. Say which step stopped it and why, from the step's own result when it saved one, what the run read up to there, and what it changed in the worktree, if anything, which is left as it is. Change nothing. Reads from `state_request`: `open_questions` (absent when it did not run); from `check_worktree`: `worktree`, `open_questions` (absent when it did not run); from `locate_diagram`: `need`, `open_questions` (absent when it did not run); from `check_redraft`: `worktree`, `open_questions` (absent when it did not run); from `draft_diagram`: `open_questions` (absent when it did not run); from `render_diagram`: `render`, `open_questions` (absent when it did not run); from `review_diagram`: `open_questions` (absent when it did not run); from `record_change`: `open_questions` (absent when it did not run). Reply data: `stopped_at` (string): the stage_id of the step that stopped the run; always present; `why` (string): why it stopped, in the step's own words when it gave any; always present; `changed` (list of string): every file the run changed before it stopped; empty when it changed nothing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run stopped' with the sections 'Where', 'Why', 'Changed'. Return `failed` when no earlier step gave a result.",
+    "acceptance_checks": [
+     "stopped_at names a step of this run",
+     "changed lists every file git shows changed by the run",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tech_writer",
+      "tier": "fast",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "state_request",
+     "check_worktree",
+     "locate_diagram",
+     "draft_diagram",
+     "render_diagram",
+     "review_diagram"
+    ]
+   }
+  },
+  "report_stopped #17": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_stopped",
+    "reason_code": "failed_and_undone",
+    "message": "Stage 'review_diagram' failed (failed). Its undo steps succeeded."
+   }
+  },
   "record_change #7": {
    "kind": "await_human",
    "body": {
@@ -2946,6 +3177,49 @@
      }
     ],
     "expires": "never"
+   }
+  },
+  "report_stopped #18": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "report_stopped",
+    "role": "tech_writer",
+    "recommended_tier": "fast",
+    "brief": "The run stopped before the diagram was accepted: a step failed, was refused, or could not go on, and the person chose the report. Say which step stopped it and why, from the step's own result when it saved one, what the run read up to there, and what it changed in the worktree, if anything, which is left as it is. Change nothing. Reads from `state_request`: `open_questions` (absent when it did not run); from `check_worktree`: `worktree`, `open_questions` (absent when it did not run); from `locate_diagram`: `need`, `open_questions` (absent when it did not run); from `check_redraft`: `worktree`, `open_questions` (absent when it did not run); from `draft_diagram`: `open_questions` (absent when it did not run); from `render_diagram`: `render`, `open_questions` (absent when it did not run); from `review_diagram`: `open_questions` (absent when it did not run); from `record_change`: `open_questions` (absent when it did not run). Reply data: `stopped_at` (string): the stage_id of the step that stopped the run; always present; `why` (string): why it stopped, in the step's own words when it gave any; always present; `changed` (list of string): every file the run changed before it stopped; empty when it changed nothing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run stopped' with the sections 'Where', 'Why', 'Changed'. Return `failed` when no earlier step gave a result.",
+    "acceptance_checks": [
+     "stopped_at names a step of this run",
+     "changed lists every file git shows changed by the run",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tech_writer",
+      "tier": "fast",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "state_request",
+     "check_worktree",
+     "locate_diagram",
+     "draft_diagram",
+     "render_diagram",
+     "review_diagram",
+     "record_change"
+    ]
+   }
+  },
+  "report_stopped #19": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_stopped",
+    "reason_code": "failed_and_undone",
+    "message": "Stage 'record_change' failed (failed). Its undo steps succeeded."
    }
   },
   "check_staged #7": {
@@ -3314,7 +3588,46 @@
     "expires": "never"
    }
   },
-  "report #10": {
+  "report #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-5",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'Report what was done and what is left' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-6",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'Report what was done and what is left' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #9": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-6",
@@ -3332,7 +3645,7 @@
     "expires": "never"
    }
   },
-  "report #11": {
+  "report #10": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-7",
@@ -3350,7 +3663,7 @@
     "expires": "never"
    }
   },
-  "report #12": {
+  "report #11": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-8",
@@ -3368,7 +3681,7 @@
     "expires": "never"
    }
   },
-  "report #13": {
+  "report #12": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-9",
@@ -4613,7 +4926,51 @@
    "review_approved": false,
    "executed_role": "reviewer"
   },
-  "report failed #2": {
+  "report_stopped failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tech_writer"
+  },
+  "report_stopped blocked #1": {
+   "status": "blocked",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tech_writer"
+  },
+  "report_stopped failed #2": {
    "status": "failed",
    "documents": [
     {
@@ -4656,6 +5013,18 @@
     "unmet": 1,
     "untested": 0
    },
+   "executed_role": "tech_writer"
+  },
+  "report_stopped succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
    "executed_role": "tech_writer"
   }
  },
@@ -9170,8 +9539,6 @@
    "  -> check_worktree succeeded #1",
    "locate_diagram #1",
    "  -> locate_diagram succeeded #2",
-   "report #1",
-   "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
@@ -9330,10 +9697,8 @@
    "  -> render_diagram succeeded #3",
    "render_diagram #2",
    "  -> stop",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v1, routing only: the person asks for a change once": [
    "started as v1",
@@ -9448,10 +9813,8 @@
    "  -> check_redraft succeeded #2",
    "check_redraft #2",
    "  -> stop",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v1, routing only: the rounds reach their limit, and the person sends it round again": [
    "started as v1",
@@ -9550,8 +9913,6 @@
    "  -> check_worktree succeeded #1",
    "locate_diagram #1",
    "  -> locate_diagram succeeded #2",
-   "report #1",
-   "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
@@ -9710,10 +10071,8 @@
    "  -> render_diagram succeeded #3",
    "render_diagram #2",
    "  -> stop",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v3, routing only: the person asks for a change once": [
    "started as v3",
@@ -9828,10 +10187,8 @@
    "  -> check_redraft succeeded #2",
    "check_redraft #2",
    "  -> stop",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v3, routing only: the rounds reach their limit, and the person sends it round again": [
    "started as v3",
@@ -9930,8 +10287,6 @@
    "  -> check_worktree succeeded #1",
    "locate_diagram #1",
    "  -> locate_diagram succeeded #2",
-   "report #1",
-   "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
@@ -10090,10 +10445,8 @@
    "  -> render_diagram succeeded #3",
    "render_diagram #2",
    "  -> stop",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v1, routing only: the person asks for a change once, sub-flows": [
    "started as v1",
@@ -10208,10 +10561,8 @@
    "  -> check_redraft succeeded #2",
    "check_redraft #2",
    "  -> stop",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v1, routing only: the rounds reach their limit, and the person sends it round again, sub-flows": [
    "started as v1",
@@ -10310,8 +10661,6 @@
    "  -> check_worktree succeeded #1",
    "locate_diagram #1",
    "  -> locate_diagram succeeded #2",
-   "report #1",
-   "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
@@ -10470,10 +10819,8 @@
    "  -> render_diagram succeeded #3",
    "render_diagram #2",
    "  -> stop",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v1, routing only: the person asks for a change once, sub-flows, docs": [
    "started as v1",
@@ -10588,10 +10935,8 @@
    "  -> check_redraft succeeded #2",
    "check_redraft #2",
    "  -> stop",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v1, routing only: the rounds reach their limit, and the person sends it round again, sub-flows, docs": [
    "started as v1",
@@ -10690,8 +11035,6 @@
    "  -> check_worktree succeeded #1",
    "locate_diagram #1",
    "  -> locate_diagram succeeded #2",
-   "report #1",
-   "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
@@ -10850,10 +11193,8 @@
    "  -> render_diagram succeeded #3",
    "render_diagram #2",
    "  -> stop",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v3, routing only: the person asks for a change once, sub-flows": [
    "started as v3",
@@ -10968,10 +11309,8 @@
    "  -> check_redraft succeeded #2",
    "check_redraft #2",
    "  -> stop",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v3, routing only: the rounds reach their limit, and the person sends it round again, sub-flows": [
    "started as v3",
@@ -11070,8 +11409,6 @@
    "  -> check_worktree succeeded #1",
    "locate_diagram #1",
    "  -> locate_diagram succeeded #2",
-   "report #1",
-   "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
@@ -11230,10 +11567,8 @@
    "  -> render_diagram succeeded #3",
    "render_diagram #2",
    "  -> stop",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v3, routing only: the person asks for a change once, sub-flows, docs": [
    "started as v3",
@@ -11348,10 +11683,8 @@
    "  -> check_redraft succeeded #2",
    "check_redraft #2",
    "  -> stop",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v3, routing only: the rounds reach their limit, and the person sends it round again, sub-flows, docs": [
    "started as v3",
@@ -12619,18 +12952,14 @@
    "  -> retry",
    "state_request #5",
    "  -> report",
-   "report #1",
-   "  -> report failed #1",
-   "report #1",
-   "  -> report failed #1",
-   "report #1",
-   "  -> report failed #1",
-   "report #7",
-   "  -> retry",
-   "report #8",
-   "  -> abort",
-   "report #6",
-   "finished: escalate:aborted_by_person"
+   "report_stopped #1",
+   "  -> report_stopped failed #1",
+   "report_stopped #1",
+   "  -> report_stopped failed #1",
+   "report_stopped #1",
+   "  -> report_stopped failed #1",
+   "report_stopped #2",
+   "finished: escalate:undo_failed"
   ],
   "v3, blocked, state_request answered retry": [
    "started as v3",
@@ -12651,8 +12980,10 @@
    "  -> state_request blocked #1",
    "state_request #7",
    "  -> expired",
-   "halt #1",
-   "finished: halt:wait_expired"
+   "report_stopped #1",
+   "  -> report_stopped blocked #1",
+   "report_stopped #3",
+   "finished: escalate:undo_failed"
   ],
   "v3, denied, state_request answered retry": [
    "started as v3",
@@ -12673,12 +13004,10 @@
    "  -> state_request failed #2",
    "state_request #8",
    "  -> report",
-   "report #1",
-   "  -> report failed #2",
-   "report #9",
-   "  -> abort",
-   "report #6",
-   "finished: escalate:aborted_by_person"
+   "report_stopped #1",
+   "  -> report_stopped failed #2",
+   "report_stopped #4",
+   "finished: escalate:undo_failed"
   ],
   "v3, recover, accept_diagram answered change": [
    "started as v3",
@@ -13343,18 +13672,14 @@
    "  -> retry",
    "state_request #5",
    "  -> report",
-   "report #1",
-   "  -> report failed #1",
-   "report #1",
-   "  -> report failed #1",
-   "report #1",
-   "  -> report failed #1",
-   "report #7",
-   "  -> retry",
-   "report #8",
-   "  -> abort",
-   "report #6",
-   "finished: escalate:aborted_by_person"
+   "report_stopped #1",
+   "  -> report_stopped failed #1",
+   "report_stopped #1",
+   "  -> report_stopped failed #1",
+   "report_stopped #1",
+   "  -> report_stopped failed #1",
+   "report_stopped #2",
+   "finished: escalate:undo_failed"
   ],
   "v3, blocked, sub-flows, state_request answered retry": [
    "started as v3",
@@ -13375,8 +13700,10 @@
    "  -> state_request blocked #1",
    "state_request #7",
    "  -> expired",
-   "halt #1",
-   "finished: halt:wait_expired"
+   "report_stopped #1",
+   "  -> report_stopped blocked #1",
+   "report_stopped #3",
+   "finished: escalate:undo_failed"
   ],
   "v3, denied, sub-flows, state_request answered retry": [
    "started as v3",
@@ -13397,12 +13724,10 @@
    "  -> state_request failed #2",
    "state_request #8",
    "  -> report",
-   "report #1",
-   "  -> report failed #2",
-   "report #9",
-   "  -> abort",
-   "report #6",
-   "finished: escalate:aborted_by_person"
+   "report_stopped #1",
+   "  -> report_stopped failed #2",
+   "report_stopped #4",
+   "finished: escalate:undo_failed"
   ],
   "v3, recover, sub-flows, accept_diagram answered change": [
    "started as v3",
@@ -14067,18 +14392,14 @@
    "  -> retry",
    "state_request #5",
    "  -> report",
-   "report #1",
-   "  -> report failed #1",
-   "report #1",
-   "  -> report failed #1",
-   "report #1",
-   "  -> report failed #1",
-   "report #7",
-   "  -> retry",
-   "report #8",
-   "  -> abort",
-   "report #6",
-   "finished: escalate:aborted_by_person"
+   "report_stopped #1",
+   "  -> report_stopped failed #1",
+   "report_stopped #1",
+   "  -> report_stopped failed #1",
+   "report_stopped #1",
+   "  -> report_stopped failed #1",
+   "report_stopped #2",
+   "finished: escalate:undo_failed"
   ],
   "v3, blocked, sub-flows, docs, state_request answered retry": [
    "started as v3",
@@ -14099,8 +14420,10 @@
    "  -> state_request blocked #1",
    "state_request #7",
    "  -> expired",
-   "halt #1",
-   "finished: halt:wait_expired"
+   "report_stopped #1",
+   "  -> report_stopped blocked #1",
+   "report_stopped #3",
+   "finished: escalate:undo_failed"
   ],
   "v3, denied, sub-flows, docs, state_request answered retry": [
    "started as v3",
@@ -14121,12 +14444,10 @@
    "  -> state_request failed #2",
    "state_request #8",
    "  -> report",
-   "report #1",
-   "  -> report failed #2",
-   "report #9",
-   "  -> abort",
-   "report #6",
-   "finished: escalate:aborted_by_person"
+   "report_stopped #1",
+   "  -> report_stopped failed #2",
+   "report_stopped #4",
+   "finished: escalate:undo_failed"
   ],
   "v3, recover, sub-flows, docs, accept_diagram answered change": [
    "started as v3",
@@ -15311,10 +15632,8 @@
    "  -> check_redraft succeeded #2",
    "check_redraft #3",
    "  -> stop",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v3, routing only: the rounds reach their limit, and the person sends it round again, review_diagram answered retry": [
    "started as v3",
@@ -15481,10 +15800,8 @@
    "  -> review_diagram succeeded #2",
    "review_diagram #2",
    "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #3",
+   "finished: halt:cancelled"
   ],
   "v3, routing only: a new diagram, sub-flows, accept_diagram answered change": [
    "started as v3",
@@ -16177,10 +16494,8 @@
    "  -> check_redraft succeeded #2",
    "check_redraft #3",
    "  -> stop",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v3, routing only: the rounds reach their limit, and the person sends it round again, sub-flows, review_diagram answered retry": [
    "started as v3",
@@ -16347,10 +16662,8 @@
    "  -> review_diagram succeeded #2",
    "review_diagram #2",
    "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #3",
+   "finished: halt:cancelled"
   ],
   "v3, routing only: a new diagram, sub-flows, docs, accept_diagram answered change": [
    "started as v3",
@@ -17043,10 +17356,8 @@
    "  -> check_redraft succeeded #2",
    "check_redraft #3",
    "  -> stop",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v3, routing only: the rounds reach their limit, and the person sends it round again, sub-flows, docs, review_diagram answered retry": [
    "started as v3",
@@ -17213,10 +17524,8 @@
    "  -> review_diagram succeeded #2",
    "review_diagram #2",
    "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #3",
+   "finished: halt:cancelled"
   ],
   "v3, state_request fails, state_request (time 4) answered retry": [
    "started as v3",
@@ -17275,10 +17584,10 @@
    "  -> retry",
    "state_request #5",
    "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "report_stopped #1",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #5",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, inventory_repository fails, gather_repo_facts answered retry": [
    "started as v3",
@@ -17342,10 +17651,10 @@
    },
    "gather_repo_facts #2",
    "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "report_stopped #1",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #6",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, read_notes_and_docs fails, gather_repo_facts answered retry": [
    "started as v3",
@@ -17415,10 +17724,10 @@
    },
    "gather_repo_facts #2",
    "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "report_stopped #1",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #6",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, compile_repo_facts fails, gather_repo_facts answered retry": [
    "started as v3",
@@ -17494,10 +17803,10 @@
    },
    "gather_repo_facts #2",
    "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "report_stopped #1",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #6",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, review_repo_facts fails, gather_repo_facts answered retry": [
    "started as v3",
@@ -17579,10 +17888,10 @@
    },
    "gather_repo_facts #2",
    "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "report_stopped #1",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #6",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, return_repo_facts fails, gather_repo_facts answered retry": [
    "started as v3",
@@ -17670,10 +17979,10 @@
    },
    "gather_repo_facts #2",
    "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "report_stopped #1",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #6",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, check_worktree fails, check_worktree (time 4) answered retry": [
    "started as v3",
@@ -17774,10 +18083,10 @@
    "  -> retry",
    "check_worktree #5",
    "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "report_stopped #7",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #8",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, locate_diagram fails, locate_diagram (time 4) answered retry": [
    "started as v3",
@@ -17882,10 +18191,10 @@
    "  -> retry",
    "locate_diagram #5",
    "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "report_stopped #9",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #10",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, draft_diagram fails, draft_diagram answered retry": [
    "started as v3",
@@ -17968,10 +18277,10 @@
    "  -> draft_diagram failed #1",
    "draft_diagram #4",
    "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "report_stopped #11",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #12",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, snapshot_draft fails, snapshot_draft (time 4) answered retry": [
    "started as v3",
@@ -18084,10 +18393,10 @@
    "  -> retry",
    "snapshot_draft #5",
    "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "report_stopped #11",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #13",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, render_diagram fails, render_diagram answered retry": [
    "started as v3",
@@ -18178,10 +18487,10 @@
    "  -> render_diagram failed #1",
    "render_diagram #3",
    "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "report_stopped #14",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #15",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, review_diagram fails, review_diagram (time 4) answered retry": [
    "started as v3",
@@ -18302,10 +18611,10 @@
    "  -> retry",
    "review_diagram #7",
    "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "report_stopped #16",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #17",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, record_change fails, record_change (time 4) answered retry": [
    "started as v3",
@@ -18430,10 +18739,10 @@
    "  -> retry",
    "record_change #5",
    "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "report_stopped #18",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #19",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, check_staged fails, accept_diagram answered change": [
    "started as v3",
@@ -19898,17 +20207,17 @@
    "  -> retry",
    "report #1",
    "  -> report failed #1",
+   "report #9",
+   "  -> retry",
+   "report #1",
+   "  -> report failed #1",
    "report #10",
    "  -> retry",
    "report #1",
    "  -> report failed #1",
    "report #11",
    "  -> retry",
-   "report #1",
-   "  -> report failed #1",
    "report #12",
-   "  -> retry",
-   "report #13",
    "  -> abort",
    "report #6",
    "finished: escalate:aborted_by_person"
@@ -20005,10 +20314,10 @@
    },
    "gather_repo_facts #2",
    "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "report_stopped #1",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #6",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, review_diagram rejects, review_diagram answered retry": [
    "started as v3",
@@ -20189,10 +20498,8 @@
    "  -> review_diagram succeeded #3",
    "review_diagram #2",
    "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #3",
+   "finished: halt:cancelled"
   ]
  }
 }

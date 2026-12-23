@@ -970,6 +970,13 @@
     "message": "A person answered at stage 'checkout_branch'."
    }
   },
+  "halt #1": {
+   "kind": "halt",
+   "body": {
+    "code": "policy_violation",
+    "message": "Stage 'read_feedback' stopped the run."
+   }
+  },
   "implement_fixes #2": {
    "kind": "execute",
    "body": {
@@ -1121,6 +1128,13 @@
      }
     ],
     "expires": "never"
+   }
+  },
+  "halt #2": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'checkout_branch'."
    }
   },
   "implement_fixes #3": {
@@ -2398,6 +2412,43 @@
     "expires": "never"
    }
   },
+  "report_stopped #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "report_stopped",
+    "role": "tech_writer",
+    "recommended_tier": "fast",
+    "brief": "The run stopped before the plan was approved: a step failed, was refused, or could not go on, and the person chose the report. Say which step stopped it and why, from the step's own result when it saved one, what the run read up to there, and what it changed in the worktree, if anything, which is left as it is. Change nothing. Reads from `read_feedback`: `state`, `open_questions` (absent when it did not run); from `checkout_branch`: `open_questions` (absent when it did not run); from `plan_responses`: `next_step`, `open_questions` (absent when it did not run). Reply data: `stopped_at` (string): the stage_id of the step that stopped the run; always present; `why` (string): why it stopped, in the step's own words when it gave any; always present; `changed` (list of string): every file the run changed before it stopped; empty when it changed nothing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run stopped' with the sections 'Where', 'Why', 'Changed'. Return `failed` when no earlier step gave a result.",
+    "acceptance_checks": [
+     "stopped_at names a step of this run",
+     "changed lists every file git shows changed by the run",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tech_writer",
+      "tier": "fast",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "read_feedback"
+    ]
+   }
+  },
+  "report_stopped #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_stopped",
+    "reason_code": "undo_failed",
+    "message": "Stage 'read_feedback' failed (failed), and undo stage 'report_stopped' failed too (stage_failed)."
+   }
+  },
   "read_feedback #13": {
    "kind": "await_human",
    "body": {
@@ -2419,11 +2470,12 @@
     "expires": "after 3600 s"
    }
   },
-  "halt #1": {
-   "kind": "halt",
+  "report_stopped #3": {
+   "kind": "escalate",
    "body": {
-    "code": "wait_expired",
-    "message": "The wait at stage 'read_feedback' was not answered in time."
+    "stage_id": "report_stopped",
+    "reason_code": "undo_failed",
+    "message": "Stage 'read_feedback' failed (wait_expired), and undo stage 'report_stopped' failed too (blocked)."
    }
   },
   "read_feedback #14": {
@@ -2451,25 +2503,12 @@
     "expires": "never"
    }
   },
-  "report #7": {
-   "kind": "await_human",
+  "report_stopped #4": {
+   "kind": "escalate",
    "body": {
-    "wait_id": "ask-report-2",
-    "stage_id": "report",
-    "kind": "escalation",
-    "reason_code": "action_denied",
-    "question": "'Report what was done and what is left' needs a decision (action_denied). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again"
-     },
-     {
-      "id": "abort",
-      "label": "Stop the run"
-     }
-    ],
-    "expires": "never"
+    "stage_id": "report_stopped",
+    "reason_code": "undo_failed",
+    "message": "Stage 'read_feedback' failed (failed), and undo stage 'report_stopped' failed too (blocked)."
    }
   },
   "checkout_branch #5": {
@@ -2495,6 +2534,52 @@
      }
     ],
     "expires": "never"
+   }
+  },
+  "report_stopped #5": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "report_stopped",
+    "role": "tech_writer",
+    "recommended_tier": "fast",
+    "brief": "The run stopped before the plan was approved: a step failed, was refused, or could not go on, and the person chose the report. Say which step stopped it and why, from the step's own result when it saved one, what the run read up to there, and what it changed in the worktree, if anything, which is left as it is. Change nothing. Reads from `read_feedback`: `state`, `open_questions` (absent when it did not run); from `checkout_branch`: `open_questions` (absent when it did not run); from `plan_responses`: `next_step`, `open_questions` (absent when it did not run). Reply data: `stopped_at` (string): the stage_id of the step that stopped the run; always present; `why` (string): why it stopped, in the step's own words when it gave any; always present; `changed` (list of string): every file the run changed before it stopped; empty when it changed nothing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run stopped' with the sections 'Where', 'Why', 'Changed'. Return `failed` when no earlier step gave a result.",
+    "acceptance_checks": [
+     "stopped_at names a step of this run",
+     "changed lists every file git shows changed by the run",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tech_writer",
+      "tier": "fast",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "read_feedback",
+     "checkout_branch"
+    ]
+   }
+  },
+  "report_stopped #6": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_stopped",
+    "reason_code": "failed_and_undone",
+    "message": "Stage 'checkout_branch' failed (failed). Its undo steps succeeded."
+   }
+  },
+  "report_stopped #7": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_stopped",
+    "reason_code": "failed_and_undone",
+    "message": "Stage 'read_feedback' failed (wait_expired). Its undo steps succeeded."
    }
   },
   "confirm_replies #8": {
@@ -2639,6 +2724,14 @@
     "expires": "never"
    }
   },
+  "report_stopped #8": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_stopped",
+    "reason_code": "failed_and_undone",
+    "message": "Stage 'read_feedback' failed (failed). Its undo steps succeeded."
+   }
+  },
   "gather_repo_facts #4": {
    "kind": "await_human",
    "body": {
@@ -2662,6 +2755,14 @@
      }
     ],
     "expires": "never"
+   }
+  },
+  "report_stopped #9": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_stopped",
+    "reason_code": "failed_and_undone",
+    "message": "Stage 'gather_repo_facts' failed (failed). Its undo steps succeeded."
    }
   },
   "plan_responses #7": {
@@ -2741,6 +2842,45 @@
      }
     ],
     "expires": "never"
+   }
+  },
+  "report_stopped #10": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "report_stopped",
+    "role": "tech_writer",
+    "recommended_tier": "fast",
+    "brief": "The run stopped before the plan was approved: a step failed, was refused, or could not go on, and the person chose the report. Say which step stopped it and why, from the step's own result when it saved one, what the run read up to there, and what it changed in the worktree, if anything, which is left as it is. Change nothing. Reads from `read_feedback`: `state`, `open_questions` (absent when it did not run); from `checkout_branch`: `open_questions` (absent when it did not run); from `plan_responses`: `next_step`, `open_questions` (absent when it did not run). Reply data: `stopped_at` (string): the stage_id of the step that stopped the run; always present; `why` (string): why it stopped, in the step's own words when it gave any; always present; `changed` (list of string): every file the run changed before it stopped; empty when it changed nothing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run stopped' with the sections 'Where', 'Why', 'Changed'. Return `failed` when no earlier step gave a result.",
+    "acceptance_checks": [
+     "stopped_at names a step of this run",
+     "changed lists every file git shows changed by the run",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tech_writer",
+      "tier": "fast",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "read_feedback",
+     "checkout_branch",
+     "plan_responses"
+    ]
+   }
+  },
+  "report_stopped #11": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_stopped",
+    "reason_code": "failed_and_undone",
+    "message": "Stage 'plan_responses' failed (failed). Its undo steps succeeded."
    }
   },
   "implement_fixes #6": {
@@ -3575,7 +3715,7 @@
     "expires": "never"
    }
   },
-  "report #8": {
+  "report #7": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-6",
@@ -3593,7 +3733,7 @@
     "expires": "never"
    }
   },
-  "report #9": {
+  "report #8": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-7",
@@ -3614,7 +3754,7 @@
     "expires": "never"
    }
   },
-  "report #10": {
+  "report #9": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-2",
@@ -3632,7 +3772,7 @@
     "expires": "never"
    }
   },
-  "report #11": {
+  "report #10": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-5",
@@ -3653,7 +3793,7 @@
     "expires": "never"
    }
   },
-  "report #12": {
+  "report #11": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-7",
@@ -3671,7 +3811,7 @@
     "expires": "never"
    }
   },
-  "report #13": {
+  "report #12": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-8",
@@ -3689,7 +3829,7 @@
     "expires": "never"
    }
   },
-  "report #14": {
+  "report #13": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-9",
@@ -3707,7 +3847,7 @@
     "expires": "never"
    }
   },
-  "report #15": {
+  "report #14": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-10",
@@ -4696,7 +4836,51 @@
    "review_approved": false,
    "executed_role": "reviewer"
   },
-  "report failed #2": {
+  "report_stopped failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tech_writer"
+  },
+  "report_stopped blocked #1": {
+   "status": "blocked",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tech_writer"
+  },
+  "report_stopped failed #2": {
    "status": "failed",
    "documents": [
     {
@@ -4719,7 +4903,7 @@
    },
    "executed_role": "tech_writer"
   },
-  "report needs_revision #1": {
+  "report_stopped needs_revision #1": {
    "status": "needs_revision",
    "documents": [
     {
@@ -4739,6 +4923,18 @@
     "unmet": 1,
     "untested": 0
    },
+   "executed_role": "tech_writer"
+  },
+  "report_stopped succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
    "executed_role": "tech_writer"
   }
  },
@@ -8945,8 +9141,6 @@
    "started as v1",
    "read_feedback #1",
    "  -> read_feedback succeeded #2",
-   "report #1",
-   "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
@@ -8954,10 +9148,8 @@
    "started as v1",
    "read_feedback #1",
    "  -> read_feedback succeeded #3",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #1",
+   "finished: halt:policy_violation"
   ],
   "v1, routing only: the worktree has changes": [
    "started as v1",
@@ -9366,10 +9558,8 @@
    "  -> checkout_branch blocked #1",
    "checkout_branch #4",
    "  -> stop",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v1, routing only: the rounds reach their limit, and the person sends it round again": [
    "started as v1",
@@ -9433,8 +9623,6 @@
    "started as v3",
    "read_feedback #1",
    "  -> read_feedback succeeded #2",
-   "report #1",
-   "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
@@ -9442,10 +9630,8 @@
    "started as v3",
    "read_feedback #1",
    "  -> read_feedback succeeded #3",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #1",
+   "finished: halt:policy_violation"
   ],
   "v3, routing only: the worktree has changes": [
    "started as v3",
@@ -9854,10 +10040,8 @@
    "  -> checkout_branch blocked #1",
    "checkout_branch #4",
    "  -> stop",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v3, routing only: the rounds reach their limit, and the person sends it round again": [
    "started as v3",
@@ -9921,8 +10105,6 @@
    "started as v1",
    "read_feedback #1",
    "  -> read_feedback succeeded #2",
-   "report #1",
-   "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
@@ -9930,10 +10112,8 @@
    "started as v1",
    "read_feedback #1",
    "  -> read_feedback succeeded #3",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #1",
+   "finished: halt:policy_violation"
   ],
   "v1, routing only: the worktree has changes, sub-flows": [
    "started as v1",
@@ -10342,10 +10522,8 @@
    "  -> checkout_branch blocked #1",
    "checkout_branch #4",
    "  -> stop",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v1, routing only: the rounds reach their limit, and the person sends it round again, sub-flows": [
    "started as v1",
@@ -10409,8 +10587,6 @@
    "started as v1",
    "read_feedback #1",
    "  -> read_feedback succeeded #2",
-   "report #1",
-   "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
@@ -10418,10 +10594,8 @@
    "started as v1",
    "read_feedback #1",
    "  -> read_feedback succeeded #3",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #1",
+   "finished: halt:policy_violation"
   ],
   "v1, routing only: the worktree has changes, sub-flows, docs": [
    "started as v1",
@@ -10830,10 +11004,8 @@
    "  -> checkout_branch blocked #1",
    "checkout_branch #4",
    "  -> stop",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v1, routing only: the rounds reach their limit, and the person sends it round again, sub-flows, docs": [
    "started as v1",
@@ -10897,8 +11069,6 @@
    "started as v3",
    "read_feedback #1",
    "  -> read_feedback succeeded #2",
-   "report #1",
-   "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
@@ -10906,10 +11076,8 @@
    "started as v3",
    "read_feedback #1",
    "  -> read_feedback succeeded #3",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #1",
+   "finished: halt:policy_violation"
   ],
   "v3, routing only: the worktree has changes, sub-flows": [
    "started as v3",
@@ -11318,10 +11486,8 @@
    "  -> checkout_branch blocked #1",
    "checkout_branch #4",
    "  -> stop",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v3, routing only: the rounds reach their limit, and the person sends it round again, sub-flows": [
    "started as v3",
@@ -11385,8 +11551,6 @@
    "started as v3",
    "read_feedback #1",
    "  -> read_feedback succeeded #2",
-   "report #1",
-   "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
@@ -11394,10 +11558,8 @@
    "started as v3",
    "read_feedback #1",
    "  -> read_feedback succeeded #3",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #1",
+   "finished: halt:policy_violation"
   ],
   "v3, routing only: the worktree has changes, sub-flows, docs": [
    "started as v3",
@@ -11806,10 +11968,8 @@
    "  -> checkout_branch blocked #1",
    "checkout_branch #4",
    "  -> stop",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v3, routing only: the rounds reach their limit, and the person sends it round again, sub-flows, docs": [
    "started as v3",
@@ -13186,18 +13346,14 @@
    "  -> retry",
    "read_feedback #5",
    "  -> report",
-   "report #1",
-   "  -> report failed #1",
-   "report #1",
-   "  -> report failed #1",
-   "report #1",
-   "  -> report failed #1",
-   "report #4",
-   "  -> retry",
-   "report #5",
-   "  -> abort",
-   "report #6",
-   "finished: escalate:aborted_by_person"
+   "report_stopped #1",
+   "  -> report_stopped failed #1",
+   "report_stopped #1",
+   "  -> report_stopped failed #1",
+   "report_stopped #1",
+   "  -> report_stopped failed #1",
+   "report_stopped #2",
+   "finished: escalate:undo_failed"
   ],
   "v3, blocked, read_feedback answered retry": [
    "started as v3",
@@ -13218,8 +13374,10 @@
    "  -> read_feedback blocked #1",
    "read_feedback #7",
    "  -> expired",
-   "halt #1",
-   "finished: halt:wait_expired"
+   "report_stopped #1",
+   "  -> report_stopped blocked #1",
+   "report_stopped #3",
+   "finished: escalate:undo_failed"
   ],
   "v3, denied, read_feedback answered retry": [
    "started as v3",
@@ -13240,12 +13398,10 @@
    "  -> read_feedback failed #2",
    "read_feedback #8",
    "  -> report",
-   "report #1",
-   "  -> report failed #2",
-   "report #7",
-   "  -> abort",
-   "report #6",
-   "finished: escalate:aborted_by_person"
+   "report_stopped #1",
+   "  -> report_stopped failed #2",
+   "report_stopped #4",
+   "finished: escalate:undo_failed"
   ],
   "v3, recover, checkout_branch answered retry": [
    "started as v3",
@@ -13278,14 +13434,14 @@
    "  -> checkout_branch needs_revision #1",
    "checkout_branch #2",
    "  -> report",
-   "report #1",
-   "  -> report needs_revision #1",
-   "report #1",
-   "  -> report failed #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "report_stopped #5",
+   "  -> report_stopped needs_revision #1",
+   "report_stopped #5",
+   "  -> report_stopped failed #1",
+   "report_stopped #5",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #6",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, pass, sub-flows, approve_plan answered change": [
    "started as v3",
@@ -13556,18 +13712,14 @@
    "  -> retry",
    "read_feedback #5",
    "  -> report",
-   "report #1",
-   "  -> report failed #1",
-   "report #1",
-   "  -> report failed #1",
-   "report #1",
-   "  -> report failed #1",
-   "report #4",
-   "  -> retry",
-   "report #5",
-   "  -> abort",
-   "report #6",
-   "finished: escalate:aborted_by_person"
+   "report_stopped #1",
+   "  -> report_stopped failed #1",
+   "report_stopped #1",
+   "  -> report_stopped failed #1",
+   "report_stopped #1",
+   "  -> report_stopped failed #1",
+   "report_stopped #2",
+   "finished: escalate:undo_failed"
   ],
   "v3, blocked, sub-flows, read_feedback answered retry": [
    "started as v3",
@@ -13588,8 +13740,10 @@
    "  -> read_feedback blocked #1",
    "read_feedback #7",
    "  -> expired",
-   "halt #1",
-   "finished: halt:wait_expired"
+   "report_stopped #1",
+   "  -> report_stopped blocked #1",
+   "report_stopped #3",
+   "finished: escalate:undo_failed"
   ],
   "v3, denied, sub-flows, read_feedback answered retry": [
    "started as v3",
@@ -13610,12 +13764,10 @@
    "  -> read_feedback failed #2",
    "read_feedback #8",
    "  -> report",
-   "report #1",
-   "  -> report failed #2",
-   "report #7",
-   "  -> abort",
-   "report #6",
-   "finished: escalate:aborted_by_person"
+   "report_stopped #1",
+   "  -> report_stopped failed #2",
+   "report_stopped #4",
+   "finished: escalate:undo_failed"
   ],
   "v3, recover, sub-flows, checkout_branch answered retry": [
    "started as v3",
@@ -13648,14 +13800,14 @@
    "  -> checkout_branch needs_revision #1",
    "checkout_branch #2",
    "  -> report",
-   "report #1",
-   "  -> report needs_revision #1",
-   "report #1",
-   "  -> report failed #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "report_stopped #5",
+   "  -> report_stopped needs_revision #1",
+   "report_stopped #5",
+   "  -> report_stopped failed #1",
+   "report_stopped #5",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #6",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, pass, sub-flows, docs, approve_plan answered change": [
    "started as v3",
@@ -13926,18 +14078,14 @@
    "  -> retry",
    "read_feedback #5",
    "  -> report",
-   "report #1",
-   "  -> report failed #1",
-   "report #1",
-   "  -> report failed #1",
-   "report #1",
-   "  -> report failed #1",
-   "report #4",
-   "  -> retry",
-   "report #5",
-   "  -> abort",
-   "report #6",
-   "finished: escalate:aborted_by_person"
+   "report_stopped #1",
+   "  -> report_stopped failed #1",
+   "report_stopped #1",
+   "  -> report_stopped failed #1",
+   "report_stopped #1",
+   "  -> report_stopped failed #1",
+   "report_stopped #2",
+   "finished: escalate:undo_failed"
   ],
   "v3, blocked, sub-flows, docs, read_feedback answered retry": [
    "started as v3",
@@ -13958,8 +14106,10 @@
    "  -> read_feedback blocked #1",
    "read_feedback #7",
    "  -> expired",
-   "halt #1",
-   "finished: halt:wait_expired"
+   "report_stopped #1",
+   "  -> report_stopped blocked #1",
+   "report_stopped #3",
+   "finished: escalate:undo_failed"
   ],
   "v3, denied, sub-flows, docs, read_feedback answered retry": [
    "started as v3",
@@ -13980,12 +14130,10 @@
    "  -> read_feedback failed #2",
    "read_feedback #8",
    "  -> report",
-   "report #1",
-   "  -> report failed #2",
-   "report #7",
-   "  -> abort",
-   "report #6",
-   "finished: escalate:aborted_by_person"
+   "report_stopped #1",
+   "  -> report_stopped failed #2",
+   "report_stopped #4",
+   "finished: escalate:undo_failed"
   ],
   "v3, recover, sub-flows, docs, checkout_branch answered retry": [
    "started as v3",
@@ -14018,14 +14166,14 @@
    "  -> checkout_branch needs_revision #1",
    "checkout_branch #2",
    "  -> report",
-   "report #1",
-   "  -> report needs_revision #1",
-   "report #1",
-   "  -> report failed #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "report_stopped #5",
+   "  -> report_stopped needs_revision #1",
+   "report_stopped #5",
+   "  -> report_stopped failed #1",
+   "report_stopped #5",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #6",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, routing only: the worktree has changes, read_feedback answered retry": [
    "started as v3",
@@ -14046,8 +14194,10 @@
    "  -> read_feedback blocked #2",
    "read_feedback #7",
    "  -> expired",
-   "halt #1",
-   "finished: halt:wait_expired"
+   "report_stopped #1",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #7",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, routing only: replies only, nothing to fix, approve_plan answered change": [
    "started as v3",
@@ -15583,10 +15733,8 @@
    "  -> checkout_branch blocked #1",
    "checkout_branch #6",
    "  -> stop",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v3, routing only: the rounds reach their limit, and the person sends it round again, approve_plan answered change": [
    "started as v3",
@@ -15847,8 +15995,10 @@
    "  -> read_feedback blocked #2",
    "read_feedback #7",
    "  -> expired",
-   "halt #1",
-   "finished: halt:wait_expired"
+   "report_stopped #1",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #7",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, routing only: replies only, nothing to fix, sub-flows, approve_plan answered change": [
    "started as v3",
@@ -17384,10 +17534,8 @@
    "  -> checkout_branch blocked #1",
    "checkout_branch #6",
    "  -> stop",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v3, routing only: the rounds reach their limit, and the person sends it round again, sub-flows, approve_plan answered change": [
    "started as v3",
@@ -17648,8 +17796,10 @@
    "  -> read_feedback blocked #2",
    "read_feedback #7",
    "  -> expired",
-   "halt #1",
-   "finished: halt:wait_expired"
+   "report_stopped #1",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #7",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, routing only: replies only, nothing to fix, sub-flows, docs, approve_plan answered change": [
    "started as v3",
@@ -19185,10 +19335,8 @@
    "  -> checkout_branch blocked #1",
    "checkout_branch #6",
    "  -> stop",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v3, routing only: the rounds reach their limit, and the person sends it round again, sub-flows, docs, approve_plan answered change": [
    "started as v3",
@@ -19487,10 +19635,10 @@
    "  -> retry",
    "read_feedback #5",
    "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "report_stopped #1",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #8",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, checkout_branch fails, checkout_branch answered retry": [
    "started as v3",
@@ -19515,10 +19663,10 @@
    "  -> checkout_branch failed #1",
    "checkout_branch #2",
    "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "report_stopped #5",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #6",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, inventory_repository fails, gather_repo_facts answered retry": [
    "started as v3",
@@ -19586,10 +19734,10 @@
    },
    "gather_repo_facts #2",
    "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "report_stopped #5",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #9",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, read_notes_and_docs fails, gather_repo_facts answered retry": [
    "started as v3",
@@ -19663,10 +19811,10 @@
    },
    "gather_repo_facts #2",
    "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "report_stopped #5",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #9",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, compile_repo_facts fails, gather_repo_facts answered retry": [
    "started as v3",
@@ -19746,10 +19894,10 @@
    },
    "gather_repo_facts #2",
    "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "report_stopped #5",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #9",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, review_repo_facts fails, gather_repo_facts answered retry": [
    "started as v3",
@@ -19835,10 +19983,10 @@
    },
    "gather_repo_facts #2",
    "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "report_stopped #5",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #9",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, return_repo_facts fails, gather_repo_facts answered retry": [
    "started as v3",
@@ -19930,10 +20078,10 @@
    },
    "gather_repo_facts #2",
    "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "report_stopped #5",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #9",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, plan_responses fails, plan_responses (time 4) answered retry": [
    "started as v3",
@@ -20038,10 +20186,10 @@
    "  -> retry",
    "plan_responses #5",
    "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "report_stopped #10",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #11",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, implement_fixes fails, approve_plan answered change": [
    "started as v3",
@@ -22586,9 +22734,9 @@
    "  -> retry",
    "report #1",
    "  -> report failed #1",
-   "report #8",
+   "report #7",
    "  -> retry",
-   "report #9",
+   "report #8",
    "  -> abort",
    "report #6",
    "finished: escalate:aborted_by_person"
@@ -22628,7 +22776,7 @@
    "  -> report failed #1",
    "report #1",
    "  -> report failed #1",
-   "report #10",
+   "report #9",
    "  -> retry",
    "report #1",
    "  -> report failed #1",
@@ -22638,7 +22786,7 @@
    "  -> report failed #1",
    "report #3",
    "  -> retry",
-   "report #11",
+   "report #10",
    "  -> abort",
    "report #6",
    "finished: escalate:aborted_by_person"
@@ -22714,9 +22862,9 @@
    "  -> retry",
    "report #1",
    "  -> report failed #1",
-   "report #8",
+   "report #7",
    "  -> retry",
-   "report #9",
+   "report #8",
    "  -> abort",
    "report #6",
    "finished: escalate:aborted_by_person"
@@ -22864,17 +23012,17 @@
    "  -> retry",
    "report #1",
    "  -> report failed #1",
+   "report #11",
+   "  -> retry",
+   "report #1",
+   "  -> report failed #1",
    "report #12",
    "  -> retry",
    "report #1",
    "  -> report failed #1",
    "report #13",
    "  -> retry",
-   "report #1",
-   "  -> report failed #1",
    "report #14",
-   "  -> retry",
-   "report #15",
    "  -> abort",
    "report #6",
    "finished: escalate:aborted_by_person"
@@ -22975,10 +23123,10 @@
    },
    "gather_repo_facts #2",
    "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "report_stopped #5",
+   "  -> report_stopped succeeded #1",
+   "report_stopped #9",
+   "finished: escalate:failed_and_undone"
   ],
   "v3, self_review rejects, approve_plan answered change": [
    "started as v3",
