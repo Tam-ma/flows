@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import check as cr  # noqa: E402
 import deploy  # noqa: E402
+from layout import run_git  # noqa: E402
 
 PASSED = {"status": "passed", "only_results_differ": False}
 
@@ -64,6 +65,7 @@ class Runs(unittest.TestCase):
             repo, commit = git_repo(tmp)
             old, pin, nxt, later = commit("old main"), commit("the pin"), commit("next"), commit("a later main")
             side = commit("main without next", ("side", pin))
+            run_git(repo, "update-ref", "refs/remotes/origin/main", later, check=True)
             self.assertTrue(cr.next_newer(repo, pin, pin, nxt))       # main is the pin
             self.assertTrue(cr.next_newer(repo, pin, old, nxt))       # a main older than the pin: the pin's run
             self.assertTrue(cr.next_newer(repo, pin, side, nxt))      # a main that lacks next
@@ -78,6 +80,19 @@ class Runs(unittest.TestCase):
             for wrong in ("0" * 40, side):  # one the clone lacks, or one that does not come after the pin: never skipped
                 with self.subTest(next=wrong), self.assertRaises(SystemExit):
                     cr.next_newer(repo, nxt, nxt, wrong)
+            with self.assertRaises(SystemExit) as e:  # a pin the clone lacks is said as such, never "not an ancestor"
+                cr.next_newer(repo, "1" * 40, pin, nxt)
+            self.assertIn("released pin", str(e.exception))
+
+    def test_next_has_to_be_on_tammas_main(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, commit = git_repo(tmp)
+            pin = commit("the pin")
+            off = commit("a commit only on another branch", ("other", pin))
+            run_git(repo, "update-ref", "refs/remotes/origin/main", pin, check=True)
+            with self.assertRaises(SystemExit) as e:
+                cr.next_newer(repo, pin, pin, off)
+            self.assertIn("not on tamma's main", str(e.exception))
 
 
 class Versions(unittest.TestCase):
@@ -86,6 +101,31 @@ class Versions(unittest.TestCase):
                 "brain/beta/1.0.0.json": brain("beta", "1.0.0"), "lite/pack/1.0.0.json": b'{"pack_id": "pack", "version": "1.0.0"}'}
         self.assertEqual(cr.above(tree, {"engine": "16"}), {"brain/alpha/1.1.0.json"})
         self.assertEqual(cr.above(tree, {"engine": "18"}), set())
+
+    def test_a_caller_of_a_later_part_is_later_too(self):
+        part = brain("part", "1.1.0", 18)
+        caller = brain("caller", "1.0.0", 16)
+        top = brain("top", "1.0.0")
+        lock = json.dumps({"schema": "tamma.subflow-lock.v1", "calls": {
+            "brain/caller/1.0.0.json": {"part": "1.1.0"}, "brain/top/1.0.0.json": {"caller": "1.0.0"},
+            "brain/other/1.0.0.json": {"part": "1.0.0"}}}).encode()
+        tree = {"brain/part/1.0.0.json": brain("part", "1.0.0", 16), "brain/part/1.1.0.json": part,
+                "brain/caller/1.0.0.json": caller, "brain/top/1.0.0.json": top,
+                "brain/other/1.0.0.json": brain("other", "1.0.0"), "subflows/lock.json": lock}
+        self.assertEqual(cr.above(tree, {"engine": "16"}),
+                         {"brain/part/1.1.0.json", "brain/caller/1.0.0.json", "brain/top/1.0.0.json"})
+
+    def test_a_garbage_engine_or_file_is_left_to_the_structure_check(self):
+        tree = {"brain/alpha/1.0.0.json": b'{"requires": {"engine": "lots"}}', "brain/beta/1.0.0.json": b"not json",
+                "brain/gamma/1.0.0.json": brain("gamma", "1.0.0", 18), "subflows/lock.json": b"{"}
+        self.assertEqual(cr.above(tree, {"engine": "16"}), {"brain/gamma/1.0.0.json"})
+
+    def test_a_catalog_without_its_engine_is_a_clear_error(self):
+        with unittest.mock.patch.object(cr, "git", return_value=b'{"stages": []}'), self.assertRaises(SystemExit) as e:
+            cr.brain_offer(Path("x"), "c" * 40)
+        self.assertIn("engine_version", str(e.exception))
+        with unittest.mock.patch.object(cr, "git", return_value=b"not json"), self.assertRaises(SystemExit):
+            cr.brain_offer(Path("x"), "c" * 40)
 
     def test_the_offer_of_a_commit_is_read_from_its_catalog(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -245,6 +285,135 @@ class CheckBrain(unittest.TestCase):
         self.assertEqual(seen["engine"], ["brain/alpha/1.0.0.json"])
         self.assertEqual(seen["check"], ["brain/alpha/1.0.0.json"])
         self.assertEqual(seen["options"], {"versions": None})
+
+
+
+class Tamma:
+    """A tamma clone: old, the pin (engine 16), next (engine 19), a later main; side branches off the pin."""
+
+    def __init__(self, tmp: str):
+        self.repo, commit = git_repo(tmp)
+        catalog = self.repo / cr.CATALOGS["brain"]
+        catalog.parent.mkdir(parents=True)
+
+        def at(msg, engine, branch=None):
+            if branch:
+                subprocess.run(["git", "checkout", "-q", "-b", branch[0], branch[1]], cwd=self.repo, check=True,
+                               env=cr.clean_env())
+            catalog.write_text(json.dumps({"engine_version": engine}), encoding="utf-8")
+            run_git(self.repo, "add", ".", check=True)
+            return commit(msg)
+        self.old, self.pin, self.next, self.later = at("old", 15), at("pin", 16), at("next", 19), at("later", 19)
+        run_git(self.repo, "update-ref", "refs/remotes/origin/main", self.later, check=True)
+        self.side = at("side", 16, ("side", self.pin))
+
+
+HEAD = {
+    "brain/alpha/1.0.0.json": brain("alpha", "1.0.0", 16),
+    "brain/part/1.0.0.json": brain("part", "1.0.0", 16),
+    "brain/part/1.1.0.json": brain("part", "1.1.0", 18),
+    "brain/caller/1.0.0.json": brain("caller", "1.0.0", 16),
+    "subflows/lock.json": json.dumps({"schema": "tamma.subflow-lock.v1", "calls": {
+        "brain/caller/1.0.0.json": {"part": "1.1.0"}}}).encode(),
+}
+
+
+class RealMain(unittest.TestCase):
+    """main() with real requires, a real tamma clone, next_newer and above: only the structure rules and the
+    product checks themselves stand in."""
+
+    def main(self, argv, tamma, head=HEAD, found=()):
+        layout = layout_with_next(tamma.next)
+        layout["sources"]["brain"]["tooling"]["released"] = tamma.pin
+        patches = [
+            unittest.mock.patch.object(cr, "load_layout", return_value=layout),
+            unittest.mock.patch.object(cr, "work_tree", return_value=dict(head)),
+            unittest.mock.patch.object(cr, "commit_tree", return_value={}),
+            unittest.mock.patch.object(cr, "changed_tiers", return_value=["brain"]),
+            unittest.mock.patch.object(cr, "changed_modes", return_value={}),
+            unittest.mock.patch.object(cr, "problems", return_value=list(found)),
+            unittest.mock.patch.object(cr, "beyond_a_publish", return_value=[]),
+            unittest.mock.patch.object(cr.enabled, "problems", return_value=[]),
+            unittest.mock.patch.object(cr.enabled, "transitions", return_value={}),
+            unittest.mock.patch.object(cr.action_keys, "pin_problems", return_value=[]),
+            unittest.mock.patch.object(cr.review_status, "review", return_value=([], [])),
+            unittest.mock.patch.object(cr.subflows, "problems", return_value=([], [])),
+            unittest.mock.patch.object(cr.subflows, "copies", return_value=[]),
+            unittest.mock.patch.object(cr, "route_problems", return_value=[]),
+            unittest.mock.patch.object(cr, "step_output_problems", return_value=([], [])),
+            unittest.mock.patch.object(cr, "product_check", return_value=PASSED),
+            unittest.mock.patch.object(cr, "build_runners"),
+        ]
+        for p in patches:
+            p.start()
+        try:
+            code = cr.main([*argv, "--tooling", f"brain={tamma.repo}"])
+            return code, cr.product_check.call_args_list, cr.build_runners.call_args_list
+        finally:
+            for p in reversed(patches):
+                p.stop()
+
+    def test_the_pin_and_next_split_by_the_versions_own_requires(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Tamma(tmp)
+            code, calls, _ = self.main(["--only", "brain", "--main", t.old], t)  # the pin's run, then next
+            self.assertEqual(code, 0)
+            self.assertEqual([(c[0][2], c[0][3]) for c in calls], [(t.pin, False), (t.next, False)])
+            pin, nxt = calls[0][1], calls[1][1]
+            later = {"brain/part/1.1.0.json", "brain/caller/1.0.0.json"}
+            self.assertEqual(pin["leave_out"], later, "the caller of a later part goes with it")
+            self.assertEqual(pin["versions"], {"alpha@1.0.0", "part@1.0.0"})
+            self.assertEqual(nxt["versions"], {"part@1.1.0", "caller@1.0.0"})
+            self.assertEqual(nxt["whole"], False)
+
+    def test_three_runs_when_main_is_newer_than_the_pin_and_lacks_next(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Tamma(tmp)
+            code, calls, _ = self.main(["--only", "brain", "--main", t.side], t)
+            self.assertEqual(code, 0)
+            self.assertEqual([(c[0][2], c[0][3]) for c in calls], [(t.pin, True), (t.side, False), (t.next, False)])
+            self.assertEqual([c[1]["leave_out"] for c in calls[:2]], [{"brain/part/1.1.0.json", "brain/caller/1.0.0.json"}] * 2)
+
+    def test_a_main_that_contains_next_compares_every_version_there(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Tamma(tmp)
+            code, calls, _ = self.main(["--only", "brain", "--main", t.later], t)
+            self.assertEqual([(c[0][2], c[0][3]) for c in calls], [(t.pin, True), (t.later, False)])
+            self.assertEqual(calls[1][1]["leave_out"], set())
+
+    def test_the_runners_built(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Tamma(tmp)
+            _, _, built = self.main(["--only", "brain", "--build-runners", "--main", t.old], t)
+            self.assertEqual(built[0][0][1], [t.pin, t.old, t.next])
+            none_later = {k: v for k, v in HEAD.items() if "part/1.1.0" not in k and "lock" not in k}
+            _, _, built = self.main(["--only", "brain", "--build-runners", "--main", t.old], t, none_later)
+            self.assertEqual(built[0][0][1], [t.pin, t.old], "no version above the pin: no runner at next")
+
+    def test_a_garbage_engine_fails_as_a_line_not_a_traceback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Tamma(tmp)
+            head = {**HEAD, "brain/bad/1.0.0.json": b'{"requires": {"engine": "lots"}}'}
+            code, calls, _ = self.main(["--only", "brain", "--main", t.old], t, head, found=["brain/bad/1.0.0.json: bad"])
+            self.assertEqual(code, 1)
+            self.assertEqual(calls, [])
+
+
+class WholeOnShardZero(unittest.TestCase):
+    def test_the_run_at_next_leaves_the_whole_tier_files_even_on_shard_0(self):
+        got = []
+        with tempfile.TemporaryDirectory() as tmp, \
+                unittest.mock.patch.object(cr, "run"), unittest.mock.patch.object(cr, "build_runner"), \
+                unittest.mock.patch.object(cr, "dry_run"), \
+                unittest.mock.patch.object(cr, "check_brain_results",
+                                           lambda clone, definitions, record, chosen, whole=True, elsewhere=frozenset():
+                                           got.append(whole)):
+            clone = Path(tmp)
+            (clone / "apps/tamma-elsa/tools/Tamma.FlowRunner").mkdir(parents=True)
+            head = {"brain/alpha/1.0.0.json": brain("alpha", "1.0.0")}
+            for whole in (True, False):
+                cr.check_brain(clone, {}, head, False, versions=None, part=f"0/{cr.SHARDS}", whole=whole)
+        self.assertEqual(got, [True, False])
 
 
 if __name__ == "__main__":

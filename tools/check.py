@@ -938,18 +938,31 @@ def main_older(clone: Path, main: str, released: str) -> bool:
 
 
 def next_newer(clone: Path, released: str, main: str, nxt: str | None) -> bool:
-    """Whether Brain's `next` gets a run of its own: it comes after the released pin, and the main checked (`main`, or
-    the pin when main is older) does not contain it. When the pin moves to next or past it, next changes nothing.
-    A next the clone lacks, or one that neither comes after the pin nor is behind it, is an error: never a skip."""
+    """Whether Brain's `next` gets a run of its own: it is on tamma's main (the clone's origin/main), it comes after
+    the released pin, and the main checked (`main`, or the pin when main is older) does not contain it. When the pin
+    moves to next or past it, next changes nothing. A next the clone lacks or that is not on tamma's main, a pin the
+    clone lacks, or a next that neither comes after the pin nor is behind it is an error: never a skip."""
     if not nxt or nxt == released:
         return False
 
-    def ancestor(a: str, b: str) -> bool:
-        return subprocess.run(["git", "merge-base", "--is-ancestor", a, b], cwd=clone, env=clean_env(),
+    def has(commit: str) -> bool:
+        return subprocess.run(["git", "cat-file", "-e", f"{commit}^{{commit}}"], cwd=clone, env=clean_env(),
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
-    if subprocess.run(["git", "cat-file", "-e", f"{nxt}^{{commit}}"], cwd=clone, env=clean_env(),
-                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
-        raise SystemExit(f"brain: the clone has no next commit {nxt[:12]} (flows.json): fetch it")
+
+    def ancestor(a: str, b: str) -> bool:
+        r = subprocess.run(["git", "merge-base", "--is-ancestor", a, b], cwd=clone, env=clean_env(),
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        if r.returncode not in (0, 1):  # git could not compare them: never read as "not an ancestor"
+            raise SystemExit(f"brain: git cannot tell whether {a[:12]} comes before {b[:12]}: "
+                             f"{r.stderr.decode(errors='replace').strip()}")
+        return r.returncode == 0
+    if not has(nxt):
+        raise SystemExit(f"brain: the clone has no next commit {nxt[:12]} (flows.json): fetch tamma's main")
+    if not has(released):
+        raise SystemExit(f"brain: the clone has no released pin {released[:12]} (flows.json): fetch it")
+    if not has("refs/remotes/origin/main") or not ancestor(nxt, "refs/remotes/origin/main"):
+        raise SystemExit(f"brain: next {nxt[:12]} (flows.json) is not on tamma's main (the clone's origin/main): "
+                         "next has to be a commit of main")
     if ancestor(nxt, released):
         return False
     if not ancestor(released, nxt):
@@ -959,13 +972,41 @@ def next_newer(clone: Path, released: str, main: str, nxt: str | None) -> bool:
 
 def brain_offer(source: Path, commit: str) -> dict[str, str]:
     """What tamma offers at a commit (offer_of), read from its catalog there without a checkout."""
-    doc = json.loads(git(source, "show", f"{commit}:{CATALOGS['brain']}"))
-    return {"engine": str(doc["engine_version"])}
+    try:
+        doc = json.loads(git(source, "show", f"{commit}:{CATALOGS['brain']}"))
+        return {"engine": str(doc["engine_version"])}
+    except (ValueError, KeyError, TypeError):
+        raise SystemExit(f"brain: tamma's catalog at {commit[:12]} ({CATALOGS['brain']}) has no engine_version: "
+                         "the engine it offers cannot be read") from None
 
 
 def above(tree: Tree, offer: dict[str, str]) -> set[str]:
-    """The Brain versions (paths) that need more than `offer`: those runnable() leaves out."""
-    return {p for p in tree if (parts(p) or ("",))[0] == "brain"} - set(runnable(tree, "brain", offer))
+    """The Brain versions (paths) that need more than `offer` (those runnable() leaves out), and every version that
+    calls one of them by the version subflows/lock.json pins for it (or an exact one requires.flows names), and so on
+    up: a caller runs where its sub-flow does. A file or engine range that cannot be read is left to the structure
+    check, which fails it."""
+    brain = {p for p in tree if (parts(p) or ("",))[0] == "brain"}
+    out, docs = set(), {}
+    for p in brain:
+        try:
+            docs[p] = json.loads(tree[p])
+            if not meets(offer, requires("brain", docs[p])):
+                out.add(p)
+        except (ValueError, AttributeError, TypeError):
+            continue
+    try:
+        lock = subflows.read_lock(tree.get(subflows.LOCK))
+    except (ValueError, AttributeError, TypeError):
+        lock = {}
+    calls = {}
+    for p, doc in docs.items():
+        named = (doc.get("requires") or {}).get("flows") if isinstance(doc, dict) else None
+        pins = {k: v for k, v in (named or {}).items() if isinstance(v, str)} if isinstance(named, dict) else {}
+        pins.update({k: v for k, v in (lock.get(p) or {}).items() if isinstance(v, str)})
+        calls[p] = {f"brain/{c}/{v}.json" for c, v in pins.items()}
+    while more := {p for p, callees in calls.items() if p not in out and callees & out}:
+        out |= more
+    return out
 
 
 def remote_main(repository: str) -> str:
@@ -1078,7 +1119,8 @@ def main(argv: list[str] | None = None) -> int:
         source, tool = Path(tooling["brain"]), layout["sources"]["brain"]["tooling"]
         main_commit = a.main or git(source, "rev-parse", "refs/remotes/origin/main").decode().strip()
         checked = tool["released"] if main_older(source, main_commit, tool["released"]) else main_commit
-        nxt = [tool["next"]] if next_newer(source, tool["released"], checked, tool.get("next")) else []
+        nxt = ([tool["next"]] if next_newer(source, tool["released"], checked, tool.get("next"))
+               and above(head, brain_offer(source, tool["released"])) else [])
         build_runners(source, [tool["released"], main_commit, *nxt])
         return 0
 
@@ -1124,7 +1166,7 @@ def main(argv: list[str] | None = None) -> int:
                       file=sys.stderr)
             newer = tier == "brain" and next_newer(Path(tooling[tier]), tool["released"],
                                                    tool["released"] if older else main_commit, tool.get("next"))
-            if newer:
+            if newer and not found:  # files already known to be wrong are the structure check's to report
                 later = above(head, brain_offer(Path(tooling[tier]), tool["released"]))
             todo = runs(tool["released"], main_commit, older, tool.get("next"), newer)
         else:

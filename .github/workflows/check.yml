@@ -216,13 +216,19 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           path: product
-      # Brain's next (flows.json): a tamma commit after the pin, where the versions that need a newer engine are
-      # checked. It is on main as a rule; one that is not is fetched, by its commit alone.
+      # Brain's next (flows.json): a commit of tamma's main after the pin, where the versions that need a newer
+      # engine are checked. The checkout above has all of main; a next that is not on it fails here, and check.py
+      # says the same (next_newer). Nothing is fetched by a commit flows.json names.
       - if: steps.scheduled.outputs.cache-hit != 'true'
         run: |
           NEXT=$(jq -r '.sources.brain.tooling.next // empty' flows/flows.json)
-          if [ -n "$NEXT" ] && ! git -C product cat-file -e "$NEXT^{commit}" 2>/dev/null; then
-            git -C product fetch -q --no-tags origin "$NEXT"
+          if [ -n "$NEXT" ]; then
+            if ! [[ "$NEXT" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::flows.json: brain's next is not a full commit (40 lowercase hex digits)"; exit 1
+            fi
+            if ! git -C product merge-base --is-ancestor "$NEXT" refs/remotes/origin/main; then
+              echo "::error::flows.json: brain's next $NEXT is not on tamma's main"; exit 1
+            fi
           fi
       # Saved by brain-main alone, which only a run of main runs: a PR never moves it.
       - if: env.PR == 'true'
@@ -336,13 +342,19 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           path: product
-      # Brain's next (flows.json): a tamma commit after the pin, where the versions that need a newer engine are
-      # checked. It is on main as a rule; one that is not is fetched, by its commit alone.
+      # Brain's next (flows.json): a commit of tamma's main after the pin, where the versions that need a newer
+      # engine are checked. The checkout above has all of main; a next that is not on it fails here, and check.py
+      # says the same (next_newer). Nothing is fetched by a commit flows.json names.
       - if: env.SKIP != 'true'
         run: |
           NEXT=$(jq -r '.sources.brain.tooling.next // empty' flows/flows.json)
-          if [ -n "$NEXT" ] && ! git -C product cat-file -e "$NEXT^{commit}" 2>/dev/null; then
-            git -C product fetch -q --no-tags origin "$NEXT"
+          if [ -n "$NEXT" ]; then
+            if ! [[ "$NEXT" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::flows.json: brain's next is not a full commit (40 lowercase hex digits)"; exit 1
+            fi
+            if ! git -C product merge-base --is-ancestor "$NEXT" refs/remotes/origin/main; then
+              echo "::error::flows.json: brain's next $NEXT is not on tamma's main"; exit 1
+            fi
           fi
       - if: env.SKIP != 'true' && env.SHARD == 'true'
         continue-on-error: true
