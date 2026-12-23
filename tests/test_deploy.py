@@ -2,7 +2,9 @@ import json
 import os
 import sys
 import tempfile
+import hashlib
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -22,7 +24,7 @@ def flow(id, v, engine=1, note=""):
 BASE = {"shared/repo.find/1.0.0.json": flow("repo.find", "1.0.0"),
         "shared/repo.find/1.10.0.json": flow("repo.find", "1.10.0", 2),
         "shared/repo.find/1.9.0.json": flow("repo.find", "1.9.0"),
-        "local/chat/1.0.0.json": flow("chat", "1.0.0"),
+        "local/note.chat/1.0.0.json": flow("note.chat", "1.0.0"),
         "brain/other/1.0.0.json": b"{}"}
 
 
@@ -60,8 +62,8 @@ class Deploy(unittest.TestCase):
     def test_first_deploy(self):
         got = self.deploy()
         self.assertEqual([(r["channel"], r["status"]) for r in got], [("staging", "deployed"), ("production", "deployed")])
-        self.assertEqual(got[1]["active"], {"repo.find": "1.10.0", "chat": "1.0.0"})
-        self.assertEqual(got[1]["written"], ["chat@1.0.0", "repo.find@1.0.0", "repo.find@1.9.0", "repo.find@1.10.0"])
+        self.assertEqual(got[1]["active"], {"repo.find": "1.10.0", "note.chat": "1.0.0"})
+        self.assertEqual(got[1]["written"], ["note.chat@1.0.0", "repo.find@1.0.0", "repo.find@1.9.0", "repo.find@1.10.0"])
         for channel in ("staging", "production"):
             i = self.index(channel)
             self.assertEqual((i["schema"], i["target"], i["channel"], i["seq"]), ("tamma.flow-index.v1", "desktop", channel, 1))
@@ -83,14 +85,14 @@ class Deploy(unittest.TestCase):
         for channel in ("staging", "production"):
             keys = [k for k in order if k.startswith(channel)]
             self.assertEqual(keys[-1], f"{channel}/index.json")
-        self.assertLess(order.index("staging/index.json"), order.index("production/flows/chat/1.0.0.json"))
+        self.assertLess(order.index("staging/index.json"), order.index("production/flows/note.chat/1.0.0.json"))
 
     def test_new_version(self):
         self.deploy()
-        tree = {**BASE, "local/chat/1.0.1.json": flow("chat", "1.0.1")}
+        tree = {**BASE, "local/note.chat/1.0.1.json": flow("note.chat", "1.0.1")}
         got = self.deploy(tree, 2)
-        self.assertEqual(got[1]["written"], ["chat@1.0.1"])
-        self.assertEqual(got[1]["active"]["chat"], "1.0.1")
+        self.assertEqual(got[1]["written"], ["note.chat@1.0.1"])
+        self.assertEqual(got[1]["active"]["note.chat"], "1.0.1")
         self.assertEqual(self.index()["seq"], 2)
 
     def test_nothing_new_writes_no_index(self):
@@ -101,7 +103,7 @@ class Deploy(unittest.TestCase):
         self.assertEqual(got[1]["seq"], 1)
 
     def test_a_rerun_of_an_older_commit_is_refused(self):
-        tree = {**BASE, "local/chat/1.0.1.json": flow("chat", "1.0.1")}
+        tree = {**BASE, "local/note.chat/1.0.1.json": flow("note.chat", "1.0.1")}
         self.deploy(tree, 5)
         before = (self.dir / "production/index.json").read_bytes()
         got = self.deploy(BASE, 4)
@@ -111,14 +113,14 @@ class Deploy(unittest.TestCase):
 
     def test_published_versions_cannot_change_or_go(self):
         self.deploy()
-        for tree in ({**BASE, "local/chat/1.0.0.json": flow("chat", "1.0.0", note="x")},
+        for tree in ({**BASE, "local/note.chat/1.0.0.json": flow("note.chat", "1.0.0", note="x")},
                      {k: v for k, v in BASE.items() if "1.9.0" not in k}):
             got = self.deploy(tree, 2)
             self.assertEqual(got[0]["status"], "failed")
             self.assertEqual(self.index()["seq"], 1)
 
     def test_a_different_object_already_in_the_store_fails(self):
-        self.store.create("staging/flows/chat/1.0.0.json", b"tampered")
+        self.store.create("staging/flows/note.chat/1.0.0.json", b"tampered")
         got = self.deploy()
         self.assertEqual((got[0]["status"], got[1]["status"]), ("failed", "skipped"))
         self.assertFalse((self.dir / "staging/index.json").exists())
@@ -201,7 +203,7 @@ class Deploy(unittest.TestCase):
             def replace(self, key, data, tag):
                 (self.root / key).write_bytes(b"other")
                 return super().replace(key, data, tag)
-        got = self.deploy({**BASE, "local/chat/1.0.1.json": flow("chat", "1.0.1")}, 2, Race(self.dir))
+        got = self.deploy({**BASE, "local/note.chat/1.0.1.json": flow("note.chat", "1.0.1")}, 2, Race(self.dir))
         self.assertEqual(got[0]["status"], "failed")
 
     def test_a_retried_index_write_that_had_gone_through_is_done(self):
@@ -293,7 +295,7 @@ class Deploy(unittest.TestCase):
         self.assertIn("--require-hashes --no-deps -r tools/requirements-deploy.txt", deploy)
 
     def test_sizes_readers_rely_on(self):
-        big = {**BASE, "local/chat/1.0.1.json": flow("chat", "1.0.1", note="x" * dp.MAX_VERSION)}
+        big = {**BASE, "local/note.chat/1.0.1.json": flow("note.chat", "1.0.1", note="x" * dp.MAX_VERSION)}
         self.assertEqual(self.deploy(big)[0]["status"], "failed")
         old, dp.MAX_INDEX = dp.MAX_INDEX, 10
         self.addCleanup(setattr, dp, "MAX_INDEX", old)
@@ -396,6 +398,48 @@ class Prompts(unittest.TestCase):
                 self.assertIn(f"prompt security/threat-model@{sha[:12]}", got[1]["written"])
                 self.assertEqual(dp.store_problems(target, i), [])
 
+    def test_named_prompts_are_written_after_every_other_object_and_before_the_index(self):
+        self.deploy({**BASE, **PROMPTS})
+        order = []
+
+        class Log(dp.FolderStore):
+            def create(self, key, data):
+                order.append(("create", key))
+                return super().create(key, data)
+
+            def replace(self, key, data, tag):
+                order.append(("replace", key))
+                return super().replace(key, data, tag)
+        tree = {**BASE, **PROMPTS, "prompts/security/threat-model.md": md("Model {{planJson}} well.\n", 6, "planJson"),
+                "local/note.chat/1.0.1.json": flow("note.chat", "1.0.1")}
+        got = dp.deploy_target("desktop", ("shared", "local"), tree, Log(self.dir / "desktop"), 2, "c" * 40, KEYS)
+        self.assertEqual([r["status"] for r in got], ["deployed", "deployed"])
+        for c in dp.CHANNELS:
+            mine = [k for _, k in order if k.startswith(f"{c}/")]
+            named = mine.index(f"{c}/prompts/security/threat-model.md")
+            self.assertEqual(mine[-1], f"{c}/index.json")
+            self.assertTrue(all(dp.is_named_prompt(k) for k in mine[named:-1]), mine)
+            self.assertLess(mine.index(f"{c}/flows/note.chat/1.0.1.json"), named)
+
+    def test_a_retried_named_write_that_had_gone_through_is_done(self):
+        self.deploy({**BASE, **PROMPTS})
+
+        class Retried(dp.FolderStore):
+            def replace(self, key, data, tag):
+                super().replace(key, data, tag)
+                return False
+        tree = {**BASE, **PROMPTS, "prompts/security/threat-model.md": md("Model {{planJson}} well.\n", 6, "planJson")}
+        got = dp.deploy_target("desktop", ("shared", "local"), tree, Retried(self.dir / "desktop"), 2, "c" * 40, KEYS)
+        self.assertEqual(got[0]["reason"], None, got[0])
+
+    def test_a_named_prompt_is_never_cached_whatever_its_role_is_called(self):
+        sha = "0" * 64
+        self.assertEqual(dp.cache_control("staging/prompts/flows/greet.md"), "no-cache")
+        self.assertEqual(dp.cache_control("staging/prompts/r/a.md"), "no-cache")
+        self.assertEqual(dp.cache_control("staging/index.json"), "no-cache")
+        self.assertEqual(dp.cache_control(f"staging/prompts/flows/greet/{sha}.md"), "public, max-age=31536000, immutable")
+        self.assertEqual(dp.cache_control("staging/flows/a.b/1.0.0.json"), "public, max-age=31536000, immutable")
+
     def test_changing_one_prompt_writes_one_object_and_the_indexes(self):
         self.deploy({**BASE, **PROMPTS})
         before = self.files()
@@ -436,13 +480,22 @@ class Prompts(unittest.TestCase):
     def test_store_readers_refuse_what_the_products_refuse(self):
         sha = "a" * 64
         good = {"path": "prompts/r/a.md", "versioned_path": f"prompts/r/a/{sha}.md", "sha256": sha, "size": 3}
-        doc = {"target": "desktop", "flows": {"x": {"active": "1.0.0", "versions": {"1.0.0": {
-            "path": "flows/x/1.0.0.json", "sha256": sha, "size": 3, "requires": {}}}}}, "prompts": {"r/a": good}}
+        doc = {"target": "desktop", "flows": {"x.y": {"active": "1.0.0", "versions": {"1.0.0": {
+            "path": "flows/x.y/1.0.0.json", "sha256": sha, "size": 3, "requires": {}}}}}, "prompts": {"r/a": good}}
         self.assertEqual(dp.store_problems("desktop", doc), [])
         bad = json.loads(json.dumps(doc))
         bad["prompts"]["r/a"]["path"] = f"prompts/r/a/{sha}.md"
-        bad["flows"]["x"]["versions"]["1.0.0"]["path"] = "flows/x/1.0.1.json"
-        self.assertEqual(dp.store_problems("desktop", bad), ["Desktop 0.1.70 refuses flow x", "Desktop 0.1.70 refuses prompt r/a"])
+        bad["flows"]["x.y"]["versions"]["1.0.0"]["path"] = "flows/x.y/1.0.1.json"
+        self.assertEqual(dp.store_problems("desktop", bad), ["Desktop 0.1.70 refuses flow x.y", "Desktop 0.1.70 refuses prompt r/a"])
+        # Desktop's own edges: an id needs a dot and a letter first in each part; a prompt up to 256 KiB.
+        for flow_id, ok in (("x.y", True), ("greet", False), ("x_y.z", False), ("1x.y", False), ("x.y-2", True)):
+            other = json.loads(json.dumps(doc).replace('"x.y"', json.dumps(flow_id)).replace("flows/x.y/", f"flows/{flow_id}/"))
+            self.assertEqual(dp.store_problems("desktop", other) == [], ok, flow_id)
+        for key, entry, ok in (("r/a", {**good, "size": 256 * 1024}, True), ("r/a", {**good, "size": 0}, False),
+                               ("r/a", {**good, "size": 256 * 1024 + 1}, False), ("r/a", {**good, "sha256": "A" * 64}, False),
+                               ("-r/a", {**good, "path": "prompts/-r/a.md"}, False),
+                               ("r/" + "a" * 65, {**good, "path": f"prompts/r/{'a' * 65}.md"}, False)):
+            self.assertEqual(dp.store_problems("desktop", {**doc, "prompts": {key: entry}}) == [], ok, (key, entry))
         lite = {"target": "lite", "flows": {}, "prompts": {"r/a": {"path": "prompts/r/a.md", "sha256": sha, "size": 3}}}
         self.assertEqual(dp.store_problems("lite", lite), ["Lite refuses prompt r/a, and with it the whole index"])
 
@@ -462,10 +515,31 @@ class Prompts(unittest.TestCase):
             self.assertEqual(dp.reader_pin_problems(Path(tmp)), [f"Desktop clone: no {dp.DESKTOP_STORE_SOURCE}"])
             src.write_text("fn entry(id: &str) -> Option<Entry> {\n    None\n}\n", encoding="utf-8")  # 0.1.69: no prompt reader
             self.assertEqual(dp.reader_pin_problems(Path(tmp)), [])
-            src.write_text("fn prompt_entry(key: &str) -> Option<ListedPrompt> {\n    None\n}\n", encoding="utf-8")
+            src.write_text('fn prompt_entry2(p: &Value) {\n    p["prompts"];\n}\n', encoding="utf-8")  # renamed, still reads prompts
             found = dp.reader_pin_problems(Path(tmp))
-            self.assertEqual(len(found), len(dp.DESKTOP_STORE_READER))
+            self.assertEqual(len(found), len(dp.DESKTOP_STORE_READER) + 2)  # the five, the size cap, the id pattern
             self.assertTrue(all("is not the one deploy.store_problems follows" in f for f in found))
+
+    def test_the_reader_pin_is_the_text_of_each_function(self):
+        # Each pinned function's text as it is at 343b46f gives its hash; one changed word, or a visibility, does not.
+        with tempfile.TemporaryDirectory() as tmp:
+            clone = Path(tmp)
+            src = clone / dp.DESKTOP_STORE_SOURCE
+            src.parent.mkdir(parents=True)
+            schema = clone / dp.DESKTOP_FLOW_SCHEMA
+            schema.parent.mkdir(parents=True)
+            schema.write_text(json.dumps({"properties": {"id": {"type": "string", "pattern": dp.DESKTOP_FLOW_ID}}}), encoding="utf-8")
+            body = 'fn prompt_path(role: &str, action: &str) -> String {\n    format!("prompts/{role}/{action}.md")\n}\n'
+            text = 'pub const MAX_PROMPT_BYTES: usize = 256 * 1024;\n// reads "prompts"\n' + body
+            pinned = {**dp.DESKTOP_STORE_READER, "prompt_path": hashlib.sha256(("\n" + body).encode()).hexdigest()[:16]}
+            with unittest.mock.patch.object(dp, "DESKTOP_STORE_READER", pinned):
+                found = lambda t: (src.write_text(t, encoding="utf-8"), dp.reader_pin_problems(clone))[1]
+                self.assertEqual([f for f in found(text) if "prompt_path" in f], [])
+                self.assertEqual(len([f for f in found(text.replace("fn prompt", "pub(crate) fn prompt")) if "prompt_path" in f]), 1)
+                self.assertEqual(len([f for f in found(text.replace(".md", ".txt")) if "prompt_path" in f]), 1)
+                self.assertEqual([f for f in found(text.replace("256 * 1024", "512 * 1024")) if "MAX_PROMPT_BYTES" in f] != [], True)
+                schema.write_text(json.dumps({"properties": {"id": {"pattern": "^.+$"}}}), encoding="utf-8")
+                self.assertEqual(len([f for f in found(text) if "flow id pattern" in f]), 1)
 
     def test_a_desktop_index_a_released_desktop_refuses_stops_the_deploy(self):
         real = dp.store_problems
@@ -474,7 +548,8 @@ class Prompts(unittest.TestCase):
         got = self.deploy({**BASE, **PROMPTS})
         self.assertEqual(got[0]["status"], "failed")
         self.assertIn("a product would refuse the index: Desktop 0.1.70 refuses prompt security/_system", got[0]["reason"])
-        self.assertFalse((self.dir / "desktop" / "staging" / "index.json").exists())
+        self.assertFalse((self.dir / "desktop").exists())  # nothing at all was written
+        self.assertEqual(got[0]["written"], [])
 
     def test_the_report_names_the_index_it_left(self):
         got = self.deploy({**BASE, **PROMPTS})

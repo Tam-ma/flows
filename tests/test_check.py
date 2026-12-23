@@ -916,7 +916,7 @@ class DesktopReaderPin(unittest.TestCase):
             clone = Path(tmp)
             src = clone / cr.deploy.DESKTOP_STORE_SOURCE
             src.parent.mkdir(parents=True)
-            src.write_text("fn prompt_entry(key: &str) -> Option<ListedPrompt> {\n    None\n}\n", encoding="utf-8")
+            src.write_text('fn prompt_entry(key: &str, p: &Value) -> Option<ListedPrompt> {\n    p["prompts"];\n}\n', encoding="utf-8")
             with unittest.mock.patch.object(cr, "desktop_check") as ran, \
                     unittest.mock.patch("sys.stderr", new_callable=io.StringIO) as err:
                 with self.assertRaises(subprocess.CalledProcessError):
