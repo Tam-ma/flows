@@ -2,7 +2,7 @@
   "$schema": "../../schema/brain-flow.schema.json",
   "definitionId": "artifact-publish",
   "name": "Publish a package to a private registry",
-  "description": "Publishes one version of a package to a private registry. States the request and gathers the repository facts, plans the publish from the project's recorded procedure (the version must be new, the registry private), checks the dependencies and contents for advisories and secrets, builds the package from a clean checkout and computes its digest, asks a person to approve publishing that exact file with that exact command, publishes it, verifies the digest in the registry and that it installs, and reports with a provenance record. With no recorded procedure it stops before asking.",
+  "description": "Publishes one version of a package to a private registry. States the request and gathers the repository facts, plans the publish from the project's recorded procedure (the version must be new, the registry private), checks the dependencies and contents for advisories and secrets, builds the package from a clean checkout and computes its digest, asks a person to approve publishing that exact file with that exact command, publishes it, verifies the digest in the registry and that it installs, and reports with a provenance record. When it does not verify, a person may approve withdrawing it the way the registry allows, and the run checks and reports that. With no recorded procedure it stops before asking.",
   "version": 3,
   "requires": {
     "engine": ">=15",
@@ -28,11 +28,12 @@
     ],
     "tamma:catalogSpec": {
       "workflow_id": "artifact-publish",
-      "max_steps": 40,
+      "max_steps": 200,
       "outcomes": {
         "declined": "escalate",
         "plan_changed": "escalate",
-        "secrets_found": "escalate"
+        "secrets_found": "escalate",
+        "not_verified": "escalate"
       },
       "hashes": [
         "publish_plan"
@@ -72,6 +73,16 @@
               }
             },
             "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
               "ask": {
                 "choices": {
                   "again": "retry",
@@ -138,7 +149,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Name the package, the version to publish and the full commit it is built from, and check that the version in the manifest is that version. Check in the registry that this version does not exist yet: a published version is never replaced. Find the project's recorded publish procedure for this registry and write the exact build command (from a clean checkout of that commit, with the locked dependencies) and the exact publish command it gives; check that the registry is a private one, from its address and the project's configuration. Write the way back the registry allows for a published version (deprecate it, yank it, or nothing), with its source. List the files the package will contain, as the manifest's include and exclude rules give them. A command run here only reads what the registry holds; it never uploads, deletes or changes anything. Invent no procedure: stop here, before any approval, when one is missing. Reads from `state_request`: `asked`, `refs`, `constraints`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `package` (object (name, version, commit, manifest_citation)): what is published; always present; `registry` (object (address, private: boolean, source)): where it is published; always present; `version_free` (boolean): true when the registry has no such version yet; always present; `build_command` (string): the exact build command, with its source; always present; `upload_command` (string): the exact publish command, with its source; always present; `way_back` (object (command, effect, source)): what the registry allows after a publish; command is null when the registry allows nothing; `contents` (list of string): the files the package will contain; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the project records no publish procedure for this registry, the registry is not private, the version already exists, or the manifest's version is not the one asked: say exactly which, and propose nothing in its place. Return `failed` when the manifest or the registry cannot be read.",
+          "brief": "Name the package, the version to publish and the full commit it is built from, and check that the version in the manifest is that version. Check in the registry that this version does not exist yet: a published version is never replaced. Find the project's recorded publish procedure for this registry and write the exact build command (from a clean checkout of that commit, with the locked dependencies) and the exact publish command it gives; check that the registry is a private one, from its address and the project's configuration. Write the way back the registry allows for a published version (deprecate it, yank it, or nothing), with its source. List the files the package will contain, as the manifest's include and exclude rules give them. Write the short texts the approval shows, each within its cap: the package as name, version and full commit, the registry by its address, and the way back as its command, or 'nothing' when the registry allows none. A command run here only reads what the registry holds; it never uploads, deletes or changes anything. Invent no procedure: stop here, before any approval, when one is missing. Reads from `state_request`: `asked`, `refs`, `constraints`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `package` (object (name, version, commit, manifest_citation)): what is published; always present; `registry` (object (address, private: boolean, source)): where it is published; always present; `version_free` (boolean): true when the registry has no such version yet; always present; `build_command` (string): the exact build command, with its source; always present; `upload_command` (string, at most 200 characters): the exact publish command, as one line; always present; `way_back` (object (command, effect, source)): what the registry allows after a publish, such as deprecating or yanking the version; command is null when the registry allows nothing; `package_text` (string, at most 110 characters): the package's name, version and full commit, as the approval shows it; always present; `registry_text` (string, at most 100 characters): the registry's address, as the approval shows it; always present; `way_back_text` (string, at most 140 characters): the way back's command, or 'nothing', as the approval shows it; always present; `contents` (list of string): the files the package will contain; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the project records no publish procedure for this registry, the registry is not private, the version already exists, the manifest's version is not the one asked, or the publish command or the way back is longer than its cap, which the approval could not show whole: say exactly which, and propose nothing in its place. Return `failed` when the manifest or the registry cannot be read.",
           "acceptance_checks": [
             "Both commands are copied from the recorded procedure, with their source",
             "version_free was read from the registry in this run",
@@ -152,17 +163,17 @@
           ],
           "output": {
             "local": {
-              "package": {
-                "max_chars": 200
+              "package_text": {
+                "max_chars": 110
               },
-              "registry": {
-                "max_chars": 200
+              "registry_text": {
+                "max_chars": 100
               },
               "upload_command": {
-                "max_chars": 250
-              },
-              "way_back": {
                 "max_chars": 200
+              },
+              "way_back_text": {
+                "max_chars": 140
               }
             }
           },
@@ -178,6 +189,16 @@
               }
             },
             "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
               "ask": {
                 "choices": {
                   "again": "retry",
@@ -252,6 +273,16 @@
                 "timeout": "none",
                 "answers": "orchestrator"
               }
+            },
+            "denied": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
             }
           }
         },
@@ -268,10 +299,11 @@
           "recommended_tier": "balanced",
           "proof_kind": "tests_passed",
           "max_retries": 0,
-          "brief": "In a clean checkout of the commit of `plan_package`, run exactly its build_command, then the project's tests. Record the digest the project's packaging command reports for the built package file (never one you work out yourself), list the files inside it, and search those files for secrets, private keys, credentials and internal-only files, without showing a value. Report `secrets` when one is found, otherwise `built`. Send nothing to the registry. Reads from `plan_package`: `package`, `build_command`, `contents`, `open_questions`. Reply data: `artifact` (object (file, digest, digest_source, size)): the built package, with the digest its packaging command reported; always present; `files` (list of string): the files the built package contains; always present; `ran` (list of (command, exit_status, output_tail)): each command run; always present; `secrets` (list of (file, kind)): every secret or internal file found inside the built package, without its value; empty unless the result is secrets; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the build or a test fails, or the built files differ from the plan's contents.",
+          "brief": "In a clean checkout of the commit of `plan_package`, run exactly its build_command, then the project's tests. Record the digest the project's packaging command reports for the built package file (never one you work out yourself), list the files inside it, and search those files for secrets, private keys, credentials and internal-only files, without showing a value. Report `secrets` when one is found, otherwise `built`. Send nothing to the registry. Never write a token, password or other credential into ran or anywhere else: write [redacted] in its place, also when a command's output shows one. Reads from `plan_package`: `package`, `build_command`, `contents`, `open_questions`. Reply data: `artifact` (object (file, digest, digest_source, size)): the built package, with the digest its packaging command reported; always present; `artifact_text` (string, at most 120 characters): the package file's name and digest, as the approval shows it; always present; `files` (list of string): the files the built package contains; always present; `ran` (list of (command, exit_status, output_tail)): each command run; always present; `secrets` (list of (file, kind)): every secret or internal file found inside the built package, without its value; empty unless the result is secrets; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the build or a test fails, or the built files differ from the plan's contents.",
           "acceptance_checks": [
             "The digest is the one the packaging command reported for the built file",
             "The built files are the plan's contents",
+            "No credential value appears in ran or anywhere else in the reply",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
@@ -280,8 +312,8 @@
           ],
           "output": {
             "local": {
-              "artifact": {
-                "max_chars": 200
+              "artifact_text": {
+                "max_chars": 120
               }
             }
           },
@@ -316,6 +348,16 @@
                 "timeout": "none",
                 "answers": "orchestrator"
               }
+            },
+            "denied": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
             }
           }
         },
@@ -326,7 +368,7 @@
           "kind": "gate",
           "human_approval_action": "pkg.publish.private",
           "human_approval_question": {
-            "fill": "Publish {plan_package.package} to {plan_package.registry} by running exactly: {plan_package.upload_command} -- The package file is {build_package.artifact}. A published version is never replaced; afterwards the registry allows only: {plan_package.way_back}. Dependencies and contents are checked in the result of 'Check the package's dependencies and contents'. Declining publishes nothing."
+            "fill": "Publish {plan_package.package_text} to {plan_package.registry_text} by running exactly: {plan_package.upload_command} -- The package file is {build_package.artifact_text}. A published version is never replaced; afterwards the registry allows only: {plan_package.way_back_text}. Dependencies and contents are checked in the result of 'Check the package's dependencies and contents'. Declining publishes nothing."
           },
           "max_retries": 0,
           "timeout": "none",
@@ -353,10 +395,11 @@
           "recommended_tier": "balanced",
           "proof_kind": "action_done",
           "max_retries": 0,
-          "brief": "This step runs pkg.publish.private by the recorded procedure. Upload exactly the package file of `build_package`, after checking that the packaging command still reports the approved digest for it, with exactly the upload_command of `plan_package`, and nothing else. Record the command, its exit status and the end of its output. Reads from `plan_package`: `package`, `registry`, `upload_command`, `open_questions`; from `build_package`: `artifact`, `open_questions`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run; always present; `digest_checked` (boolean): true when the packaging command reported the approved digest; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the digest differs or the command fails.",
+          "brief": "This step runs pkg.publish.private by the recorded procedure. Upload exactly the package file of `build_package`, after checking that the packaging command still reports the approved digest for it, with exactly the upload_command of `plan_package`, and nothing else. Record the command, its exit status and the end of its output. Never write a token, password or other credential into ran or anywhere else: write [redacted] in its place, also when a command's output shows one. Reads from `plan_package`: `package`, `registry`, `upload_command`, `open_questions`; from `build_package`: `artifact`, `open_questions`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run; always present; `digest_checked` (boolean): true when the packaging command reported the approved digest; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only a person can give is missing, such as a sign-in to the registry, and say whether the command ran. Return `failed` when the digest differs or the command fails.",
           "acceptance_checks": [
             "ran holds exactly the approved publish command",
             "digest_checked was computed before publishing",
+            "No credential value appears in ran or anywhere else in the reply",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
@@ -369,6 +412,30 @@
           },
           "routes": {
             "failed": {
+              "ask": {
+                "choices": {
+                  "check": {
+                    "goto": "verify_published"
+                  },
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "check": {
+                    "goto": "verify_published"
+                  },
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
               "ask": {
                 "choices": {
                   "check": {
@@ -416,6 +483,12 @@
               "ask": {
                 "choices": {
                   "again": "retry",
+                  "withdraw": {
+                    "goto": "approve_withdraw"
+                  },
+                  "report": {
+                    "goto": "report_failure"
+                  },
                   "stop": "halt"
                 },
                 "timeout": "none",
@@ -426,6 +499,28 @@
               "ask": {
                 "choices": {
                   "again": "retry",
+                  "withdraw": {
+                    "goto": "approve_withdraw"
+                  },
+                  "report": {
+                    "goto": "report_failure"
+                  },
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "withdraw": {
+                    "goto": "approve_withdraw"
+                  },
+                  "report": {
+                    "goto": "report_failure"
+                  },
                   "stop": "halt"
                 },
                 "timeout": "none",
@@ -433,7 +528,7 @@
               }
             }
           },
-          "confirms": "pkg.publish.private"
+          "confirms": "publish_package"
         },
         {
           "stage_id": "report",
@@ -482,7 +577,17 @@
                 "answers": "orchestrator"
               }
             },
-            "pass": "complete"
+            "pass": "complete",
+            "denied": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
           }
         },
         {
@@ -523,6 +628,206 @@
               }
             },
             "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "approve_withdraw",
+          "title": "Approve withdrawing the version",
+          "role": "orchestrator",
+          "kind": "gate",
+          "human_approval_action": "pkg.publish.private",
+          "human_approval_question": {
+            "fill": "The publish of {plan_package.package_text} to {plan_package.registry_text} did not verify. Withdraw it the way the registry allows, by running exactly: {plan_package.way_back_text} -- A published version is never replaced or reused. If that says nothing, the registry allows no way back: decline, and the run reports what a person must do. The checks are in the result of 'Verify the package in the registry'."
+          },
+          "max_retries": 0,
+          "timeout": "none",
+          "reads_stages": [
+            "plan_package"
+          ],
+          "binds": "publish_plan",
+          "routes": {
+            "denied": {
+              "goto": "report_failure"
+            }
+          }
+        },
+        {
+          "stage_id": "withdraw_package",
+          "title": "Withdraw the version as approved",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "action_done",
+          "max_retries": 0,
+          "brief": "Run exactly the command of the way_back of `plan_package`, as approved, against its registry, and nothing else. Record the command, its exit status and the end of its output. Never write a token, password or other credential into ran or anywhere else: write [redacted] in its place, also when a command's output shows one. Reads from `plan_package`: `package`, `registry`, `way_back`, `open_questions`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked`, running nothing, when the way back has no command, or something only a person can give is missing, such as a sign-in to the registry. Return `failed` when the command fails or reports an error.",
+          "acceptance_checks": [
+            "ran holds exactly the approved way back",
+            "No credential value appears in ran or anywhere else in the reply",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_package"
+          ],
+          "hash": {
+            "match": "publish_plan"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "choices": {
+                  "check": {
+                    "goto": "check_withdrawn"
+                  },
+                  "report": {
+                    "goto": "report_failure"
+                  },
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "check": {
+                    "goto": "check_withdrawn"
+                  },
+                  "report": {
+                    "goto": "report_failure"
+                  },
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "choices": {
+                  "check": {
+                    "goto": "check_withdrawn"
+                  },
+                  "report": {
+                    "goto": "report_failure"
+                  },
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "hash_changed": {
+              "goto": "report_failure"
+            }
+          },
+          "by_procedure": "pkg.publish.private"
+        },
+        {
+          "stage_id": "check_withdrawn",
+          "title": "Check the version in the registry after withdrawing",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read the registry and confirm the version of `plan_package` now shows the effect of its way back, such as deprecated or yanked, with the time read. A command run here only reads what the registry holds; it never uploads, deletes or changes anything. Reads from `plan_package`: `package`, `registry`, `way_back`, `open_questions`; from `withdraw_package`: `ran`, `open_questions`. Reply data: `state` (object (version, shown_as, url, read_at)): the version as the registry shows it now; always present; `withdrawn` (boolean): true when the registry shows the way back's effect; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the registry does not show the way back's effect.",
+          "acceptance_checks": [
+            "The registry was read in this step, with the time read",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_package",
+            "withdraw_package"
+          ],
+          "routes": {
+            "failed": "next",
+            "blocked": "next",
+            "denied": "next"
+          },
+          "confirms": "withdraw_package"
+        },
+        {
+          "stage_id": "report_failure",
+          "title": "Report the publish that did not verify",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "The published version did not verify. Report what was published, what failed in the checks, whether it was withdrawn and how the registry shows it now, and what a person must do, from the steps' results only. A step that did not run is reported as not done. Reads from `plan_package`: `package`, `registry`, `way_back`, `open_questions`; from `build_package`: `artifact`, `open_questions`; from `publish_package`: `ran`, `open_questions`; from `verify_published`: `found`, `installs`, `published`, `open_questions`; from `withdraw_package`: `ran`, `open_questions`; from `check_withdrawn`: `state`, `withdrawn`, `open_questions`. Reply data: `published` (boolean): false: it did not verify; always present; `withdrawn` (boolean): as check_withdrawn gave it, false when it did not run; always present; `left` (list of (item, who)): what a person must do; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Publish not verified' with the sections 'What was published', 'What failed', 'Withdrawn', 'Left'. Return `failed` when no step result can be read.",
+          "acceptance_checks": [
+            "Every claim cites the step it comes from",
+            "No credential value appears anywhere in the reply",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_package",
+            "build_package",
+            "publish_package",
+            "verify_published",
+            "withdraw_package",
+            "check_withdrawn"
+          ],
+          "routes": {
+            "pass": {
+              "end": "not_verified"
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
               "ask": {
                 "choices": {
                   "again": "retry",

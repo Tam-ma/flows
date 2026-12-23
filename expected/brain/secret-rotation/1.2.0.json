@@ -10,7 +10,8 @@
     "acceptance_checks": [
      "asked names exactly what the run must do",
      "Every ref and constraint is quoted with where it came from",
-     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type"
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "No secret value appears anywhere in the reply"
     ],
     "exact_calls": [
      {
@@ -36,10 +37,11 @@
     "stage_id": "locate_consumers",
     "role": "devops",
     "recommended_tier": "balanced",
-    "brief": "Find where the secret is stored (the store and the secret's name there) and its current version id. Find every consumer that references it by name: code, infrastructure definitions, CI, deployment configuration and scheduled jobs, each with file:line, the environment it runs in, and how it picks up a new version (read at each use, read at start, or set at deploy). Find the project's recorded rotation procedure for this store and write the exact commands it gives: to create the new version, to make each consumer pick it up, to retire the previous version, and the way back (making the consumers use the previous version again, which stays valid until it is retired). Say whether both versions can be valid at once, so that the rotation needs no downtime. Take each consumer's health baseline now. The health rule is never assumed: take it from the request, else from the project's runbooks and monitoring configuration. For each consumer it names the signals to watch (its authentication errors and error rate at least), each threshold against the baseline, and the window. Say in `policy_used` where each part comes from. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. A command run here only reads: it is one the project records for reading a secret's versions or a service's status and health, and nothing that rotates, restarts or writes runs from this step. Invent no procedure: stop here, before any approval, when one is missing. Reads from `state_request`: `asked`, `refs`, `constraints`, `open_questions`. Reply data: `secret` (object (name, store, current_version)): the secret, by name and version id; always present; `consumers` (list of (name, citation, environment, picks_up, baseline)): every consumer; always present; `procedure` (object (source, steps: list of string)): the recorded rotation procedure; always present; `rotate_commands` (list of string): the exact commands that create the new version and make each consumer pick it up, in order; always present; `way_back` (list of string): the exact commands that make the consumers use the previous version again; always present; `retire_command` (string): the exact command that retires the previous version; always present; `overlap` (boolean): true when both versions can be valid at once; always present; `health_rule` (list of (signal, threshold, window)): the rule verify_consumers applies; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the project records no rotation procedure, no way back or no health rule for this store and its consumers, a consumer's pick-up or baseline cannot be found, or both versions cannot be valid at once: the downtime is a person's choice. Say exactly what is missing, and propose nothing in its place. Return `failed` when the secret cannot be found in any store by its name.",
+    "brief": "Find where the secret is stored (the store and the secret's name there) and its current version id. Find every consumer that references it by name: code, infrastructure definitions, CI, deployment configuration and scheduled jobs, each with file:line, the environment it runs in, and how it picks up a new version (read at each use, read at start, or set at deploy). Find the project's recorded rotation procedure for this store and write the exact commands it gives: to create the new version, to make each consumer pick it up, to retire the previous version, and the way back (making the consumers use the previous version again, which stays valid until it is retired). Say whether both versions can be valid at once, so that the rotation needs no downtime. Report `overlap` when they can; `downtime` when they cannot but the previous version stays usable for the way back, with how long consumers are expected to fail: whether to accept that is a person's choice. Write the short texts the approval shows, each within its cap: the secret by its name and store, the rotate commands and the way back each as one line joined with ' && ', and the downtime, or 'none'. Take each consumer's health baseline now. The health rule is never assumed: take it from the request, else from the project's runbooks and monitoring configuration. For each consumer it names the signals to watch (its authentication errors and error rate at least), each threshold against the baseline, and the window. Say in `policy_used` where each part comes from. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. A command run here only reads: it is one the project records for reading a secret's versions or a service's status and health, and nothing that rotates, restarts or writes runs from this step. Invent no procedure: stop here, before any approval, when one is missing. Reads from `state_request`: `asked`, `refs`, `constraints`, `open_questions`. Reply data: `secret` (object (name, store, current_version)): the secret, by name and version id; always present; `consumers` (list of (name, citation, environment, picks_up, baseline)): every consumer; always present; `procedure` (object (source, steps: list of string)): the recorded rotation procedure; always present; `rotate_commands` (list of string): the exact commands that create the new version and make each consumer pick it up, in order; always present; `way_back` (list of string): the exact commands that make the consumers use the previous version again; always present; `retire_command` (string, at most 160 characters): the exact command that retires the previous version; always present; `overlap` (boolean): true when both versions can be valid at once; always present; `secret_text` (string, at most 100 characters): the secret's name and store, as the approval shows it; always present; `rotate_text` (string, at most 280 characters): the rotate commands, in order, joined with ' && ', as the approval shows it; always present; `way_back_text` (string, at most 200 characters): the way back's commands, in order, joined with ' && ', as the approval shows it; always present; `downtime_text` (string, at most 80 characters): how long consumers are expected to fail, or 'none', as the approval shows it; always present; `health_rule` (list of (signal, threshold, window)): the rule verify_consumers applies; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the project records no rotation procedure, no way back or no health rule for this store and its consumers, a consumer's pick-up or baseline cannot be found, the previous version would not stay usable for the way back, a command needs a secret value typed in or passed by the runner, or a command is longer than its cap, which the approval could not show whole. Say exactly what is missing, and propose nothing in its place. Return `failed` when the secret cannot be found in any store by its name.",
     "acceptance_checks": [
      "Every command is copied from the recorded procedure, with its source",
      "Every consumer cites the file:line that references the secret",
+     "No command needs a secret value typed in or passed by the runner",
      "No secret value appears anywhere in the reply",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
@@ -64,17 +66,20 @@
     ],
     "output": {
      "local": {
-      "secret": {
-       "max_chars": 160
+      "secret_text": {
+       "max_chars": 100
       },
-      "rotate_commands": {
-       "max_chars": 400
+      "rotate_text": {
+       "max_chars": 280
       },
-      "way_back": {
-       "max_chars": 300
+      "way_back_text": {
+       "max_chars": 200
+      },
+      "downtime_text": {
+       "max_chars": 80
       },
       "retire_command": {
-       "max_chars": 200
+       "max_chars": 160
       }
      }
     },
@@ -92,7 +97,7 @@
     "reason_code": "human_approval_required",
     "question": "Approve 'Approve the rotation' (secret.rotate)?",
     "question_fill": {
-     "fill": "Rotate the secret {locate_consumers.secret} by running exactly: {locate_consumers.rotate_commands} -- If a consumer is not healthy on the new version, the run goes back at once by running: {locate_consumers.way_back} -- The previous version stays valid until it is retired, which is asked separately. Every consumer is in the result of 'Find the secret's consumers and the recorded rotation'. Declining changes nothing."
+     "fill": "Rotate {locate_consumers.secret_text} by running exactly: {locate_consumers.rotate_text} -- Expected downtime: {locate_consumers.downtime_text} -- If a consumer is not healthy on the new version, the run goes back at once by running: {locate_consumers.way_back_text} -- The previous version stays valid until retiring it is approved separately. Consumers: see 'Find the secret's consumers and the recorded rotation'. Declining changes nothing."
     },
     "reads_stages": [
      "locate_consumers"
@@ -121,7 +126,7 @@
     "stage_id": "rotate_secret",
     "role": "devops",
     "recommended_tier": "balanced",
-    "brief": "This step runs secret.rotate by the recorded procedure. Run exactly the rotate_commands of `locate_consumers`, as approved, in order, and nothing else. Stop at the first error. Record each command run, its exit status and the end of its output, and the new version id. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. Reads from `locate_consumers`: `secret`, `rotate_commands`, `open_questions`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order, with values redacted; always present; `new_version` (string or null): the new version id; null when none was created; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command fails or reports an error; the run then goes back.",
+    "brief": "This step runs secret.rotate by the recorded procedure. Run exactly the rotate_commands of `locate_consumers`, as approved, in order, and nothing else. Stop at the first error. Record each command run, its exit status and the end of its output, and the new version id. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. Reads from `locate_consumers`: `secret`, `rotate_commands`, `open_questions`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order, with values redacted; always present; `new_version` (string or null): the new version id; null when none was created; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only a person can give is missing, such as a sign-in, and say whether any command ran. Return `failed` when a command fails or reports an error; the run then goes back.",
     "acceptance_checks": [
      "ran holds exactly the approved commands, in order",
      "No secret value appears anywhere in the reply",
@@ -159,6 +164,7 @@
     "acceptance_checks": [
      "Every consumer of locate_consumers is checked, with its version in use read from it",
      "healthy is true only when every consumer passed",
+     "No secret value appears anywhere in the reply",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
     ],
@@ -174,7 +180,7 @@
       ]
      }
     ],
-    "max_retries": 0,
+    "max_retries": 2,
     "reads_stages": [
      "locate_consumers",
      "rotate_secret"
@@ -190,7 +196,7 @@
     "reason_code": "human_approval_required",
     "question": "Approve 'Approve retiring the previous version' (secret.rotate)?",
     "question_fill": {
-     "fill": "Every consumer of {locate_consumers.secret} is healthy on the new version. Retire the previous version by running exactly: {locate_consumers.retire_command} -- This cannot be undone: after it, the previous version no longer works. The readings are in the result of 'Verify every consumer on the new version'. Declining leaves both versions valid, and the run ends with the retirement left to a person."
+     "fill": "Every consumer of {locate_consumers.secret_text} is healthy on the new version. Retire the previous version by running exactly: {locate_consumers.retire_command} -- This cannot be undone: after it, the previous version no longer works. The readings are in the result of 'Verify every consumer on the new version'. Declining leaves both versions valid, and the run reports the retirement as left to a person."
     },
     "reads_stages": [
      "locate_consumers"
@@ -222,6 +228,7 @@
     "brief": "Just before the previous version is retired, read the store's versions and each consumer's version in use again. Report `same` when the store's current version is the new_version of `rotate_secret` and every consumer of `locate_consumers` still uses it; `changed` otherwise, with what changed. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. A command run here only reads: it is one the project records for reading a secret's versions or a service's status and health, and nothing that rotates, restarts or writes runs from this step. Reads from `locate_consumers`: `secret`, `consumers`, `open_questions`; from `rotate_secret`: `new_version`, `open_questions`. Reply data: `current` (string): the store's current version id; always present; `consumers` (list of (name, version_in_use, read_at)): every consumer, read in this step; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the store or a consumer cannot be read.",
     "acceptance_checks": [
      "Every consumer's version was read in this step",
+     "No secret value appears anywhere in the reply",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
     ],
@@ -250,7 +257,7 @@
     "stage_id": "retire_previous",
     "role": "devops",
     "recommended_tier": "balanced",
-    "brief": "This step runs secret.rotate by the recorded procedure, retiring the previous version. Run exactly the retire_command of `locate_consumers`, as approved, and nothing else. Record the command, its exit status and the end of its output. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. Reads from `locate_consumers`: `secret`, `retire_command`, `open_questions`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, with values redacted; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the command fails or reports an error.",
+    "brief": "This step runs secret.rotate by the recorded procedure, retiring the previous version. Run exactly the retire_command of `locate_consumers`, as approved, and nothing else. Record the command, its exit status and the end of its output. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. Reads from `locate_consumers`: `secret`, `retire_command`, `open_questions`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, with values redacted; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only a person can give is missing, such as a sign-in, and say whether the command ran. Return `failed` when the command fails or reports an error.",
     "acceptance_checks": [
      "ran holds exactly the approved command",
      "No secret value appears anywhere in the reply",
@@ -288,6 +295,7 @@
     "acceptance_checks": [
      "The versions were read from the store in this step",
      "retired is true only when every consumer passed",
+     "No secret value appears anywhere in the reply",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
     ],
@@ -322,7 +330,8 @@
      "Every done item cites the result or link that shows it",
      "Every open question of the steps read is in left or open_questions",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
-     "Every open question of the steps it reads is in its own open_questions"
+     "Every open question of the steps it reads is in its own open_questions",
+     "No secret value appears anywhere in the reply"
     ],
     "exact_calls": [
      {
@@ -399,14 +408,6 @@
     "expires": "never"
    }
   },
-  "state_request #4": {
-   "kind": "escalate",
-   "body": {
-    "stage_id": "state_request",
-    "reason_code": "blocked",
-    "message": "The action of stage 'state_request' was refused."
-   }
-  },
   "restore_previous #1": {
    "kind": "execute",
    "body": {
@@ -416,6 +417,7 @@
     "brief": "This step runs secret.rotate by the recorded procedure, back to the previous version. The rotation failed or a consumer was not healthy on the new version. Run exactly the way_back commands of `locate_consumers`, as approved, in order, and nothing else. Stop at the first error and report it: a person takes over then. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. Reads from `locate_consumers`: `secret`, `way_back`, `open_questions`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, with values redacted; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command of the way back fails.",
     "acceptance_checks": [
      "ran holds exactly the approved way back",
+     "No secret value appears anywhere in the reply",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
     ],
@@ -436,10 +438,74 @@
     ]
    }
   },
-  "restore_previous #2": {
+  "check_restored #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "check_restored",
+    "role": "sre",
+    "recommended_tier": "balanced",
+    "brief": "Confirm from each consumer of `locate_consumers` that it uses the previous version again and is healthy by the health_rule, with every reading's source and time. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. A command run here only reads: it is one the project records for reading a secret's versions or a service's status and health, and nothing that rotates, restarts or writes runs from this step. Reads from `locate_consumers`: `secret`, `consumers`, `health_rule`, `open_questions`; from `restore_previous`: `ran`, `open_questions`. Reply data: `consumers` (list of (name, version_in_use, verdict: pass | fail, readings)): every consumer; always present; `restored` (boolean): true when every consumer uses the previous version and passed; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a consumer is not back on the previous version, or fails its rule.",
+    "acceptance_checks": [
+     "Every consumer is checked, with its version in use read from it",
+     "No secret value appears anywhere in the reply",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "sre",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "bash",
+       "web_fetch"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "locate_consumers",
+     "restore_previous"
+    ]
+   }
+  },
+  "report_restored #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "report_restored",
+    "role": "tech_writer",
+    "recommended_tier": "balanced",
+    "brief": "Report what was rotated, why it failed (the failing command from rotate_secret, or each consumer that failed in verify_consumers; one of them did not run when the other failed), what going back did and what still needs a person, from the steps' evidence only, by the secret's name and version ids. When going back or its check failed, say so first: consumers may be failing, and a person must act now. Reads from `locate_consumers`: `secret`, `consumers`, `open_questions`; from `rotate_secret`: `ran`, `new_version`, `open_questions`; from `verify_consumers`: `consumers`, `healthy`, `open_questions`; from `restore_previous`: `ran`, `open_questions`; from `check_restored`: `consumers`, `restored`, `open_questions`. Reply data: `rotated` (boolean): false; always present; `restored` (boolean): as check_restored gave it; always present; `left` (list of (item, who)): what still needs a person, including the new version if it was created and is unused; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Failed rotation' with the sections 'What was rotated', 'What failed', 'Going back', 'Left'.",
+    "acceptance_checks": [
+     "Every claim cites the step it comes from",
+     "No secret value appears anywhere in the reply",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tech_writer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "locate_consumers",
+     "rotate_secret",
+     "restore_previous",
+     "check_restored"
+    ]
+   }
+  },
+  "report_restored #2": {
    "kind": "escalate",
    "body": {
-    "stage_id": "restore_previous",
+    "stage_id": "report_restored",
     "reason_code": "undo_failed",
     "message": "Stage 'rotate_secret' failed (needs_revision), and undo stage 'restore_previous' failed too (needs_revision)."
    }
@@ -481,70 +547,7 @@
     "message": "The run ended as 'declined'."
    }
   },
-  "check_restored #1": {
-   "kind": "execute",
-   "body": {
-    "stage_id": "check_restored",
-    "role": "sre",
-    "recommended_tier": "balanced",
-    "brief": "Confirm from each consumer of `locate_consumers` that it uses the previous version again and is healthy by the health_rule, with every reading's source and time. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. A command run here only reads: it is one the project records for reading a secret's versions or a service's status and health, and nothing that rotates, restarts or writes runs from this step. Reads from `locate_consumers`: `secret`, `consumers`, `health_rule`, `open_questions`; from `restore_previous`: `ran`, `open_questions`. Reply data: `consumers` (list of (name, version_in_use, verdict: pass | fail, readings)): every consumer; always present; `restored` (boolean): true when every consumer uses the previous version and passed; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a consumer is not back on the previous version, or fails its rule.",
-    "acceptance_checks": [
-     "Every consumer is checked, with its version in use read from it",
-     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
-     "Every open question of the steps it reads is in its own open_questions"
-    ],
-    "exact_calls": [
-     {
-      "type": "provider_turn",
-      "role": "sre",
-      "tier": "balanced",
-      "allowed_tools": [
-       "read",
-       "bash",
-       "web_fetch"
-      ]
-     }
-    ],
-    "max_retries": 0,
-    "reads_stages": [
-     "locate_consumers",
-     "restore_previous"
-    ]
-   }
-  },
-  "report_restored #1": {
-   "kind": "execute",
-   "body": {
-    "stage_id": "report_restored",
-    "role": "tech_writer",
-    "recommended_tier": "balanced",
-    "brief": "Report what was rotated, why it failed (the failing command from rotate_secret, or each consumer that failed in verify_consumers; one of them did not run when the other failed), what going back did and what still needs a person, from the steps' evidence only, by the secret's name and version ids. Reads from `locate_consumers`: `secret`, `consumers`, `open_questions`; from `rotate_secret`: `ran`, `new_version`, `open_questions`; from `verify_consumers`: `consumers`, `healthy`, `open_questions`; from `restore_previous`: `ran`, `open_questions`; from `check_restored`: `consumers`, `restored`, `open_questions`. Reply data: `rotated` (boolean): false; always present; `restored` (boolean): as check_restored gave it; always present; `left` (list of (item, who)): what still needs a person, including the new version if it was created and is unused; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Failed rotation' with the sections 'What was rotated', 'What failed', 'Going back', 'Left'.",
-    "acceptance_checks": [
-     "Every claim cites the step it comes from",
-     "No secret value appears anywhere in the reply",
-     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
-     "Every open question of the steps it reads is in its own open_questions"
-    ],
-    "exact_calls": [
-     {
-      "type": "provider_turn",
-      "role": "tech_writer",
-      "tier": "balanced",
-      "allowed_tools": [
-       "read"
-      ]
-     }
-    ],
-    "max_retries": 2,
-    "reads_stages": [
-     "locate_consumers",
-     "rotate_secret",
-     "restore_previous",
-     "check_restored"
-    ]
-   }
-  },
-  "report_restored #2": {
+  "report_restored #3": {
    "kind": "escalate",
    "body": {
     "stage_id": "report_restored",
@@ -552,13 +555,13 @@
     "message": "Stage 'rotate_secret' failed (stage_failed). Its undo steps succeeded."
    }
   },
-  "report_restored #3": {
+  "report_restored #4": {
    "kind": "execute",
    "body": {
     "stage_id": "report_restored",
     "role": "tech_writer",
     "recommended_tier": "balanced",
-    "brief": "Report what was rotated, why it failed (the failing command from rotate_secret, or each consumer that failed in verify_consumers; one of them did not run when the other failed), what going back did and what still needs a person, from the steps' evidence only, by the secret's name and version ids. Reads from `locate_consumers`: `secret`, `consumers`, `open_questions`; from `rotate_secret`: `ran`, `new_version`, `open_questions`; from `verify_consumers`: `consumers`, `healthy`, `open_questions`; from `restore_previous`: `ran`, `open_questions`; from `check_restored`: `consumers`, `restored`, `open_questions`. Reply data: `rotated` (boolean): false; always present; `restored` (boolean): as check_restored gave it; always present; `left` (list of (item, who)): what still needs a person, including the new version if it was created and is unused; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Failed rotation' with the sections 'What was rotated', 'What failed', 'Going back', 'Left'.",
+    "brief": "Report what was rotated, why it failed (the failing command from rotate_secret, or each consumer that failed in verify_consumers; one of them did not run when the other failed), what going back did and what still needs a person, from the steps' evidence only, by the secret's name and version ids. When going back or its check failed, say so first: consumers may be failing, and a person must act now. Reads from `locate_consumers`: `secret`, `consumers`, `open_questions`; from `rotate_secret`: `ran`, `new_version`, `open_questions`; from `verify_consumers`: `consumers`, `healthy`, `open_questions`; from `restore_previous`: `ran`, `open_questions`; from `check_restored`: `consumers`, `restored`, `open_questions`. Reply data: `rotated` (boolean): false; always present; `restored` (boolean): as check_restored gave it; always present; `left` (list of (item, who)): what still needs a person, including the new version if it was created and is unused; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Failed rotation' with the sections 'What was rotated', 'What failed', 'Going back', 'Left'.",
     "acceptance_checks": [
      "Every claim cites the step it comes from",
      "No secret value appears anywhere in the reply",
@@ -585,7 +588,7 @@
     ]
    }
   },
-  "report_restored #4": {
+  "report_restored #5": {
    "kind": "escalate",
    "body": {
     "stage_id": "report_restored",
@@ -593,10 +596,42 @@
     "message": "Stage 'verify_consumers' failed (stage_failed). Its undo steps succeeded."
    }
   },
-  "approve_retire #2": {
+  "report_unretired #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "report_unretired",
+    "role": "tech_writer",
+    "recommended_tier": "balanced",
+    "brief": "The new version is in use and every consumer was healthy on it, but the previous version was not retired: a person declined retiring it, or the versions changed just before. Report what was rotated, why the previous version is still valid, and what a person must do, from the steps' results only, by the secret's name and version ids. Report `retire_declined` when recheck_before_retire did not run, `changed_before_retire` when it found a change. Reads from `locate_consumers`: `secret`, `consumers`, `retire_command`, `open_questions`; from `rotate_secret`: `new_version`, `open_questions`; from `verify_consumers`: `consumers`, `healthy`, `open_questions`; from `recheck_before_retire`: `current`, `consumers`, `open_questions`. Reply data: `rotated` (boolean): true; always present; `retired` (boolean): false; always present; `left` (list of (item, who)): what a person must do, including retiring the previous version; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Rotated, previous version still valid' with the sections 'What was rotated', 'Why it was not retired', 'Left'. Return `failed` when no step result can be read.",
+    "acceptance_checks": [
+     "Every claim cites the step it comes from",
+     "No secret value appears anywhere in the reply",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tech_writer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "locate_consumers",
+     "rotate_secret",
+     "verify_consumers",
+     "recheck_before_retire"
+    ]
+   }
+  },
+  "report_unretired #2": {
    "kind": "escalate",
    "body": {
-    "stage_id": "approve_retire",
+    "stage_id": "report_unretired",
     "reason_code": "retire_declined",
     "message": "The run ended as 'retire_declined'."
    }
@@ -631,14 +666,192 @@
    }
   },
   "recheck_before_retire #2": {
-   "kind": "escalate",
+   "kind": "await_human",
    "body": {
+    "wait_id": "ask-recheck_before_retire-3",
     "stage_id": "recheck_before_retire",
-    "reason_code": "changed_before_retire",
-    "message": "The run ended as 'changed_before_retire'."
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Check the versions just before retiring' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #4": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'recheck_before_retire'."
    }
   },
   "locate_consumers #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-locate_consumers-1",
+    "stage_id": "locate_consumers",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Find the secret's consumers and the recorded rotation' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "accept",
+      "label": "Accept"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report_restored #6": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_restored",
+    "reason_code": "failed_and_undone",
+    "message": "Stage 'rotate_secret' failed (blocked). Its undo steps succeeded."
+   }
+  },
+  "rotate_secret #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-rotate_secret-2",
+    "stage_id": "rotate_secret",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'Run the approved rotation' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "check",
+      "label": "Check",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #5": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'rotate_secret'."
+   }
+  },
+  "verify_consumers #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_consumers-2",
+    "stage_id": "verify_consumers",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'Verify every consumer on the new version' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #6": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'verify_consumers'."
+   }
+  },
+  "report_restored #7": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_restored",
+    "reason_code": "undo_failed",
+    "message": "Stage 'rotate_secret' failed (stage_failed), and undo stage 'restore_previous' failed too (stage_failed)."
+   }
+  },
+  "report_restored #8": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_restored",
+    "reason_code": "undo_failed",
+    "message": "Stage 'rotate_secret' failed (stage_failed), and undo stage 'check_restored' failed too (stage_failed)."
+   }
+  },
+  "retire_previous #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-retire_previous-3",
+    "stage_id": "retire_previous",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'Retire the previous version' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "check",
+      "label": "Check",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_retired #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_retired-3",
+    "stage_id": "verify_retired",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Verify the previous version is retired' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #7": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'verify_retired'."
+   }
+  },
+  "locate_consumers #4": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-locate_consumers-1",
@@ -682,42 +895,6 @@
     "expires": "never"
    }
   },
-  "halt #4": {
-   "kind": "halt",
-   "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'recheck_before_retire'."
-   }
-  },
-  "verify_retired #2": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-verify_retired-3",
-    "stage_id": "verify_retired",
-    "kind": "escalation",
-    "reason_code": "stage_failed",
-    "question": "'Verify the previous version is retired' needs a decision (stage_failed). What should happen next?",
-    "options": [
-     {
-      "id": "again",
-      "label": "Again",
-      "orchestrator": true
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "halt #5": {
-   "kind": "halt",
-   "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'verify_retired'."
-   }
-  },
   "report #2": {
    "kind": "await_human",
    "body": {
@@ -740,14 +917,14 @@
     "expires": "never"
    }
   },
-  "halt #6": {
+  "halt #8": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
     "message": "A person stopped the run at stage 'report'."
    }
   },
-  "state_request #5": {
+  "state_request #4": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-state_request-2",
@@ -769,7 +946,7 @@
     "expires": "never"
    }
   },
-  "state_request #6": {
+  "state_request #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-state_request-2",
@@ -791,7 +968,7 @@
     "expires": "never"
    }
   },
-  "locate_consumers #4": {
+  "locate_consumers #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-locate_consumers-2",
@@ -813,19 +990,22 @@
     "expires": "never"
    }
   },
-  "locate_consumers #5": {
+  "recheck_before_retire #4": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-locate_consumers-2",
-    "stage_id": "locate_consumers",
+    "wait_id": "ask-recheck_before_retire-4",
+    "stage_id": "recheck_before_retire",
     "kind": "escalation",
-    "reason_code": "stage_failed",
-    "question": "'Find the secret's consumers and the recorded rotation' needs a decision (stage_failed). What should happen next?",
+    "reason_code": "asked_by_flow",
+    "question": "'Check the versions just before retiring' needs a decision (asked_by_flow). What should happen next?",
     "options": [
      {
       "id": "again",
-      "label": "Again",
-      "orchestrator": true
+      "label": "Again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
      },
      {
       "id": "stop",
@@ -835,14 +1015,78 @@
     "expires": "never"
    }
   },
-  "recheck_before_retire #4": {
+  "approve_rotation #3": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-recheck_before_retire-4",
-    "stage_id": "recheck_before_retire",
+    "wait_id": "approve-approve_rotation-2",
+    "stage_id": "approve_rotation",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve 'Approve the rotation' (secret.rotate)?",
+    "question_fill": {
+     "fill": "Rotate {locate_consumers.secret_text} by running exactly: {locate_consumers.rotate_text} -- Expected downtime: {locate_consumers.downtime_text} -- If a consumer is not healthy on the new version, the run goes back at once by running: {locate_consumers.way_back_text} -- The previous version stays valid until retiring it is approved separately. Consumers: see 'Find the secret's consumers and the recorded rotation'. Declining changes nothing."
+    },
+    "reads_stages": [
+     "locate_consumers"
+    ],
+    "options": [
+     {
+      "id": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "decline",
+      "label": "Decline"
+     }
+    ],
+    "action_key": "secret.rotate",
+    "expires": "never",
+    "binds": {
+     "name": "rotation_plan",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "approve_retire #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve_retire-3",
+    "stage_id": "approve_retire",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve 'Approve retiring the previous version' (secret.rotate)?",
+    "question_fill": {
+     "fill": "Every consumer of {locate_consumers.secret_text} is healthy on the new version. Retire the previous version by running exactly: {locate_consumers.retire_command} -- This cannot be undone: after it, the previous version no longer works. The readings are in the result of 'Verify every consumer on the new version'. Declining leaves both versions valid, and the run reports the retirement as left to a person."
+    },
+    "reads_stages": [
+     "locate_consumers"
+    ],
+    "options": [
+     {
+      "id": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "decline",
+      "label": "Decline"
+     }
+    ],
+    "action_key": "secret.rotate",
+    "expires": "never",
+    "binds": {
+     "name": "rotation_plan",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "verify_consumers #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_consumers-3",
+    "stage_id": "verify_consumers",
     "kind": "escalation",
-    "reason_code": "stage_failed",
-    "question": "'Check the versions just before retiring' needs a decision (stage_failed). What should happen next?",
+    "reason_code": "blocked",
+    "question": "'Verify every consumer on the new version' needs a decision (blocked). What should happen next?",
     "options": [
      {
       "id": "again",
@@ -865,6 +1109,50 @@
     "kind": "escalation",
     "reason_code": "stage_failed",
     "question": "'Verify the previous version is retired' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "locate_consumers #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-locate_consumers-2",
+    "stage_id": "locate_consumers",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Find the secret's consumers and the recorded rotation' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "recheck_before_retire #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-recheck_before_retire-4",
+    "stage_id": "recheck_before_retire",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Check the versions just before retiring' needs a decision (stage_failed). What should happen next?",
     "options": [
      {
       "id": "again",
@@ -925,6 +1213,7 @@
      "summary": "stub"
     }
    ],
+   "result": "overlap",
    "hashes": {
     "rotation_plan": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -1100,6 +1389,7 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
+   "result": "overlap",
    "hashes": {
     "rotation_plan": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -1125,6 +1415,7 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
+   "result": "overlap",
    "hashes": {
     "rotation_plan": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -1171,6 +1462,118 @@
    },
    "executed_role": "devops"
   },
+  "check_restored needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "sre"
+  },
+  "check_restored failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "sre"
+  },
+  "check_restored succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "sre"
+  },
+  "report_restored needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tech_writer"
+  },
+  "report_restored failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tech_writer"
+  },
+  "report_restored succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "tech_writer"
+  },
   "state_request blocked #2": {
    "status": "blocked",
    "documents": [
@@ -1193,6 +1596,7 @@
      "summary": "stub"
     }
    ],
+   "result": "overlap",
    "hashes": {
     "rotation_plan": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -1213,30 +1617,6 @@
    "action_outcome": "done",
    "executed_role": "devops"
   },
-  "check_restored succeeded #1": {
-   "status": "succeeded",
-   "documents": [
-    {
-     "kind": "summary",
-     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-     "byte_len": 1,
-     "summary": "stub"
-    }
-   ],
-   "executed_role": "sre"
-  },
-  "report_restored succeeded #1": {
-   "status": "succeeded",
-   "documents": [
-    {
-     "kind": "summary",
-     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-     "byte_len": 1,
-     "summary": "stub"
-    }
-   ],
-   "executed_role": "tech_writer"
-  },
   "verify_consumers failed #1": {
    "status": "failed",
    "documents": [
@@ -1248,6 +1628,19 @@
     }
    ],
    "executed_role": "sre"
+  },
+  "report_unretired succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "retire_declined",
+   "executed_role": "tech_writer"
   },
   "retire_previous failed #1": {
    "status": "failed",
@@ -1271,7 +1664,92 @@
    "result": "changed",
    "executed_role": "sre"
   },
+  "locate_consumers succeeded #2": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "downtime",
+   "hashes": {
+    "rotation_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
   "rotate_secret failed #2": {
+   "status": "failed",
+   "documents": [],
+   "action_outcome": "denied",
+   "hashes": {
+    "rotation_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
+  "rotate_secret blocked #1": {
+   "status": "blocked",
+   "documents": [],
+   "action_outcome": "done",
+   "hashes": {
+    "rotation_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
+  "verify_consumers blocked #1": {
+   "status": "blocked",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "sre"
+  },
+  "restore_previous failed #1": {
+   "status": "failed",
+   "documents": [],
+   "action_outcome": "done",
+   "executed_role": "devops"
+  },
+  "check_restored failed #2": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "sre"
+  },
+  "retire_previous blocked #1": {
+   "status": "blocked",
+   "documents": [],
+   "action_outcome": "done",
+   "hashes": {
+    "rotation_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
+  "verify_retired failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "sre"
+  },
+  "rotate_secret failed #3": {
    "status": "failed",
    "documents": [],
    "tests_passed": false,
@@ -1354,7 +1832,7 @@
    },
    "executed_role": "devops"
   },
-  "verify_retired failed #1": {
+  "verify_retired failed #2": {
    "status": "failed",
    "documents": [
     {
@@ -1847,8 +2325,10 @@
    "started as v1",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
-   "finished: escalate:blocked"
+   "state_request #3",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v1, recover": [
    "started as v1",
@@ -1870,7 +2350,19 @@
    "  -> rotate_secret needs_revision #1",
    "restore_previous #1",
    "  -> restore_previous needs_revision #1",
-   "restore_previous #2",
+   "check_restored #1",
+   "  -> check_restored needs_revision #1",
+   "check_restored #1",
+   "  -> check_restored failed #1",
+   "check_restored #1",
+   "  -> check_restored succeeded #1",
+   "report_restored #1",
+   "  -> report_restored needs_revision #1",
+   "report_restored #1",
+   "  -> report_restored failed #1",
+   "report_restored #1",
+   "  -> report_restored succeeded #1",
+   "report_restored #2",
    "finished: escalate:undo_failed"
   ],
   "v2, pass": [
@@ -2320,8 +2812,10 @@
    "started as v2",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
-   "finished: escalate:blocked"
+   "state_request #3",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v2, recover": [
    "started as v2",
@@ -2343,7 +2837,19 @@
    "  -> rotate_secret needs_revision #1",
    "restore_previous #1",
    "  -> restore_previous needs_revision #1",
-   "restore_previous #2",
+   "check_restored #1",
+   "  -> check_restored needs_revision #1",
+   "check_restored #1",
+   "  -> check_restored failed #1",
+   "check_restored #1",
+   "  -> check_restored succeeded #1",
+   "report_restored #1",
+   "  -> report_restored needs_revision #1",
+   "report_restored #1",
+   "  -> report_restored failed #1",
+   "report_restored #1",
+   "  -> report_restored succeeded #1",
+   "report_restored #2",
    "finished: escalate:undo_failed"
   ],
   "v3, pass": [
@@ -2793,8 +3299,10 @@
    "started as v3",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
-   "finished: escalate:blocked"
+   "state_request #3",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v3, recover": [
    "started as v3",
@@ -2816,7 +3324,19 @@
    "  -> rotate_secret needs_revision #1",
    "restore_previous #1",
    "  -> restore_previous needs_revision #1",
-   "restore_previous #2",
+   "check_restored #1",
+   "  -> check_restored needs_revision #1",
+   "check_restored #1",
+   "  -> check_restored failed #1",
+   "check_restored #1",
+   "  -> check_restored succeeded #1",
+   "report_restored #1",
+   "  -> report_restored needs_revision #1",
+   "report_restored #1",
+   "  -> report_restored failed #1",
+   "report_restored #1",
+   "  -> report_restored succeeded #1",
+   "report_restored #2",
    "finished: escalate:undo_failed"
   ],
   "v1, routing only: the request names the secret only by a value": [
@@ -2866,7 +3386,7 @@
    "  -> check_restored succeeded #1",
    "report_restored #1",
    "  -> report_restored succeeded #1",
-   "report_restored #2",
+   "report_restored #3",
    "finished: escalate:failed_and_undone"
   ],
   "v1, routing only: a consumer is not healthy on the new version": [
@@ -2881,13 +3401,17 @@
    "  -> rotate_secret succeeded #1",
    "verify_consumers #1",
    "  -> verify_consumers failed #1",
+   "verify_consumers #1",
+   "  -> verify_consumers failed #1",
+   "verify_consumers #1",
+   "  -> verify_consumers failed #1",
    "restore_previous #1",
    "  -> restore_previous succeeded #1",
    "check_restored #1",
    "  -> check_restored succeeded #1",
-   "report_restored #3",
-   "  -> report_restored succeeded #1",
    "report_restored #4",
+   "  -> report_restored succeeded #1",
+   "report_restored #5",
    "finished: escalate:failed_and_undone"
   ],
   "v1, routing only: the person declines retiring the previous version": [
@@ -2904,7 +3428,9 @@
    "  -> verify_consumers succeeded #1",
    "approve_retire #1",
    "  -> decline",
-   "approve_retire #2",
+   "report_unretired #1",
+   "  -> report_unretired succeeded #1",
+   "report_unretired #2",
    "finished: escalate:retire_declined"
   ],
   "v1, routing only: the retire command fails": [
@@ -2947,7 +3473,165 @@
    "recheck_before_retire #1",
    "  -> recheck_before_retire succeeded #2",
    "recheck_before_retire #2",
-   "finished: escalate:changed_before_retire"
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: both versions cannot be valid at once": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #2",
+   "locate_consumers #3",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: a tool is refused while rotating": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret failed #2",
+   "restore_previous #1",
+   "  -> restore_previous succeeded #1",
+   "check_restored #1",
+   "  -> check_restored succeeded #1",
+   "report_restored #1",
+   "  -> report_restored succeeded #1",
+   "report_restored #6",
+   "finished: escalate:failed_and_undone"
+  ],
+  "v1, routing only: the rotation needs a sign-in partway": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret blocked #1",
+   "rotate_secret #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: a consumer cannot be read after the rotation": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers blocked #1",
+   "verify_consumers #2",
+   "  -> stop",
+   "halt #6",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: going back fails": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret failed #1",
+   "restore_previous #1",
+   "  -> restore_previous failed #1",
+   "check_restored #1",
+   "  -> check_restored succeeded #1",
+   "report_restored #1",
+   "  -> report_restored succeeded #1",
+   "report_restored #7",
+   "finished: escalate:undo_failed"
+  ],
+  "v1, routing only: the check after going back fails": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret failed #1",
+   "restore_previous #1",
+   "  -> restore_previous succeeded #1",
+   "check_restored #1",
+   "  -> check_restored failed #2",
+   "check_restored #1",
+   "  -> check_restored failed #2",
+   "check_restored #1",
+   "  -> check_restored failed #2",
+   "report_restored #1",
+   "  -> report_restored succeeded #1",
+   "report_restored #8",
+   "finished: escalate:undo_failed"
+  ],
+  "v1, routing only: the retire command needs a sign-in": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous blocked #1",
+   "retire_previous #3",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: the retirement does not verify": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous succeeded #1",
+   "verify_retired #1",
+   "  -> verify_retired failed #1",
+   "verify_retired #1",
+   "  -> verify_retired failed #1",
+   "verify_retired #1",
+   "  -> verify_retired failed #1",
+   "verify_retired #2",
+   "  -> stop",
+   "halt #7",
+   "finished: halt:cancelled"
   ],
   "v3, routing only: the request names the secret only by a value": [
    "started as v3",
@@ -2996,7 +3680,7 @@
    "  -> check_restored succeeded #1",
    "report_restored #1",
    "  -> report_restored succeeded #1",
-   "report_restored #2",
+   "report_restored #3",
    "finished: escalate:failed_and_undone"
   ],
   "v3, routing only: a consumer is not healthy on the new version": [
@@ -3011,13 +3695,17 @@
    "  -> rotate_secret succeeded #1",
    "verify_consumers #1",
    "  -> verify_consumers failed #1",
+   "verify_consumers #1",
+   "  -> verify_consumers failed #1",
+   "verify_consumers #1",
+   "  -> verify_consumers failed #1",
    "restore_previous #1",
    "  -> restore_previous succeeded #1",
    "check_restored #1",
    "  -> check_restored succeeded #1",
-   "report_restored #3",
-   "  -> report_restored succeeded #1",
    "report_restored #4",
+   "  -> report_restored succeeded #1",
+   "report_restored #5",
    "finished: escalate:failed_and_undone"
   ],
   "v3, routing only: the person declines retiring the previous version": [
@@ -3034,7 +3722,9 @@
    "  -> verify_consumers succeeded #1",
    "approve_retire #1",
    "  -> decline",
-   "approve_retire #2",
+   "report_unretired #1",
+   "  -> report_unretired succeeded #1",
+   "report_unretired #2",
    "finished: escalate:retire_declined"
   ],
   "v3, routing only: the retire command fails": [
@@ -3077,7 +3767,165 @@
    "recheck_before_retire #1",
    "  -> recheck_before_retire succeeded #2",
    "recheck_before_retire #2",
-   "finished: escalate:changed_before_retire"
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: both versions cannot be valid at once": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #2",
+   "locate_consumers #3",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: a tool is refused while rotating": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret failed #2",
+   "restore_previous #1",
+   "  -> restore_previous succeeded #1",
+   "check_restored #1",
+   "  -> check_restored succeeded #1",
+   "report_restored #1",
+   "  -> report_restored succeeded #1",
+   "report_restored #6",
+   "finished: escalate:failed_and_undone"
+  ],
+  "v3, routing only: the rotation needs a sign-in partway": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret blocked #1",
+   "rotate_secret #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: a consumer cannot be read after the rotation": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers blocked #1",
+   "verify_consumers #2",
+   "  -> stop",
+   "halt #6",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: going back fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret failed #1",
+   "restore_previous #1",
+   "  -> restore_previous failed #1",
+   "check_restored #1",
+   "  -> check_restored succeeded #1",
+   "report_restored #1",
+   "  -> report_restored succeeded #1",
+   "report_restored #7",
+   "finished: escalate:undo_failed"
+  ],
+  "v3, routing only: the check after going back fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret failed #1",
+   "restore_previous #1",
+   "  -> restore_previous succeeded #1",
+   "check_restored #1",
+   "  -> check_restored failed #2",
+   "check_restored #1",
+   "  -> check_restored failed #2",
+   "check_restored #1",
+   "  -> check_restored failed #2",
+   "report_restored #1",
+   "  -> report_restored succeeded #1",
+   "report_restored #8",
+   "finished: escalate:undo_failed"
+  ],
+  "v3, routing only: the retire command needs a sign-in": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous blocked #1",
+   "retire_previous #3",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the retirement does not verify": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous succeeded #1",
+   "verify_retired #1",
+   "  -> verify_retired failed #1",
+   "verify_retired #1",
+   "  -> verify_retired failed #1",
+   "verify_retired #1",
+   "  -> verify_retired failed #1",
+   "verify_retired #2",
+   "  -> stop",
+   "halt #7",
+   "finished: halt:cancelled"
   ],
   "v3, state_request fails": [
    "started as v3",
@@ -3102,7 +3950,7 @@
    "  -> locate_consumers failed #1",
    "locate_consumers #1",
    "  -> locate_consumers failed #1",
-   "locate_consumers #3",
+   "locate_consumers #4",
    "  -> stop",
    "halt #2",
    "finished: halt:cancelled"
@@ -3116,14 +3964,14 @@
    "approve_rotation #1",
    "  -> approve",
    "rotate_secret #1",
-   "  -> rotate_secret failed #2",
+   "  -> rotate_secret failed #3",
    "restore_previous #1",
    "  -> restore_previous succeeded #1",
    "check_restored #1",
    "  -> check_restored succeeded #1",
    "report_restored #1",
    "  -> report_restored succeeded #1",
-   "report_restored #2",
+   "report_restored #3",
    "finished: escalate:failed_and_undone"
   ],
   "v3, verify_consumers fails": [
@@ -3138,13 +3986,17 @@
    "  -> rotate_secret succeeded #1",
    "verify_consumers #1",
    "  -> verify_consumers failed #2",
+   "verify_consumers #1",
+   "  -> verify_consumers failed #2",
+   "verify_consumers #1",
+   "  -> verify_consumers failed #2",
    "restore_previous #1",
    "  -> restore_previous succeeded #1",
    "check_restored #1",
    "  -> check_restored succeeded #1",
-   "report_restored #3",
-   "  -> report_restored succeeded #1",
    "report_restored #4",
+   "  -> report_restored succeeded #1",
+   "report_restored #5",
    "finished: escalate:failed_and_undone"
   ],
   "v3, recheck_before_retire fails": [
@@ -3214,14 +4066,14 @@
    "retire_previous #1",
    "  -> retire_previous succeeded #1",
    "verify_retired #1",
-   "  -> verify_retired failed #1",
+   "  -> verify_retired failed #2",
    "verify_retired #1",
-   "  -> verify_retired failed #1",
+   "  -> verify_retired failed #2",
    "verify_retired #1",
-   "  -> verify_retired failed #1",
+   "  -> verify_retired failed #2",
    "verify_retired #2",
    "  -> stop",
-   "halt #5",
+   "halt #7",
    "finished: halt:cancelled"
   ],
   "v3, report fails": [
@@ -3252,7 +4104,7 @@
    "  -> report failed #1",
    "report #2",
    "  -> stop",
-   "halt #6",
+   "halt #8",
    "finished: halt:cancelled"
   ],
   "v3, pass, approve_rotation answered decline": [
@@ -3280,7 +4132,9 @@
    "  -> verify_consumers succeeded #1",
    "approve_retire #1",
    "  -> decline",
-   "approve_retire #2",
+   "report_unretired #1",
+   "  -> report_unretired succeeded #1",
+   "report_unretired #2",
    "finished: escalate:retire_declined"
   ],
   "v3, fail, state_request answered again": [
@@ -3299,7 +4153,7 @@
    "  -> state_request failed #1",
    "state_request #1",
    "  -> state_request failed #1",
-   "state_request #5",
+   "state_request #4",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -3312,7 +4166,20 @@
    "  -> again",
    "state_request #1",
    "  -> state_request blocked #1",
-   "state_request #6",
+   "state_request #5",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, denied, state_request answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #3",
+   "  -> again",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #5",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -3344,7 +4211,7 @@
    "  -> again",
    "state_request #1",
    "  -> state_request blocked #2",
-   "state_request #6",
+   "state_request #5",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -3359,7 +4226,7 @@
    "  -> again",
    "locate_consumers #1",
    "  -> locate_consumers blocked #1",
-   "locate_consumers #4",
+   "locate_consumers #5",
    "  -> stop",
    "halt #2",
    "finished: halt:cancelled"
@@ -3472,7 +4339,9 @@
    "  -> verify_consumers succeeded #1",
    "approve_retire #1",
    "  -> decline",
-   "approve_retire #2",
+   "report_unretired #1",
+   "  -> report_unretired succeeded #1",
+   "report_unretired #2",
    "finished: escalate:retire_declined"
   ],
   "v3, routing only: the retire command fails, retire_previous answered check": [
@@ -3527,8 +4396,312 @@
    "  -> verify_consumers succeeded #1",
    "approve_retire #1",
    "  -> decline",
-   "approve_retire #2",
+   "report_unretired #1",
+   "  -> report_unretired succeeded #1",
+   "report_unretired #2",
    "finished: escalate:retire_declined"
+  ],
+  "v3, routing only: a consumer changed before the retirement, recheck_before_retire answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #2",
+   "recheck_before_retire #2",
+   "  -> again",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #2",
+   "recheck_before_retire #4",
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: a consumer changed before the retirement, recheck_before_retire answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #2",
+   "recheck_before_retire #2",
+   "  -> report",
+   "report_unretired #1",
+   "  -> report_unretired succeeded #1",
+   "report_unretired #2",
+   "finished: escalate:retire_declined"
+  ],
+  "v3, routing only: both versions cannot be valid at once, locate_consumers answered accept": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #2",
+   "locate_consumers #3",
+   "  -> accept",
+   "approve_rotation #3",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #2",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous succeeded #1",
+   "verify_retired #1",
+   "  -> verify_retired succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: a tool is refused while rotating, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the rotation needs a sign-in partway, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the rotation needs a sign-in partway, rotate_secret answered check": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret blocked #1",
+   "rotate_secret #2",
+   "  -> check",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #2",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous succeeded #1",
+   "verify_retired #1",
+   "  -> verify_retired succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: a consumer cannot be read after the rotation, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: a consumer cannot be read after the rotation, verify_consumers answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers blocked #1",
+   "verify_consumers #2",
+   "  -> again",
+   "verify_consumers #1",
+   "  -> verify_consumers blocked #1",
+   "verify_consumers #3",
+   "  -> stop",
+   "halt #6",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: going back fails, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the check after going back fails, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the retire command needs a sign-in, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the retire command needs a sign-in, approve_retire answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> decline",
+   "report_unretired #1",
+   "  -> report_unretired succeeded #1",
+   "report_unretired #2",
+   "finished: escalate:retire_declined"
+  ],
+  "v3, routing only: the retire command needs a sign-in, retire_previous answered check": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous blocked #1",
+   "retire_previous #3",
+   "  -> check",
+   "verify_retired #1",
+   "  -> verify_retired succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the retirement does not verify, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the retirement does not verify, approve_retire answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> decline",
+   "report_unretired #1",
+   "  -> report_unretired succeeded #1",
+   "report_unretired #2",
+   "finished: escalate:retire_declined"
+  ],
+  "v3, routing only: the retirement does not verify, verify_retired answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous succeeded #1",
+   "verify_retired #1",
+   "  -> verify_retired failed #1",
+   "verify_retired #1",
+   "  -> verify_retired failed #1",
+   "verify_retired #1",
+   "  -> verify_retired failed #1",
+   "verify_retired #2",
+   "  -> again",
+   "verify_retired #1",
+   "  -> verify_retired failed #1",
+   "verify_retired #1",
+   "  -> verify_retired failed #1",
+   "verify_retired #1",
+   "  -> verify_retired failed #1",
+   "verify_retired #3",
+   "  -> stop",
+   "halt #7",
+   "finished: halt:cancelled"
   ],
   "v3, state_request fails, state_request answered again": [
    "started as v3",
@@ -3546,7 +4719,7 @@
    "  -> state_request failed #1",
    "state_request #1",
    "  -> state_request failed #1",
-   "state_request #5",
+   "state_request #4",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -3561,7 +4734,7 @@
    "  -> locate_consumers failed #1",
    "locate_consumers #1",
    "  -> locate_consumers failed #1",
-   "locate_consumers #3",
+   "locate_consumers #4",
    "  -> again",
    "locate_consumers #1",
    "  -> locate_consumers failed #1",
@@ -3569,7 +4742,7 @@
    "  -> locate_consumers failed #1",
    "locate_consumers #1",
    "  -> locate_consumers failed #1",
-   "locate_consumers #5",
+   "locate_consumers #6",
    "  -> stop",
    "halt #2",
    "finished: halt:cancelled"
@@ -3621,7 +4794,9 @@
    "  -> verify_consumers succeeded #1",
    "approve_retire #1",
    "  -> decline",
-   "approve_retire #2",
+   "report_unretired #1",
+   "  -> report_unretired succeeded #1",
+   "report_unretired #2",
    "finished: escalate:retire_declined"
   ],
   "v3, recheck_before_retire fails, recheck_before_retire answered again": [
@@ -3652,7 +4827,7 @@
    "  -> recheck_before_retire failed #1",
    "recheck_before_retire #1",
    "  -> recheck_before_retire failed #1",
-   "recheck_before_retire #4",
+   "recheck_before_retire #5",
    "  -> stop",
    "halt #4",
    "finished: halt:cancelled"
@@ -3682,7 +4857,9 @@
    "  -> verify_consumers succeeded #1",
    "approve_retire #1",
    "  -> decline",
-   "approve_retire #2",
+   "report_unretired #1",
+   "  -> report_unretired succeeded #1",
+   "report_unretired #2",
    "finished: escalate:retire_declined"
   ],
   "v3, retire_previous fails, retire_previous answered check": [
@@ -3737,7 +4914,9 @@
    "  -> verify_consumers succeeded #1",
    "approve_retire #1",
    "  -> decline",
-   "approve_retire #2",
+   "report_unretired #1",
+   "  -> report_unretired succeeded #1",
+   "report_unretired #2",
    "finished: escalate:retire_declined"
   ],
   "v3, verify_retired fails, verify_retired answered again": [
@@ -3759,22 +4938,22 @@
    "retire_previous #1",
    "  -> retire_previous succeeded #1",
    "verify_retired #1",
-   "  -> verify_retired failed #1",
+   "  -> verify_retired failed #2",
    "verify_retired #1",
-   "  -> verify_retired failed #1",
+   "  -> verify_retired failed #2",
    "verify_retired #1",
-   "  -> verify_retired failed #1",
+   "  -> verify_retired failed #2",
    "verify_retired #2",
    "  -> again",
    "verify_retired #1",
-   "  -> verify_retired failed #1",
+   "  -> verify_retired failed #2",
    "verify_retired #1",
-   "  -> verify_retired failed #1",
+   "  -> verify_retired failed #2",
    "verify_retired #1",
-   "  -> verify_retired failed #1",
+   "  -> verify_retired failed #2",
    "verify_retired #3",
    "  -> stop",
-   "halt #5",
+   "halt #7",
    "finished: halt:cancelled"
   ],
   "v3, report fails, approve_rotation answered decline": [
@@ -3802,7 +4981,9 @@
    "  -> verify_consumers succeeded #1",
    "approve_retire #1",
    "  -> decline",
-   "approve_retire #2",
+   "report_unretired #1",
+   "  -> report_unretired succeeded #1",
+   "report_unretired #2",
    "finished: escalate:retire_declined"
   ],
   "v3, report fails, report answered again": [
@@ -3841,7 +5022,7 @@
    "  -> report failed #1",
    "report #3",
    "  -> stop",
-   "halt #6",
+   "halt #8",
    "finished: halt:cancelled"
   ]
  }

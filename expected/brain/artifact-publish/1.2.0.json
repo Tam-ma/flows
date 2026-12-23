@@ -249,7 +249,7 @@
     "stage_id": "plan_package",
     "role": "devops",
     "recommended_tier": "balanced",
-    "brief": "Name the package, the version to publish and the full commit it is built from, and check that the version in the manifest is that version. Check in the registry that this version does not exist yet: a published version is never replaced. Find the project's recorded publish procedure for this registry and write the exact build command (from a clean checkout of that commit, with the locked dependencies) and the exact publish command it gives; check that the registry is a private one, from its address and the project's configuration. Write the way back the registry allows for a published version (deprecate it, yank it, or nothing), with its source. List the files the package will contain, as the manifest's include and exclude rules give them. A command run here only reads what the registry holds; it never uploads, deletes or changes anything. Invent no procedure: stop here, before any approval, when one is missing. Reads from `state_request`: `asked`, `refs`, `constraints`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `package` (object (name, version, commit, manifest_citation)): what is published; always present; `registry` (object (address, private: boolean, source)): where it is published; always present; `version_free` (boolean): true when the registry has no such version yet; always present; `build_command` (string): the exact build command, with its source; always present; `upload_command` (string): the exact publish command, with its source; always present; `way_back` (object (command, effect, source)): what the registry allows after a publish; command is null when the registry allows nothing; `contents` (list of string): the files the package will contain; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the project records no publish procedure for this registry, the registry is not private, the version already exists, or the manifest's version is not the one asked: say exactly which, and propose nothing in its place. Return `failed` when the manifest or the registry cannot be read.",
+    "brief": "Name the package, the version to publish and the full commit it is built from, and check that the version in the manifest is that version. Check in the registry that this version does not exist yet: a published version is never replaced. Find the project's recorded publish procedure for this registry and write the exact build command (from a clean checkout of that commit, with the locked dependencies) and the exact publish command it gives; check that the registry is a private one, from its address and the project's configuration. Write the way back the registry allows for a published version (deprecate it, yank it, or nothing), with its source. List the files the package will contain, as the manifest's include and exclude rules give them. Write the short texts the approval shows, each within its cap: the package as name, version and full commit, the registry by its address, and the way back as its command, or 'nothing' when the registry allows none. A command run here only reads what the registry holds; it never uploads, deletes or changes anything. Invent no procedure: stop here, before any approval, when one is missing. Reads from `state_request`: `asked`, `refs`, `constraints`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `package` (object (name, version, commit, manifest_citation)): what is published; always present; `registry` (object (address, private: boolean, source)): where it is published; always present; `version_free` (boolean): true when the registry has no such version yet; always present; `build_command` (string): the exact build command, with its source; always present; `upload_command` (string, at most 200 characters): the exact publish command, as one line; always present; `way_back` (object (command, effect, source)): what the registry allows after a publish, such as deprecating or yanking the version; command is null when the registry allows nothing; `package_text` (string, at most 110 characters): the package's name, version and full commit, as the approval shows it; always present; `registry_text` (string, at most 100 characters): the registry's address, as the approval shows it; always present; `way_back_text` (string, at most 140 characters): the way back's command, or 'nothing', as the approval shows it; always present; `contents` (list of string): the files the package will contain; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the project records no publish procedure for this registry, the registry is not private, the version already exists, the manifest's version is not the one asked, or the publish command or the way back is longer than its cap, which the approval could not show whole: say exactly which, and propose nothing in its place. Return `failed` when the manifest or the registry cannot be read.",
     "acceptance_checks": [
      "Both commands are copied from the recorded procedure, with their source",
      "version_free was read from the registry in this run",
@@ -279,17 +279,17 @@
     ],
     "output": {
      "local": {
-      "package": {
-       "max_chars": 200
+      "package_text": {
+       "max_chars": 110
       },
-      "registry": {
-       "max_chars": 200
+      "registry_text": {
+       "max_chars": 100
       },
       "upload_command": {
-       "max_chars": 250
-      },
-      "way_back": {
        "max_chars": 200
+      },
+      "way_back_text": {
+       "max_chars": 140
       }
      }
     }
@@ -334,10 +334,11 @@
     "stage_id": "build_package",
     "role": "devops",
     "recommended_tier": "balanced",
-    "brief": "In a clean checkout of the commit of `plan_package`, run exactly its build_command, then the project's tests. Record the digest the project's packaging command reports for the built package file (never one you work out yourself), list the files inside it, and search those files for secrets, private keys, credentials and internal-only files, without showing a value. Report `secrets` when one is found, otherwise `built`. Send nothing to the registry. Reads from `plan_package`: `package`, `build_command`, `contents`, `open_questions`. Reply data: `artifact` (object (file, digest, digest_source, size)): the built package, with the digest its packaging command reported; always present; `files` (list of string): the files the built package contains; always present; `ran` (list of (command, exit_status, output_tail)): each command run; always present; `secrets` (list of (file, kind)): every secret or internal file found inside the built package, without its value; empty unless the result is secrets; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the build or a test fails, or the built files differ from the plan's contents.",
+    "brief": "In a clean checkout of the commit of `plan_package`, run exactly its build_command, then the project's tests. Record the digest the project's packaging command reports for the built package file (never one you work out yourself), list the files inside it, and search those files for secrets, private keys, credentials and internal-only files, without showing a value. Report `secrets` when one is found, otherwise `built`. Send nothing to the registry. Never write a token, password or other credential into ran or anywhere else: write [redacted] in its place, also when a command's output shows one. Reads from `plan_package`: `package`, `build_command`, `contents`, `open_questions`. Reply data: `artifact` (object (file, digest, digest_source, size)): the built package, with the digest its packaging command reported; always present; `artifact_text` (string, at most 120 characters): the package file's name and digest, as the approval shows it; always present; `files` (list of string): the files the built package contains; always present; `ran` (list of (command, exit_status, output_tail)): each command run; always present; `secrets` (list of (file, kind)): every secret or internal file found inside the built package, without its value; empty unless the result is secrets; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the build or a test fails, or the built files differ from the plan's contents.",
     "acceptance_checks": [
      "The digest is the one the packaging command reported for the built file",
      "The built files are the plan's contents",
+     "No credential value appears in ran or anywhere else in the reply",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
     ],
@@ -366,8 +367,8 @@
     ],
     "output": {
      "local": {
-      "artifact": {
-       "max_chars": 200
+      "artifact_text": {
+       "max_chars": 120
       }
      }
     },
@@ -385,7 +386,7 @@
     "reason_code": "human_approval_required",
     "question": "Approve 'Approve the publish' (pkg.publish.private)?",
     "question_fill": {
-     "fill": "Publish {plan_package.package} to {plan_package.registry} by running exactly: {plan_package.upload_command} -- The package file is {build_package.artifact}. A published version is never replaced; afterwards the registry allows only: {plan_package.way_back}. Dependencies and contents are checked in the result of 'Check the package's dependencies and contents'. Declining publishes nothing."
+     "fill": "Publish {plan_package.package_text} to {plan_package.registry_text} by running exactly: {plan_package.upload_command} -- The package file is {build_package.artifact_text}. A published version is never replaced; afterwards the registry allows only: {plan_package.way_back_text}. Dependencies and contents are checked in the result of 'Check the package's dependencies and contents'. Declining publishes nothing."
     },
     "reads_stages": [
      "plan_package",
@@ -415,10 +416,11 @@
     "stage_id": "publish_package",
     "role": "devops",
     "recommended_tier": "balanced",
-    "brief": "This step runs pkg.publish.private by the recorded procedure. Upload exactly the package file of `build_package`, after checking that the packaging command still reports the approved digest for it, with exactly the upload_command of `plan_package`, and nothing else. Record the command, its exit status and the end of its output. Reads from `plan_package`: `package`, `registry`, `upload_command`, `open_questions`; from `build_package`: `artifact`, `open_questions`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run; always present; `digest_checked` (boolean): true when the packaging command reported the approved digest; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the digest differs or the command fails.",
+    "brief": "This step runs pkg.publish.private by the recorded procedure. Upload exactly the package file of `build_package`, after checking that the packaging command still reports the approved digest for it, with exactly the upload_command of `plan_package`, and nothing else. Record the command, its exit status and the end of its output. Never write a token, password or other credential into ran or anywhere else: write [redacted] in its place, also when a command's output shows one. Reads from `plan_package`: `package`, `registry`, `upload_command`, `open_questions`; from `build_package`: `artifact`, `open_questions`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run; always present; `digest_checked` (boolean): true when the packaging command reported the approved digest; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only a person can give is missing, such as a sign-in to the registry, and say whether the command ran. Return `failed` when the digest differs or the command fails.",
     "acceptance_checks": [
      "ran holds exactly the approved publish command",
      "digest_checked was computed before publishing",
+     "No credential value appears in ran or anywhere else in the reply",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
     ],
@@ -560,14 +562,6 @@
      }
     ],
     "expires": "never"
-   }
-  },
-  "state_request #4": {
-   "kind": "escalate",
-   "body": {
-    "stage_id": "state_request",
-    "reason_code": "blocked",
-    "message": "The action of stage 'state_request' was refused."
    }
   },
   "compile_repo_facts #2": {
@@ -800,6 +794,16 @@
       "orchestrator": true
      },
      {
+      "id": "withdraw",
+      "label": "Withdraw",
+      "orchestrator": true
+     },
+     {
+      "id": "report",
+      "label": "Report",
+      "orchestrator": true
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -879,6 +883,28 @@
     "stage_id": "report_secrets",
     "reason_code": "secrets_found",
     "message": "The run ended as 'secrets_found'."
+   }
+  },
+  "publish_package #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-publish_package-2",
+    "stage_id": "publish_package",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'Publish the approved package' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "check",
+      "label": "Check",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
    }
   },
   "inventory_repository #2": {
@@ -1100,7 +1126,7 @@
     "message": "Stage 'review_repo_facts' exceeded max revise rounds (2)."
    }
   },
-  "state_request #5": {
+  "state_request #4": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-state_request-2",
@@ -1122,7 +1148,7 @@
     "expires": "never"
    }
   },
-  "state_request #6": {
+  "state_request #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-state_request-2",
@@ -1203,11 +1229,160 @@
       "orchestrator": true
      },
      {
+      "id": "withdraw",
+      "label": "Withdraw",
+      "orchestrator": true
+     },
+     {
+      "id": "report",
+      "label": "Report",
+      "orchestrator": true
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
     ],
     "expires": "never"
+   }
+  },
+  "approve_withdraw #1": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve_withdraw-3",
+    "stage_id": "approve_withdraw",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve 'Approve withdrawing the version' (pkg.publish.private)?",
+    "question_fill": {
+     "fill": "The publish of {plan_package.package_text} to {plan_package.registry_text} did not verify. Withdraw it the way the registry allows, by running exactly: {plan_package.way_back_text} -- A published version is never replaced or reused. If that says nothing, the registry allows no way back: decline, and the run reports what a person must do. The checks are in the result of 'Verify the package in the registry'."
+    },
+    "reads_stages": [
+     "plan_package"
+    ],
+    "options": [
+     {
+      "id": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "decline",
+      "label": "Decline"
+     }
+    ],
+    "action_key": "pkg.publish.private",
+    "expires": "never",
+    "binds": {
+     "name": "publish_plan",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "withdraw_package #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "withdraw_package",
+    "role": "devops",
+    "recommended_tier": "balanced",
+    "brief": "Run exactly the command of the way_back of `plan_package`, as approved, against its registry, and nothing else. Record the command, its exit status and the end of its output. Never write a token, password or other credential into ran or anywhere else: write [redacted] in its place, also when a command's output shows one. Reads from `plan_package`: `package`, `registry`, `way_back`, `open_questions`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked`, running nothing, when the way back has no command, or something only a person can give is missing, such as a sign-in to the registry. Return `failed` when the command fails or reports an error.",
+    "acceptance_checks": [
+     "ran holds exactly the approved way back",
+     "No credential value appears in ran or anywhere else in the reply",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "devops",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "bash"
+      ]
+     }
+    ],
+    "max_retries": 0,
+    "reads_stages": [
+     "plan_package"
+    ],
+    "hash": {
+     "match": "publish_plan",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "check_withdrawn #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "check_withdrawn",
+    "role": "tester",
+    "recommended_tier": "balanced",
+    "brief": "Read the registry and confirm the version of `plan_package` now shows the effect of its way back, such as deprecated or yanked, with the time read. A command run here only reads what the registry holds; it never uploads, deletes or changes anything. Reads from `plan_package`: `package`, `registry`, `way_back`, `open_questions`; from `withdraw_package`: `ran`, `open_questions`. Reply data: `state` (object (version, shown_as, url, read_at)): the version as the registry shows it now; always present; `withdrawn` (boolean): true when the registry shows the way back's effect; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the registry does not show the way back's effect.",
+    "acceptance_checks": [
+     "The registry was read in this step, with the time read",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tester",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "bash",
+       "web_fetch"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "plan_package",
+     "withdraw_package"
+    ]
+   }
+  },
+  "report_failure #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "report_failure",
+    "role": "tech_writer",
+    "recommended_tier": "balanced",
+    "brief": "The published version did not verify. Report what was published, what failed in the checks, whether it was withdrawn and how the registry shows it now, and what a person must do, from the steps' results only. A step that did not run is reported as not done. Reads from `plan_package`: `package`, `registry`, `way_back`, `open_questions`; from `build_package`: `artifact`, `open_questions`; from `publish_package`: `ran`, `open_questions`; from `verify_published`: `found`, `installs`, `published`, `open_questions`; from `withdraw_package`: `ran`, `open_questions`; from `check_withdrawn`: `state`, `withdrawn`, `open_questions`. Reply data: `published` (boolean): false: it did not verify; always present; `withdrawn` (boolean): as check_withdrawn gave it, false when it did not run; always present; `left` (list of (item, who)): what a person must do; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Publish not verified' with the sections 'What was published', 'What failed', 'Withdrawn', 'Left'. Return `failed` when no step result can be read.",
+    "acceptance_checks": [
+     "Every claim cites the step it comes from",
+     "No credential value appears anywhere in the reply",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tech_writer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "plan_package",
+     "build_package",
+     "publish_package",
+     "verify_published",
+     "withdraw_package",
+     "check_withdrawn"
+    ]
+   }
+  },
+  "report_failure #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_failure",
+    "reason_code": "not_verified",
+    "message": "The run ended as 'not_verified'."
    }
   },
   "approve_publish #3": {
@@ -1219,7 +1394,7 @@
     "reason_code": "human_approval_required",
     "question": "Approve 'Approve the publish' (pkg.publish.private)?",
     "question_fill": {
-     "fill": "Publish {plan_package.package} to {plan_package.registry} by running exactly: {plan_package.upload_command} -- The package file is {build_package.artifact}. A published version is never replaced; afterwards the registry allows only: {plan_package.way_back}. Dependencies and contents are checked in the result of 'Check the package's dependencies and contents'. Declining publishes nothing."
+     "fill": "Publish {plan_package.package_text} to {plan_package.registry_text} by running exactly: {plan_package.upload_command} -- The package file is {build_package.artifact_text}. A published version is never replaced; afterwards the registry allows only: {plan_package.way_back_text}. Dependencies and contents are checked in the result of 'Check the package's dependencies and contents'. Declining publishes nothing."
     },
     "reads_stages": [
      "plan_package",
@@ -1241,6 +1416,67 @@
      "name": "publish_plan",
      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     }
+   }
+  },
+  "withdraw_package #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-withdraw_package-4",
+    "stage_id": "withdraw_package",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Withdraw the version as approved' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "check",
+      "label": "Check",
+      "orchestrator": true
+     },
+     {
+      "id": "report",
+      "label": "Report",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #9": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'withdraw_package'."
+   }
+  },
+  "withdraw_package #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-withdraw_package-4",
+    "stage_id": "withdraw_package",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'Withdraw the version as approved' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "check",
+      "label": "Check",
+      "orchestrator": true
+     },
+     {
+      "id": "report",
+      "label": "Report",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
    }
   },
   "gather_repo_facts #3": {
@@ -1996,6 +2232,24 @@
    },
    "executed_role": "devops"
   },
+  "publish_package failed #2": {
+   "status": "failed",
+   "documents": [],
+   "action_outcome": "denied",
+   "hashes": {
+    "publish_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
+  "publish_package blocked #1": {
+   "status": "blocked",
+   "documents": [],
+   "action_outcome": "done",
+   "hashes": {
+    "publish_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
   "build_package failed #2": {
    "status": "failed",
    "documents": [],
@@ -2015,7 +2269,7 @@
    },
    "executed_role": "devops"
   },
-  "publish_package failed #2": {
+  "publish_package failed #3": {
    "status": "failed",
    "documents": [],
    "tests_passed": false,
@@ -2093,6 +2347,69 @@
     "publish_plan": "0000000000000000000000000000000000000000000000000000000000000000"
    },
    "executed_role": "devops"
+  },
+  "withdraw_package succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "hashes": {
+    "publish_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
+  "check_withdrawn succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "tester"
+  },
+  "report_failure succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "tech_writer"
+  },
+  "withdraw_package failed #1": {
+   "status": "failed",
+   "documents": [],
+   "action_outcome": "done",
+   "hashes": {
+    "publish_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
+  "withdraw_package blocked #1": {
+   "status": "blocked",
+   "documents": [],
+   "action_outcome": "done",
+   "hashes": {
+    "publish_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
+  "check_withdrawn failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "tester"
   }
  },
  "runs": {
@@ -2752,8 +3069,10 @@
    "started as v1",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
-   "finished: escalate:blocked"
+   "state_request #3",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v1, recover": [
    "started as v1",
@@ -3479,8 +3798,10 @@
    "started as v2",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
-   "finished: escalate:blocked"
+   "state_request #3",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v2, recover": [
    "started as v2",
@@ -4206,8 +4527,10 @@
    "started as v3",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
-   "finished: escalate:blocked"
+   "state_request #3",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v3, recover": [
    "started as v3",
@@ -4933,8 +5256,10 @@
    "started as v3",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
-   "finished: escalate:blocked"
+   "state_request #3",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v3, recover, sub-flows": [
    "started as v3",
@@ -5070,8 +5395,10 @@
    "started as v3",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
-   "finished: escalate:blocked"
+   "state_request #3",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v3, recover, sub-flows, docs": [
    "started as v3",
@@ -5428,6 +5755,214 @@
    "report_secrets #2",
    "finished: escalate:secrets_found"
   ],
+  "v1, routing only: a tool is refused while publishing": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package failed #2",
+   "publish_package #3",
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: the publish needs a sign-in": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package blocked #1",
+   "publish_package #3",
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: withdrawing fails": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: the registry allows no way back": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: the version does not show as withdrawn": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
   "v3, routing only: the request names a public registry": [
    "started as v3",
    "state_request #1",
@@ -5714,6 +6249,214 @@
    "  -> report_secrets succeeded #1",
    "report_secrets #2",
    "finished: escalate:secrets_found"
+  ],
+  "v3, routing only: a tool is refused while publishing": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package failed #2",
+   "publish_package #3",
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the publish needs a sign-in": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package blocked #1",
+   "publish_package #3",
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: withdrawing fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the registry allows no way back": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the version does not show as withdrawn": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
   ],
   "v1, routing only: the request names a public registry, sub-flows": [
    "started as v1",
@@ -6002,6 +6745,214 @@
    "report_secrets #2",
    "finished: escalate:secrets_found"
   ],
+  "v1, routing only: a tool is refused while publishing, sub-flows": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package failed #2",
+   "publish_package #3",
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: the publish needs a sign-in, sub-flows": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package blocked #1",
+   "publish_package #3",
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: withdrawing fails, sub-flows": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: the registry allows no way back, sub-flows": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: the version does not show as withdrawn, sub-flows": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
   "v1, routing only: the request names a public registry, sub-flows, docs": [
    "started as v1",
    "state_request #1",
@@ -6288,6 +7239,214 @@
    "  -> report_secrets succeeded #1",
    "report_secrets #2",
    "finished: escalate:secrets_found"
+  ],
+  "v1, routing only: a tool is refused while publishing, sub-flows, docs": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package failed #2",
+   "publish_package #3",
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: the publish needs a sign-in, sub-flows, docs": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package blocked #1",
+   "publish_package #3",
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: withdrawing fails, sub-flows, docs": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: the registry allows no way back, sub-flows, docs": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: the version does not show as withdrawn, sub-flows, docs": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
   ],
   "v3, routing only: the request names a public registry, sub-flows": [
    "started as v3",
@@ -6576,6 +7735,214 @@
    "report_secrets #2",
    "finished: escalate:secrets_found"
   ],
+  "v3, routing only: a tool is refused while publishing, sub-flows": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package failed #2",
+   "publish_package #3",
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the publish needs a sign-in, sub-flows": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package blocked #1",
+   "publish_package #3",
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: withdrawing fails, sub-flows": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the registry allows no way back, sub-flows": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the version does not show as withdrawn, sub-flows": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
   "v3, routing only: the request names a public registry, sub-flows, docs": [
    "started as v3",
    "state_request #1",
@@ -6862,6 +8229,214 @@
    "  -> report_secrets succeeded #1",
    "report_secrets #2",
    "finished: escalate:secrets_found"
+  ],
+  "v3, routing only: a tool is refused while publishing, sub-flows, docs": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package failed #2",
+   "publish_package #3",
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the publish needs a sign-in, sub-flows, docs": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package blocked #1",
+   "publish_package #3",
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: withdrawing fails, sub-flows, docs": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the registry allows no way back, sub-flows, docs": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the version does not show as withdrawn, sub-flows, docs": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
   ],
   "v3, state_request fails": [
    "started as v3",
@@ -7152,7 +8727,7 @@
    "approve_publish #1",
    "  -> approve",
    "publish_package #1",
-   "  -> publish_package failed #2",
+   "  -> publish_package failed #3",
    "publish_package #2",
    "  -> stop",
    "halt #4",
@@ -7366,7 +8941,7 @@
    "  -> state_request failed #1",
    "state_request #1",
    "  -> state_request failed #1",
-   "state_request #5",
+   "state_request #4",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -7379,7 +8954,20 @@
    "  -> again",
    "state_request #1",
    "  -> state_request blocked #1",
-   "state_request #6",
+   "state_request #5",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, denied, state_request answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #3",
+   "  -> again",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #5",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -7506,7 +9094,7 @@
    "  -> state_request failed #1",
    "state_request #1",
    "  -> state_request failed #1",
-   "state_request #5",
+   "state_request #4",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -7519,7 +9107,20 @@
    "  -> again",
    "state_request #1",
    "  -> state_request blocked #1",
-   "state_request #6",
+   "state_request #5",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, denied, sub-flows, state_request answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #3",
+   "  -> again",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #5",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -7646,7 +9247,7 @@
    "  -> state_request failed #1",
    "state_request #1",
    "  -> state_request failed #1",
-   "state_request #5",
+   "state_request #4",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -7659,7 +9260,20 @@
    "  -> again",
    "state_request #1",
    "  -> state_request blocked #1",
-   "state_request #6",
+   "state_request #5",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, denied, sub-flows, docs, state_request answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #3",
+   "  -> again",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #5",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -7744,7 +9358,7 @@
    "  -> again",
    "state_request #1",
    "  -> state_request blocked #2",
-   "state_request #6",
+   "state_request #5",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -8023,6 +9637,104 @@
    "halt #5",
    "finished: halt:cancelled"
   ],
+  "v3, routing only: the registry shows another digest, verify_published answered withdraw": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> withdraw",
+   "approve_withdraw #1",
+   "  -> approve",
+   "withdraw_package #1",
+   "  -> withdraw_package succeeded #1",
+   "check_withdrawn #1",
+   "  -> check_withdrawn succeeded #1",
+   "report_failure #1",
+   "  -> report_failure succeeded #1",
+   "report_failure #2",
+   "finished: escalate:not_verified"
+  ],
+  "v3, routing only: the registry shows another digest, verify_published answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> report",
+   "report_failure #1",
+   "  -> report_failure succeeded #1",
+   "report_failure #2",
+   "finished: escalate:not_verified"
+  ],
   "v3, routing only: the package has an advisory that counts, audit_contents answered accept": [
    "started as v3",
    "state_request #1",
@@ -8065,6 +9777,710 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, routing only: a tool is refused while publishing, approve_publish answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> decline",
+   "approve_publish #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: a tool is refused while publishing, publish_package answered check": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package failed #2",
+   "publish_package #3",
+   "  -> check",
+   "verify_published #1",
+   "  -> verify_published succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the publish needs a sign-in, approve_publish answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> decline",
+   "approve_publish #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the publish needs a sign-in, publish_package answered check": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package blocked #1",
+   "publish_package #3",
+   "  -> check",
+   "verify_published #1",
+   "  -> verify_published succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: withdrawing fails, approve_publish answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> decline",
+   "approve_publish #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: withdrawing fails, verify_published answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> again",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #3",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: withdrawing fails, verify_published answered withdraw": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> withdraw",
+   "approve_withdraw #1",
+   "  -> approve",
+   "withdraw_package #1",
+   "  -> withdraw_package failed #1",
+   "withdraw_package #2",
+   "  -> stop",
+   "halt #9",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: withdrawing fails, verify_published answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> report",
+   "report_failure #1",
+   "  -> report_failure succeeded #1",
+   "report_failure #2",
+   "finished: escalate:not_verified"
+  ],
+  "v3, routing only: the registry allows no way back, approve_publish answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> decline",
+   "approve_publish #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the registry allows no way back, verify_published answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> again",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #3",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the registry allows no way back, verify_published answered withdraw": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> withdraw",
+   "approve_withdraw #1",
+   "  -> approve",
+   "withdraw_package #1",
+   "  -> withdraw_package blocked #1",
+   "withdraw_package #3",
+   "  -> stop",
+   "halt #9",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the registry allows no way back, verify_published answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> report",
+   "report_failure #1",
+   "  -> report_failure succeeded #1",
+   "report_failure #2",
+   "finished: escalate:not_verified"
+  ],
+  "v3, routing only: the version does not show as withdrawn, approve_publish answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> decline",
+   "approve_publish #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the version does not show as withdrawn, verify_published answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> again",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #3",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the version does not show as withdrawn, verify_published answered withdraw": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> withdraw",
+   "approve_withdraw #1",
+   "  -> approve",
+   "withdraw_package #1",
+   "  -> withdraw_package succeeded #1",
+   "check_withdrawn #1",
+   "  -> check_withdrawn failed #1",
+   "check_withdrawn #1",
+   "  -> check_withdrawn failed #1",
+   "check_withdrawn #1",
+   "  -> check_withdrawn failed #1",
+   "report_failure #1",
+   "  -> report_failure succeeded #1",
+   "report_failure #2",
+   "finished: escalate:not_verified"
+  ],
+  "v3, routing only: the version does not show as withdrawn, verify_published answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> report",
+   "report_failure #1",
+   "  -> report_failure succeeded #1",
+   "report_failure #2",
+   "finished: escalate:not_verified"
+  ],
   "v3, routing only: the request names a public registry, sub-flows, state_request answered again": [
    "started as v3",
    "state_request #1",
@@ -8073,7 +10489,7 @@
    "  -> again",
    "state_request #1",
    "  -> state_request blocked #2",
-   "state_request #6",
+   "state_request #5",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -8352,6 +10768,104 @@
    "halt #5",
    "finished: halt:cancelled"
   ],
+  "v3, routing only: the registry shows another digest, sub-flows, verify_published answered withdraw": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> withdraw",
+   "approve_withdraw #1",
+   "  -> approve",
+   "withdraw_package #1",
+   "  -> withdraw_package succeeded #1",
+   "check_withdrawn #1",
+   "  -> check_withdrawn succeeded #1",
+   "report_failure #1",
+   "  -> report_failure succeeded #1",
+   "report_failure #2",
+   "finished: escalate:not_verified"
+  ],
+  "v3, routing only: the registry shows another digest, sub-flows, verify_published answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> report",
+   "report_failure #1",
+   "  -> report_failure succeeded #1",
+   "report_failure #2",
+   "finished: escalate:not_verified"
+  ],
   "v3, routing only: the package has an advisory that counts, sub-flows, audit_contents answered accept": [
    "started as v3",
    "state_request #1",
@@ -8394,6 +10908,710 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, routing only: a tool is refused while publishing, sub-flows, approve_publish answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> decline",
+   "approve_publish #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: a tool is refused while publishing, sub-flows, publish_package answered check": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package failed #2",
+   "publish_package #3",
+   "  -> check",
+   "verify_published #1",
+   "  -> verify_published succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the publish needs a sign-in, sub-flows, approve_publish answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> decline",
+   "approve_publish #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the publish needs a sign-in, sub-flows, publish_package answered check": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package blocked #1",
+   "publish_package #3",
+   "  -> check",
+   "verify_published #1",
+   "  -> verify_published succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: withdrawing fails, sub-flows, approve_publish answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> decline",
+   "approve_publish #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: withdrawing fails, sub-flows, verify_published answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> again",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #3",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: withdrawing fails, sub-flows, verify_published answered withdraw": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> withdraw",
+   "approve_withdraw #1",
+   "  -> approve",
+   "withdraw_package #1",
+   "  -> withdraw_package failed #1",
+   "withdraw_package #2",
+   "  -> stop",
+   "halt #9",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: withdrawing fails, sub-flows, verify_published answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> report",
+   "report_failure #1",
+   "  -> report_failure succeeded #1",
+   "report_failure #2",
+   "finished: escalate:not_verified"
+  ],
+  "v3, routing only: the registry allows no way back, sub-flows, approve_publish answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> decline",
+   "approve_publish #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the registry allows no way back, sub-flows, verify_published answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> again",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #3",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the registry allows no way back, sub-flows, verify_published answered withdraw": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> withdraw",
+   "approve_withdraw #1",
+   "  -> approve",
+   "withdraw_package #1",
+   "  -> withdraw_package blocked #1",
+   "withdraw_package #3",
+   "  -> stop",
+   "halt #9",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the registry allows no way back, sub-flows, verify_published answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> report",
+   "report_failure #1",
+   "  -> report_failure succeeded #1",
+   "report_failure #2",
+   "finished: escalate:not_verified"
+  ],
+  "v3, routing only: the version does not show as withdrawn, sub-flows, approve_publish answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> decline",
+   "approve_publish #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the version does not show as withdrawn, sub-flows, verify_published answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> again",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #3",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the version does not show as withdrawn, sub-flows, verify_published answered withdraw": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> withdraw",
+   "approve_withdraw #1",
+   "  -> approve",
+   "withdraw_package #1",
+   "  -> withdraw_package succeeded #1",
+   "check_withdrawn #1",
+   "  -> check_withdrawn failed #1",
+   "check_withdrawn #1",
+   "  -> check_withdrawn failed #1",
+   "check_withdrawn #1",
+   "  -> check_withdrawn failed #1",
+   "report_failure #1",
+   "  -> report_failure succeeded #1",
+   "report_failure #2",
+   "finished: escalate:not_verified"
+  ],
+  "v3, routing only: the version does not show as withdrawn, sub-flows, verify_published answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> report",
+   "report_failure #1",
+   "  -> report_failure succeeded #1",
+   "report_failure #2",
+   "finished: escalate:not_verified"
+  ],
   "v3, routing only: the request names a public registry, sub-flows, docs, state_request answered again": [
    "started as v3",
    "state_request #1",
@@ -8402,7 +11620,7 @@
    "  -> again",
    "state_request #1",
    "  -> state_request blocked #2",
-   "state_request #6",
+   "state_request #5",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -8681,6 +11899,104 @@
    "halt #5",
    "finished: halt:cancelled"
   ],
+  "v3, routing only: the registry shows another digest, sub-flows, docs, verify_published answered withdraw": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> withdraw",
+   "approve_withdraw #1",
+   "  -> approve",
+   "withdraw_package #1",
+   "  -> withdraw_package succeeded #1",
+   "check_withdrawn #1",
+   "  -> check_withdrawn succeeded #1",
+   "report_failure #1",
+   "  -> report_failure succeeded #1",
+   "report_failure #2",
+   "finished: escalate:not_verified"
+  ],
+  "v3, routing only: the registry shows another digest, sub-flows, docs, verify_published answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> report",
+   "report_failure #1",
+   "  -> report_failure succeeded #1",
+   "report_failure #2",
+   "finished: escalate:not_verified"
+  ],
   "v3, routing only: the package has an advisory that counts, sub-flows, docs, audit_contents answered accept": [
    "started as v3",
    "state_request #1",
@@ -8723,6 +12039,710 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, routing only: a tool is refused while publishing, sub-flows, docs, approve_publish answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> decline",
+   "approve_publish #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: a tool is refused while publishing, sub-flows, docs, publish_package answered check": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package failed #2",
+   "publish_package #3",
+   "  -> check",
+   "verify_published #1",
+   "  -> verify_published succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the publish needs a sign-in, sub-flows, docs, approve_publish answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> decline",
+   "approve_publish #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the publish needs a sign-in, sub-flows, docs, publish_package answered check": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package blocked #1",
+   "publish_package #3",
+   "  -> check",
+   "verify_published #1",
+   "  -> verify_published succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: withdrawing fails, sub-flows, docs, approve_publish answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> decline",
+   "approve_publish #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: withdrawing fails, sub-flows, docs, verify_published answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> again",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #3",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: withdrawing fails, sub-flows, docs, verify_published answered withdraw": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> withdraw",
+   "approve_withdraw #1",
+   "  -> approve",
+   "withdraw_package #1",
+   "  -> withdraw_package failed #1",
+   "withdraw_package #2",
+   "  -> stop",
+   "halt #9",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: withdrawing fails, sub-flows, docs, verify_published answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> report",
+   "report_failure #1",
+   "  -> report_failure succeeded #1",
+   "report_failure #2",
+   "finished: escalate:not_verified"
+  ],
+  "v3, routing only: the registry allows no way back, sub-flows, docs, approve_publish answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> decline",
+   "approve_publish #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the registry allows no way back, sub-flows, docs, verify_published answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> again",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #3",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the registry allows no way back, sub-flows, docs, verify_published answered withdraw": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> withdraw",
+   "approve_withdraw #1",
+   "  -> approve",
+   "withdraw_package #1",
+   "  -> withdraw_package blocked #1",
+   "withdraw_package #3",
+   "  -> stop",
+   "halt #9",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the registry allows no way back, sub-flows, docs, verify_published answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> report",
+   "report_failure #1",
+   "  -> report_failure succeeded #1",
+   "report_failure #2",
+   "finished: escalate:not_verified"
+  ],
+  "v3, routing only: the version does not show as withdrawn, sub-flows, docs, approve_publish answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> decline",
+   "approve_publish #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the version does not show as withdrawn, sub-flows, docs, verify_published answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> again",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #3",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the version does not show as withdrawn, sub-flows, docs, verify_published answered withdraw": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> withdraw",
+   "approve_withdraw #1",
+   "  -> approve",
+   "withdraw_package #1",
+   "  -> withdraw_package succeeded #1",
+   "check_withdrawn #1",
+   "  -> check_withdrawn failed #1",
+   "check_withdrawn #1",
+   "  -> check_withdrawn failed #1",
+   "check_withdrawn #1",
+   "  -> check_withdrawn failed #1",
+   "report_failure #1",
+   "  -> report_failure succeeded #1",
+   "report_failure #2",
+   "finished: escalate:not_verified"
+  ],
+  "v3, routing only: the version does not show as withdrawn, sub-flows, docs, verify_published answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #1",
+   "  -> verify_published failed #1",
+   "verify_published #2",
+   "  -> report",
+   "report_failure #1",
+   "  -> report_failure succeeded #1",
+   "report_failure #2",
+   "finished: escalate:not_verified"
+  ],
   "v3, state_request fails, state_request answered again": [
    "started as v3",
    "state_request #1",
@@ -8739,7 +12759,7 @@
    "  -> state_request failed #1",
    "state_request #1",
    "  -> state_request failed #1",
-   "state_request #5",
+   "state_request #4",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -9179,7 +13199,7 @@
    "approve_publish #1",
    "  -> approve",
    "publish_package #1",
-   "  -> publish_package failed #2",
+   "  -> publish_package failed #3",
    "publish_package #2",
    "  -> check",
    "verify_published #1",
@@ -9274,6 +13294,104 @@
    "  -> stop",
    "halt #5",
    "finished: halt:cancelled"
+  ],
+  "v3, verify_published fails, verify_published answered withdraw": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #2",
+   "verify_published #1",
+   "  -> verify_published failed #2",
+   "verify_published #1",
+   "  -> verify_published failed #2",
+   "verify_published #2",
+   "  -> withdraw",
+   "approve_withdraw #1",
+   "  -> approve",
+   "withdraw_package #1",
+   "  -> withdraw_package succeeded #1",
+   "check_withdrawn #1",
+   "  -> check_withdrawn succeeded #1",
+   "report_failure #1",
+   "  -> report_failure succeeded #1",
+   "report_failure #2",
+   "finished: escalate:not_verified"
+  ],
+  "v3, verify_published fails, verify_published answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "plan_package #1",
+   "  -> plan_package succeeded #1",
+   "audit_contents #1",
+   "  -> audit_contents succeeded #1",
+   "build_package #1",
+   "  -> build_package succeeded #1",
+   "approve_publish #1",
+   "  -> approve",
+   "publish_package #1",
+   "  -> publish_package succeeded #1",
+   "verify_published #1",
+   "  -> verify_published failed #2",
+   "verify_published #1",
+   "  -> verify_published failed #2",
+   "verify_published #1",
+   "  -> verify_published failed #2",
+   "verify_published #2",
+   "  -> report",
+   "report_failure #1",
+   "  -> report_failure succeeded #1",
+   "report_failure #2",
+   "finished: escalate:not_verified"
   ],
   "v3, report fails, approve_publish answered decline": [
    "started as v3",

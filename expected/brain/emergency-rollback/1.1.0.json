@@ -36,7 +36,7 @@
     "stage_id": "find_last_good",
     "role": "sre",
     "recommended_tier": "balanced",
-    "brief": "Read what runs on the target now, live, with the time read. From the deployment history (the project's release tags, its deploy records and the code host's deployments), find the last release before the current one that ran healthy, with its tag, full commit and artifact digest, and the evidence that it was healthy. Find the project's recorded rollback procedure for this target (runbook, deploy scripts, pipeline configuration) and write the exact command it gives to return to that release; write the way back the same way: the exact command that returns to what runs now. Do the same for up to 4 older releases that ran healthy, newest first, so that a later plan can choose another one without inventing a command. List every change between the two releases that a rollback cannot undo, such as a schema migration, a data change or a changed external contract, each with its file:line. Take the incident baseline and the signals now, each with its source and time. The recovery rule is never assumed: take it from the request, else from the project's runbooks and monitoring configuration. It names each signal to watch (every health or readiness check, the error rate and the latency the project records for this service), its threshold, the window to watch, and the readings before the incident it is compared with. Say in `policy_used` where each part comes from. A command run here only reads: it is one the project records for reading status, history or health, and nothing that deploys, restarts, scales or writes runs from this step. Invent no procedure: stop here, before any approval, when one is missing. Reads from `state_request`: `asked`, `refs`, `reason`, `constraints`, `open_questions`. Reply data: `target` (string): the production target, as the target profile names it; always present; `live_now` (object (version, commit, read_at, source)): what runs on the target now, read live; always present; `last_good` (object (tag, commit, digest, healthy_evidence)): the release to return to; always present; `procedure` (object (source, steps: list of string)): the recorded rollback procedure; always present; `candidates` (list of (tag, commit, digest, healthy_evidence, command)): older releases that ran healthy, newest first, each with the exact command the procedure gives to return to it; empty when there is none; `command` (string): the exact command the procedure gives to return to last_good; always present; `way_back` (string): the exact command that returns to live_now, with its source; always present; `cannot_undo` (list of (change, citation, why)): every change between the two releases that a rollback cannot undo; empty when there is none; `signals` (list of (signal, before_incident, now, source, read_at)): each health signal; always present; `recovery_rule` (list of (signal, threshold, window)): the rule verify_recovery applies; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the project records no rollback procedure or no recovery rule for this target, no earlier release ran healthy, what runs now or the readings before the incident cannot be read, or a change in cannot_undo makes the rollback itself unsafe: say exactly what is missing or unsafe, and propose nothing in its place. Return `failed` when the deployment history cannot be read.",
+    "brief": "Read what runs on the target now, live, with the time read. From the deployment history (the project's release tags, its deploy records and the code host's deployments), find the last release before the current one that ran healthy, with its tag, full commit and artifact digest, and the evidence that it was healthy. Find the project's recorded rollback procedure for this target (runbook, deploy scripts, pipeline configuration) and write the exact command it gives to return to that release; write the way back the same way: the exact command that returns to what runs now. Do the same for up to 4 older releases that ran healthy, newest first, so that a later plan can choose another one without inventing a command. List every change between the two releases that a rollback cannot undo, such as a schema migration, a data change or a changed external contract, each with its file:line. Take the incident baseline and the signals now, each with its source and time. The recovery rule is never assumed: take it from the request, else from the project's runbooks and monitoring configuration. It names each signal to watch (every health or readiness check, the error rate and the latency the project records for this service), its threshold, the window to watch, and the readings before the incident it is compared with. Say in `policy_used` where each part comes from. A command run here only reads: it is one the project records for reading status, history or health, and nothing that deploys, restarts, scales or writes runs from this step. Invent no procedure: stop here, before any approval, when one is missing. Reads from `state_request`: `asked`, `refs`, `reason`, `constraints`, `open_questions`. Reply data: `target` (string): the production target, as the request names it and the project's deploy records give it; always present; `live_now` (object (version, commit, read_at, source)): what runs on the target now, read live; always present; `last_good` (object (tag, commit, digest, healthy_evidence)): the release to return to; always present; `procedure` (object (source, steps: list of string)): the recorded rollback procedure; always present; `candidates` (list of (tag, commit, digest, healthy_evidence, command)): older releases that ran healthy, newest first, each with the exact command the procedure gives to return to it; empty when there is none; `command` (string): the exact command the procedure gives to return to last_good; always present; `way_back` (string): the exact command that returns to live_now, with its source; always present; `cannot_undo` (list of (change, citation, why)): every change between the two releases that a rollback cannot undo; empty when there is none; `signals` (list of (signal, before_incident, now, source, read_at)): each health signal; always present; `recovery_rule` (list of (signal, threshold, window)): the rule verify_recovery applies; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the project records no rollback procedure or no recovery rule for this target, no earlier release ran healthy, what runs now or the readings before the incident cannot be read, or a change in cannot_undo makes the rollback itself unsafe: say exactly what is missing or unsafe, and propose nothing in its place. Return `failed` when the deployment history cannot be read.",
     "acceptance_checks": [
      "live_now was read from the target in this run, with the time read",
      "command and way_back are copied from the recorded procedure, each with its source",
@@ -73,7 +73,7 @@
     "stage_id": "plan_rollback",
     "role": "sre",
     "recommended_tier": "balanced",
-    "brief": "Settle the plan the person approves, from `find_last_good`. When `diagnose` has a result, this is a new plan after a rollback that did not bring the service back: answer each of its findings by choosing one of the candidates of find_last_good instead of last_good, and record how in addressed. The command is always the one find_last_good wrote for the release chosen, copied exactly; never change it, join commands or invent one. When no candidate answers a finding, return blocked. Reads from `find_last_good`: `target`, `live_now`, `last_good`, `command`, `candidates`, `way_back`, `cannot_undo`, `signals`, `recovery_rule`, `policy_used`, `open_questions`; from `diagnose`: `findings`, `next`, `open_questions`. Reply data: `target` (string): as find_last_good gave it; always present; `last_good` (object (tag, commit, digest)): the release chosen: last_good of find_last_good, or one of its candidates; always present; `command` (string): the exact command find_last_good wrote for the release chosen; always present; `way_back` (string): the exact way back, from find_last_good; always present; `cannot_undo` (list): as find_last_good gave it; empty when there is none; `signals` (list): as find_last_good gave them; always present; `recovery_rule` (list): as find_last_good gave it; always present; `addressed` (list of (finding, how)): how each finding of diagnose is answered; empty when diagnose has not run; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when a finding of diagnose is answered by no release find_last_good gave, or needs a step outside the recorded procedure: say why. Return `failed` when find_last_good gave no release or command.",
+    "brief": "Settle the plan the person approves, from `find_last_good`. When `diagnose` has a result, this is a new plan after a rollback that did not bring the service back: answer each of its findings by choosing one of the candidates of find_last_good instead of last_good, and record how in addressed. The command is always the one find_last_good wrote for the release chosen, copied exactly; never change it, join commands or invent one. When no candidate answers a finding, return blocked. Write the short texts the approval shows, each within its cap: the release chosen as its tag, full commit and digest, and the changes a rollback cannot undo by name, or 'none'. Reads from `find_last_good`: `target`, `live_now`, `last_good`, `command`, `candidates`, `way_back`, `cannot_undo`, `signals`, `recovery_rule`, `policy_used`, `open_questions`; from `diagnose`: `findings`, `next`, `open_questions`. Reply data: `target` (string, at most 80 characters): as find_last_good gave it; always present; `last_good` (object (tag, commit, digest)): the release chosen: last_good of find_last_good, or one of its candidates; always present; `last_good_text` (string, at most 200 characters): the release chosen, as its tag, full commit and digest, as the approval shows it; always present; `command` (string, at most 200 characters): the exact command find_last_good wrote for the release chosen; always present; `way_back` (string, at most 160 characters): the exact way back, from find_last_good; always present; `cannot_undo` (list): as find_last_good gave it; empty when there is none; `cannot_undo_text` (string, at most 100 characters): the changes of cannot_undo by name, or 'none', as the approval shows it; always present; `signals` (list): as find_last_good gave them; always present; `recovery_rule` (list): as find_last_good gave it; always present; `addressed` (list of (finding, how)): how each finding of diagnose is answered; empty when diagnose has not run; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when a finding of diagnose is answered by no release find_last_good gave, or needs a step outside the recorded procedure, or the target, the command or the way back is longer than its cap, which the approval could not show whole: say why. Return `failed` when find_last_good gave no release or command.",
     "acceptance_checks": [
      "command is exactly the one find_last_good wrote for the release chosen, and way_back is its way back",
      "Every finding of diagnose is in addressed",
@@ -97,16 +97,19 @@
     "output": {
      "local": {
       "target": {
-       "max_chars": 100
+       "max_chars": 80
       },
-      "last_good": {
-       "max_chars": 120
+      "last_good_text": {
+       "max_chars": 200
       },
       "command": {
-       "max_chars": 250
+       "max_chars": 200
       },
       "way_back": {
-       "max_chars": 200
+       "max_chars": 160
+      },
+      "cannot_undo_text": {
+       "max_chars": 100
       }
      }
     },
@@ -124,7 +127,7 @@
     "reason_code": "human_approval_required",
     "question": "Approve 'Approve the rollback' (deploy.rollback.production)?",
     "question_fill": {
-     "fill": "Roll {plan_rollback.target} back to {plan_rollback.last_good} by running exactly: {plan_rollback.command} -- The way back, if the rollback makes things worse, is: {plan_rollback.way_back} -- What runs now, the signals and every change a rollback cannot undo are in the result of 'Find the last good release and the recorded rollback'. Declining changes nothing."
+     "fill": "Roll {plan_rollback.target} back to {plan_rollback.last_good_text} by running exactly: {plan_rollback.command} -- A rollback cannot undo: {plan_rollback.cannot_undo_text} -- The way back, if the rollback makes things worse, is: {plan_rollback.way_back} -- What runs now and the signals are in the result of 'Find the last good release and the recorded rollback'. Declining changes nothing."
     },
     "reads_stages": [
      "plan_rollback"
@@ -183,7 +186,7 @@
     "stage_id": "run_rollback",
     "role": "devops",
     "recommended_tier": "balanced",
-    "brief": "This step runs deploy.rollback.production by the recorded procedure. Run exactly the command of `plan_rollback`, as approved, on its target, and nothing else: no other flag, version or target. Stop at the first error. Record each command run, its exit status and the end of its output. Reads from `plan_rollback`: `target`, `last_good`, `command`, `open_questions`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `finished_at` (string (time)): when the last command ended; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command fails or reports an error.",
+    "brief": "This step runs deploy.rollback.production by the recorded procedure. Run exactly the command of `plan_rollback`, as approved, on its target, and nothing else: no other flag, version or target. Stop at the first error. Record each command run, its exit status and the end of its output. Reads from `plan_rollback`: `target`, `last_good`, `command`, `open_questions`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `finished_at` (string (time)): when the last command ended; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only a person can give is missing, such as a sign-in, and say whether any command ran. Return `failed` when a command fails or reports an error.",
     "acceptance_checks": [
      "ran holds exactly the approved command, on the approved target",
      "Every command's exit status and output tail are recorded",
@@ -281,7 +284,7 @@
     "stage_id": "report",
     "role": "tech_writer",
     "recommended_tier": "balanced",
-    "brief": "Report the run from the steps' results only, adding nothing they do not say. Say what ran on the target before and after, with the times read. Every change the rollback could not undo goes in left, with who should act, and so does the fix of the release that was rolled back. A step that did not run, because the run went round it or was stopped, is reported as not done, with the reason its results give. Reads from `state_request`: `asked`, `open_questions`; from `find_last_good`: `target`, `live_now`, `last_good`, `cannot_undo`, `open_questions`; from `run_rollback`: `ran`, `open_questions`; from `verify_recovery`: `live_after`, `readings`, `recovered`, `open_questions`; from `smoke_test`: `tests`, `not_run`, `open_questions`. Reply data: `done` (list of (item, evidence)): what the run did, each with the step result or link that shows it; always present; `not_done` (list of (item, why)): what was asked and not done, and every step that did not run; empty when nothing was left undone; `left` (list of (item, who)): every open question, unknown and follow-up, with who should act where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result can be read.",
+    "brief": "Report the run from the steps' results only, adding nothing they do not say. Say what ran on the target before and after, with the times read, the release returned to and the command run, as plan_rollback settled them, and how each finding of an earlier rollback that did not recover was answered. Every change the rollback could not undo goes in left, with who should act, and so does the fix of the release that was rolled back. A step that did not run, because the run went round it or was stopped, is reported as not done, with the reason its results give. Reads from `state_request`: `asked`, `open_questions`; from `find_last_good`: `target`, `live_now`, `last_good`, `cannot_undo`, `open_questions`; from `plan_rollback`: `last_good`, `command`, `addressed`, `open_questions`; from `run_rollback`: `ran`, `open_questions`; from `verify_recovery`: `live_after`, `readings`, `recovered`, `open_questions`; from `smoke_test`: `tests`, `not_run`, `open_questions`; from `diagnose`: `findings`, `open_questions`. Reply data: `done` (list of (item, evidence)): what the run did, each with the step result or link that shows it; always present; `not_done` (list of (item, why)): what was asked and not done, and every step that did not run; empty when nothing was left undone; `left` (list of (item, who)): every open question, unknown and follow-up, with who should act where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result can be read.",
     "acceptance_checks": [
      "Every done item cites the result or link that shows it",
      "Every open question of the steps read is in left or open_questions",
@@ -302,9 +305,11 @@
     "reads_stages": [
      "state_request",
      "find_last_good",
+     "plan_rollback",
      "run_rollback",
      "verify_recovery",
-     "smoke_test"
+     "smoke_test",
+     "diagnose"
     ]
    }
   },
@@ -360,14 +365,6 @@
      }
     ],
     "expires": "never"
-   }
-  },
-  "state_request #4": {
-   "kind": "escalate",
-   "body": {
-    "stage_id": "state_request",
-    "reason_code": "blocked",
-    "message": "The action of stage 'state_request' was refused."
    }
   },
   "run_rollback #2": {
@@ -539,6 +536,16 @@
       "orchestrator": true
      },
      {
+      "id": "way_back",
+      "label": "Way back",
+      "orchestrator": true
+     },
+     {
+      "id": "report",
+      "label": "Report",
+      "orchestrator": true
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -551,6 +558,28 @@
    "body": {
     "code": "cancelled",
     "message": "A person stopped the run at stage 'diagnose'."
+   }
+  },
+  "run_rollback #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-run_rollback-2",
+    "stage_id": "run_rollback",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'Run the approved rollback' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "check",
+      "label": "Check",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
    }
   },
   "find_last_good #3": {
@@ -684,7 +713,7 @@
     "message": "A person stopped the run at stage 'report'."
    }
   },
-  "state_request #5": {
+  "state_request #4": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-state_request-2",
@@ -706,7 +735,7 @@
     "expires": "never"
    }
   },
-  "state_request #6": {
+  "state_request #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-state_request-2",
@@ -781,7 +810,7 @@
     "reason_code": "human_approval_required",
     "question": "Approve 'Approve the rollback' (deploy.rollback.production)?",
     "question_fill": {
-     "fill": "Roll {plan_rollback.target} back to {plan_rollback.last_good} by running exactly: {plan_rollback.command} -- The way back, if the rollback makes things worse, is: {plan_rollback.way_back} -- What runs now, the signals and every change a rollback cannot undo are in the result of 'Find the last good release and the recorded rollback'. Declining changes nothing."
+     "fill": "Roll {plan_rollback.target} back to {plan_rollback.last_good_text} by running exactly: {plan_rollback.command} -- A rollback cannot undo: {plan_rollback.cannot_undo_text} -- The way back, if the rollback makes things worse, is: {plan_rollback.way_back} -- What runs now and the signals are in the result of 'Find the last good release and the recorded rollback'. Declining changes nothing."
     },
     "reads_stages": [
      "plan_rollback"
@@ -810,7 +839,7 @@
     "stage_id": "plan_rollback",
     "role": "sre",
     "recommended_tier": "balanced",
-    "brief": "Settle the plan the person approves, from `find_last_good`. When `diagnose` has a result, this is a new plan after a rollback that did not bring the service back: answer each of its findings by choosing one of the candidates of find_last_good instead of last_good, and record how in addressed. The command is always the one find_last_good wrote for the release chosen, copied exactly; never change it, join commands or invent one. When no candidate answers a finding, return blocked. Reads from `find_last_good`: `target`, `live_now`, `last_good`, `command`, `candidates`, `way_back`, `cannot_undo`, `signals`, `recovery_rule`, `policy_used`, `open_questions`; from `diagnose`: `findings`, `next`, `open_questions`. Reply data: `target` (string): as find_last_good gave it; always present; `last_good` (object (tag, commit, digest)): the release chosen: last_good of find_last_good, or one of its candidates; always present; `command` (string): the exact command find_last_good wrote for the release chosen; always present; `way_back` (string): the exact way back, from find_last_good; always present; `cannot_undo` (list): as find_last_good gave it; empty when there is none; `signals` (list): as find_last_good gave them; always present; `recovery_rule` (list): as find_last_good gave it; always present; `addressed` (list of (finding, how)): how each finding of diagnose is answered; empty when diagnose has not run; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when a finding of diagnose is answered by no release find_last_good gave, or needs a step outside the recorded procedure: say why. Return `failed` when find_last_good gave no release or command.",
+    "brief": "Settle the plan the person approves, from `find_last_good`. When `diagnose` has a result, this is a new plan after a rollback that did not bring the service back: answer each of its findings by choosing one of the candidates of find_last_good instead of last_good, and record how in addressed. The command is always the one find_last_good wrote for the release chosen, copied exactly; never change it, join commands or invent one. When no candidate answers a finding, return blocked. Write the short texts the approval shows, each within its cap: the release chosen as its tag, full commit and digest, and the changes a rollback cannot undo by name, or 'none'. Reads from `find_last_good`: `target`, `live_now`, `last_good`, `command`, `candidates`, `way_back`, `cannot_undo`, `signals`, `recovery_rule`, `policy_used`, `open_questions`; from `diagnose`: `findings`, `next`, `open_questions`. Reply data: `target` (string, at most 80 characters): as find_last_good gave it; always present; `last_good` (object (tag, commit, digest)): the release chosen: last_good of find_last_good, or one of its candidates; always present; `last_good_text` (string, at most 200 characters): the release chosen, as its tag, full commit and digest, as the approval shows it; always present; `command` (string, at most 200 characters): the exact command find_last_good wrote for the release chosen; always present; `way_back` (string, at most 160 characters): the exact way back, from find_last_good; always present; `cannot_undo` (list): as find_last_good gave it; empty when there is none; `cannot_undo_text` (string, at most 100 characters): the changes of cannot_undo by name, or 'none', as the approval shows it; always present; `signals` (list): as find_last_good gave them; always present; `recovery_rule` (list): as find_last_good gave it; always present; `addressed` (list of (finding, how)): how each finding of diagnose is answered; empty when diagnose has not run; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when a finding of diagnose is answered by no release find_last_good gave, or needs a step outside the recorded procedure, or the target, the command or the way back is longer than its cap, which the approval could not show whole: say why. Return `failed` when find_last_good gave no release or command.",
     "acceptance_checks": [
      "command is exactly the one find_last_good wrote for the release chosen, and way_back is its way back",
      "Every finding of diagnose is in addressed",
@@ -835,16 +864,19 @@
     "output": {
      "local": {
       "target": {
-       "max_chars": 100
+       "max_chars": 80
       },
-      "last_good": {
-       "max_chars": 120
+      "last_good_text": {
+       "max_chars": 200
       },
       "command": {
-       "max_chars": 250
+       "max_chars": 200
       },
       "way_back": {
-       "max_chars": 200
+       "max_chars": 160
+      },
+      "cannot_undo_text": {
+       "max_chars": 100
       }
      }
     },
@@ -865,6 +897,213 @@
      {
       "id": "plan",
       "label": "Plan",
+      "orchestrator": true
+     },
+     {
+      "id": "way_back",
+      "label": "Way back",
+      "orchestrator": true
+     },
+     {
+      "id": "report",
+      "label": "Report",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "approve_way_back #1": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve_way_back-3",
+    "stage_id": "approve_way_back",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve 'Approve taking the way back' (deploy.production)?",
+    "question_fill": {
+     "fill": "The rollback of {plan_rollback.target} to {plan_rollback.last_good_text} did not bring the service back. Return it to what ran before the rollback by running exactly: {plan_rollback.way_back} -- What is wrong is in the result of 'Find why the service has not recovered'. Declining changes nothing, and the run reports that the service has not recovered."
+    },
+    "reads_stages": [
+     "plan_rollback"
+    ],
+    "options": [
+     {
+      "id": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "decline",
+      "label": "Decline"
+     }
+    ],
+    "action_key": "deploy.production",
+    "expires": "never",
+    "binds": {
+     "name": "rollback_plan",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "run_way_back #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "run_way_back",
+    "role": "devops",
+    "recommended_tier": "balanced",
+    "brief": "Run exactly the way_back command of `plan_rollback`, as approved, on its target, and nothing else. Stop at the first error. Record each command run, its exit status and the end of its output. Reads from `plan_rollback`: `target`, `way_back`, `open_questions`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `finished_at` (string (time)): when the last command ended; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only a person can give is missing, such as a sign-in, and say whether any command ran. Return `failed` when a command fails or reports an error.",
+    "acceptance_checks": [
+     "ran holds exactly the approved way back, on the approved target",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "devops",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "bash"
+      ]
+     }
+    ],
+    "max_retries": 0,
+    "reads_stages": [
+     "plan_rollback"
+    ],
+    "hash": {
+     "match": "rollback_plan",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "check_way_back #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "check_way_back",
+    "role": "sre",
+    "recommended_tier": "balanced",
+    "brief": "Confirm from the target itself that what runs now is the live_now version of `find_last_good`, the one before the rollback, and read each signal of the recovery_rule of `plan_rollback`, with every reading's source and time. A command run here only reads: it is one the project records for reading status, history or health, and nothing that deploys, restarts, scales or writes runs from this step. Reads from `find_last_good`: `live_now`, `open_questions`; from `plan_rollback`: `target`, `way_back`, `recovery_rule`, `open_questions`; from `run_way_back`: `ran`, `finished_at`, `open_questions`. Reply data: `live_after` (object (version, commit, read_at, source)): what runs on the target, read live; always present; `readings` (list of (signal, value, threshold, at, source, verdict: pass | fail)): every reading; always present; `returned` (boolean): true when what runs is the version before the rollback; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when what runs is not the version before the rollback, or cannot be read.",
+    "acceptance_checks": [
+     "live_after was read from the target after the way back",
+     "Every reading has its source and time",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "sre",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "bash",
+       "web_fetch"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "find_last_good",
+     "plan_rollback",
+     "run_way_back"
+    ]
+   }
+  },
+  "report_not_recovered #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "report_not_recovered",
+    "role": "tech_writer",
+    "recommended_tier": "balanced",
+    "brief": "The service has not recovered. Report what was tried (each rollback plan and what ran), why it did not recover, whether the way back ran and what runs now, and what a person must do now, from the steps' results only. A step that did not run is reported as not done. Reads from `state_request`: `asked`, `open_questions`; from `find_last_good`: `target`, `live_now`, `cannot_undo`, `open_questions`; from `plan_rollback`: `last_good`, `command`, `way_back`, `addressed`, `open_questions`; from `run_rollback`: `ran`, `open_questions`; from `verify_recovery`: `live_after`, `readings`, `recovered`, `open_questions`; from `diagnose`: `findings`, `next`, `open_questions`; from `run_way_back`: `ran`, `open_questions`; from `check_way_back`: `live_after`, `returned`, `open_questions`. Reply data: `recovered` (boolean): false; always present; `left` (list of (item, who)): what a person must do now; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Service not recovered' with the sections 'What was tried', 'Why it has not recovered', 'What runs now', 'Left'. Return `failed` when no step result can be read.",
+    "acceptance_checks": [
+     "Every claim cites the step it comes from",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tech_writer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "state_request",
+     "find_last_good",
+     "plan_rollback",
+     "run_rollback",
+     "verify_recovery",
+     "diagnose",
+     "run_way_back",
+     "check_way_back"
+    ]
+   }
+  },
+  "report_not_recovered #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_not_recovered",
+    "reason_code": "not_recovered",
+    "message": "The run ended as 'not_recovered'."
+   }
+  },
+  "run_way_back #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-run_way_back-4",
+    "stage_id": "run_way_back",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Run the approved way back' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "check",
+      "label": "Check",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #9": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'run_way_back'."
+   }
+  },
+  "plan_rollback #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-plan_rollback-3",
+    "stage_id": "plan_rollback",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'Settle the rollback plan' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "report",
+      "label": "Report",
       "orchestrator": true
      },
      {
@@ -897,7 +1136,7 @@
     "expires": "never"
    }
   },
-  "plan_rollback #4": {
+  "plan_rollback #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-plan_rollback-2",
@@ -1419,6 +1658,24 @@
   "run_rollback failed #2": {
    "status": "failed",
    "documents": [],
+   "action_outcome": "denied",
+   "hashes": {
+    "rollback_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
+  "run_rollback blocked #1": {
+   "status": "blocked",
+   "documents": [],
+   "action_outcome": "done",
+   "hashes": {
+    "rollback_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
+  "run_rollback failed #3": {
+   "status": "failed",
+   "documents": [],
    "tests_passed": false,
    "lint_passed": false,
    "review_approved": false,
@@ -1524,6 +1781,75 @@
     "untested": 0
    },
    "executed_role": "tester"
+  },
+  "run_way_back succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "hashes": {
+    "rollback_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
+  "check_way_back succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "sre"
+  },
+  "report_not_recovered succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "tech_writer"
+  },
+  "run_way_back failed #1": {
+   "status": "failed",
+   "documents": [],
+   "action_outcome": "done",
+   "hashes": {
+    "rollback_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
+  "check_way_back failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "sre"
+  },
+  "plan_rollback blocked #1": {
+   "status": "blocked",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "hashes": {
+    "rollback_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "sre"
   }
  },
  "runs": {
@@ -1917,8 +2243,10 @@
    "started as v1",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
-   "finished: escalate:blocked"
+   "state_request #3",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v1, recover": [
    "started as v1",
@@ -2345,8 +2673,10 @@
    "started as v2",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
-   "finished: escalate:blocked"
+   "state_request #3",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v2, recover": [
    "started as v2",
@@ -2773,8 +3103,10 @@
    "started as v3",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
-   "finished: escalate:blocked"
+   "state_request #3",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v3, recover": [
    "started as v3",
@@ -2938,6 +3270,131 @@
    "halt #5",
    "finished: halt:cancelled"
   ],
+  "v1, routing only: a tool is refused while rolling back": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback failed #2",
+   "run_rollback #4",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: the rollback needs a sign-in partway": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback blocked #1",
+   "run_rollback #4",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: the way back fails": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: production is not back after the way back": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: no older release answers the findings": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
   "v3, routing only: the request names no production target": [
    "started as v3",
    "state_request #1",
@@ -3065,6 +3522,131 @@
    "halt #5",
    "finished: halt:cancelled"
   ],
+  "v3, routing only: a tool is refused while rolling back": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback failed #2",
+   "run_rollback #4",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the rollback needs a sign-in partway": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback blocked #1",
+   "run_rollback #4",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the way back fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: production is not back after the way back": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: no older release answers the findings": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
   "v3, state_request fails": [
    "started as v3",
    "state_request #1",
@@ -3144,7 +3726,7 @@
    "recheck_live #1",
    "  -> recheck_live succeeded #1",
    "run_rollback #1",
-   "  -> run_rollback failed #2",
+   "  -> run_rollback failed #3",
    "run_rollback #3",
    "  -> stop",
    "halt #2",
@@ -3258,7 +3840,7 @@
    "  -> state_request failed #1",
    "state_request #1",
    "  -> state_request failed #1",
-   "state_request #5",
+   "state_request #4",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -3271,7 +3853,20 @@
    "  -> again",
    "state_request #1",
    "  -> state_request blocked #1",
-   "state_request #6",
+   "state_request #5",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, denied, state_request answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #3",
+   "  -> again",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #5",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -3348,7 +3943,7 @@
    "  -> again",
    "state_request #1",
    "  -> state_request blocked #2",
-   "state_request #6",
+   "state_request #5",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -3535,6 +4130,74 @@
    "halt #5",
    "finished: halt:cancelled"
   ],
+  "v3, routing only: a smoke test fails, diagnose answered way_back": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #2",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> way_back",
+   "approve_way_back #1",
+   "  -> approve",
+   "run_way_back #1",
+   "  -> run_way_back succeeded #1",
+   "check_way_back #1",
+   "  -> check_way_back succeeded #1",
+   "report_not_recovered #1",
+   "  -> report_not_recovered succeeded #1",
+   "report_not_recovered #2",
+   "finished: escalate:not_recovered"
+  ],
+  "v3, routing only: a smoke test fails, diagnose answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #2",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> report",
+   "report_not_recovered #1",
+   "  -> report_not_recovered succeeded #1",
+   "report_not_recovered #2",
+   "finished: escalate:not_recovered"
+  ],
   "v3, routing only: the service has not recovered, approve_rollback answered decline": [
    "started as v3",
    "state_request #1",
@@ -3593,6 +4256,524 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, routing only: the service has not recovered, diagnose answered way_back": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> way_back",
+   "approve_way_back #1",
+   "  -> approve",
+   "run_way_back #1",
+   "  -> run_way_back succeeded #1",
+   "check_way_back #1",
+   "  -> check_way_back succeeded #1",
+   "report_not_recovered #1",
+   "  -> report_not_recovered succeeded #1",
+   "report_not_recovered #2",
+   "finished: escalate:not_recovered"
+  ],
+  "v3, routing only: the service has not recovered, diagnose answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> report",
+   "report_not_recovered #1",
+   "  -> report_not_recovered succeeded #1",
+   "report_not_recovered #2",
+   "finished: escalate:not_recovered"
+  ],
+  "v3, routing only: a tool is refused while rolling back, approve_rollback answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> decline",
+   "approve_rollback #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: a tool is refused while rolling back, run_rollback answered check": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback failed #2",
+   "run_rollback #4",
+   "  -> check",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the rollback needs a sign-in partway, approve_rollback answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> decline",
+   "approve_rollback #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the rollback needs a sign-in partway, run_rollback answered check": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback blocked #1",
+   "run_rollback #4",
+   "  -> check",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the way back fails, approve_rollback answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> decline",
+   "approve_rollback #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the way back fails, diagnose answered plan": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> plan",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #3",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #3",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #3",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the way back fails, diagnose answered way_back": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> way_back",
+   "approve_way_back #1",
+   "  -> approve",
+   "run_way_back #1",
+   "  -> run_way_back failed #1",
+   "run_way_back #2",
+   "  -> stop",
+   "halt #9",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the way back fails, diagnose answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> report",
+   "report_not_recovered #1",
+   "  -> report_not_recovered succeeded #1",
+   "report_not_recovered #2",
+   "finished: escalate:not_recovered"
+  ],
+  "v3, routing only: production is not back after the way back, approve_rollback answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> decline",
+   "approve_rollback #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: production is not back after the way back, diagnose answered plan": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> plan",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #3",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #3",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #3",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: production is not back after the way back, diagnose answered way_back": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> way_back",
+   "approve_way_back #1",
+   "  -> approve",
+   "run_way_back #1",
+   "  -> run_way_back succeeded #1",
+   "check_way_back #1",
+   "  -> check_way_back failed #1",
+   "check_way_back #1",
+   "  -> check_way_back failed #1",
+   "check_way_back #1",
+   "  -> check_way_back failed #1",
+   "report_not_recovered #1",
+   "  -> report_not_recovered succeeded #1",
+   "report_not_recovered #2",
+   "finished: escalate:not_recovered"
+  ],
+  "v3, routing only: production is not back after the way back, diagnose answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> report",
+   "report_not_recovered #1",
+   "  -> report_not_recovered succeeded #1",
+   "report_not_recovered #2",
+   "finished: escalate:not_recovered"
+  ],
+  "v3, routing only: no older release answers the findings, approve_rollback answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> decline",
+   "approve_rollback #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: no older release answers the findings, diagnose answered plan": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> plan",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #3",
+   "  -> plan_rollback blocked #1",
+   "plan_rollback #4",
+   "  -> stop",
+   "halt #6",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: no older release answers the findings, diagnose answered way_back": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> way_back",
+   "approve_way_back #1",
+   "  -> approve",
+   "run_way_back #1",
+   "  -> run_way_back succeeded #1",
+   "check_way_back #1",
+   "  -> check_way_back succeeded #1",
+   "report_not_recovered #1",
+   "  -> report_not_recovered succeeded #1",
+   "report_not_recovered #2",
+   "finished: escalate:not_recovered"
+  ],
+  "v3, routing only: no older release answers the findings, diagnose answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> report",
+   "report_not_recovered #1",
+   "  -> report_not_recovered succeeded #1",
+   "report_not_recovered #2",
+   "finished: escalate:not_recovered"
+  ],
   "v3, state_request fails, state_request answered again": [
    "started as v3",
    "state_request #1",
@@ -3609,7 +4790,7 @@
    "  -> state_request failed #1",
    "state_request #1",
    "  -> state_request failed #1",
-   "state_request #5",
+   "state_request #4",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -3657,7 +4838,7 @@
    "  -> plan_rollback failed #1",
    "plan_rollback #1",
    "  -> plan_rollback failed #1",
-   "plan_rollback #4",
+   "plan_rollback #5",
    "  -> stop",
    "halt #6",
    "finished: halt:cancelled"
@@ -3730,7 +4911,7 @@
    "recheck_live #1",
    "  -> recheck_live succeeded #1",
    "run_rollback #1",
-   "  -> run_rollback failed #2",
+   "  -> run_rollback failed #3",
    "run_rollback #3",
    "  -> check",
    "smoke_test #1",
@@ -3839,6 +5020,74 @@
    "  -> stop",
    "halt #5",
    "finished: halt:cancelled"
+  ],
+  "v3, verify_recovery fails, diagnose answered way_back": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #2",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #2",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> way_back",
+   "approve_way_back #1",
+   "  -> approve",
+   "run_way_back #1",
+   "  -> run_way_back succeeded #1",
+   "check_way_back #1",
+   "  -> check_way_back succeeded #1",
+   "report_not_recovered #1",
+   "  -> report_not_recovered succeeded #1",
+   "report_not_recovered #2",
+   "finished: escalate:not_recovered"
+  ],
+  "v3, verify_recovery fails, diagnose answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #2",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #2",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> report",
+   "report_not_recovered #1",
+   "  -> report_not_recovered succeeded #1",
+   "report_not_recovered #2",
+   "finished: escalate:not_recovered"
   ],
   "v3, report fails, approve_rollback answered decline": [
    "started as v3",
