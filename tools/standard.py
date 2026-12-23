@@ -521,9 +521,10 @@ def _undo_ids(stages: list[dict]) -> set:
 
 
 def _gotos(r) -> list[str]:
-    """Every stage a routed goto can go to: its own target, then each else branch in turn (routes.py follows both)."""
+    """Every stage a routed goto can go to: its own target, then each else branch in turn (routes.py follows both). A
+    goto with a field a goto does not have, or whose target is not a stage name, ends the chain."""
     out = []
-    while isinstance(r, dict) and "goto" in r and set(r) <= GOTO_FIELDS:
+    while isinstance(r, dict) and "goto" in r and set(r) <= GOTO_FIELDS and isinstance(r["goto"], str):
         out.append(r["goto"])
         r = r.get("else")
     return out
@@ -546,11 +547,45 @@ def fail_route(stages: list[dict], i: int):
     return st.get("on_fail")
 
 
+MAX_ROUTE_NODES = 10_000  # a bound on the routes one walk opens, however they nest
+
+
+def _reached(r) -> list[str]:
+    """Every stage a route can go to: a well-formed goto's target and its else, and the else and each choice of any
+    other route, however deep (walked without recursion, each route once, at most MAX_ROUTE_NODES). This is the
+    reachability tamma checks: ValidateGoto lets failed, denied and timed_out, and an ask's choices under them, go to a
+    later undo stage (CatalogFlowPolicy.Routes.cs:731-741), and the graph walk counts an ask's choices as ways on
+    (:996), so an undo stage they name is reached (:774). UndoOf (:355) is the run-time twin, for failed only. A goto
+    with a field a goto does not have, or whose target is not a stage name, reaches nothing."""
+    out, todo, seen = [], [r], set()
+    while todo and len(seen) < MAX_ROUTE_NODES:
+        x = todo.pop()
+        if not isinstance(x, dict) or id(x) in seen:
+            continue
+        seen.add(id(x))
+        if "goto" in x:
+            if set(x) <= GOTO_FIELDS and isinstance(x["goto"], str):
+                out.append(x["goto"])
+                todo.append(x.get("else"))
+            continue
+        todo.append(x.get("else"))
+        ask = x.get("ask")
+        choices = ask.get("choices") if isinstance(ask, dict) else None
+        if isinstance(choices, dict):
+            todo.extend(reversed(list(choices.values())))
+    return out
+
+
 def undo_routes(stages: list[dict], i: int) -> list[dict]:
-    """Every routed failed, denied or timed_out goto of a stage that leads to an undo stage (engine 5): each one
-    reaches that undo stage, whichever of them the run takes."""
+    """Every failed, denied or timed_out route of a stage that leads to a later undo stage (engine 5), directly or by a
+    choice of an ask under that key: each one reaches that undo stage, whichever of them the run takes. An undo stage
+    is no source: the engine lets it go only to next, escalate or halt (CatalogFlowPolicy.Routes.cs:679-681)."""
+    if stages[i].get("only_on_fail") is True:
+        return []
+    ids = [s.get("stage_id") for s in stages]
     undo = _undo_ids(stages)
-    return [{"goto": to} for key in FAILURE_KEYS for to in _gotos(_route(stages, i, key)) if to in undo]
+    return [{"goto": to} for key in FAILURE_KEYS for to in _reached(_route(stages, i, key))
+            if to in undo and ids.index(to) > i]
 
 
 # A recorded procedure (the owner's ruling): deploy.production, secret.rotate and the like are no action key a
