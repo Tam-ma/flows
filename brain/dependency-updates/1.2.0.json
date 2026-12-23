@@ -5,7 +5,7 @@
   "description": "Updates a project's dependencies, container base images and pinned CI tools through a reviewed pull request. States the request and gathers the repository facts, audits the versions in use against the registries and the advisory databases, plans the patch and minor updates with their release notes and breaking changes (deferring majors), writes a reviewed update plan for a person to accept, applies the updates with the project's own commands and tests, has them reviewed, delivers them through deliver-pull-request, verifies the versions on the default branch, and reports what was done and what was deferred.",
   "version": 3,
   "requires": {
-    "engine": ">=15",
+    "engine": ">=18",
     "flows": {
       "gather-repo-facts": "1.0.0",
       "verify-citations": "1.0.0",
@@ -21,10 +21,10 @@
     ],
     "tamma:needsEngine": [
       "calls-and-fill",
-      "delivery-result",
-      "on-fail-route",
+      "hash-lock",
       "open-wait",
       "orchestrator-asks",
+      "pr-delivery",
       "routes",
       "step-outputs",
       "step-report",
@@ -34,7 +34,22 @@
       "workflow_id": "dependency-updates",
       "max_steps": 80,
       "loops": {
-        "rework": {}
+        "review_rounds": {
+          "max": 2
+        },
+        "fix_rounds": {
+          "max": 3
+        },
+        "wait_rounds": {
+          "max": 3
+        },
+        "edits": {},
+        "person": {}
+      },
+      "outcomes": {
+        "declined": "complete",
+        "nothing_to_do": "complete",
+        "not_delivered": "escalate"
       },
       "stages": [
         {
@@ -118,6 +133,16 @@
                 "timeout": "none",
                 "answers": "orchestrator"
               }
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
             }
           }
         },
@@ -136,7 +161,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "List every direct dependency in scope, from each manifest and lockfile, every container base image and every CI action or tool version the repository pins. For each, give the version in use (file:line), the newest patch, minor and major versions, the advisories that affect the version in use (identifier, severity, the first fixed version, and the advisory's link), and whether it has reached end of life. Read versions and advisories from the package registries and the public advisory databases, with each link. Report `none_needed` when nothing in scope has a newer version or an advisory; otherwise `updates`. Change nothing. Reads from `state_request`: `asked`, `refs`, `constraints`, `out_of_scope`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `packages` (list of (ecosystem, name, in_use, citation, latest_patch, latest_minor, latest_major, end_of_life, source)): every direct dependency, image and pinned tool in scope; always present; `advisories` (list of (id, package, severity, affects, fixed_in, link)): every advisory that affects a version in use; empty when there is none; `unreadable` (list of (package, why)): packages whose versions or advisories could not be read; empty when every one could be read; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when no manifest, lockfile, image or pinned tool can be read.",
+          "brief": "List every direct dependency in scope, from each manifest and lockfile, every container base image and every CI action or tool version the repository pins. For each, give the version in use (file:line), the newest patch, minor and major versions, the advisories that affect the version in use (identifier, severity, the first fixed version, and the advisory's link), and whether it has reached end of life. Read versions and advisories from the package registries and the public advisory databases, with each link. Report `none_needed` only when every package in scope was read and none has a newer version or an advisory; `unknown` when nothing read needs an update but some package could not be read (list it in unreadable): that is no answer; otherwise `updates`. Change nothing. Reads from `state_request`: `asked`, `refs`, `constraints`, `out_of_scope`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `packages` (list of (ecosystem, name, in_use, citation, latest_patch, latest_minor, latest_major, end_of_life, source)): every direct dependency, image and pinned tool in scope; always present; `advisories` (list of (id, package, severity, affects, fixed_in, link)): every advisory that affects a version in use; empty when there is none; `unreadable` (list of (package, why)): packages whose versions or advisories could not be read; empty when every one could be read; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when no manifest, lockfile, image or pinned tool can be read.",
           "acceptance_checks": [
             "Every version in use cites the file:line it is read from",
             "Every advisory has its identifier, its first fixed version and a link",
@@ -149,12 +174,22 @@
           ],
           "result": [
             "updates",
-            "none_needed"
+            "none_needed",
+            "unknown"
           ],
           "routes": {
             "updates": "next",
             "none_needed": {
-              "goto": "report"
+              "goto": "report_nothing_to_do"
+            },
+            "unknown": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none"
+              }
             },
             "failed": {
               "ask": {
@@ -193,7 +228,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Choose the updates this run makes, from `audit_dependencies`. For each, read its release notes or changelog between the version in use and the target, and list every breaking change, deprecation and changed default they state, with the link, and the places in this repository that use what changed (file:line). Name the project's commands that update each manifest and lockfile, and its test, lint and build commands, each with where the project records it. Default: update each direct dependency, image and pinned tool to its newest patch or minor version, in one pull request; keep the project's pinning style (exact version, range or digest); a major version is not taken here and goes in deferred, unless the project's notes allow it; an advisory with no fixed patch or minor version also goes in deferred, marked as a security risk. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs, runbooks and agent instruction files). A major version the project's notes do not allow, or a change of runtime version, is listed in deferred with why, for a separate migration. Report `none_eligible` when every newer version is deferred; otherwise `planned`. Change nothing. Reads from `state_request`: `asked`, `constraints`, `out_of_scope`, `open_questions`; from `gather_repo_facts`: `facts`, `open_questions` and its files; from `audit_dependencies`: `packages`, `advisories`, `unreadable`, `open_questions`. Open the files with read. Reply data: `updates` (list of (ecosystem, name, from, to, kind: patch | minor | major, fixes, citation)): every update this run makes; fixes lists the advisories it closes; empty only when the result is none_eligible; `breaking` (list of (name, change, link, uses)): every breaking change, deprecation or changed default in the release notes of an update, with the places that use it; empty when the release notes state none; `deferred` (list of (name, to, why, security_risk)): every newer version not taken here; empty when every update is taken; `commands` (list of (purpose, command, source)): the update, test, lint and build commands; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when audit_dependencies gave no package.",
+          "brief": "Choose the updates this run makes, from `audit_dependencies`. For each, read its release notes or changelog between the version in use and the target, and list every breaking change, deprecation and changed default they state, with the link, and the places in this repository that use what changed (file:line). Name the package manager that updates each manifest and lockfile, and the project's test, lint and build commands, each with where the project records it. Default: update each direct dependency, image and pinned tool to its newest patch or minor version, in one pull request; keep the project's pinning style (exact version, range or digest); a major version is not taken here and goes in deferred, unless the project's notes allow it; an advisory with no fixed patch or minor version also goes in deferred, marked as a security risk; a version published less than 7 days ago is not taken and goes in deferred, unless it is the first that fixes an advisory; a package that needs its install scripts to run goes in deferred, because this run installs with install scripts off. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs, runbooks and agent instruction files). A major version the project's notes do not allow, or a change of runtime version, is listed in deferred with why, for a separate migration. Report `none_eligible` when every newer version is deferred; otherwise `planned`. Change nothing. Reads from `state_request`: `asked`, `constraints`, `out_of_scope`, `open_questions`; from `gather_repo_facts`: `facts`, `open_questions` and its files; from `audit_dependencies`: `packages`, `advisories`, `unreadable`, `open_questions`. Open the files with read. Reply data: `updates` (list of (ecosystem, name, from, to, kind: patch | minor | major, fixes, citation)): every update this run makes; fixes lists the advisories it closes; empty only when the result is none_eligible; `breaking` (list of (name, change, link, uses)): every breaking change, deprecation or changed default in the release notes of an update, with the places that use it; empty when the release notes state none; `deferred` (list of (name, to, why, security_risk)): every newer version not taken here; empty when every update is taken; `commands` (list of (purpose, command, source)): the update, test, lint and build commands; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when audit_dependencies gave no package.",
           "acceptance_checks": [
             "Every update has its from and to versions and the file:line of the version in use",
             "Every breaking change cites the release notes and every place that uses it",
@@ -213,7 +248,7 @@
           "routes": {
             "planned": "next",
             "none_eligible": {
-              "goto": "report"
+              "goto": "report_nothing_to_do"
             },
             "failed": {
               "ask": {
@@ -276,6 +311,16 @@
                 "timeout": "none",
                 "answers": "orchestrator"
               }
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
             }
           }
         },
@@ -320,6 +365,16 @@
                 "timeout": "none",
                 "answers": "orchestrator"
               }
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
             }
           }
         },
@@ -329,9 +384,24 @@
           "role": "orchestrator",
           "kind": "gate",
           "human_approval_action": "doc.accept.plan",
-          "human_approval_question": "Accept the dependency update plan: the document returned by the step 'Write and review the update plan'? Its open sections and this run's open questions are listed in that step's result. Approving lets the run change exactly the versions the plan names on this run's branch, with the project's own update commands, run the project's checks, commit, push it and open a pull request; the merge is asked separately. Declining ends the run before anything is changed.",
+          "human_approval_question": "Accept the dependency update plan: the document returned by the step 'Write and review the update plan'? Its open sections and this run's open questions are listed in that step's result. Approving lets the run change exactly the versions the plan names on this run's branch, with the project's own update commands, run the project's checks, commit, push it and open a pull request; the merge is asked separately. Change sends the plan back with your answers. Declining ends the run before anything is changed.",
           "max_retries": 0,
-          "timeout": "none"
+          "timeout": "none",
+          "choices": {
+            "approve": "Approve and go on",
+            "change": "Change the plan",
+            "decline": "Decline: change nothing"
+          },
+          "routes": {
+            "approve": "next",
+            "change": {
+              "goto": "plan_updates",
+              "loop": "edits"
+            },
+            "decline": {
+              "goto": "report_declined"
+            }
+          }
         },
         {
           "stage_id": "apply_updates",
@@ -343,14 +413,17 @@
             "write",
             "grep",
             "glob",
-            "bash",
             "git_read",
-            "test_run"
+            "deps_add",
+            "deps_install",
+            "fs_write_lockfile",
+            "test_run",
+            "run_lint"
           ],
           "recommended_tier": "balanced",
           "proof_kind": "tests_passed",
           "max_retries": 0,
-          "brief": "On this run's branch, change each version the accepted plan lists, with the plan's update commands, so that the manifests and lockfiles stay in step; keep the project's pinning style. Adapt the code only where a breaking change of the plan needs it, at the places the plan names. Change no other version. Then run the plan's test, lint and build commands. The step's calls run the project's tests and commit the result. Reads from `plan_updates`: `updates`, `breaking`, `commands`, `open_questions`; from `write_and_review`: `sections`, `decisions`, `open_questions` and its files. Open the files with read. Reply data: `updated` (list of (name, from, to, files)): each update made, with the files it changed; always present; `adaptations` (list of (file, change, breaking_change)): each code change a breaking change needed; empty when none was needed; `commands_run` (list of (command, passed, output_tail)): each update and check command run; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when an update cannot be made as the plan says, or a check fails.",
+          "brief": "On this run's branch, change each version the accepted plan lists with the package manager (deps_add, deps_install with install scripts off, fs_write_lockfile), so that the manifests and lockfiles stay in step; never run an install through a shell; keep the project's pinning style. Adapt the code only where a breaking change of the plan needs it, at the places the plan names. Change no other version. Then run the plan's test, lint and build commands. The step's calls run the project's tests and commit the result. Reads from `plan_updates`: `updates`, `breaking`, `commands`, `open_questions`; from `write_and_review`: `sections`, `decisions`, `open_questions` and its files. Open the files with read. Reply data: `updated` (list of (name, from, to, files)): each update made, with the files it changed; always present; `adaptations` (list of (file, change, breaking_change)): each code change a breaking change needed; empty when none was needed; `commands_run` (list of (command, passed, output_tail)): each update and check command run; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when an update cannot be made as the plan says, or a check fails.",
           "acceptance_checks": [
             "Every changed version belongs to an update of the plan",
             "Every code change answers a breaking change of the plan",
@@ -375,6 +448,9 @@
             }
           ],
           "routes": {
+            "denied": {
+              "goto": "report_not_delivered"
+            },
             "failed": {
               "ask": {
                 "choices": {
@@ -439,6 +515,16 @@
                 "timeout": "none",
                 "answers": "orchestrator"
               }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
             }
           }
         },
@@ -452,9 +538,12 @@
             "write",
             "grep",
             "glob",
-            "bash",
             "git_read",
-            "test_run"
+            "deps_add",
+            "deps_install",
+            "fs_write_lockfile",
+            "test_run",
+            "run_lint"
           ],
           "recommended_tier": "balanced",
           "proof_kind": "tests_passed",
@@ -485,17 +574,29 @@
           ],
           "routes": {
             "pass": {
-              "ask": {
-                "choices": {
-                  "review": {
-                    "goto": "review_updates",
-                    "loop": "rework"
+              "goto": "review_updates",
+              "loop": "review_rounds",
+              "else": {
+                "ask": {
+                  "choices": {
+                    "review": {
+                      "goto": "review_updates",
+                      "loop": "person",
+                      "reset": [
+                        "review_rounds"
+                      ]
+                    },
+                    "report": {
+                      "goto": "report_not_delivered"
+                    },
+                    "stop": "halt"
                   },
-                  "stop": "halt"
-                },
-                "timeout": "none",
-                "answers": "orchestrator"
+                  "timeout": "none"
+                }
               }
+            },
+            "denied": {
+              "goto": "report_not_delivered"
             },
             "failed": {
               "ask": {
@@ -542,11 +643,44 @@
               "goto": "verify_updates"
             },
             "checks_failing": "next",
+            "not_delivered": {
+              "goto": "report_not_delivered"
+            },
             "escalated": {
               "ask": {
                 "choices": {
-                  "report": {
-                    "goto": "report"
+                  "redeliver": {
+                    "goto": "deliver",
+                    "loop": "fix_rounds",
+                    "else": {
+                      "ask": {
+                        "choices": {
+                          "redeliver": {
+                            "goto": "deliver",
+                            "loop": "person",
+                            "reset": [
+                              "fix_rounds"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report_not_delivered"
+                          },
+                          "stop": "halt"
+                        },
+                        "timeout": "none"
+                      }
+                    }
+                  },
+                  "person": {
+                    "ask": {
+                      "choices": {
+                        "report": {
+                          "goto": "report_not_delivered"
+                        },
+                        "stop": "halt"
+                      },
+                      "timeout": "none"
+                    }
                   },
                   "stop": "halt"
                 },
@@ -557,8 +691,80 @@
             "halted": {
               "ask": {
                 "choices": {
-                  "report": {
-                    "goto": "report"
+                  "redeliver": {
+                    "goto": "deliver",
+                    "loop": "fix_rounds",
+                    "else": {
+                      "ask": {
+                        "choices": {
+                          "redeliver": {
+                            "goto": "deliver",
+                            "loop": "person",
+                            "reset": [
+                              "fix_rounds"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report_not_delivered"
+                          },
+                          "stop": "halt"
+                        },
+                        "timeout": "none"
+                      }
+                    }
+                  },
+                  "person": {
+                    "ask": {
+                      "choices": {
+                        "report": {
+                          "goto": "report_not_delivered"
+                        },
+                        "stop": "halt"
+                      },
+                      "timeout": "none"
+                    }
+                  },
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "redeliver": {
+                    "goto": "deliver",
+                    "loop": "fix_rounds",
+                    "else": {
+                      "ask": {
+                        "choices": {
+                          "redeliver": {
+                            "goto": "deliver",
+                            "loop": "person",
+                            "reset": [
+                              "fix_rounds"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report_not_delivered"
+                          },
+                          "stop": "halt"
+                        },
+                        "timeout": "none"
+                      }
+                    }
+                  },
+                  "person": {
+                    "ask": {
+                      "choices": {
+                        "report": {
+                          "goto": "report_not_delivered"
+                        },
+                        "stop": "halt"
+                      },
+                      "timeout": "none"
+                    }
                   },
                   "stop": "halt"
                 },
@@ -578,15 +784,18 @@
             "write",
             "grep",
             "glob",
-            "bash",
             "git_read",
+            "git_fetch",
+            "git_merge_local",
             "forge_read",
-            "test_run"
+            "test_run",
+            "deps_install",
+            "fs_write_lockfile"
           ],
           "recommended_tier": "balanced",
           "proof_kind": "tests_passed",
           "max_retries": 0,
-          "brief": "The pull request's required checks failed, or it cannot be merged. Read each failing check's log on the code host, find the cause and fix it within the accepted plan: every version stays the one the plan lists, and code changes only answer the plan's breaking changes. When it cannot be merged because it conflicts with its base, bring the base's head into this run's branch with a merge commit, using the repository's own command and never a rebase or a force-push, and resolve each conflict, keeping both the base's changes and this change. A check that fails for a reason outside this change, such as a flaky test or a broken runner, is not fixed here: say so with its evidence and return `blocked`. Run the project's checks. The step's calls run the project's tests and commit the result. Reads from `deliver`: `failing`, `unmergeable`, `checks`, `pr`, `pr_url`, `open_questions`; from `plan_updates`: `updates`, `breaking`, `commands`, `open_questions`. Reply data: `causes` (list of (check, cause, evidence)): one per failing check, and one for a conflict; always present; `fixes` (list of (check, change, files)): what was changed for each; always present; `checks_run` (list of (command, passed, output_tail)): each check run; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when a check fails for a reason outside this change; name it and its evidence. Return `failed` when a check cannot be fixed within the accepted plan.",
+          "brief": "The pull request's required checks failed, or it cannot be merged. Read each failing check's log on the code host, find the cause and fix it within the accepted plan: every version stays the one the plan lists, and code changes only answer the plan's breaking changes. When it cannot be merged because it conflicts with its base, fetch the base and merge its head into this run's branch with a merge commit (git_fetch, git_merge_local), never a rebase or a force-push, and resolve each conflict, keeping both the base's changes and this change. A check that fails for a reason outside this change, such as a flaky test or a broken runner, is not fixed here: say so with its evidence and return `blocked`. Run the project's checks. The step's calls run the project's tests and commit the result. Reads from `deliver`: `failing`, `unmergeable`, `checks`, `pr`, `pr_url`, `open_questions`; from `plan_updates`: `updates`, `breaking`, `commands`, `open_questions`. Reply data: `causes` (list of (check, cause, evidence)): one per failing check, and one for a conflict; always present; `fixes` (list of (check, change, files)): what was changed for each; always present; `checks_run` (list of (command, passed, output_tail)): each check run; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when a check fails for a reason outside this change; name it and its evidence. Return `failed` when a check cannot be fixed within the accepted plan.",
           "acceptance_checks": [
             "Every failing check has its cause, with the log line that shows it",
             "No file outside the accepted plan is changed",
@@ -611,17 +820,29 @@
           ],
           "routes": {
             "pass": {
-              "ask": {
-                "choices": {
-                  "deliver": {
-                    "goto": "deliver",
-                    "loop": "rework"
+              "goto": "deliver",
+              "loop": "fix_rounds",
+              "else": {
+                "ask": {
+                  "choices": {
+                    "deliver": {
+                      "goto": "deliver",
+                      "loop": "person",
+                      "reset": [
+                        "fix_rounds"
+                      ]
+                    },
+                    "report": {
+                      "goto": "report_not_delivered"
+                    },
+                    "stop": "halt"
                   },
-                  "stop": "halt"
-                },
-                "timeout": "none",
-                "answers": "orchestrator"
+                  "timeout": "none"
+                }
               }
+            },
+            "denied": {
+              "goto": "report_not_delivered"
             },
             "failed": {
               "ask": {
@@ -659,7 +880,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "On the default branch at the merge commit of `deliver`, read each manifest, lockfile, image reference and pinned CI tool and confirm that every update of the plan is at its target version, citing file:line, and read the checks the code host ran on that commit. Read contains_change of the delivery: false means the base lacked part of the change after the merge. Check both the merge commit and the base's current head, and fail when the change is not at the head. Every check the code host runs on the merge commit must finish and pass. Default: wait up to 60 minutes for running checks, reading them again every 5 minutes. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs, runbooks and agent instruction files). Report `verified` when everything is confirmed and every check passed; `pending` when the wait ran out with a check still running. Reads from `deliver`: `pr`, `pr_url`, `merge_commit`, `base`, `contains_change`, `open_questions`; from `plan_updates`: `updates`, `open_questions`; from `apply_updates`: `updated`, `open_questions`. Reply data: `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `versions` (list of (name, expected, found, citation)): every update of the plan; always present; `checks` (list of (name, state, url)): the checks on the merge commit; empty when the code host ran none; `updated` (boolean): true when every version is the expected one and no check on the merge commit failed; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a version is not the expected one, or a check on the merge commit failed.",
+          "brief": "On the default branch at the merge commit of `deliver`, read each manifest, lockfile, image reference and pinned CI tool and confirm that every update of the plan is at its target version, citing file:line, and read the checks the code host ran on that commit. Read contains_change of the delivery: false means the base lacked part of the change after the merge. Check both the merge commit and the base's current head; the change must be at the head. Every check the code host runs on the merge commit must finish and pass. Default: wait up to 60 minutes for running checks, reading them again every 5 minutes. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs, runbooks and agent instruction files). Report `verified` when everything is confirmed and every check passed; `not_fully_delivered` when part of the change is missing at the merge commit or the head, a later change was lost, or a check on the merge commit failed; `pending` when the wait ran out with a check still running; `unknown` when the branch, the merge commit or the code host cannot be read, naming each with the error: it is never reported as `verified`. Reads from `deliver`: `pr`, `pr_url`, `merge_commit`, `base`, `contains_change`, `open_questions`; from `plan_updates`: `updates`, `open_questions`; from `apply_updates`: `updated`, `open_questions`. Reply data: `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `versions` (list of (name, expected, found, citation)): every update of the plan; always present; `checks` (list of (name, state, url)): the checks on the merge commit; empty when the code host ran none; `updated` (boolean): true when every version is the expected one and no check on the merge commit failed; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a tool error stops the step.",
           "acceptance_checks": [
             "Every version is read at the merge commit, with a citation",
             "updated is true only when every version matches and no check failed",
@@ -673,23 +894,64 @@
           ],
           "result": [
             "verified",
-            "pending"
+            "not_fully_delivered",
+            "pending",
+            "unknown"
           ],
           "routes": {
             "verified": {
               "goto": "report"
             },
+            "not_fully_delivered": "next",
             "pending": {
+              "goto": "verify_updates",
+              "loop": "wait_rounds",
+              "else": {
+                "ask": {
+                  "choices": {
+                    "wait": {
+                      "goto": "verify_updates",
+                      "loop": "person",
+                      "reset": [
+                        "wait_rounds"
+                      ]
+                    },
+                    "report": {
+                      "goto": "report_not_delivered"
+                    },
+                    "stop": "halt"
+                  },
+                  "timeout": "none"
+                }
+              }
+            },
+            "unknown": {
               "ask": {
                 "choices": {
-                  "wait": "retry",
+                  "again": "retry",
+                  "person": {
+                    "ask": {
+                      "choices": {
+                        "stop": "halt"
+                      },
+                      "timeout": "none"
+                    }
+                  }
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
                   "stop": "halt"
                 },
                 "timeout": "none",
                 "answers": "orchestrator"
               }
             },
-            "failed": "next",
             "blocked": {
               "ask": {
                 "choices": {
@@ -712,15 +974,18 @@
             "write",
             "grep",
             "glob",
-            "bash",
             "git_read",
+            "git_fetch",
+            "git_merge_local",
             "forge_read",
-            "test_run"
+            "test_run",
+            "deps_install",
+            "fs_write_lockfile"
           ],
           "recommended_tier": "balanced",
           "proof_kind": "tests_passed",
           "max_retries": 0,
-          "brief": "`verify_updates` found that the default branch, after the merge, does not hold what was delivered, or a check failed on the merge commit. First merge the head of the default branch into this run's branch with a merge commit. Then find the cause of each finding of the verify step, with its evidence, and fix it within the accepted plan: every version stays the one the plan lists, and code changes only answer the plan's breaking changes. A finding caused by something outside this change, such as a later commit by someone else or a broken runner, is not fixed here: say so with its evidence and return `blocked`. Run the project's checks. The step's calls run the project's tests and commit the result. Reads from `verify_updates`: `versions`, `checks`, `updated`, `open_questions`; from `plan_updates`: `updates`, `breaking`, `commands`, `open_questions`. Reply data: `causes` (list of (finding, cause, evidence)): one per finding of verify_updates; always present; `fixes` (list of (finding, change, files)): what was changed for each; always present; `checks_run` (list of (command, passed, output_tail)): each check run; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when a finding has a cause outside this change; name it and its evidence. Return `failed` when a finding cannot be fixed within the accepted plan, or a check fails.",
+          "brief": "`verify_updates` found that the default branch, after the merge, does not hold what was delivered, or a check failed on the merge commit. First fetch the default branch and merge its head into this run's branch with a merge commit (git_fetch, git_merge_local). Then find the cause of each finding of the verify step, with its evidence, and fix it within the accepted plan: every version stays the one the plan lists, and code changes only answer the plan's breaking changes. A finding caused by something outside this change, such as a later commit by someone else or a broken runner, is not fixed here: say so with its evidence and return `blocked`. Run the project's checks. The step's calls run the project's tests and commit the result. Reads from `verify_updates`: `versions`, `checks`, `updated`, `open_questions`; from `plan_updates`: `updates`, `breaking`, `commands`, `open_questions`. Reply data: `causes` (list of (finding, cause, evidence)): one per finding of verify_updates; always present; `fixes` (list of (finding, change, files)): what was changed for each; always present; `checks_run` (list of (command, passed, output_tail)): each check run; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when a finding has a cause outside this change; name it and its evidence. Return `failed` when a finding cannot be fixed within the accepted plan, or a check fails.",
           "acceptance_checks": [
             "Every finding of verify_updates has its cause, with its evidence",
             "No file outside the accepted plan is changed",
@@ -745,17 +1010,29 @@
           ],
           "routes": {
             "pass": {
-              "ask": {
-                "choices": {
-                  "deliver": {
-                    "goto": "deliver",
-                    "loop": "rework"
+              "goto": "deliver",
+              "loop": "fix_rounds",
+              "else": {
+                "ask": {
+                  "choices": {
+                    "deliver": {
+                      "goto": "deliver",
+                      "loop": "person",
+                      "reset": [
+                        "fix_rounds"
+                      ]
+                    },
+                    "report": {
+                      "goto": "report_not_delivered"
+                    },
+                    "stop": "halt"
                   },
-                  "stop": "halt"
-                },
-                "timeout": "none",
-                "answers": "orchestrator"
+                  "timeout": "none"
+                }
               }
+            },
+            "denied": {
+              "goto": "report_not_delivered"
             },
             "failed": {
               "ask": {
@@ -790,7 +1067,59 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report the run from the steps' results only, adding nothing they do not say. When audit_dependencies found nothing to update, or plan_updates deferred every update, say so and that nothing was changed. Every deferred update goes in left, a deferred security advisory first, as a candidate for a separate migration. A step that did not run, because the run went round it or was stopped, is reported as not done, with the reason its results give. Reads from `state_request`: `asked`, `out_of_scope`, `open_questions`; from `audit_dependencies`: `advisories`, `unreadable`, `open_questions`; from `plan_updates`: `updates`, `deferred`, `open_questions`; from `write_and_review`: `sections`, `open_questions` and its files; from `apply_updates`: `updated`, `commands_run`, `open_questions`; from `deliver`: `pr`, `pr_url`, `merge_commit`, `open_questions`; from `fix_delivered`: `causes`, `fixes`, `open_questions`; from `verify_updates`: `updated`, `checks`, `open_questions`. Open the files with read. Reply data: `done` (list of (item, evidence)): what the run did, each with the step result or link that shows it; always present; `not_done` (list of (item, why)): what was asked and not done, and every step that did not run; empty when nothing was left undone; `left` (list of (item, who)): every open question, unknown and follow-up, with who should act where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result can be read.",
+          "brief": "Report the run from the steps' results only, adding nothing they do not say. Every deferred update goes in left, a deferred security advisory first, as a candidate for a separate migration. A step that did not run, because the run went round it or was stopped, is reported as not done, with the reason its results give. Reads from `state_request`: `asked`, `out_of_scope`, `open_questions`; from `plan_updates`: `updates`, `deferred`, `open_questions`; from `review_updates`: `approved`, `issues`, `open_questions`; from `rework_updates`: `changes_made`, `checks_run`, `open_questions`; from `deliver`: `pr`, `pr_url`, `merge_commit`, `open_questions`; from `fix_checks`: `causes`, `fixes`, `open_questions`; from `fix_delivered`: `causes`, `fixes`, `open_questions`; from `verify_updates`: `updated`, `checks`, `open_questions`. Reply data: `done` (list of (item, evidence)): what the run did, each with the step result or link that shows it; always present; `not_done` (list of (item, why)): what was asked and not done, and every step that did not run; empty when nothing was left undone; `left` (list of (item, who)): every open question, unknown and follow-up, with who should act where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result can be read.",
+          "acceptance_checks": [
+            "Every done item cites the result or link that shows it",
+            "Every open question of the steps read is in left or open_questions",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "plan_updates",
+            "review_updates",
+            "rework_updates",
+            "deliver",
+            "fix_checks",
+            "fix_delivered",
+            "verify_updates"
+          ],
+          "routes": {
+            "pass": "complete",
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "report_declined",
+          "title": "Report the declined plan",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "The person declined the plan: nothing was changed. Say so, with what was found before. Report the run from the steps' results only, adding nothing they do not say. When audit_dependencies found nothing to update, or plan_updates deferred every update, say so and that nothing was changed. Every deferred update goes in left, a deferred security advisory first, as a candidate for a separate migration. A step that did not run, because the run went round it or was stopped, is reported as not done, with the reason its results give. Reads from `state_request`: `asked`, `out_of_scope`, `open_questions`; from `audit_dependencies`: `advisories`, `unreadable`, `open_questions`; from `plan_updates`: `updates`, `deferred`, `open_questions`; from `write_and_review`: `sections`, `open_questions` and its files. Open the files with read. Reply data: `done` (list of (item, evidence)): what the run did, each with the step result or link that shows it; always present; `not_done` (list of (item, why)): what was asked and not done, and every step that did not run; empty when nothing was left undone; `left` (list of (item, who)): every open question, unknown and follow-up, with who should act where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result can be read.",
           "acceptance_checks": [
             "Every done item cites the result or link that shows it",
             "Every open question of the steps read is in left or open_questions",
@@ -801,13 +1130,115 @@
             "state_request",
             "audit_dependencies",
             "plan_updates",
-            "write_and_review",
-            "apply_updates",
-            "deliver",
-            "fix_delivered",
-            "verify_updates"
+            "write_and_review"
           ],
           "routes": {
+            "pass": {
+              "end": "declined"
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "report_nothing_to_do",
+          "title": "Report that there was nothing to do",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "The run found nothing to do: audit_dependencies read every package in scope and found no newer version and no advisory (none_needed), or plan_updates deferred every newer version (none_eligible); list each deferred update with why. Say what was looked at and the result that shows it, and that nothing was changed. Report the run from the steps' results only, adding nothing they do not say. When audit_dependencies found nothing to update, or plan_updates deferred every update, say so and that nothing was changed. Every deferred update goes in left, a deferred security advisory first, as a candidate for a separate migration. A step that did not run, because the run went round it or was stopped, is reported as not done, with the reason its results give. Reads from `state_request`: `asked`, `out_of_scope`, `open_questions`; from `audit_dependencies`: `advisories`, `unreadable`, `open_questions`; from `plan_updates`: `updates`, `deferred`, `open_questions`. Reply data: `done` (list of (item, evidence)): what the run did, each with the step result or link that shows it; always present; `not_done` (list of (item, why)): what was asked and not done, and every step that did not run; empty when nothing was left undone; `left` (list of (item, who)): every open question, unknown and follow-up, with who should act where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result can be read.",
+          "acceptance_checks": [
+            "Every done item cites the result or link that shows it",
+            "Every open question of the steps read is in left or open_questions",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "audit_dependencies",
+            "plan_updates"
+          ],
+          "routes": {
+            "pass": {
+              "end": "nothing_to_do"
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "report_not_delivered",
+          "title": "Report the change that was not delivered",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "The change was not delivered: a commit, the push, the pull request or the merge was refused or declined, or a person stopped the delivery. Say where the committed work is and what a person does to deliver it. Report the run from the steps' results only, adding nothing they do not say. Every deferred update goes in left, a deferred security advisory first, as a candidate for a separate migration. A step that did not run, because the run went round it or was stopped, is reported as not done, with the reason its results give. Reads from `state_request`: `asked`, `out_of_scope`, `open_questions`; from `plan_updates`: `updates`, `deferred`, `open_questions`; from `apply_updates`: `updated`, `commands_run`, `open_questions`; from `review_updates`: `approved`, `issues`, `open_questions`; from `rework_updates`: `changes_made`, `checks_run`, `open_questions`; from `deliver`: `pr`, `pr_url`, `merge_commit`, `open_questions`; from `fix_checks`: `causes`, `fixes`, `open_questions`; from `fix_delivered`: `causes`, `fixes`, `open_questions`. Reply data: `done` (list of (item, evidence)): what the run did, each with the step result or link that shows it; always present; `not_done` (list of (item, why)): what was asked and not done, and every step that did not run; empty when nothing was left undone; `left` (list of (item, who)): every open question, unknown and follow-up, with who should act where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result can be read.",
+          "acceptance_checks": [
+            "Every done item cites the result or link that shows it",
+            "Every open question of the steps read is in left or open_questions",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "plan_updates",
+            "apply_updates",
+            "review_updates",
+            "rework_updates",
+            "deliver",
+            "fix_checks",
+            "fix_delivered"
+          ],
+          "routes": {
+            "pass": {
+              "end": "not_delivered"
+            },
             "failed": {
               "ask": {
                 "choices": {
