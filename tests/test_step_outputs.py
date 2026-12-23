@@ -1,4 +1,3 @@
-import copy
 import json
 import sys
 import unittest
@@ -271,20 +270,18 @@ class Flows(unittest.TestCase):
         """tamma checks only the source's shape, its reads_stages and the gate in ValidateParam; whether the stage can
         run before the call is ValidateReadsStages' question. A stage with a call makes the version a routed one
         (UsesRoutes, CatalogFlowPolicy.cs:290-294 at b36f4da7), so the route graph answers it (Routes.cs:794), and
-        on_revise_stage is refused there (s_replacedStageFields, Routes.cs:506-511): tools/routes.py, not
-        features.reads_stages_problems, says so."""
+        on_revise_stage is refused there (ValidateReplacedFields, Routes.cs:553-561): tools/routes.py, not
+        features.reads_stages_problems, says so, through the findings() the structure check runs."""
         later = {"stage_id": "later", "role": "orchestrator", "kind": "work", "brief": "Later."}
         doc = self.items_flow({"items": {"from": "later.issues"}}, ["later"], after=later)
         self.assertEqual(so.item_findings(doc), [])
         spec = doc["customProperties"]["tamma:catalogSpec"]
         self.assertEqual(ft.reads_stages_problems(spec), [], "a routed version: the route graph decides")
-        titled = copy.deepcopy(spec)
-        for st in titled["stages"]:
-            st["title"] = st["stage_id"]
-        self.assertIn("stage 3: reads_stages 1 names stage 4, which always runs later", routes.validate(titled))
-        titled["stages"][3]["on_revise_stage"] = "create"
-        self.assertEqual(routes.validate(titled), ["stage 4: on_revise_stage cannot be used with routes"])
-        doc["customProperties"]["tamma:catalogSpec"]["stages"][3]["on_revise_stage"] = "create"
+        for st in spec["stages"]:
+            st["title"] = st["stage_id"]  # a stage without a title does not deserialize, and findings() stops there
+        self.assertIn("routes: stage 3: reads_stages 1 names stage 4, which always runs later", routes.findings(doc))
+        spec["stages"][3]["on_revise_stage"] = "create"
+        self.assertIn("routes: stage 4: on_revise_stage cannot be used with routes", routes.findings(doc))
         self.assertEqual(so.item_findings(doc), [])
 
     def test_a_fill_names_any_stage_id_the_flow_can_have(self):

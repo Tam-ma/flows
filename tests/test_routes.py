@@ -266,7 +266,7 @@ class ReadsThatCanBeSkippedAsTammaRefusesThem(Base):
         self.assertTrue(routes.uses_routes(json.loads(Flow(' "hashes": ["h"] ', S("a")))))
 
     def test_a_sub_flow_without_routes_is_checked_for_mixed_reads(self):
-        # ValidateSubFlows (CatalogFlowPolicy.cs:571) runs before UsesRoutes decides anything else.
+        # ValidateSubFlows (CatalogFlowPolicy.cs:570) runs before UsesRoutes decides anything else.
         mixed = S("c", ' "reads_stages": ["a"], "sub_flow": {"workflow_id": "child", "version": "1.0.0", "reads_stages": ["a"]} ')
         self.assertIn("routes: stage 2: reads_stages cannot be used with sub_flow; use sub_flow.reads_stages",
                       routes.findings(brain_file(Flow("", S("a"), mixed), ">=15")))
@@ -1144,3 +1144,68 @@ class NoValueOfADefinitionIsPrinted(Base):
                 found = routes.validate(spec) + through_check(brain_file(spec)) + through_check(string_spec(spec))
                 self.assertTrue(found)
                 self.assertFalse([f for f in found if m in f], found)
+
+
+class ASpecRoutedOnlyByNewerFieldsKeepsTheReadsRules(Base):
+    """A call, a when, inputs or a fill make a version a routed one (UsesRoutes, CatalogFlowPolicy.cs:290-294 at
+    b36f4da7) with no route of its own. findings() then runs reach_problems, which keeps ValidateReadsStages' rules
+    and ValidateReplacedFields (CatalogFlowPolicy.Routes.cs:553-561); tamma refuses each of these."""
+    CALL = ' "call": {"type": "verify_gate", "checks": ["tests"]} '
+
+    def found(self, top, *stages):
+        return routes.findings(brain_file(Flow(top, *stages), ">=15"))
+
+    def test_the_reads_rules(self):
+        reads = lambda *ids: ' "reads_stages": ' + json.dumps(list(ids)) + "," + self.CALL
+        many = [S(f"s{n}") for n in range(9)]
+        for why, stages in (
+                ("stage 1: reads_stages 1 names stage 2, which always runs later", (S("a", reads("b")), S("b"))),
+                ("stage 2: reads_stages 1 names stage 1, which is a gate and has no output", (Gate("g"), S("b", reads("g")))),
+                ("stage 1: reads_stages 1 does not match any stage_id", (S("a", reads("zz")),)),
+                ("stage 1: reads_stages must not name the stage itself", (S("a", reads("a")),)),
+                ("stage 2: reads_stages 2 repeats an earlier one", (S("a"), S("b", reads("a", "a")))),
+                ("stage 10: reads_stages names more than 8 stages", (*many, S("b", reads(*[f"s{n}" for n in range(9)]))))):
+            with self.subTest(why):
+                self.assertIn("routes: " + why, self.found("", *stages))
+        self.assertEqual(self.found("", S("a"), S("b", reads("a"))), [])
+
+    def test_the_replaced_fields(self):
+        self.assertIn("routes: stage 1: on_revise_stage cannot be used with routes",
+                      self.found("", S("a", self.CALL + ', "on_revise_stage": "a"')))
+        self.assertIn("routes: max_revise_rounds cannot be used with routes; name a loop instead",
+                      self.found(' "max_revise_rounds": 2 ', S("a", self.CALL)))
+
+    def test_malformed_sources_do_not_crash(self):
+        for qf in ('{"stage": {"x": 1}, "field": "q"}', '{"stage": ["a"], "field": "q"}'):
+            with self.subTest(qf):
+                self.assertIsInstance(self.found("", S("a"), Gate("g", f' "questions_from": {qf} ')), list)
+        child = S("c", ' "sub_flow": {"workflow_id": "child", "version": "1.0.0", "reads_stages": [["a"]]} ' + "," + self.CALL)
+        self.assertEqual(self.found("", S("a"), child), ["routes: catalog spec JSON is invalid: stages.sub_flow.reads_stages"])
+
+    def test_a_route_nested_past_the_json_depth_is_refused(self):
+        # JsonSerializer's default MaxDepth is 64 (CatalogFlowPolicy.cs:516 deserializes with default options).
+        route = '"next"'
+        for _ in range(3000):
+            route = '{"ask": {"choices": {"a": ' + route + "}}}"
+        deep = Flow("", S("a", f' "routes": {{"pass": {route}}} '))
+        self.assertTrue(routes.validate(deep)[0].startswith("catalog spec JSON is invalid"))
+        found = routes.findings({"definitionId": "x", "requires": {"engine": ">=15"},
+                                 "customProperties": {"tamma:flowVersion": "1.0.0", "tamma:catalogSpec": deep}})
+        self.assertTrue(found and found[0].startswith("routes: catalog spec JSON is invalid"), found)
+        self.assertEqual(routes.later_fields(deep), [])
+
+
+class LoopsAndFills(Base):
+    def test_a_loop_may_leave_out_max(self):
+        # CatalogLoop (CatalogRoutes.cs:41-47): Max is int?, so {} is a loop with no limit.
+        back = R("b", ' "pass": "next", "revise": {"ask": {"choices": {"again": {"goto": "a", "loop": "p"}}}} ')
+        limit = f"loops: max is 1 to {routes.MAX_LOOP_COUNT}"
+        self.assertNotIn(limit, problems(' "loops": {"p": {}} ', R("a", ' "pass": "next" '), back))
+        self.assertIn(limit, problems(' "loops": {"p": {"max": 0}} ', R("a", ' "pass": "next" '), back))
+
+    def test_a_malformed_template_needs_nothing(self):
+        # CatalogPlaceholders.Read (CatalogFill.cs:92-102) returns no placeholders for a template it cannot read.
+        for text in ("Use {b.items} and {oops", "Use {b.items} and {nodot}", "Use {b.items} and {c.Bad Field}"):
+            with self.subTest(text):
+                self.assertEqual(routes._needed_by({"brief": {"fill": text}}), set())
+        self.assertEqual(routes._needed_by({"brief": {"fill": "Use {b.items} and {input.goal}"}}), {"b"})

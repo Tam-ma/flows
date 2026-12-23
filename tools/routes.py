@@ -1,9 +1,10 @@
 """Full's routing rules (engine 5, "R1"), as tamma's checker applies them to a catalog spec.
 
-A port of CatalogFlowPolicy.ValidateSpec for a version that uses routes (Tam-ma/tamma d00eed47:
+A port of CatalogFlowPolicy.ValidateSpec for a version that uses routes (Tam-ma/tamma b36f4da7:
 apps/tamma-elsa/src/Tamma.ElsaServer/BrainCell/CatalogFlowPolicy.cs, CatalogFlowPolicy.Routes.cs and
-CatalogRoutes.cs). A version uses routes when it has `loops`, `outcomes`, or a stage with `routes`, `result`,
-`choices` or `finally: true`. Such a version then follows only these rules: no `on_revise_stage`,
+CatalogRoutes.cs). A version uses routes as CatalogFlowSpec.UsesRoutes (CatalogFlowPolicy.cs:290-294) says: it has
+`loops`, `outcomes`, `inputs` or `hashes`, or a stage with `routes`, `result`, `choices`, `finally: true`, a
+filled text or one of the newer stage fields (USES_ROUTES_STAGE). Such a version then follows only these rules: no `on_revise_stage`,
 `max_revise_rounds` or Lite-style `on_*` fields, closed route keys, a route for every result and choice,
 targets that exist, a `loop` on every way back, `reset` and `retry` only on a person's choice, undo stages
 reached only by `failed`, `denied` or `timed_out`, every stage reachable and able to end the run, no failure
@@ -141,13 +142,32 @@ def loads(text):
     return json.loads(text, object_pairs_hook=_keep_last)
 
 
+MAX_JSON_DEPTH = 64  # JsonSerializer's default MaxDepth; CatalogFlowPolicy.cs:516 deserializes with default options
+
+
+def too_deep(spec) -> bool:
+    """More than MAX_JSON_DEPTH objects and arrays inside one another, counted without recursion."""
+    todo = [(spec, 1)]
+    while todo:
+        v, depth = todo.pop()
+        if isinstance(v, (dict, list)):
+            if depth > MAX_JSON_DEPTH:
+                return True
+            todo.extend((x, depth + 1) for x in (v.values() if isinstance(v, dict) else v))
+    return False
+
+
 def read(spec) -> dict:
     """The spec as a dict, after the shape checks deserializing it in tamma makes. Raises Invalid."""
     if isinstance(spec, (str, bytes)):
         try:
             spec = loads(spec)
+        except RecursionError:
+            raise Invalid("depth") from None
         except ValueError as e:
             raise Invalid(str(e)) from None
+    if too_deep(spec):
+        raise Invalid("depth")
     if not isinstance(spec, dict):
         raise Invalid("not an object")
     for k, ok in SPEC_SHAPE.items():
@@ -164,6 +184,9 @@ def read(spec) -> dict:
         for k, ok in STAGE_SHAPE.items():
             if k in s and not ok(s[k]):
                 raise Invalid(f"stages.{k}")
+        # CatalogSubFlowSpec.ReadsStages is a list of strings: anything else does not deserialize.
+        if isinstance(s.get("sub_flow"), dict) and not _strings(s["sub_flow"].get("reads_stages")):
+            raise Invalid("stages.sub_flow.reads_stages")
     return spec
 
 
@@ -180,9 +203,9 @@ def later_fields(spec) -> list[str]:
     the rest, in the product check. Engine 15's `answers` is checked here."""
     try:
         spec = loads(spec) if isinstance(spec, (str, bytes)) else spec
-    except ValueError:
+    except (ValueError, RecursionError):
         return []
-    if not isinstance(spec, dict):
+    if not isinstance(spec, dict) or too_deep(spec):
         return []
     found = {k for k in LATER_SPEC if spec.get(k) is not None}
     if isinstance(spec.get("loops"), dict) and any(isinstance(l, dict) and "max" not in l for l in spec["loops"].values()):
@@ -450,12 +473,23 @@ def _needed_by(raw: dict) -> set:
     """NeededBy (CatalogFlowPolicy.Fill.cs:31-33): the stages a filled text or the questions cannot do without."""
     found = set()
     for text in _fills(raw):
-        for m in PLACEHOLDER.finditer(text):
-            dot = m[1].rfind(".")
-            if dot > 0 and m[1][:dot] != "input":
-                found.add(m[1][:dot])
-    if _stage_of(raw.get("questions_from")) is not None:
+        found |= {stage for stage, _ in _placeholders(text) if stage is not None}
+    if isinstance(_stage_of(raw.get("questions_from")), str):
         found.add(_stage_of(raw.get("questions_from")))
+    return found
+
+
+def _placeholders(text: str) -> list:
+    """CatalogPlaceholders.Read (CatalogFill.cs:92-102): (stage, field) for each placeholder, stage None for an
+    input; none at all when a brace is not part of a placeholder or a placeholder is not a name, a dot and a name."""
+    if "{" in PLACEHOLDER.sub("", text) or "}" in PLACEHOLDER.sub("", text):
+        return []
+    found = []
+    for m in PLACEHOLDER.finditer(text):
+        dot = m[1].rfind(".")
+        if not (dot > 0 and _is_id(m[1][dot + 1:])):  # Split, CatalogFill.cs:105-106
+            return []
+        found.append((None if m[1][:dot] == "input" else m[1][:dot], m[1][dot + 1:]))
     return found
 
 
@@ -521,22 +555,41 @@ def _mixed_reads(raw: dict) -> list[str]:
             for n, s in enumerate(raw["stages"] or [], 1) if s.get("sub_flow") is not None and s.get("reads_stages") is not None]
 
 
+UNWALKABLE = ("depth", "stages.sub_flow.reads_stages")
+
+
 def reach_problems(spec) -> list[str]:
-    """For a spec with later fields (later_fields), whose other rules only tamma's checker applies: the reach rule
-    (CatalogFlowPolicy.Routes.cs:795-809 at b36f4da7) and the sub-flow reads rule (SubFlows.cs:76). [] for a spec
-    without routes, or one this module cannot read (tamma's checker reports that)."""
+    """For a spec with later fields (later_fields), whose other rules only tamma's checker applies: the sub-flow
+    reads rule (SubFlows.cs:76), and for a routed spec the replaced fields (Routes.cs:553-561), ValidateReadsStages'
+    rules and the reach rule (Routes.cs:795-809), all at b36f4da7. [] for a spec without routes, or one this module
+    cannot read, which tamma's checker reports, except what it cannot walk at all (UNWALKABLE)."""
     try:
         raw = read(spec)
-    except Invalid:
-        return []
+    except Invalid as e:
+        # What this module cannot walk without crashing is refused here; tamma's checker reports the rest.
+        return [f"catalog spec JSON is invalid: {e}"] if str(e) in UNWALKABLE else []
     if not raw.get("stages"):
         return []
-    errors = _mixed_reads(raw)  # ValidateSubFlows (CatalogFlowPolicy.cs:571) comes before UsesRoutes decides
+    errors = _mixed_reads(raw)  # ValidateSubFlows (CatalogFlowPolicy.cs:570) comes before UsesRoutes decides
     if not uses_routes(raw):
         return errors
+    errors += _replaced_fields(raw)
     stages = [Stage(s) for s in raw["stages"]]
     if len({s.id for s in stages}) == len(stages):
+        # The other graph rules are tamma's to apply to such a spec; ValidateReadsStages' and the reach rule stay.
         _validate_graph(raw, stages, [], errors)
+    return errors
+
+
+def _replaced_fields(raw: dict) -> list[str]:
+    """ValidateReplacedFields (CatalogFlowPolicy.Routes.cs:553-561): fields a version with routes may not use."""
+    errors = []
+    if "max_revise_rounds" in raw:
+        errors.append("max_revise_rounds cannot be used with routes; name a loop instead")
+    for n, s in enumerate(raw["stages"], 1):
+        for f in REPLACED_STAGE_FIELDS:
+            if f in s:
+                errors.append(f"stage {n}: {f} cannot be used with routes")
     return errors
 
 
@@ -597,12 +650,7 @@ def declared_keys(stage: Stage) -> list:
 
 
 def _validate_routes(raw: dict, errors: list[str]) -> None:
-    if "max_revise_rounds" in raw:
-        errors.append("max_revise_rounds cannot be used with routes; name a loop instead")
-    for n, s in enumerate(raw["stages"], 1):
-        for f in REPLACED_STAGE_FIELDS:
-            if f in s:
-                errors.append(f"stage {n}: {f} cannot be used with routes")
+    errors += _replaced_fields(raw)
     loops = raw.get("loops")
     if loops is not None:
         if len(loops) > MAX_LOOPS:
@@ -940,7 +988,7 @@ def _walk(start: int, nxt) -> set:
 
 
 def _validate_graph(raw: dict, stages: list[Stage], errors: list[str], reach_errors: list[str] | None = None) -> None:
-    """The graph rules; the reach rule's errors go to `reach_errors` when it is given."""
+    """The graph rules; the reads rules' and the reach rule's errors go to `reach_errors` when it is given."""
     reach_errors = errors if reach_errors is None else reach_errors
     split = [edges_of(stages, i) for i in range(len(stages))]
     edges = [ran | not_ran for ran, not_ran in split]
@@ -967,7 +1015,7 @@ def _validate_graph(raw: dict, stages: list[Stage], errors: list[str], reach_err
     for stuck in sorted(i for i in reached if i != END and i not in ends):
         errors.append(f"stage {stuck + 1}: none of its routes ever ends the run")
 
-    _validate_reads(stages, errors, lambda a, b: stages[b].final or any(e != END and b in reach(e) for e in edges[a]))
+    _validate_reads(stages, reach_errors, lambda a, b: stages[b].final or any(e != END and b in reach(e) for e in edges[a]))
 
     def can_skip(read: int, reader: int) -> bool:
         """True when some way to the reader has no output of the stage it reads."""

@@ -344,7 +344,9 @@ def reads_allowed(s: dict) -> bool:
 
 def reads_stages_problems(spec: dict) -> list[str]:
     """Stages are named by their place (1 = first): a message never holds a value from the file. A version that uses
-    routes (engine 5) follows tools/routes.py instead: its graph decides which stage can run before which."""
+    routes (routes.uses_routes, which newer fields such as a call, a when or inputs also make one) follows
+    tools/routes.py instead: its graph decides which stage can run before which, and routes.findings applies these
+    rules to it, through reach_problems for a spec with later fields."""
     if routes.uses_routes(spec):
         return []
     stages = [s if isinstance(s, dict) else {} for s in (spec.get("stages") if isinstance(spec.get("stages"), list) else [])]
