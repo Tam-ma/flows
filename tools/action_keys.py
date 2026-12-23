@@ -392,6 +392,12 @@ def problems(base: Tree, head: Tree) -> list[str]:
                 out.append(f"{path}: {target} {i} runs tamma code whose keys no flow file shows ({', '.join(sorted(found.coded))}: "
                            f"coded_flows in {FILE}); it cannot be switched on until {FILE} pins Desktop's key file")
                 continue
+            # Desktop's file says what it runs for a coded flow only where its call_types_by_flow names the flow.
+            unnamed = sorted(c for c in found.coded if can.desktop and c not in can.desktop.by_flow.get("call_types", {}))
+            if unnamed:
+                out.append(f"{path}: {target} {i} runs tamma code whose keys no flow file shows ({', '.join(unnamed)}: "
+                           f"coded_flows in {FILE}), and Desktop's key file does not name it in call_types_by_flow; "
+                           f"it cannot be switched on")
             if missing:
                 out.append(f"{path}: {target} {i} uses {', '.join(missing)}, which {whose}; it cannot be switched on")
     return out
