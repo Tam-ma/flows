@@ -29,11 +29,11 @@
       "outputs": [
         {
           "name": "result",
-          "meaning": "The final step's result: data.release, data.target, data.live_before, data.live_after, data.readings and data.policy_used"
+          "meaning": "The final step's result: data.release, data.target, data.live_before, data.live_after, data.readings, data.health_confirmed (false when a person kept the release with its health unknown) and data.policy_used"
         },
         {
           "name": "status",
-          "meaning": "How it ended, as the caller routes it: succeeded (completed); approval_denied (declined: nothing ran); plan_changed (the approval no longer matched the plan: nothing ran); failed_and_undone (the way back ran; escalated); failed (escalated or halted)",
+          "meaning": "How it ended, as the caller routes it: succeeded (completed); approval_denied (declined: nothing ran); plan_changed (the approval no longer matched the plan: nothing ran); failed_and_undone (the way back ran, after a failure or by a person's choice when health could not be read; escalated); failed (escalated or halted)",
           "codes": [
             "succeeded",
             "approval_denied",
@@ -62,11 +62,15 @@
         "replan": {},
         "watch": {
           "max": 9
+        },
+        "recheck": {
+          "max": 2
         }
       },
       "outcomes": {
         "declined": "escalate",
-        "plan_changed": "escalate"
+        "plan_changed": "escalate",
+        "rolled_back": "escalate"
       },
       "hashes": [
         "deploy_plan"
@@ -345,7 +349,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Confirm from the target itself that the release of `plan_deploy` is what runs now, then watch the health signals by the health_rule of plan_deploy and compare each with its baseline. Keep the evidence: every reading with its source, query or link, and time. Read the target and the signals with the status commands, health endpoints and dashboards the project records. A command run here only reads: it is one the project records for reading status or health, and nothing that deploys, restarts, scales or writes runs from this step. A window may be longer than one pass of this step watches. Default: one pass of the health check watches for at most 20 minutes. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs, runbooks and agent instruction files). Each pass reads every signal over the whole time since finished_at of run_deploy, from the dashboards' history, so nothing is missed between passes. Report `watching` when every signal has passed so far and the window has not ended: the run comes back to this step, at most 9 more times, and then a person decides. Report `healthy` once every signal has passed for the whole window. Report `unknown` when what runs or a signal cannot be read, naming each with the error: a signal that cannot be read is never counted as passing, and the check is tried again or a person decides. Reads from `plan_deploy`: `release`, `target`, `baseline`, `health_rule`, `policy_used`, `open_questions`; from `run_deploy`: `ran`, `deploy_id`, `finished_at`, `open_questions`. Reply data: `live_after` (object (version, commit, read_at, source)): what runs on the target, read live; always present; `readings` (list of (signal, value, baseline, threshold, at, source, verdict: pass | fail)): every reading taken in the window; always present; `window` (object (start, end, minutes)): the window watched so far; always present; `healthy` (boolean): true only when live_after is the release and every signal passed for the whole window; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the release is not what runs or a signal breaches the rule: the run then takes the approved way back.",
+          "brief": "Confirm from the target itself that the release of `plan_deploy` is what runs now, then watch the health signals by the health_rule of plan_deploy and compare each with its baseline. Keep the evidence: every reading with its source, query or link, and time. Read the target and the signals with the status commands, health endpoints and dashboards the project records. A command run here only reads: it is one the project records for reading status or health, and nothing that deploys, restarts, scales or writes runs from this step. A window may be longer than one pass of this step watches. Default: one pass of the health check watches for at most 20 minutes. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs, runbooks and agent instruction files). Each pass reads every signal over the whole time since finished_at of run_deploy, from the dashboards' history, so nothing is missed between passes. Report `watching` when every signal has passed so far and the window has not ended: the run comes back to this step, at most 9 more times, and then a person decides. Report `healthy` once every signal has passed for the whole window. Report `unknown` when what runs or a signal cannot be read, naming each with the error: a signal that cannot be read is never counted as passing or as failing, and a person decides whether to roll back, keep the release or check again. Reads from `plan_deploy`: `release`, `target`, `baseline`, `health_rule`, `policy_used`, `open_questions`; from `run_deploy`: `ran`, `deploy_id`, `finished_at`, `open_questions`. Reply data: `live_after` (object (version, commit, read_at, source)): what runs on the target, read live; always present; `readings` (list of (signal, value, baseline, threshold, at, source, verdict: pass | fail)): every reading taken in the window; always present; `window` (object (start, end, minutes)): the window watched so far; always present; `healthy` (boolean): true only when live_after is the release and every signal passed for the whole window; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the release is not what runs or a signal breaches the rule: the run then takes the approved way back.",
           "acceptance_checks": [
             "live_after was read from the target after the deploy",
             "Every reading has its source and time, and the window is as long as the health rule says",
@@ -372,45 +376,35 @@
             "unknown": {
               "ask": {
                 "choices": {
-                  "again": "retry",
-                  "person": {
-                    "ask": {
-                      "choices": {
-                        "roll_back": {
-                          "goto": "roll_back"
+                  "rollback": {
+                    "goto": "roll_back_asked"
+                  },
+                  "keep": {
+                    "goto": "return_deploy"
+                  },
+                  "recheck": {
+                    "goto": "check_health",
+                    "loop": "recheck",
+                    "else": {
+                      "ask": {
+                        "choices": {
+                          "rollback": {
+                            "goto": "roll_back_asked"
+                          },
+                          "keep": {
+                            "goto": "return_deploy"
+                          }
                         },
-                        "stop": "halt"
-                      },
-                      "timeout": "none"
+                        "timeout": "none"
+                      }
                     }
                   }
                 },
-                "timeout": "none",
-                "answers": "orchestrator"
+                "timeout": "none"
               }
             },
             "failed": {
               "goto": "roll_back"
-            },
-            "blocked": {
-              "ask": {
-                "choices": {
-                  "again": "retry",
-                  "person": {
-                    "ask": {
-                      "choices": {
-                        "roll_back": {
-                          "goto": "roll_back"
-                        },
-                        "stop": "halt"
-                      },
-                      "timeout": "none"
-                    }
-                  }
-                },
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
             },
             "denied": {
               "goto": "roll_back"
@@ -428,9 +422,10 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Return the deploy to the caller unchanged: this is the result the caller reads. Reads from `plan_deploy`: `release`, `target`, `live_before`, `command`, `way_back`, `cannot_undo`, `policy_used`, `open_questions`; from `run_deploy`: `ran`, `deploy_id`, `open_questions`; from `check_health`: `live_after`, `readings`, `window`, `healthy`, `open_questions`. Reply data: `deployed` (boolean): true; always present; `release` (object (tag, commit)): as plan_deploy gave it; always present; `target` (string): as plan_deploy gave it; always present; `live_before` (object): as plan_deploy gave it; always present; `live_after` (object): as check_health gave it; always present; `command` (string): as plan_deploy gave it; always present; `way_back` (string): as plan_deploy gave it; always present; `readings` (list): as check_health gave them; always present; `policy_used` (list): as plan_deploy gave it; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when check_health did not find the release healthy.",
+          "brief": "Return the deploy to the caller unchanged: this is the result the caller reads. When the last result of check_health is `unknown`, a person chose to keep the release though its health could not be read: set health_confirmed to false and name each signal that could not be read. Reads from `plan_deploy`: `release`, `target`, `live_before`, `command`, `way_back`, `cannot_undo`, `policy_used`, `open_questions`; from `run_deploy`: `ran`, `deploy_id`, `open_questions`; from `check_health`: `live_after`, `readings`, `window`, `healthy`, `open_questions`. Reply data: `deployed` (boolean): true; always present; `release` (object (tag, commit)): as plan_deploy gave it; always present; `target` (string): as plan_deploy gave it; always present; `live_before` (object): as plan_deploy gave it; always present; `live_after` (object): as check_health gave it; always present; `command` (string): as plan_deploy gave it; always present; `way_back` (string): as plan_deploy gave it; always present; `readings` (list): as check_health gave them; always present; `health_confirmed` (boolean): true when check_health found the release healthy, false when a person kept it with its health unknown; always present; `unread` (list of string): each signal check_health could not read; empty when health_confirmed; `policy_used` (list): as plan_deploy gave it; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when check_health found the release neither healthy nor unknown.",
           "acceptance_checks": [
             "Every field is the one the earlier steps gave",
+            "health_confirmed is true only when check_health's result was healthy",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
@@ -440,6 +435,131 @@
             "check_health"
           ],
           "routes": {
+            "pass": "complete",
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "roll_back_asked",
+          "title": "Roll back, as a person chose",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "action_done",
+          "max_retries": 0,
+          "brief": "This step runs deploy.rollback.production by the recorded procedure. The release's health could not be read and a person chose to roll back. Run exactly the way_back command of `plan_deploy`, as approved, on its target, and nothing else. Stop at the first error and report it: a person takes over then. Reads from `plan_deploy`: `release`, `target`, `live_before`, `way_back`, `cannot_undo`, `open_questions`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command of the way back fails.",
+          "acceptance_checks": [
+            "ran holds exactly the approved way back, on the approved target",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_deploy"
+          ],
+          "routes": {
+            "failed": "next",
+            "denied": "next"
+          }
+        },
+        {
+          "stage_id": "check_rolled_back_asked",
+          "title": "Check production after the chosen way back",
+          "role": "sre",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash"
+          ],
+          "read_only": true,
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Confirm from the target itself that what runs now is the live_before version of `plan_deploy`, and that each health signal is back within its rule against the baseline, with every reading's source and time, read with the status commands, health endpoints and dashboards the project records. Report `restored` when the version and every signal are back, `not_restored` when they are not, and `unknown` when what runs or a signal cannot be read, with the error. A command run here only reads: it is one the project records for reading status or health, and nothing that deploys, restarts, scales or writes runs from this step. Reads from `plan_deploy`: `target`, `live_before`, `baseline`, `health_rule`, `cannot_undo`, `open_questions`; from `roll_back_asked`: `ran`, `open_questions`. Reply data: `live_now` (object (version, commit, read_at, source)): what runs on the target, read live; always present; `restored` (boolean): true when live_now is live_before and every signal is within its rule; always present; `readings` (list of (signal, value, baseline, at, source, verdict: pass | fail)): every reading taken; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a tool error stops the step.",
+          "acceptance_checks": [
+            "live_now was read from the target after the way back",
+            "restored is true only when the version and every signal are back",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_deploy",
+            "roll_back_asked"
+          ],
+          "result": [
+            "restored",
+            "not_restored",
+            "unknown"
+          ],
+          "routes": {
+            "restored": "next",
+            "not_restored": "next",
+            "unknown": "next",
+            "failed": "next",
+            "denied": "next"
+          }
+        },
+        {
+          "stage_id": "report_rolled_back",
+          "title": "Report the rolled-back deploy",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report what was deployed, that its health could not be read (each signal of check_health that could not be read, with its error), that a person chose to roll back, what the way back did and what still needs a person, from the steps' evidence only. When the way back or its check failed, say so first: production may be on neither version, and a person must act now. Reads from `plan_deploy`: `release`, `target`, `live_before`, `cannot_undo`, `open_questions`; from `run_deploy`: `ran`, `deploy_id`, `open_questions`; from `check_health`: `live_after`, `readings`, `open_questions`; from `roll_back_asked`: `ran`, `open_questions`; from `check_rolled_back_asked`: `live_now`, `restored`, `readings`, `open_questions`. Reply data: `deployed` (boolean): false; always present; `restored` (boolean): as check_rolled_back_asked gave it; always present; `left` (list of (item, who)): what still needs a person, including every step of cannot_undo; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Rolled-back deploy' with the sections 'What was deployed', 'Health that could not be read', 'The way back', 'Left'.",
+          "acceptance_checks": [
+            "Every claim cites the step it comes from",
+            "Every step of cannot_undo is in left",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_deploy",
+            "run_deploy",
+            "check_health",
+            "roll_back_asked",
+            "check_rolled_back_asked"
+          ],
+          "routes": {
+            "pass": {
+              "end": "rolled_back"
+            },
             "failed": {
               "ask": {
                 "choices": {
