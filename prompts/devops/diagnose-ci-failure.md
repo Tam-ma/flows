@@ -1,5 +1,5 @@
 ---
-version: 1
+version: 2
 variables: failedRun, lastGreenRun, commits, runner, conventions
 enableTools: true
 maxTokens: 4096
@@ -56,7 +56,25 @@ Limits: you read runs, logs and history. You do not change code, the pipeline, r
 {{conventions}}
 [/conventions]
 
-Reply with one JSON object: {"status":"succeeded|blocked|failed","summary":"…","data":{…},"files":[]}. status is blocked when the failed run's log cannot be read, and failed when a tool you needed failed. In data:
+Reply with one JSON object:
+```json
+{
+  "status": "succeeded|blocked|failed",
+  "summary": "…",
+  "data": {
+    "first_error": {"job": "…", "step": "…", "line": "…", "message": "…"},
+    "class": "code|test|environment|service|cannot_classify",
+    "class_reason": "…",
+    "differences": [{"what": "…", "failed_run": "…", "green_run": "…"}],
+    "suspect_change": {"ref": "…", "evidence": "…"},
+    "intermittent": false,
+    "next_step": {"action": "…", "owner": "…"},
+    "open_questions": [{"question": "…", "reason": "…"}]
+  },
+  "files": []
+}
+```
+status is blocked when the failed run's log cannot be read, and failed when a tool you needed failed. In data:
 - `first_error` (object {job, step, line, message}): null when no error was found.
 - `class` (string): code, test, environment, service or cannot_classify.
 - `class_reason` (string): the evidence for the class, or what would decide it.
