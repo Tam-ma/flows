@@ -258,7 +258,7 @@
     "stage_id": "refine_items",
     "role": "product_owner",
     "recommended_tier": "balanced",
-    "brief": "For each item, write the refined story: the outcome, testable acceptance criteria (AC1, AC2, ...), what is out of scope, and its dependencies. Keep every criterion the item already has unless it is untestable; say why for each change. An item too big for the scale gets split suggestions, not a refinement. When the person asked for a change at an approval, the client hands it over: apply the person's change exactly as asked and record it in changes_made with issue_id 'person'. Act on the issues of `review_refinement` whose owner is `refine_items`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `select_items`: `items`, `rules`, `open_questions`; from `gather_repo_facts`: `facts`, `unknowns`, `open_questions` and its files; from `review_refinement`: `issues`, `sampled`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `refined` (list of (issue, outcome, criteria: list of (id, text, changed_because), out_of_scope, dependencies)): one per item refined; always present; `to_split` (list of (issue, why, suggested_parts)): items to split instead; empty when none is; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "For each item, write the refined story: the outcome, testable acceptance criteria (AC1, AC2, ...), what is out of scope, and its dependencies. Keep every criterion the item already has unless it is untestable; say why for each change. An item too big for the scale gets split suggestions, not a refinement. When the person asked for a change at an approval, the client hands it over: apply the person's change exactly as asked and record it in changes_made with issue_id 'person'. On a pass after verify_updates (a repost), a change applies only to the items still in its missing list: what this run already posted stays as posted, is never posted a second time, and a change asked for it is listed in open_questions for a person to make by hand. Act on the issues of `review_refinement` whose owner is `refine_items`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `select_items`: `items`, `rules`, `open_questions`; from `verify_updates`: `posted`, `missing`, `open_questions` (absent on the first pass); from `gather_repo_facts`: `facts`, `unknowns`, `open_questions` and its files; from `review_refinement`: `issues`, `sampled`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `refined` (list of (issue, outcome, criteria: list of (id, text, changed_because), out_of_scope, dependencies)): one per item refined; always present; `to_split` (list of (issue, why, suggested_parts)): items to split instead; empty when none is; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "Every criterion is testable as written",
      "Every changed criterion says why",
@@ -393,7 +393,7 @@
     "stage_id": "write_updates",
     "role": "orchestrator",
     "recommended_tier": "balanced",
-    "brief": "Write the run's planned updates: one comment per refined or to-split item with its refined story, criteria, estimate and readiness, and one label change per ready item that adds the ready label. A comment body is at most 20,000 characters: when one is longer, keep the outcome, the criteria and the estimate, shorten the rest, and end with a line saying what was left out. On the first pass, comments and labels hold the whole plan. On a pass after verify_updates, the plan stays the same and comments and labels hold only what it lists as missing: a missing label is always added again, even when its comment was posted. This step writes the text only; the calls after the approval make the changes. Reads from `verify_updates`: `missing`, `open_questions` (absent on the first pass); from `select_items`: `rules`, `open_questions`; from `refine_items`: `refined`, `to_split`, `open_questions`; from `estimate_items`: `estimates`, `open_questions`; from `check_ready`: `verdicts`, `open_questions`. The app locks this step's saved reply as `updates` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `updates_result` (string): with_labels when comments and labels both hold items; comments_only when comments hold items and labels is empty; labels_only when labels hold items and comments is empty; nothing_to_post when both are empty; always present; `planned` (object (comments: list of (issue, body), labels: list of (issue, add, remove))): every comment and label change of this run, the same on every pass; always present; `comments` (list of (issue, body)): tracker.issue.comment's item fields, the comments to post on this pass; empty when none is to be posted; `labels` (list of (issue, add, remove)): tracker.issue.label's item fields, the label changes to make on this pass, add holding the ready label; empty when none is; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Refinement updates' with the sections 'Comments', 'Ready labels'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Write the run's planned updates: one comment per refined or to-split item with its refined story, criteria, estimate and readiness, and one label change per ready item that adds the ready label. A comment body is at most 20,000 characters: when one is longer, keep the outcome, the criteria and the estimate, shorten the rest, and end with a line saying what was left out. On the first pass, comments and labels hold the whole plan. On a pass after verify_updates, comments and labels hold only what it lists as missing: a missing label is always added again, even when its comment was posted. The plan stays the same, except that a person's change on such a pass changes the planned text of items still missing only; a comment already posted keeps its planned text, so verify_updates checks it against what this run posted. This step writes the text only; the calls after the approval make the changes. Reads from `verify_updates`: `posted`, `missing`, `open_questions` (absent on the first pass); from `select_items`: `rules`, `open_questions`; from `refine_items`: `refined`, `to_split`, `open_questions`; from `estimate_items`: `estimates`, `open_questions`; from `check_ready`: `verdicts`, `open_questions`. The app locks this step's saved reply as `updates` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `updates_result` (string): with_labels when comments and labels both hold items; comments_only when comments hold items and labels is empty; labels_only when labels hold items and comments is empty; nothing_to_post when both are empty; always present; `planned` (object (comments: list of (issue, body), labels: list of (issue, add, remove))): every comment and label change of this run, the same on every pass but for a person's change to items still missing; always present; `comments` (list of (issue, body)): tracker.issue.comment's item fields, the comments to post on this pass; empty when none is to be posted; `labels` (list of (issue, add, remove)): tracker.issue.label's item fields, the label changes to make on this pass, add holding the ready label; empty when none is; `items` (list of (issue, refined, points, ready, unmet, split)): each item, as refine_items, estimate_items and check_ready gave it, for the report; always present; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Refinement updates' with the sections 'Comments', 'Ready labels'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "planned has one comment per refined or to-split item, and a label change only for an item check_ready found ready",
      "comments and labels hold only items of planned, and on a pass after verify_updates only its missing ones",
@@ -483,7 +483,7 @@
     "stage_id": "label_ready_only",
     "role": "orchestrator",
     "recommended_tier": "fast",
-    "brief": "Run tracker.issue.label once for each item of `write_updates`.labels; nothing else.",
+    "brief": "Run tracker.issue.label in the project's own tracker once for each item of `write_updates`.labels; nothing else.",
     "acceptance_checks": [],
     "exact_calls": [
      {
@@ -512,9 +512,10 @@
     "stage_id": "verify_updates",
     "role": "orchestrator",
     "recommended_tier": "balanced",
-    "brief": "Read each item in the tracker and check, on every pass, every comment and label change of write_updates' planned list, not only those of the latest pass: that each comment was posted with the planned body and that every ready item has the ready label. Comments posted on an earlier pass are found again, so their links carry forward into posted. Post nothing here: when something is missing, the person can have only the missing comments and labels posted again, after approving them. Reads from `write_updates`: `planned`, `comments`, `labels`, `open_questions` and its files. Open the files with read. Reply data: `verify_result` (string): all when every planned comment and label was found; some_missing when at least one planned comment or label was not found; unknown when the tracker or the document could not be read, so nothing is confirmed either way; always present; `posted` (list of (issue, link)): each planned comment found; empty when none was; `labelled` (list of string): each planned item found with the ready label; empty when none was; `missing` (list of (issue, what: comment | label)): each planned comment or label not found; empty when all were; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Read each item in the tracker and check, on every pass, every comment and label change of write_updates' planned list, not only those of the latest pass: that each comment was posted with the planned body and that every ready item has the ready label. Comments posted on an earlier pass are found again, so their links carry forward into posted. Go by the tracker as read, never by what a step says it did. Post nothing here: when something is missing, the person can have only the missing comments and labels posted again, after approving them. Return not_sent, never some_missing, when none of this pass's comments and labels (write_updates' comments and labels) is there: nothing of the pass landed, posting again would not help, and the report tells from the post steps why. Reads from `write_updates`: `planned`, `comments`, `labels`, `open_questions` and its files. Open the files with read. Reply data: `verify_result` (string): all when every planned comment and label was found; some_missing when at least one of this pass's comments or labels was found and at least one planned comment or label was not; not_sent when none of this pass's comments and labels is on the tracker; unknown when the tracker or the document could not be read, so nothing is confirmed either way; always present; `posted` (list of (issue, link)): each planned comment found; empty when none was; `labelled` (list of string): each planned item found with the ready label; empty when none was; `missing` (list of (issue, what: comment | label)): each planned comment or label not found; empty when all were; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "Every comment and label of planned is in posted, labelled or missing",
+     "posted, labelled and missing come from the tracker as read",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
     ],
@@ -539,6 +540,7 @@
        "enum": [
         "all",
         "some_missing",
+        "not_sent",
         "unknown"
        ]
       }
@@ -553,7 +555,7 @@
     "stage_id": "report",
     "role": "tech_writer",
     "recommended_tier": "balanced",
-    "brief": "Report per item: refined or not, its estimate, ready or not with the unmet criteria, and the link of what was posted; each comment or label that verify_updates did not find, for a person to add; and the stale and duplicate items left out. When verify_updates did not run, say that nothing was posted. A step this run reached but that gave no result had its action refused: name it in not_done with what it would have done (a label, a comment, a post) and that nothing of it was done. Add nothing the steps read do not say. Reads from `select_items`: `items`, `stale`, `duplicates`, `rules`, `policy_used`, `open_questions`; from `refine_items`: `refined`, `to_split`, `open_questions`; from `estimate_items`: `estimates`, `open_questions`; from `check_ready`: `verdicts`, `open_questions`; from `verify_updates`: `posted`, `labelled`, `missing`, `open_questions`. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
+    "brief": "Report per item: refined or not, its estimate, ready or not with the unmet criteria, and the link of what was posted; each comment or label that verify_updates did not find, for a person to add; and the stale and duplicate items left out. Say what verify_result is. The run reaches verify_updates only after a post or label step, so when it is unknown, or verify_updates was reached and gave no result, each planned comment and label of the pass it did not confirm is unconfirmed: it may be on the issue, so a person checks before posting it again; never say it was not posted. Go by each post and label step: one that gave a result made its changes, one that ended blocked made none, and one the run did not reach made none. When the read-back returned not_sent, say plainly that nothing of it was posted, and give the full text of each comment, label change or document for a person to post by hand. When a post, label or publish step it reads ended blocked (the project's tracker did not run the action), Tamma did not post it: say so plainly, give the reason that came back, and keep the exact text and its target (the issue or document) in the 'Not posted' section of the run report, as a draft for a person to post by hand. Nothing was read back after it. A call step that gave no result may have been refused or may have failed part way: when the read-back after it ran and gave a result, go by what it found; otherwise list what the call would have done as unconfirmed (it may exist; check before running it again), never as done and never as not done. Add nothing the steps read do not say. Reads from `select_items`: `items`, `stale`, `duplicates`, `rules`, `policy_used`, `open_questions`; from `write_updates`: `updates_result`, `planned`, `items`, `open_questions`; from `post_comments`: its files (absent when it did not run); from `label_ready`: its files (absent when it did not run); from `post_comments_only`: its files (absent when it did not run); from `label_ready_only`: its files (absent when it did not run); from `verify_updates`: `verify_result`, `posted`, `labelled`, `missing`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `unconfirmed` (list of (issue, what: comment | label)): each planned comment or label a post or label step ran for that verify_updates did not confirm; empty when every one was read back or none was sent; `not_posted` (list of (step, target, text, reason)): each post, label or publish that ended blocked, with the exact text or label change and the reason that came back; empty when none did; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left', 'Not posted'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
     "acceptance_checks": [
      "Every item of not_done says why",
      "Every open question of the steps read is in left or open_questions",
@@ -573,9 +575,11 @@
     "max_retries": 2,
     "reads_stages": [
      "select_items",
-     "refine_items",
-     "estimate_items",
-     "check_ready",
+     "write_updates",
+     "post_comments",
+     "label_ready",
+     "post_comments_only",
+     "label_ready_only",
      "verify_updates"
     ]
    }
@@ -790,7 +794,7 @@
     "stage_id": "refine_items",
     "role": "product_owner",
     "recommended_tier": "balanced",
-    "brief": "For each item, write the refined story: the outcome, testable acceptance criteria (AC1, AC2, ...), what is out of scope, and its dependencies. Keep every criterion the item already has unless it is untestable; say why for each change. An item too big for the scale gets split suggestions, not a refinement. When the person asked for a change at an approval, the client hands it over: apply the person's change exactly as asked and record it in changes_made with issue_id 'person'. Act on the issues of `review_refinement` whose owner is `refine_items`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `select_items`: `items`, `rules`, `open_questions`; from `gather_repo_facts`: `facts`, `unknowns`, `open_questions` and its files; from `review_refinement`: `issues`, `sampled`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `refined` (list of (issue, outcome, criteria: list of (id, text, changed_because), out_of_scope, dependencies)): one per item refined; always present; `to_split` (list of (issue, why, suggested_parts)): items to split instead; empty when none is; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "For each item, write the refined story: the outcome, testable acceptance criteria (AC1, AC2, ...), what is out of scope, and its dependencies. Keep every criterion the item already has unless it is untestable; say why for each change. An item too big for the scale gets split suggestions, not a refinement. When the person asked for a change at an approval, the client hands it over: apply the person's change exactly as asked and record it in changes_made with issue_id 'person'. On a pass after verify_updates (a repost), a change applies only to the items still in its missing list: what this run already posted stays as posted, is never posted a second time, and a change asked for it is listed in open_questions for a person to make by hand. Act on the issues of `review_refinement` whose owner is `refine_items`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `select_items`: `items`, `rules`, `open_questions`; from `verify_updates`: `posted`, `missing`, `open_questions` (absent on the first pass); from `gather_repo_facts`: `facts`, `unknowns`, `open_questions` and its files; from `review_refinement`: `issues`, `sampled`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `refined` (list of (issue, outcome, criteria: list of (id, text, changed_because), out_of_scope, dependencies)): one per item refined; always present; `to_split` (list of (issue, why, suggested_parts)): items to split instead; empty when none is; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "Every criterion is testable as written",
      "Every changed criterion says why",
@@ -926,7 +930,7 @@
     "stage_id": "post_comments_only",
     "role": "orchestrator",
     "recommended_tier": "fast",
-    "brief": "Run tracker.issue.comment once for each item of `write_updates`.comments; nothing else.",
+    "brief": "Run tracker.issue.comment in the project's own tracker once for each item of `write_updates`.comments; nothing else.",
     "acceptance_checks": [],
     "exact_calls": [
      {
@@ -935,6 +939,100 @@
       "params": {
        "items": {
         "from": "write_updates.comments"
+       }
+      }
+     }
+    ],
+    "max_retries": 0,
+    "reads_stages": [
+     "write_updates"
+    ],
+    "hash": {
+     "match": "updates",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "approve_updates #1": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve_updates-1",
+    "stage_id": "approve_updates",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve the comments and ready labels: what should happen next?",
+    "question_fill": {
+     "fill": "Post these comments and add these ready labels?\n{write_updates.for_approval}\nThe full list is in the result of write_updates."
+    },
+    "reads_stages": [
+     "write_updates"
+    ],
+    "options": [
+     {
+      "id": "post",
+      "label": "Post them"
+     },
+     {
+      "id": "change",
+      "label": "Change the refinement"
+     },
+     {
+      "id": "none",
+      "label": "Post nothing"
+     }
+    ],
+    "action_key": "tracker.issue.comment",
+    "expires": "never",
+    "binds": {
+     "name": "updates",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "post_comments #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "post_comments",
+    "role": "orchestrator",
+    "recommended_tier": "fast",
+    "brief": "Run tracker.issue.comment in the project's own tracker once for each item of `write_updates`.comments; nothing else.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "tracker_action",
+      "action": "tracker.issue.comment",
+      "params": {
+       "items": {
+        "from": "write_updates.comments"
+       }
+      }
+     }
+    ],
+    "max_retries": 0,
+    "reads_stages": [
+     "write_updates"
+    ],
+    "hash": {
+     "match": "updates",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "label_ready #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "label_ready",
+    "role": "orchestrator",
+    "recommended_tier": "fast",
+    "brief": "Run tracker.issue.label in the project's own tracker once for each item of `write_updates`.labels; nothing else.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "tracker_action",
+      "action": "tracker.issue.label",
+      "params": {
+       "items": {
+        "from": "write_updates.labels"
        }
       }
      }
@@ -1838,6 +1936,42 @@
     }
    }
   },
+  "approve_updates #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve_updates-2",
+    "stage_id": "approve_updates",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve the comments and ready labels: what should happen next?",
+    "question_fill": {
+     "fill": "Post these comments and add these ready labels?\n{write_updates.for_approval}\nThe full list is in the result of write_updates."
+    },
+    "reads_stages": [
+     "write_updates"
+    ],
+    "options": [
+     {
+      "id": "post",
+      "label": "Post them"
+     },
+     {
+      "id": "change",
+      "label": "Change the refinement"
+     },
+     {
+      "id": "none",
+      "label": "Post nothing"
+     }
+    ],
+    "action_key": "tracker.issue.comment",
+    "expires": "never",
+    "binds": {
+     "name": "updates",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
   "verify_updates #7": {
    "kind": "await_human",
    "body": {
@@ -1865,7 +1999,7 @@
     "stage_id": "write_updates",
     "role": "orchestrator",
     "recommended_tier": "balanced",
-    "brief": "Write the run's planned updates: one comment per refined or to-split item with its refined story, criteria, estimate and readiness, and one label change per ready item that adds the ready label. A comment body is at most 20,000 characters: when one is longer, keep the outcome, the criteria and the estimate, shorten the rest, and end with a line saying what was left out. On the first pass, comments and labels hold the whole plan. On a pass after verify_updates, the plan stays the same and comments and labels hold only what it lists as missing: a missing label is always added again, even when its comment was posted. This step writes the text only; the calls after the approval make the changes. Reads from `verify_updates`: `missing`, `open_questions` (absent on the first pass); from `select_items`: `rules`, `open_questions`; from `refine_items`: `refined`, `to_split`, `open_questions`; from `estimate_items`: `estimates`, `open_questions`; from `check_ready`: `verdicts`, `open_questions`. The app locks this step's saved reply as `updates` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `updates_result` (string): with_labels when comments and labels both hold items; comments_only when comments hold items and labels is empty; labels_only when labels hold items and comments is empty; nothing_to_post when both are empty; always present; `planned` (object (comments: list of (issue, body), labels: list of (issue, add, remove))): every comment and label change of this run, the same on every pass; always present; `comments` (list of (issue, body)): tracker.issue.comment's item fields, the comments to post on this pass; empty when none is to be posted; `labels` (list of (issue, add, remove)): tracker.issue.label's item fields, the label changes to make on this pass, add holding the ready label; empty when none is; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Refinement updates' with the sections 'Comments', 'Ready labels'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Write the run's planned updates: one comment per refined or to-split item with its refined story, criteria, estimate and readiness, and one label change per ready item that adds the ready label. A comment body is at most 20,000 characters: when one is longer, keep the outcome, the criteria and the estimate, shorten the rest, and end with a line saying what was left out. On the first pass, comments and labels hold the whole plan. On a pass after verify_updates, comments and labels hold only what it lists as missing: a missing label is always added again, even when its comment was posted. The plan stays the same, except that a person's change on such a pass changes the planned text of items still missing only; a comment already posted keeps its planned text, so verify_updates checks it against what this run posted. This step writes the text only; the calls after the approval make the changes. Reads from `verify_updates`: `posted`, `missing`, `open_questions` (absent on the first pass); from `select_items`: `rules`, `open_questions`; from `refine_items`: `refined`, `to_split`, `open_questions`; from `estimate_items`: `estimates`, `open_questions`; from `check_ready`: `verdicts`, `open_questions`. The app locks this step's saved reply as `updates` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `updates_result` (string): with_labels when comments and labels both hold items; comments_only when comments hold items and labels is empty; labels_only when labels hold items and comments is empty; nothing_to_post when both are empty; always present; `planned` (object (comments: list of (issue, body), labels: list of (issue, add, remove))): every comment and label change of this run, the same on every pass but for a person's change to items still missing; always present; `comments` (list of (issue, body)): tracker.issue.comment's item fields, the comments to post on this pass; empty when none is to be posted; `labels` (list of (issue, add, remove)): tracker.issue.label's item fields, the label changes to make on this pass, add holding the ready label; empty when none is; `items` (list of (issue, refined, points, ready, unmet, split)): each item, as refine_items, estimate_items and check_ready gave it, for the report; always present; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Refinement updates' with the sections 'Comments', 'Ready labels'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "planned has one comment per refined or to-split item, and a label change only for an item check_ready found ready",
      "comments and labels hold only items of planned, and on a pass after verify_updates only its missing ones",
@@ -3592,6 +3726,58 @@
     "updates": "0000000000000000000000000000000000000000000000000000000000000000"
    }
   },
+  "write_updates succeeded #3": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "a comment per item and two ready labels"
+    }
+   ],
+   "report": {
+    "updates_result": "with_labels"
+   },
+   "hashes": {
+    "updates": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "orchestrator"
+  },
+  "post_comments succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "hashes": {
+    "updates": "0000000000000000000000000000000000000000000000000000000000000000"
+   }
+  },
+  "label_ready succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "hashes": {
+    "updates": "0000000000000000000000000000000000000000000000000000000000000000"
+   }
+  },
+  "write_updates succeeded #4": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "no comment or label to post"
+    }
+   ],
+   "report": {
+    "updates_result": "nothing_to_post"
+   },
+   "hashes": {
+    "updates": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "orchestrator"
+  },
   "verify_updates succeeded #2": {
    "status": "succeeded",
    "documents": [
@@ -3637,6 +3823,21 @@
    },
    "executed_role": "orchestrator"
   },
+  "verify_updates succeeded #5": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "the tracker action was not run, so nothing is there"
+    }
+   ],
+   "report": {
+    "verify_result": "not_sent"
+   },
+   "executed_role": "orchestrator"
+  },
   "review_refinement succeeded #2": {
    "status": "succeeded",
    "documents": [
@@ -3649,6 +3850,21 @@
    ],
    "review_approved": false,
    "executed_role": "reviewer"
+  },
+  "post_comments blocked #1": {
+   "status": "blocked",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "blocked: the tracker action is not supported here"
+    }
+   ],
+   "action_outcome": "done",
+   "hashes": {
+    "updates": "0000000000000000000000000000000000000000000000000000000000000000"
+   }
   },
   "label_ready_only failed #1": {
    "status": "failed",
@@ -3680,7 +3896,7 @@
    "review_approved": false,
    "executed_role": "reviewer"
   },
-  "write_updates succeeded #3": {
+  "write_updates succeeded #5": {
    "status": "succeeded",
    "documents": [
     {
@@ -3698,7 +3914,7 @@
    },
    "executed_role": "orchestrator"
   },
-  "verify_updates succeeded #5": {
+  "verify_updates succeeded #6": {
    "status": "succeeded",
    "documents": [
     {
@@ -3713,7 +3929,7 @@
    },
    "executed_role": "orchestrator"
   },
-  "write_updates succeeded #4": {
+  "write_updates succeeded #6": {
    "status": "succeeded",
    "documents": [
     {
@@ -7299,6 +7515,90 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, comments and ready labels are posted and read back": [
+   "started as v1",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments succeeded #1",
+   "label_ready #1",
+   "  -> label_ready succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, nothing is left to post": [
+   "started as v1",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #4",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v1, a ready label is missing after posting, so only labels are posted again": [
    "started as v1",
    "select_items #1",
@@ -7331,11 +7631,13 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
-   "  -> add",
-   "label_ready_only #1",
-   "  -> label_ready_only succeeded #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments succeeded #1",
+   "label_ready #1",
+   "  -> label_ready succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #2",
    "verify_updates #2",
@@ -7377,11 +7679,13 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
-   "  -> add",
-   "label_ready_only #1",
-   "  -> label_ready_only succeeded #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments succeeded #1",
+   "label_ready #1",
+   "  -> label_ready succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #3",
    "verify_updates #2",
@@ -7437,6 +7741,50 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, the updates are not sent": [
+   "started as v1",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v1, routing only: the refinement review asks for changes once": [
    "started as v1",
    "select_items #1",
@@ -7484,6 +7832,48 @@
    "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, posting the comments is blocked": [
+   "started as v1",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments blocked #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -7542,6 +7932,90 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, comments and ready labels are posted and read back": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments succeeded #1",
+   "label_ready #1",
+   "  -> label_ready succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, nothing is left to post": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #4",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, a ready label is missing after posting, so only labels are posted again": [
    "started as v3",
    "select_items #1",
@@ -7574,11 +8048,13 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
-   "  -> add",
-   "label_ready_only #1",
-   "  -> label_ready_only succeeded #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments succeeded #1",
+   "label_ready #1",
+   "  -> label_ready succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #2",
    "verify_updates #2",
@@ -7620,11 +8096,13 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
-   "  -> add",
-   "label_ready_only #1",
-   "  -> label_ready_only succeeded #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments succeeded #1",
+   "label_ready #1",
+   "  -> label_ready succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #3",
    "verify_updates #2",
@@ -7680,6 +8158,50 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the updates are not sent": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, routing only: the refinement review asks for changes once": [
    "started as v3",
    "select_items #1",
@@ -7727,6 +8249,48 @@
    "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, posting the comments is blocked": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments blocked #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -7785,6 +8349,90 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, comments and ready labels are posted and read back, sub-flows": [
+   "started as v1",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments succeeded #1",
+   "label_ready #1",
+   "  -> label_ready succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, nothing is left to post, sub-flows": [
+   "started as v1",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #4",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v1, a ready label is missing after posting, so only labels are posted again, sub-flows": [
    "started as v1",
    "select_items #1",
@@ -7817,11 +8465,13 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
-   "  -> add",
-   "label_ready_only #1",
-   "  -> label_ready_only succeeded #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments succeeded #1",
+   "label_ready #1",
+   "  -> label_ready succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #2",
    "verify_updates #2",
@@ -7863,11 +8513,13 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
-   "  -> add",
-   "label_ready_only #1",
-   "  -> label_ready_only succeeded #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments succeeded #1",
+   "label_ready #1",
+   "  -> label_ready succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #3",
    "verify_updates #2",
@@ -7923,6 +8575,50 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, the updates are not sent, sub-flows": [
+   "started as v1",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v1, routing only: the refinement review asks for changes once, sub-flows": [
    "started as v1",
    "select_items #1",
@@ -7970,6 +8666,48 @@
    "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, posting the comments is blocked, sub-flows": [
+   "started as v1",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments blocked #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -8028,6 +8766,90 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, comments and ready labels are posted and read back, sub-flows, docs": [
+   "started as v1",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments succeeded #1",
+   "label_ready #1",
+   "  -> label_ready succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, nothing is left to post, sub-flows, docs": [
+   "started as v1",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #4",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v1, a ready label is missing after posting, so only labels are posted again, sub-flows, docs": [
    "started as v1",
    "select_items #1",
@@ -8060,11 +8882,13 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
-   "  -> add",
-   "label_ready_only #1",
-   "  -> label_ready_only succeeded #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments succeeded #1",
+   "label_ready #1",
+   "  -> label_ready succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #2",
    "verify_updates #2",
@@ -8106,11 +8930,13 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
-   "  -> add",
-   "label_ready_only #1",
-   "  -> label_ready_only succeeded #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments succeeded #1",
+   "label_ready #1",
+   "  -> label_ready succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #3",
    "verify_updates #2",
@@ -8166,6 +8992,50 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, the updates are not sent, sub-flows, docs": [
+   "started as v1",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v1, routing only: the refinement review asks for changes once, sub-flows, docs": [
    "started as v1",
    "select_items #1",
@@ -8213,6 +9083,48 @@
    "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, posting the comments is blocked, sub-flows, docs": [
+   "started as v1",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments blocked #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -8271,6 +9183,90 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, comments and ready labels are posted and read back, sub-flows": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments succeeded #1",
+   "label_ready #1",
+   "  -> label_ready succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, nothing is left to post, sub-flows": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #4",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, a ready label is missing after posting, so only labels are posted again, sub-flows": [
    "started as v3",
    "select_items #1",
@@ -8303,11 +9299,13 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
-   "  -> add",
-   "label_ready_only #1",
-   "  -> label_ready_only succeeded #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments succeeded #1",
+   "label_ready #1",
+   "  -> label_ready succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #2",
    "verify_updates #2",
@@ -8349,11 +9347,13 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
-   "  -> add",
-   "label_ready_only #1",
-   "  -> label_ready_only succeeded #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments succeeded #1",
+   "label_ready #1",
+   "  -> label_ready succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #3",
    "verify_updates #2",
@@ -8409,6 +9409,50 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the updates are not sent, sub-flows": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, routing only: the refinement review asks for changes once, sub-flows": [
    "started as v3",
    "select_items #1",
@@ -8456,6 +9500,48 @@
    "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, posting the comments is blocked, sub-flows": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments blocked #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -8514,6 +9600,90 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, comments and ready labels are posted and read back, sub-flows, docs": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments succeeded #1",
+   "label_ready #1",
+   "  -> label_ready succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, nothing is left to post, sub-flows, docs": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #4",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, a ready label is missing after posting, so only labels are posted again, sub-flows, docs": [
    "started as v3",
    "select_items #1",
@@ -8546,11 +9716,13 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
-   "  -> add",
-   "label_ready_only #1",
-   "  -> label_ready_only succeeded #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments succeeded #1",
+   "label_ready #1",
+   "  -> label_ready succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #2",
    "verify_updates #2",
@@ -8592,11 +9764,13 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
-   "  -> add",
-   "label_ready_only #1",
-   "  -> label_ready_only succeeded #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments succeeded #1",
+   "label_ready #1",
+   "  -> label_ready succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #3",
    "verify_updates #2",
@@ -8652,6 +9826,50 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the updates are not sent, sub-flows, docs": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, routing only: the refinement review asks for changes once, sub-flows, docs": [
    "started as v3",
    "select_items #1",
@@ -8699,6 +9917,48 @@
    "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, posting the comments is blocked, sub-flows, docs": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments blocked #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -10635,7 +11895,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, a ready label is missing after posting, so only labels are posted again, approve_labels answered change": [
+  "v3, comments and ready labels are posted and read back, approve_updates answered change": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -10667,8 +11927,8 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
    "  -> change",
    "refine_items #2",
    "  -> refine_items succeeded #1",
@@ -10680,6 +11940,104 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #3",
+   "approve_updates #2",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments succeeded #1",
+   "label_ready #1",
+   "  -> label_ready succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, comments and ready labels are posted and read back, approve_updates answered none": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> none",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, a ready label is missing after posting, so only labels are posted again, approve_updates answered change": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> change",
+   "refine_items #2",
+   "  -> refine_items succeeded #1",
+   "estimate_items #2",
+   "  -> estimate_items succeeded #1",
+   "check_ready #2",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #5",
    "approve_labels #2",
    "  -> add",
    "label_ready_only #1",
@@ -10693,7 +12051,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, a ready label is missing after posting, so only labels are posted again, approve_labels answered none": [
+  "v3, a ready label is missing after posting, so only labels are posted again, approve_updates answered none": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -10725,8 +12083,8 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
    "  -> none",
    "report #1",
    "  -> report succeeded #1",
@@ -10765,29 +12123,31 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
-   "  -> add",
-   "label_ready_only #1",
-   "  -> label_ready_only succeeded #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments succeeded #1",
+   "label_ready #1",
+   "  -> label_ready succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #2",
    "verify_updates #2",
    "  -> repost",
    "write_updates #5",
-   "  -> write_updates succeeded #3",
+   "  -> write_updates succeeded #5",
    "approve_labels #3",
    "  -> add",
    "label_ready_only #1",
    "  -> label_ready_only succeeded #1",
    "verify_updates #1",
-   "  -> verify_updates succeeded #5",
+   "  -> verify_updates succeeded #6",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
-  "v3, a comment is missing after posting, so only comments are posted again, approve_labels answered change": [
+  "v3, a comment is missing after posting, so only comments are posted again, approve_updates answered change": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -10819,8 +12179,8 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
    "  -> change",
    "refine_items #2",
    "  -> refine_items succeeded #1",
@@ -10831,7 +12191,7 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #4",
+   "  -> write_updates succeeded #6",
    "approve_comments #2",
    "  -> post",
    "post_comments_only #1",
@@ -10845,7 +12205,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, a comment is missing after posting, so only comments are posted again, approve_labels answered none": [
+  "v3, a comment is missing after posting, so only comments are posted again, approve_updates answered none": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -10877,8 +12237,8 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
    "  -> none",
    "report #1",
    "  -> report succeeded #1",
@@ -10917,23 +12277,25 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
-   "  -> add",
-   "label_ready_only #1",
-   "  -> label_ready_only succeeded #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments succeeded #1",
+   "label_ready #1",
+   "  -> label_ready succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #3",
    "verify_updates #2",
    "  -> repost",
    "write_updates #5",
-   "  -> write_updates succeeded #4",
+   "  -> write_updates succeeded #6",
    "approve_comments #3",
    "  -> post",
    "post_comments_only #1",
    "  -> post_comments_only succeeded #1",
    "verify_updates #1",
-   "  -> verify_updates succeeded #5",
+   "  -> verify_updates succeeded #6",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -11087,6 +12449,102 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the updates are not sent, approve_labels answered change": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> change",
+   "refine_items #2",
+   "  -> refine_items succeeded #1",
+   "estimate_items #2",
+   "  -> estimate_items succeeded #1",
+   "check_ready #2",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #2",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the updates are not sent, approve_labels answered none": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> none",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, routing only: the refinement review asks for changes once, approve_labels answered change": [
    "started as v3",
    "select_items #1",
@@ -11199,6 +12657,100 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, posting the comments is blocked, approve_updates answered change": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> change",
+   "refine_items #2",
+   "  -> refine_items succeeded #1",
+   "estimate_items #2",
+   "  -> estimate_items succeeded #1",
+   "check_ready #2",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #2",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments blocked #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, posting the comments is blocked, approve_updates answered none": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> none",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, no item is ready, sub-flows, approve_comments answered change": [
    "started as v3",
    "select_items #1",
@@ -11295,7 +12847,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, a ready label is missing after posting, so only labels are posted again, sub-flows, approve_labels answered change": [
+  "v3, comments and ready labels are posted and read back, sub-flows, approve_updates answered change": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -11327,8 +12879,8 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
    "  -> change",
    "refine_items #2",
    "  -> refine_items succeeded #1",
@@ -11340,6 +12892,104 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #3",
+   "approve_updates #2",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments succeeded #1",
+   "label_ready #1",
+   "  -> label_ready succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, comments and ready labels are posted and read back, sub-flows, approve_updates answered none": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> none",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, a ready label is missing after posting, so only labels are posted again, sub-flows, approve_updates answered change": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> change",
+   "refine_items #2",
+   "  -> refine_items succeeded #1",
+   "estimate_items #2",
+   "  -> estimate_items succeeded #1",
+   "check_ready #2",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #5",
    "approve_labels #2",
    "  -> add",
    "label_ready_only #1",
@@ -11353,7 +13003,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, a ready label is missing after posting, so only labels are posted again, sub-flows, approve_labels answered none": [
+  "v3, a ready label is missing after posting, so only labels are posted again, sub-flows, approve_updates answered none": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -11385,8 +13035,8 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
    "  -> none",
    "report #1",
    "  -> report succeeded #1",
@@ -11425,29 +13075,31 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
-   "  -> add",
-   "label_ready_only #1",
-   "  -> label_ready_only succeeded #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments succeeded #1",
+   "label_ready #1",
+   "  -> label_ready succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #2",
    "verify_updates #2",
    "  -> repost",
    "write_updates #5",
-   "  -> write_updates succeeded #3",
+   "  -> write_updates succeeded #5",
    "approve_labels #3",
    "  -> add",
    "label_ready_only #1",
    "  -> label_ready_only succeeded #1",
    "verify_updates #1",
-   "  -> verify_updates succeeded #5",
+   "  -> verify_updates succeeded #6",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
-  "v3, a comment is missing after posting, so only comments are posted again, sub-flows, approve_labels answered change": [
+  "v3, a comment is missing after posting, so only comments are posted again, sub-flows, approve_updates answered change": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -11479,8 +13131,8 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
    "  -> change",
    "refine_items #2",
    "  -> refine_items succeeded #1",
@@ -11491,7 +13143,7 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #4",
+   "  -> write_updates succeeded #6",
    "approve_comments #2",
    "  -> post",
    "post_comments_only #1",
@@ -11505,7 +13157,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, a comment is missing after posting, so only comments are posted again, sub-flows, approve_labels answered none": [
+  "v3, a comment is missing after posting, so only comments are posted again, sub-flows, approve_updates answered none": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -11537,8 +13189,8 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
    "  -> none",
    "report #1",
    "  -> report succeeded #1",
@@ -11577,23 +13229,25 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
-   "  -> add",
-   "label_ready_only #1",
-   "  -> label_ready_only succeeded #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments succeeded #1",
+   "label_ready #1",
+   "  -> label_ready succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #3",
    "verify_updates #2",
    "  -> repost",
    "write_updates #5",
-   "  -> write_updates succeeded #4",
+   "  -> write_updates succeeded #6",
    "approve_comments #3",
    "  -> post",
    "post_comments_only #1",
    "  -> post_comments_only succeeded #1",
    "verify_updates #1",
-   "  -> verify_updates succeeded #5",
+   "  -> verify_updates succeeded #6",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -11747,6 +13401,102 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the updates are not sent, sub-flows, approve_labels answered change": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> change",
+   "refine_items #2",
+   "  -> refine_items succeeded #1",
+   "estimate_items #2",
+   "  -> estimate_items succeeded #1",
+   "check_ready #2",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #2",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the updates are not sent, sub-flows, approve_labels answered none": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> none",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, routing only: the refinement review asks for changes once, sub-flows, approve_labels answered change": [
    "started as v3",
    "select_items #1",
@@ -11859,6 +13609,100 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, posting the comments is blocked, sub-flows, approve_updates answered change": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> change",
+   "refine_items #2",
+   "  -> refine_items succeeded #1",
+   "estimate_items #2",
+   "  -> estimate_items succeeded #1",
+   "check_ready #2",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #2",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments blocked #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, posting the comments is blocked, sub-flows, approve_updates answered none": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> none",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, no item is ready, sub-flows, docs, approve_comments answered change": [
    "started as v3",
    "select_items #1",
@@ -11955,7 +13799,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, a ready label is missing after posting, so only labels are posted again, sub-flows, docs, approve_labels answered change": [
+  "v3, comments and ready labels are posted and read back, sub-flows, docs, approve_updates answered change": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -11987,8 +13831,8 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
    "  -> change",
    "refine_items #2",
    "  -> refine_items succeeded #1",
@@ -12000,6 +13844,104 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #3",
+   "approve_updates #2",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments succeeded #1",
+   "label_ready #1",
+   "  -> label_ready succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, comments and ready labels are posted and read back, sub-flows, docs, approve_updates answered none": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> none",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, a ready label is missing after posting, so only labels are posted again, sub-flows, docs, approve_updates answered change": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> change",
+   "refine_items #2",
+   "  -> refine_items succeeded #1",
+   "estimate_items #2",
+   "  -> estimate_items succeeded #1",
+   "check_ready #2",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #5",
    "approve_labels #2",
    "  -> add",
    "label_ready_only #1",
@@ -12013,7 +13955,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, a ready label is missing after posting, so only labels are posted again, sub-flows, docs, approve_labels answered none": [
+  "v3, a ready label is missing after posting, so only labels are posted again, sub-flows, docs, approve_updates answered none": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -12045,8 +13987,8 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
    "  -> none",
    "report #1",
    "  -> report succeeded #1",
@@ -12085,29 +14027,31 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
-   "  -> add",
-   "label_ready_only #1",
-   "  -> label_ready_only succeeded #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments succeeded #1",
+   "label_ready #1",
+   "  -> label_ready succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #2",
    "verify_updates #2",
    "  -> repost",
    "write_updates #5",
-   "  -> write_updates succeeded #3",
+   "  -> write_updates succeeded #5",
    "approve_labels #3",
    "  -> add",
    "label_ready_only #1",
    "  -> label_ready_only succeeded #1",
    "verify_updates #1",
-   "  -> verify_updates succeeded #5",
+   "  -> verify_updates succeeded #6",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
-  "v3, a comment is missing after posting, so only comments are posted again, sub-flows, docs, approve_labels answered change": [
+  "v3, a comment is missing after posting, so only comments are posted again, sub-flows, docs, approve_updates answered change": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -12139,8 +14083,8 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
    "  -> change",
    "refine_items #2",
    "  -> refine_items succeeded #1",
@@ -12151,7 +14095,7 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #4",
+   "  -> write_updates succeeded #6",
    "approve_comments #2",
    "  -> post",
    "post_comments_only #1",
@@ -12165,7 +14109,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, a comment is missing after posting, so only comments are posted again, sub-flows, docs, approve_labels answered none": [
+  "v3, a comment is missing after posting, so only comments are posted again, sub-flows, docs, approve_updates answered none": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -12197,8 +14141,8 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
    "  -> none",
    "report #1",
    "  -> report succeeded #1",
@@ -12237,23 +14181,25 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #1",
    "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_labels #1",
-   "  -> add",
-   "label_ready_only #1",
-   "  -> label_ready_only succeeded #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments succeeded #1",
+   "label_ready #1",
+   "  -> label_ready succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #3",
    "verify_updates #2",
    "  -> repost",
    "write_updates #5",
-   "  -> write_updates succeeded #4",
+   "  -> write_updates succeeded #6",
    "approve_comments #3",
    "  -> post",
    "post_comments_only #1",
    "  -> post_comments_only succeeded #1",
    "verify_updates #1",
-   "  -> verify_updates succeeded #5",
+   "  -> verify_updates succeeded #6",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -12407,6 +14353,102 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the updates are not sent, sub-flows, docs, approve_labels answered change": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> change",
+   "refine_items #2",
+   "  -> refine_items succeeded #1",
+   "estimate_items #2",
+   "  -> estimate_items succeeded #1",
+   "check_ready #2",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #2",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the updates are not sent, sub-flows, docs, approve_labels answered none": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> none",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, routing only: the refinement review asks for changes once, sub-flows, docs, approve_labels answered change": [
    "started as v3",
    "select_items #1",
@@ -12513,6 +14555,100 @@
    "write_updates #1",
    "  -> write_updates succeeded #1",
    "approve_labels #1",
+   "  -> none",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, posting the comments is blocked, sub-flows, docs, approve_updates answered change": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
+   "  -> change",
+   "refine_items #2",
+   "  -> refine_items succeeded #1",
+   "estimate_items #2",
+   "  -> estimate_items succeeded #1",
+   "check_ready #2",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #2",
+   "  -> post",
+   "post_comments #1",
+   "  -> post_comments blocked #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, posting the comments is blocked, sub-flows, docs, approve_updates answered none": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #3",
+   "approve_updates #1",
    "  -> none",
    "report #1",
    "  -> report succeeded #1",

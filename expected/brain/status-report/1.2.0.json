@@ -418,7 +418,7 @@
     "stage_id": "publish_report",
     "role": "orchestrator",
     "recommended_tier": "fast",
-    "brief": "Run tracker.doc.publish once for each item of `draft_report`.publish; nothing else.",
+    "brief": "Run tracker.doc.publish in the project's own tracker once for each item of `draft_report`.publish; nothing else.",
     "acceptance_checks": [],
     "exact_calls": [
      {
@@ -447,7 +447,7 @@
     "stage_id": "verify_published",
     "role": "orchestrator",
     "recommended_tier": "balanced",
-    "brief": "Find the report this run published in the tracker, by its title, which names the project and the period; a document of that title published before this run is not it. Check that its text is the approved file's. Reads from `draft_report`: `publish`, `open_questions` and its files. Open the files with read. Reply data: `verify_result` (string): published when the report is found and its text is the approved file's; missing when it is not found, or its text differs; unknown when the tracker or the document could not be read, so nothing is confirmed either way; always present; `published` (object (link, matches)): the link read and whether the text matches; link is empty when not found; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Find the report this run published in the tracker: the document whose link publish_report's result gives, or, when it gives none, the newest document of that title published after this run started (its title names the project and the period); a document of that title published before this run is not it. Check that its text is the approved file's. A republish makes a new document: list every earlier document of this run with that title in earlier, for a person to remove, and check only the newest. Return not_sent, never a missing result, when every change that is not there belongs to a post, label or publish step that gave no result: that change was not sent, and posting it again would not help. Reads from `draft_report`: `publish`, `open_questions` and its files; from `publish_report`: its files. Open the files with read. Reply data: `verify_result` (string): published when the report is found and its text is the approved file's; missing when it is not found, or its text differs; not_sent when a post, label or publish step of this run was reached and gave no result, and what it would have made is not there: it was not sent (the tracker action may not be run by this client yet); unknown when the tracker or the document could not be read, so nothing is confirmed either way; always present; `published` (object (link, matches)): the link read and whether the text matches; link is empty when not found; always present; `earlier` (list of (link, published_at)): earlier documents of this run with the same title; empty when there are none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "matches is true only when the text read is the approved file's",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -466,7 +466,8 @@
     ],
     "max_retries": 2,
     "reads_stages": [
-     "draft_report"
+     "draft_report",
+     "publish_report"
     ],
     "output": {
      "report": {
@@ -474,6 +475,7 @@
        "enum": [
         "published",
         "missing",
+        "not_sent",
         "unknown"
        ]
       }
@@ -518,7 +520,7 @@
     "stage_id": "report",
     "role": "tech_writer",
     "recommended_tier": "balanced",
-    "brief": "Report the ratings and where the report was published, and give the team message in full, marked not sent, for a person to send. When the person kept the report, say it was not published. A step this run reached but that gave no result had its action refused: name it in not_done with what it would have done (a label, a comment, a post) and that nothing of it was done. Add nothing the steps read do not say. Reads from `state_report`: `scope`, `period`, `audience`, `policy_used`, `open_questions`; from `draft_report`: `ratings`, `policy_used`, `open_questions` and its files; from `verify_published`: `published`, `open_questions`; from `write_message`: `message`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `message` (object (text, destination, sent)): write_message's message; sent is false; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
+    "brief": "Report the ratings and where the report was published, and give the team message in full, marked not sent, for a person to send. Say which steps ran. Say what verify_result is: when it is unknown, or publish_report ran and verify_published gave no result, the report may be published: say so with the title to look for, never that it was not published. When the person kept the report, or the publish was refused, say it was not published. List the earlier documents verify_published found, for a person to remove. When draft_report did not run, say why from gather_status's status_result (not_approved, with the review's issues, or incomplete). When the read-back returned not_sent, say plainly that nothing of it was posted, and give the full text of each comment, label change or document for a person to post by hand. When a post, label or publish step it reads ended blocked (the project's tracker did not run the action), Tamma did not post it: say so plainly, give the reason that came back, and keep the exact text and its target (the issue or document) in the 'Not posted' section of the run report, as a draft for a person to post by hand. Nothing was read back after it. A call step that gave no result may have been refused or may have failed part way: when the read-back after it ran and gave a result, go by what it found; otherwise list what the call would have done as unconfirmed (it may exist; check before running it again), never as done and never as not done. Add nothing the steps read do not say. Reads from `state_report`: `scope`, `period`, `audience`, `policy_used`, `open_questions`; from `gather_status`: `status_result`, `approved`, `review_issues`, `open_questions`; from `draft_report`: `ratings`, `policy_used`, `open_questions` and its files; from `publish_report`: its files; from `verify_published`: `verify_result`, `published`, `earlier`, `open_questions`; from `write_message`: `message`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `message` (object (text, destination, sent)): write_message's message; sent is false; empty when write_message did not run (the report was kept, the publish was refused or unconfirmed, or the run came to the report early), and then not_done says why; `not_posted` (list of (step, target, text, reason)): each post, label or publish that ended blocked, with the exact text or label change and the reason that came back; empty when none did; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left', 'Not posted'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
     "acceptance_checks": [
      "Every item of not_done says why",
      "Every open question of the steps read is in left or open_questions",
@@ -538,7 +540,9 @@
     "max_retries": 2,
     "reads_stages": [
      "state_report",
+     "gather_status",
      "draft_report",
+     "publish_report",
      "verify_published",
      "write_message"
     ]
@@ -833,6 +837,47 @@
     "expires": "never"
    }
   },
+  "return_status #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "return_status",
+    "reason_code": "incomplete",
+    "message": "The run ended as 'incomplete'."
+   }
+  },
+  "gather_status #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-gather_status-1",
+    "stage_id": "gather_status",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Gather the live status' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "gather_status #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "gather_status",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
+   }
+  },
   "scope_subject #2": {
    "kind": "await_human",
    "body": {
@@ -885,14 +930,6 @@
    "kind": "escalate",
    "body": {
     "stage_id": "scope_subject",
-    "reason_code": "stopped_by_person",
-    "message": "The run ended as 'stopped_by_person'."
-   }
-  },
-  "gather_status #2": {
-   "kind": "escalate",
-   "body": {
-    "stage_id": "gather_status",
     "reason_code": "stopped_by_person",
     "message": "The run ended as 'stopped_by_person'."
    }
@@ -1065,7 +1102,7 @@
     "message": "The run ended as 'stopped_by_person'."
    }
   },
-  "return_status #2": {
+  "return_status #3": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-return_status-1",
@@ -1088,7 +1125,7 @@
     "expires": "never"
    }
   },
-  "return_status #3": {
+  "return_status #4": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-return_status-2",
@@ -1109,7 +1146,7 @@
     "expires": "never"
    }
   },
-  "return_status #4": {
+  "return_status #5": {
    "kind": "escalate",
    "body": {
     "stage_id": "return_status",
@@ -1823,6 +1860,31 @@
     "expires": "never"
    }
   },
+  "gather_status #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-gather_status-2",
+    "stage_id": "gather_status",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Gather the live status' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
   "scope_subject #5": {
    "kind": "await_human",
    "body": {
@@ -2207,7 +2269,7 @@
     "expires": "never"
    }
   },
-  "return_status #5": {
+  "return_status #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-return_status-2",
@@ -2230,7 +2292,7 @@
     "expires": "never"
    }
   },
-  "return_status #6": {
+  "return_status #7": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-return_status-3",
@@ -2251,7 +2313,7 @@
     "expires": "never"
    }
   },
-  "return_status #7": {
+  "return_status #8": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-return_status-3",
@@ -2274,7 +2336,7 @@
     "expires": "never"
    }
   },
-  "return_status #8": {
+  "return_status #9": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-return_status-4",
@@ -3631,6 +3693,21 @@
    },
    "executed_role": "orchestrator"
   },
+  "verify_published succeeded #4": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "the tracker action was not run, so nothing is there"
+    }
+   ],
+   "report": {
+    "verify_result": "not_sent"
+   },
+   "executed_role": "orchestrator"
+  },
   "review_report succeeded #2": {
    "status": "succeeded",
    "documents": [
@@ -3644,7 +3721,45 @@
    "review_approved": false,
    "executed_role": "reviewer"
   },
+  "return_status succeeded #2": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "reconcile_status gave no result"
+    }
+   ],
+   "report": {
+    "status_result": "incomplete"
+   },
+   "executed_role": "tech_writer"
+  },
   "publish_report failed #1": {
+   "status": "failed",
+   "documents": [],
+   "action_outcome": "denied",
+   "hashes": {
+    "report": "0000000000000000000000000000000000000000000000000000000000000000"
+   }
+  },
+  "publish_report blocked #1": {
+   "status": "blocked",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "blocked: the tracker action is not supported here"
+    }
+   ],
+   "action_outcome": "done",
+   "hashes": {
+    "report": "0000000000000000000000000000000000000000000000000000000000000000"
+   }
+  },
+  "publish_report failed #2": {
    "status": "failed",
    "documents": [],
    "tests_passed": false,
@@ -7111,6 +7226,48 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, the report is not sent": [
+   "started as v1",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report succeeded #1",
+   "verify_published #1",
+   "  -> verify_published succeeded #4",
+   "write_message #1",
+   "  -> write_message succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v1, routing only: the report review asks for changes once": [
    "started as v1",
    "state_report #1",
@@ -7154,6 +7311,146 @@
    "  -> verify_published succeeded #1",
    "write_message #1",
    "  -> write_message succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, the live status is incomplete": [
+   "started as v1",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #2",
+   "  -> stop",
+   "gather_status #3",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v1, the person keeps the report in the run": [
+   "started as v1",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> keep",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, routing only: publishing is refused": [
+   "started as v1",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report failed #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, publishing is blocked": [
+   "started as v1",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report blocked #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -7245,6 +7542,48 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the report is not sent": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report succeeded #1",
+   "verify_published #1",
+   "  -> verify_published succeeded #4",
+   "write_message #1",
+   "  -> write_message succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, routing only: the report review asks for changes once": [
    "started as v3",
    "state_report #1",
@@ -7288,6 +7627,146 @@
    "  -> verify_published succeeded #1",
    "write_message #1",
    "  -> write_message succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the live status is incomplete": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #2",
+   "  -> stop",
+   "gather_status #3",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the person keeps the report in the run": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> keep",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: publishing is refused": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report failed #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, publishing is blocked": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report blocked #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -7379,6 +7858,48 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, the report is not sent, sub-flows": [
+   "started as v1",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report succeeded #1",
+   "verify_published #1",
+   "  -> verify_published succeeded #4",
+   "write_message #1",
+   "  -> write_message succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v1, routing only: the report review asks for changes once, sub-flows": [
    "started as v1",
    "state_report #1",
@@ -7422,6 +7943,146 @@
    "  -> verify_published succeeded #1",
    "write_message #1",
    "  -> write_message succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, the live status is incomplete, sub-flows": [
+   "started as v1",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #2",
+   "  -> stop",
+   "gather_status #3",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v1, the person keeps the report in the run, sub-flows": [
+   "started as v1",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> keep",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, routing only: publishing is refused, sub-flows": [
+   "started as v1",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report failed #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, publishing is blocked, sub-flows": [
+   "started as v1",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report blocked #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -7513,6 +8174,48 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, the report is not sent, sub-flows, docs": [
+   "started as v1",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report succeeded #1",
+   "verify_published #1",
+   "  -> verify_published succeeded #4",
+   "write_message #1",
+   "  -> write_message succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v1, routing only: the report review asks for changes once, sub-flows, docs": [
    "started as v1",
    "state_report #1",
@@ -7556,6 +8259,146 @@
    "  -> verify_published succeeded #1",
    "write_message #1",
    "  -> write_message succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, the live status is incomplete, sub-flows, docs": [
+   "started as v1",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #2",
+   "  -> stop",
+   "gather_status #3",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v1, the person keeps the report in the run, sub-flows, docs": [
+   "started as v1",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> keep",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, routing only: publishing is refused, sub-flows, docs": [
+   "started as v1",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report failed #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, publishing is blocked, sub-flows, docs": [
+   "started as v1",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report blocked #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -7647,6 +8490,48 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the report is not sent, sub-flows": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report succeeded #1",
+   "verify_published #1",
+   "  -> verify_published succeeded #4",
+   "write_message #1",
+   "  -> write_message succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, routing only: the report review asks for changes once, sub-flows": [
    "started as v3",
    "state_report #1",
@@ -7690,6 +8575,146 @@
    "  -> verify_published succeeded #1",
    "write_message #1",
    "  -> write_message succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the live status is incomplete, sub-flows": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #2",
+   "  -> stop",
+   "gather_status #3",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the person keeps the report in the run, sub-flows": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> keep",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: publishing is refused, sub-flows": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report failed #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, publishing is blocked, sub-flows": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report blocked #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -7781,6 +8806,48 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the report is not sent, sub-flows, docs": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report succeeded #1",
+   "verify_published #1",
+   "  -> verify_published succeeded #4",
+   "write_message #1",
+   "  -> write_message succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, routing only: the report review asks for changes once, sub-flows, docs": [
    "started as v3",
    "state_report #1",
@@ -7829,6 +8896,146 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the live status is incomplete, sub-flows, docs": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #2",
+   "  -> stop",
+   "gather_status #3",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the person keeps the report in the run, sub-flows, docs": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> keep",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: publishing is refused, sub-flows, docs": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report failed #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, publishing is blocked, sub-flows, docs": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report blocked #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, state_report fails": [
    "started as v3",
    "state_report #1",
@@ -7867,7 +9074,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, read_sources fails": [
@@ -7895,7 +9102,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, reconcile_status fails": [
@@ -7925,7 +9132,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, review_status fails": [
@@ -7957,7 +9164,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, return_status fails": [
@@ -7978,11 +9185,11 @@
    "  -> return_status failed #1",
    "gather-live-status@1.1.0: return_status #1",
    "  -> return_status failed #1",
-   "gather-live-status@1.1.0: return_status #2",
-   "  -> ask_person",
    "gather-live-status@1.1.0: return_status #3",
-   "  -> stop",
+   "  -> ask_person",
    "gather-live-status@1.1.0: return_status #4",
+   "  -> stop",
+   "gather-live-status@1.1.0: return_status #5",
    {
     "sub-flows ended": [
      {
@@ -7991,7 +9198,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, compute_metrics fails": [
@@ -8140,7 +9347,7 @@
    "approve_report #1",
    "  -> publish",
    "publish_report #1",
-   "  -> publish_report failed #1",
+   "  -> publish_report failed #2",
    "verify_published #1",
    "  -> verify_published succeeded #1",
    "write_message #1",
@@ -8329,7 +9536,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, review_report rejects": [
@@ -9774,6 +10981,90 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the report is not sent, approve_report answered change": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> change",
+   "draft_report #2",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #2",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report succeeded #1",
+   "verify_published #1",
+   "  -> verify_published succeeded #4",
+   "write_message #1",
+   "  -> write_message succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the report is not sent, approve_report answered keep": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> keep",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, routing only: the report review asks for changes once, approve_report answered change": [
    "started as v3",
    "state_report #1",
@@ -9860,6 +11151,329 @@
    "compute_metrics #2",
    "  -> compute_metrics succeeded #1",
    "draft_report #2",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> keep",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the live status is incomplete, gather_status answered retry": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #2",
+   "  -> retry",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #4",
+   "  -> stop",
+   "gather_status #3",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the live status is incomplete, gather_status answered report": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #2",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the person keeps the report in the run, approve_report answered publish": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report succeeded #1",
+   "verify_published #1",
+   "  -> verify_published succeeded #1",
+   "write_message #1",
+   "  -> write_message succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the person keeps the report in the run, approve_report answered change": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> change",
+   "draft_report #2",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #2",
+   "  -> keep",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: publishing is refused, approve_report answered change": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> change",
+   "draft_report #2",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #2",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report failed #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: publishing is refused, approve_report answered keep": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> keep",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, publishing is blocked, approve_report answered change": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> change",
+   "draft_report #2",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #2",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report blocked #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, publishing is blocked, approve_report answered keep": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
    "  -> draft_report succeeded #1",
    "review_report #1",
    "  -> review_report succeeded #1",
@@ -10138,6 +11752,90 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the report is not sent, sub-flows, approve_report answered change": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> change",
+   "draft_report #2",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #2",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report succeeded #1",
+   "verify_published #1",
+   "  -> verify_published succeeded #4",
+   "write_message #1",
+   "  -> write_message succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the report is not sent, sub-flows, approve_report answered keep": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> keep",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, routing only: the report review asks for changes once, sub-flows, approve_report answered change": [
    "started as v3",
    "state_report #1",
@@ -10224,6 +11922,329 @@
    "compute_metrics #2",
    "  -> compute_metrics succeeded #1",
    "draft_report #2",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> keep",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the live status is incomplete, sub-flows, gather_status answered retry": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #2",
+   "  -> retry",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #4",
+   "  -> stop",
+   "gather_status #3",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the live status is incomplete, sub-flows, gather_status answered report": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #2",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the person keeps the report in the run, sub-flows, approve_report answered publish": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report succeeded #1",
+   "verify_published #1",
+   "  -> verify_published succeeded #1",
+   "write_message #1",
+   "  -> write_message succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the person keeps the report in the run, sub-flows, approve_report answered change": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> change",
+   "draft_report #2",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #2",
+   "  -> keep",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: publishing is refused, sub-flows, approve_report answered change": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> change",
+   "draft_report #2",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #2",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report failed #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: publishing is refused, sub-flows, approve_report answered keep": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> keep",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, publishing is blocked, sub-flows, approve_report answered change": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> change",
+   "draft_report #2",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #2",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report blocked #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, publishing is blocked, sub-flows, approve_report answered keep": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
    "  -> draft_report succeeded #1",
    "review_report #1",
    "  -> review_report succeeded #1",
@@ -10502,6 +12523,90 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the report is not sent, sub-flows, docs, approve_report answered change": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> change",
+   "draft_report #2",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #2",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report succeeded #1",
+   "verify_published #1",
+   "  -> verify_published succeeded #4",
+   "write_message #1",
+   "  -> write_message succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the report is not sent, sub-flows, docs, approve_report answered keep": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> keep",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, routing only: the report review asks for changes once, sub-flows, docs, approve_report answered change": [
    "started as v3",
    "state_report #1",
@@ -10588,6 +12693,329 @@
    "compute_metrics #2",
    "  -> compute_metrics succeeded #1",
    "draft_report #2",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> keep",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the live status is incomplete, sub-flows, docs, gather_status answered retry": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #2",
+   "  -> retry",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #4",
+   "  -> stop",
+   "gather_status #3",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the live status is incomplete, sub-flows, docs, gather_status answered report": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #2",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the person keeps the report in the run, sub-flows, docs, approve_report answered publish": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report succeeded #1",
+   "verify_published #1",
+   "  -> verify_published succeeded #1",
+   "write_message #1",
+   "  -> write_message succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the person keeps the report in the run, sub-flows, docs, approve_report answered change": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> change",
+   "draft_report #2",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #2",
+   "  -> keep",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: publishing is refused, sub-flows, docs, approve_report answered change": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> change",
+   "draft_report #2",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #2",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report failed #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: publishing is refused, sub-flows, docs, approve_report answered keep": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> keep",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, publishing is blocked, sub-flows, docs, approve_report answered change": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #1",
+   "  -> change",
+   "draft_report #2",
+   "  -> draft_report succeeded #1",
+   "review_report #1",
+   "  -> review_report succeeded #1",
+   "approve_report #2",
+   "  -> publish",
+   "publish_report #1",
+   "  -> publish_report blocked #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, publishing is blocked, sub-flows, docs, approve_report answered keep": [
+   "started as v3",
+   "state_report #1",
+   "  -> state_report succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #1",
+   "gather-live-status@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "compute_metrics #1",
+   "  -> compute_metrics succeeded #1",
+   "draft_report #1",
    "  -> draft_report succeeded #1",
    "review_report #1",
    "  -> review_report succeeded #1",
@@ -10686,7 +13114,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, scope_subject fails, scope_subject (time 2) answered retry": [
@@ -10722,7 +13150,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, scope_subject fails, scope_subject (time 2) answered report": [
@@ -10798,7 +13226,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, read_sources fails, read_sources (time 2) answered retry": [
@@ -10836,7 +13264,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, read_sources fails, read_sources (time 2) answered report": [
@@ -10916,7 +13344,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, reconcile_status fails, reconcile_status (time 2) answered retry": [
@@ -10956,7 +13384,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, reconcile_status fails, reconcile_status (time 2) answered report": [
@@ -11040,7 +13468,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, review_status fails, review_status (time 2) answered retry": [
@@ -11082,7 +13510,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, review_status fails, review_status (time 2) answered report": [
@@ -11153,15 +13581,15 @@
    "  -> return_status failed #1",
    "gather-live-status@1.1.0: return_status #1",
    "  -> return_status failed #1",
-   "gather-live-status@1.1.0: return_status #2",
+   "gather-live-status@1.1.0: return_status #3",
    "  -> retry",
    "gather-live-status@1.1.0: return_status #1",
    "  -> return_status failed #1",
-   "gather-live-status@1.1.0: return_status #5",
-   "  -> ask_person",
    "gather-live-status@1.1.0: return_status #6",
+   "  -> ask_person",
+   "gather-live-status@1.1.0: return_status #7",
    "  -> stop",
-   "gather-live-status@1.1.0: return_status #4",
+   "gather-live-status@1.1.0: return_status #5",
    {
     "sub-flows ended": [
      {
@@ -11170,7 +13598,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, return_status fails, return_status (time 2) answered retry": [
@@ -11191,9 +13619,9 @@
    "  -> return_status failed #1",
    "gather-live-status@1.1.0: return_status #1",
    "  -> return_status failed #1",
-   "gather-live-status@1.1.0: return_status #2",
-   "  -> ask_person",
    "gather-live-status@1.1.0: return_status #3",
+   "  -> ask_person",
+   "gather-live-status@1.1.0: return_status #4",
    "  -> retry",
    "gather-live-status@1.1.0: return_status #1",
    "  -> return_status failed #1",
@@ -11201,11 +13629,11 @@
    "  -> return_status failed #1",
    "gather-live-status@1.1.0: return_status #1",
    "  -> return_status failed #1",
-   "gather-live-status@1.1.0: return_status #7",
-   "  -> ask_person",
    "gather-live-status@1.1.0: return_status #8",
+   "  -> ask_person",
+   "gather-live-status@1.1.0: return_status #9",
    "  -> stop",
-   "gather-live-status@1.1.0: return_status #4",
+   "gather-live-status@1.1.0: return_status #5",
    {
     "sub-flows ended": [
      {
@@ -11214,7 +13642,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, compute_metrics fails, compute_metrics answered retry": [
@@ -11645,7 +14073,7 @@
    "approve_report #2",
    "  -> publish",
    "publish_report #1",
-   "  -> publish_report failed #1",
+   "  -> publish_report failed #2",
    "verify_published #1",
    "  -> verify_published succeeded #1",
    "write_message #1",
@@ -12446,7 +14874,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, review_status rejects, review_status answered report": [
