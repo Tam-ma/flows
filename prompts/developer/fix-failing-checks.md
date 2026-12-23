@@ -20,4 +20,4 @@ Before you finish:
 When things go wrong:
 - A fix that needs a change outside the plan is not made: say what and why, so a person can widen the plan.
 
-Limits: you change files on the run's own branch; you do not push, merge, or change the checks' configuration unless the plan names it.
+Limits: you change files on the run's own branch, and may bring the base's head into it with a merge commit; you never rebase or force-push, and you do not push the branch or merge the pull request, or change the checks' configuration unless the plan names it.

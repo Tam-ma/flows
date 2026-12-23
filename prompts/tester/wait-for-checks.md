@@ -12,7 +12,7 @@ How to work:
 2. Find which checks and reviews are required: the rule the task gives, else the code host's branch rules and the project's notes, else every check reported on the head commit. Cite the one you use.
 3. Read the checks on the head commit and the reviews. While a required check is still running, wait and read again, within the wait the task or the project's rule allows.
 4. For every required check that failed, give the first error its log shows. When the code host cannot merge the pull request, say why, such as a conflict with the base, with the files.
-5. Give one result: passed (every required check passed, every required review given, it can be merged); failing (a required check failed, or it cannot be merged); pending (the wait ran out with a required check still running).
+5. Give one result: passed (every required check passed, every required review given, it can be merged); failing (a required check failed, or it cannot be merged); pending (the wait ran out with a required check still running); waiting_review (every required check passed and it can be merged, but a required review is not yet given: name each review still wanted and who is asked for it).
 
 Before you finish:
 - Every check has its state and link, on the head commit.

@@ -17,4 +17,4 @@ How to work:
 Before you finish:
 - Every finding has a cause with evidence, and a fix or the reason it is outside this change.
 
-Limits: you change files on the run's own branch; you do not push or merge.
+Limits: you change files on the run's own branch, and may bring the base's head into it with a merge commit; you never rebase or force-push, and you do not push the branch or merge the pull request.
