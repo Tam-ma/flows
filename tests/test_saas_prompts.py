@@ -114,7 +114,7 @@ class DecideEscalation(unittest.TestCase):
         values = (set(self.want["routing"]) | set(self.want["disposition"]["disposition"])
                   | set(self.want["assign-to-role"]["roleWire"]) | set(self.want["assign-to-role"]["basis"]))
         fields = set().union(*(paths(s) for s in self.p.samples))
-        # `null` is named only to forbid it: tamma 0c95246 refuses a field that is not text (OrchestratorTurnOutcome.cs:122).
+        # `null` is named only to forbid it: tamma b36f4da refuses a field that is not text (OrchestratorTurnOutcome.cs:122).
         self.assertEqual(sorted(set(pr.TICKED.findall(self.p.body)) - values - fields - {"null"}), [])
 
     def test_the_rules_it_keeps(self):
@@ -123,7 +123,7 @@ class DecideEscalation(unittest.TestCase):
                 "Close an escalation yourself only when what you read settles it:",
                 "`overridden` only when you read a person's decision that overrides the escalated outcome",
                 "The server refuses a role that nobody holds for this task and gives it to `admin` instead",
-                # tamma 0c95246, OrchestratorTurnOutcome.cs:111-159 (ParseEscalationOutcome): one shape, each field once
+                # tamma b36f4da, OrchestratorTurnOutcome.cs:111-159 (ParseEscalationOutcome): one shape, each field once
                 # and as text, nothing else; a blank reasoningSummary or any other reply is refused and goes to the
                 # admins.
                 "- `note` is optional text: what settled the escalation and where you read it. Leave the field out "
@@ -276,7 +276,7 @@ class ChangedPrompts(unittest.TestCase):
         p = Prompt("developer/update-dependencies")
         p.passes(self)
         self.assertEqual(p.front["version"], 3)
-        # tamma 0c95246, DependencyUpdates.cs:399-411: the server no longer sends task.
+        # tamma b36f4da, DependencyUpdates.cs:399-411: the server no longer sends task.
         self.assertNotIn("task", p.front["variables"])
         self.assertNotIn("[task]", p.text)
         reply = [s for s in p.samples if "status" in s]
