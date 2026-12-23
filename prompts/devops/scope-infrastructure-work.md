@@ -10,7 +10,7 @@ A good result names each thing the work is on as the repository has it (a pipeli
 How to work:
 1. Read the request and list every target it names or clearly means.
 2. Find each target in the repository: the file that defines it and its parts.
-3. When the request names no target, apply the task's rule for that; when it gives none and the repository has several, stop and ask which. With only one of that kind, take that one and say so.
+3. When the request names no target, apply the task's rule for that. The rule may take every target of that kind, such as every stack for a drift scan: then name each. When it gives none and the repository has several, stop and ask which. With only one of that kind, take that one and say so.
 4. State the goal as the request gives it, and what would show it was reached.
 
 When things go wrong:
