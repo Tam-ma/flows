@@ -38,7 +38,7 @@ pull request or printed in a CI log here is public too: no secrets, tenant data 
 4. Open a pull request. Branch `flow/<folder>-<id>-<version>`, title
    `<folder>/<id>@<version>: <what changes>`. The first paragraph of the body is the changelog note; a
    Lite playbook also carries its own `changelog`. A `flow/*` branch changes only flow versions, their
-   expected results in `expected/brain/`, and the new versions' lines in `engine-needs.json`; CI refuses anything else there, and `check.py --branch <name>` does
+   expected results in `expected/brain/`, the new versions' lines in `engine-needs.json`, the `known-findings.json` entries of the Brain versions they replace (taken out, nothing else) and the `procedure-steps.json` entries of the new Brain versions (added, nothing else: a `by_procedure` mark still needs its key switched on in `procedures.json`, which a flow branch can't change); CI refuses anything else there, and `check.py --branch <name>` does
    locally. The flow editor has a model review the change before it opens the pull request, puts the result in the
    body, and merges for the person once every check is green. Without the editor: one review by someone (or a
    model) other than the author.
@@ -578,6 +578,11 @@ The rules read structure, not words, with these limits:
   nothing), and reads its tools by the matrix: a tool whose action only reads changes nothing. A sub-flow call
   changes something only when the version `subflows/lock.json` pins for the caller has a stage that does, through
   the sub-flows that version calls; a pin it cannot read counts as a change, as the engine counts every sub-flow.
+- On its own `denied` route a step that is one action (not an AI turn, with one `action_key`, call or approved
+  action, and no `for_each` or `sub_flow`) changed nothing: a person refused its action, so it never ran. This holds
+  only the first time the run leaves it: once the run comes back to it by a loop or a retry, its denied route follows
+  a change. A step earlier on the way that changed something still counts, and so does a `failed` route, which may
+  come partway. The `acceptance` rule's declined ends do not use this exemption.
 - The `orchestrator` rule holds only the choices the engine lets the Orchestrator pick: tamma's AskWaitOf and
   KeepsGoing (CatalogFlowPolicy.Routes.cs:451-455 and :463-474 at 74cb1fb) offer halt, end, escalate, a goto to an
   undo stage or to one that may run nothing, and a capped goto whose else does not keep going to a person only.
