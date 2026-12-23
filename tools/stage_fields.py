@@ -102,7 +102,7 @@ def problems(base: Tree, head: Tree) -> list[str]:
                 if not isinstance(st, dict):
                     continue
                 if "read_only" in st:
-                    out += [f"{path}: stage {st.get('stage_id')}: {e}" for e in read_only_problems(st)]
+                    out += [f"{path}: stage {st.get('stage_id')}: {e}" for e in read_only_problems(st, engine_of(flow))]
                 for f in sorted(set(st) - fields - set(allowed.get(st.get("stage_id"), []))):
                     if f in later:
                         if engine_of(flow) < later[f]:
@@ -115,18 +115,25 @@ def problems(base: Tree, head: Tree) -> list[str]:
 
 
 READ_ONLY_TOOLS = ("read", "grep", "glob", "bash")  # s_readOnlyTools (CatalogFlowPolicy.ReadOnly.cs at f61e0c2)
+# Tam-ma/tamma#853 (engine 18) lets a read_only stage read Git, the code host and the tracker too, with no engine of its own.
+READ_TOOLS_ENGINE = 18
+READ_ONLY_READ_TOOLS = READ_ONLY_TOOLS + ("git_read", "forge_read", "tracker_read")
 
 
-def read_only_problems(st: dict) -> list[str]:
-    """tamma's ValidateReadOnly (CatalogFlowPolicy.ReadOnly.cs at f61e0c2) for a stage that writes read_only."""
+def read_only_problems(st: dict, engine: int = 1) -> list[str]:
+    """tamma's ValidateReadOnly (CatalogFlowPolicy.ReadOnly.cs at f61e0c2) for a stage that writes read_only. In a
+    version for engine 18 or later its tools may also be git_read, forge_read and tracker_read (Tam-ma/tamma#853)."""
     out = []
+    allowed = READ_ONLY_READ_TOOLS if engine >= READ_TOOLS_ENGINE else READ_ONLY_TOOLS
     if st.get("read_only") is not True:
         out.append("read_only is true or left out")
     if st.get("kind") not in ("work", "review_vote"):
         out.append("read_only is only allowed on work and review_vote stages")
     tools = st.get("allowed_tools")
-    if isinstance(tools, list) and any(x not in READ_ONLY_TOOLS for x in tools):
-        out.append(f"with read_only, allowed_tools has only {', '.join(READ_ONLY_TOOLS)}")
+    if isinstance(tools, list) and any(x not in allowed for x in tools):
+        out.append(f"with read_only, allowed_tools has only {', '.join(allowed)}"
+                   + ("" if allowed is READ_ONLY_READ_TOOLS else
+                      f" (git_read, forge_read and tracker_read too from engine {READ_TOOLS_ENGINE})"))
     if st.get("proof_kind") == "action_done":
         out.append("read_only cannot be used with proof_kind action_done")
     for f in ("human_approval_action", "action_key"):

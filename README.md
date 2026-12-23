@@ -536,7 +536,9 @@ any other. [`contracts/tamma/stage-fields.json`](contracts/tamma/stage-fields.js
 check reads the list from tamma again (`tools/stage_fields.py`). Its `later` names the fields a later tamma commit
 adds, each with the engine that adds it (`read_only`, engine 17). A version may carry one only when its
 `requires.engine` is at least that engine, so the brain target's pinned engine holds it; at tamma's main the product
-check finds each of them in `CatalogStageSpec`.
+check finds each of them in `CatalogStageSpec`. A `read_only` step holds to tamma's rules for it: a work or
+review_vote step with no approved action, whose tools are only `read`, `grep`, `glob` and `bash`, and from engine 18
+(Tam-ma/tamma#853) also `git_read`, `forge_read` and `tracker_read`.
 
 A fact this repository keeps about a step therefore goes beside the flow. [`procedure-steps.json`](procedure-steps.json)
 says, by flow, version and stage id, which step runs an approved action by the project's recorded procedure
