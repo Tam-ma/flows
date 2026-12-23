@@ -1044,9 +1044,10 @@ class EngineEightNeedsDesktopFeatures(TheRoutesFeatureIsSeenOnlyOnStages):
 
 class ReportAndHashWaitForDesktop1086(unittest.TestCase):
     """step-report and hash-lock both come with tamma-desktop #1086, which no release has yet (planned for 0.1.71): on
-    Desktop main at d7b76f946 nothing fills a receipt's `hashes`, and nothing reads a step's declared report from its
-    reply. So the table names no release for them, and a version that needs either stays held whatever Desktop is
-    pinned."""
+    Desktop main at d7b76f946 nothing fills a receipt's `hashes`, and nothing reads the values a step's `output` declares
+    from its reply (the app fills `report` itself only for review progress and a no-remote push). So the table names
+    no release for them, and a version that needs either stays held whatever Desktop is pinned. When #1086 ships, set
+    the release and take this test out."""
 
     def test(self):
         reg = json.loads((Path(__file__).resolve().parent.parent / "engine-features.json").read_text("utf-8"))["features"]
