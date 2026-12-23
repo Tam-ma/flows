@@ -90,8 +90,11 @@ to by its position, never by what the file wrote:
 - `verify`: every acting step, merges, pushes and sends included, has a later step that reads the same target: a send
   is read back. On the web only a fetch counts, never a search. A `git_action` push, open_pull_request or merge
   `call` is checked whatever its action's level: a later forge or git read, or a later step that lists the call's stage in `reads_stages`, names
-  the fields of the result Desktop saves for it (`commit`, and `remote`, `pull_request` or `merged`) in its brief or
-  checks (whole names only), and has a `failed` route or `on_fail` (the `delivery-result` feature). Undo stages neither need nor give one. Lite is
+  the fields of the result Desktop saves for it (`commit`; `remote` after a push; `remote`, `pull_request`, `number` and
+  `url` after a pull request; `merged` after a merge) in its brief or checks, as whole names, and whose failed route
+  asks or goes to a stage (a `goto`, also with a `loop` and `else`). An explicit `routes.failed` wins over `on_fail`,
+  as in tamma's RouteFor: `on_fail` counts only when `routes.failed` is absent, so a `failed` that halts, ends or
+  escalates fails the rule whatever `on_fail` says (the `delivery-result` feature). Undo stages neither need nor give one. Lite is
   left out until it has a tool that reads a remote.
 - `failure`: each step that changes production, data, access, money or releases has an `on_fail` to an undo stage.
   Full flows without one are a warning: they retry and escalate until they use the on-fail feature (engine 4). Every

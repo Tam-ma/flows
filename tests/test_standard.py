@@ -773,7 +773,7 @@ class DeliveryCalls(unittest.TestCase):
 
     def test_a_step_that_reads_the_delivery_result_verifies_it(self):
         brief = {"push": self.PUSHED, "merge": "Check commit is set and merged is true.",
-                 "open_pull_request": self.PUSHED + " Check pull_request has its number and url."}
+                 "open_pull_request": self.PUSHED + " Check pull_request has its number and its url."}
         for key in ("push", "merge", "open_pull_request"):
             with self.subTest(key=key):
                 ok = reader("confirm", ["ship"], brief[key])
@@ -793,18 +793,34 @@ class DeliveryCalls(unittest.TestCase):
         self.assertEqual(rule(brain(gate("ok", "forge.pr.merge.default"), deliver("ship", "merge"),
                                     reader("confirm", ["ship"], self.PUSHED))[0], "verify"), merged, "a merge is checked by merged")
         # Only the whole field name counts.
-        for text in ("Check commit and mergedAt.", "Check commit and merged_at.", "Check commit and merged2.", "Check commit and Merged."):
+        for text in ("Check commit and mergedAt.", "Check commit and merged_at.", "Check commit and merged2.", "Check commit and Merged.",
+                     "Check commit and merged\u00c9.", "Check commit and \u00e9merged."):
             with self.subTest(text=text):
                 self.assertEqual(rule(brain(gate("ok", "forge.pr.merge.default"), deliver("ship", "merge"),
                                             reader("confirm", ["ship"], text))[0], "verify"), merged)
         self.assertEqual(rule(brain(gate("ok", "forge.pr.merge.default"), deliver("ship", "merge"),
                                     reader("confirm", ["ship"], "Check `commit` and `merged`."))[0], "verify"), [])
-        # A pull request's reader checks pull_request.
-        self.assertEqual(rule(brain(deliver("pr", "open_pull_request"), reader("confirm", ["pr"], self.PUSHED))[0], "verify"),
-                         ["verify: pr: does forge.pr.create with no later step that reads its target (forge)"])
-        # on_fail is the failed route spelled the other way (routes.py RouteFor): it counts.
+        # A pull request's reader checks pull_request, its number and its url: which pull request was opened.
+        pr_miss = ["verify: pr: does forge.pr.create with no later step that reads its target (forge)"]
+        for text in (self.PUSHED, self.PUSHED + " Check pull_request is set.", self.PUSHED + " Check pull_request and its number."):
+            with self.subTest(text=text):
+                self.assertEqual(rule(brain(deliver("pr", "open_pull_request"), reader("confirm", ["pr"], text))[0], "verify"), pr_miss)
+        # on_fail is the failed route spelled the other way (tamma's RouteFor): it counts when routes.failed is absent.
         later = {**reader("confirm", ["ship"], self.PUSHED, routes=None), "on_fail": {"goto": "put_back"}}
         self.assertEqual(rule(brain(deliver("ship", "push"), later, undo("put_back"))[0], "verify"), [])
+        later = {**reader("confirm", ["ship"], self.PUSHED, routes={"failed": None}), "on_fail": {"goto": "put_back"}}
+        self.assertEqual(rule(brain(deliver("ship", "push"), later, undo("put_back"))[0], "verify"), [], "a null failed is absent")
+        # An explicit routes.failed wins (CatalogFlowPolicy.Routes.cs RouteFor, tamma b36f4da): one that only ends the
+        # run checks nothing, whatever on_fail says.
+        for failed in ("halt", {"end": "stopped"}, "complete", "escalate", "next", "retry"):
+            with self.subTest(failed=failed):
+                later = {**reader("confirm", ["ship"], self.PUSHED, routes={"failed": failed}), "on_fail": {"goto": "put_back"}}
+                self.assertEqual(rule(brain(deliver("ship", "push"), later, undo("put_back"))[0], "verify"), miss)
+        # A goto, also with a loop and its else, is a way on, as routes.py reads it; so is an ask.
+        for failed in ({"goto": "put_back"}, {"goto": "other", "loop": "l", "else": {"ask": {"reason": "stuck"}}}, "ask"):
+            with self.subTest(failed=failed):
+                later = reader("confirm", ["ship"], self.PUSHED, routes={"failed": failed})
+                self.assertEqual(rule(brain(ai("other"), deliver("ship", "push"), later, undo("put_back"))[0], "verify"), [])
         # The fields may be in its acceptance checks instead.
         later = {**reader("confirm", ["ship"], "Check the push."), "acceptance_checks": ["commit is a full hash", "remote is named, or null and said"]}
         self.assertEqual(rule(brain(deliver("ship", "push"), later)[0], "verify"), [])

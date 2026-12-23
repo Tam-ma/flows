@@ -13,8 +13,9 @@ verify      Every acting step (one that acts on the world per tools/approvals.py
             reads the same target: the cloud or the environment after a deploy, the database after a migration,
             the forge after a merge or a push, the tracker, the forge or the messages after a send. A git_action
             push, open_pull_request or merge call is checked whatever its action's level; a later step that lists its stage in reads_stages,
-            names the result's fields Desktop saves for it in its brief or checks (commit, and remote, pull_request
-            or merged) and has a failed route (or on_fail) reads that result, and counts as reading the forge. Undo stages
+            names the result's fields Desktop saves for it in its brief or checks (commit, and remote, pull_request,
+            number and url, or merged) and whose failed route asks or goes on (routes.failed, or on_fail when it is
+            absent) reads that result, and counts as reading the forge. Undo stages
             (`only_on_fail`) neither count nor need it: a run that went well skips them, and an undo shows its
             own action done. Lite is left out: no Lite tool reads a remote, and a deliver stage's receipt says
             what landed.
@@ -74,6 +75,7 @@ from __future__ import annotations
 import re
 
 from approvals import DIAL, Matrix, call_actions, called, does, name, said
+import routes
 from features import catalog_specs
 
 OUTSIDE_GROUPS = {"deploy-control", "secrets"}
@@ -396,7 +398,8 @@ def verified(after: list[dict], key: str, m: Matrix, stage: dict | None = None) 
 
 # The fields of a delivery call's result (delivery-result) a step that reads it checks: the commit always, where it
 # went after a push or a pull request (remote, null with none), the pull request, and whether a merge merged.
-DELIVERY = {"push": ("commit", "remote"), "open_pull_request": ("commit", "remote", "pull_request"), "merge": ("commit", "merged")}
+DELIVERY = {"push": ("commit", "remote"), "open_pull_request": ("commit", "remote", "pull_request", "number", "url"),
+            "merge": ("commit", "merged")}
 
 
 def delivery_key(stage: dict) -> str | None:
@@ -412,15 +415,24 @@ def reads_delivery_result(reader: dict, stage: dict | None) -> bool:
     if not key or reader.get("kind") not in AI or not isinstance(reader.get("reads_stages"), list) \
             or stage.get("stage_id") not in reader["reads_stages"]:
         return False
-    routes_ = reader.get("routes")
-    # on_fail is the failed route spelled the other way (tools/routes.py, RouteFor).
-    if not ((isinstance(routes_, dict) and routes_.get("failed")) or isinstance(reader.get("on_fail"), dict)):
+    if failure_kind(reader) not in ("ask", "goto"):
         return False
     checks = reader.get("acceptance_checks") if isinstance(reader.get("acceptance_checks"), list) else []
     brief = reader.get("brief")
     brief = brief.get("fill") if isinstance(brief, dict) else brief  # a filled brief: its template
     text = " ".join(x for x in [brief, *checks] if isinstance(x, str))
-    return all(re.search(rf"(?<![A-Za-z0-9_]){f}(?![A-Za-z0-9_])", text) for f in DELIVERY[key])  # whole names only
+    return all(re.search(rf"(?<!\w){f}(?!\w)", text) for f in DELIVERY[key])  # whole names only (Unicode \w)
+
+
+def failure_kind(stage: dict) -> str | None:
+    """What a stage's failed route does, as tamma's RouteFor reads it (CatalogFlowPolicy.Routes.cs, b36f4da): an explicit
+    routes.failed wins, and on_fail is its other spelling, used only when routes.failed is absent. The kind is
+    tools/routes.py's (a goto with a loop and an else is a goto). None when there is neither."""
+    routes_ = stage.get("routes")
+    failed = routes_.get("failed") if isinstance(routes_, dict) else None
+    if failed is None and isinstance(stage.get("on_fail"), dict):
+        failed = {"goto": stage["on_fail"].get("goto")}
+    return routes.parse(failed).kind if failed is not None else None
 
 
 def clauses(text: str) -> list[str]:
