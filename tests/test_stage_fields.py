@@ -125,6 +125,20 @@ class Later(unittest.TestCase):
         self.assertEqual(sf.problems({}, head), [f"{sf.FILE}: later names read_only, which the pinned tamma already has: "
                                                  "take it out of later"])
 
+    def test_read_only_as_tamma_validates_it(self):
+        def found(**more):
+            st = {"stage_id": "look", "title": "Look", "kind": "work", "read_only": True, **more}
+            return sf.problems({}, tree(copy(fields=FIELDS + ["allowed_tools", "proof_kind", "action_key",
+                                                              "human_approval_action"], later=LATER),
+                                        **{"brain/x/1.0.0.json": versioned(">=17", st)}))
+        self.assertEqual(found(allowed_tools=["read", "grep", "glob", "bash"], proof_kind="document"), [])
+        self.assertEqual(found(allowed_tools=["read", "web_fetch"]),
+                         ["brain/x/1.0.0.json: stage look: with read_only, allowed_tools has only read, grep, glob, bash"])
+        self.assertEqual(found(kind="gate"), ["brain/x/1.0.0.json: stage look: read_only is only allowed on work and "
+                                              "review_vote stages"])
+        self.assertEqual(found(read_only=False), ["brain/x/1.0.0.json: stage look: read_only is true or left out"])
+        self.assertEqual(len(found(proof_kind="action_done", action_key="x", human_approval_action="y")), 3)
+
     def test_its_shape(self):
         for bad in ({"commit": "x", "fields": {}}, {"commit": "a" * 40, "fields": {"read_only": "17"}},
                     {"commit": "a" * 40}, []):

@@ -101,6 +101,8 @@ def problems(base: Tree, head: Tree) -> list[str]:
             for st in spec.get("stages") if isinstance(spec.get("stages"), list) else []:
                 if not isinstance(st, dict):
                     continue
+                if "read_only" in st:
+                    out += [f"{path}: stage {st.get('stage_id')}: {e}" for e in read_only_problems(st)]
                 for f in sorted(set(st) - fields - set(allowed.get(st.get("stage_id"), []))):
                     if f in later:
                         if engine_of(flow) < later[f]:
@@ -109,6 +111,27 @@ def problems(base: Tree, head: Tree) -> list[str]:
                         continue
                     out.append(f"{path}: stage {st.get('stage_id')}: {f} is no stage field of the pinned tamma ({FILE}); "
                                "keep a fact of ours in procedure-steps.json")
+    return out
+
+
+READ_ONLY_TOOLS = ("read", "grep", "glob", "bash")  # s_readOnlyTools (CatalogFlowPolicy.ReadOnly.cs at f61e0c2)
+
+
+def read_only_problems(st: dict) -> list[str]:
+    """tamma's ValidateReadOnly (CatalogFlowPolicy.ReadOnly.cs at f61e0c2) for a stage that writes read_only."""
+    out = []
+    if st.get("read_only") is not True:
+        out.append("read_only is true or left out")
+    if st.get("kind") not in ("work", "review_vote"):
+        out.append("read_only is only allowed on work and review_vote stages")
+    tools = st.get("allowed_tools")
+    if isinstance(tools, list) and any(x not in READ_ONLY_TOOLS for x in tools):
+        out.append(f"with read_only, allowed_tools has only {', '.join(READ_ONLY_TOOLS)}")
+    if st.get("proof_kind") == "action_done":
+        out.append("read_only cannot be used with proof_kind action_done")
+    for f in ("human_approval_action", "action_key"):
+        if st.get(f) is not None:
+            out.append(f"read_only cannot be used with {f}")
     return out
 
 
