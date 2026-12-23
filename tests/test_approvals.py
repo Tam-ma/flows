@@ -232,6 +232,57 @@ class Calls(unittest.TestCase):
         fail, _ = brain(call("pr", "git_action", "open_pull_request"), gate("pr_gate", "forge.pr.create"))
         self.assertIn("pr: does forge.pr.create before a later step asks to approve it", fail)
 
+    def test_the_engine_18_delivery_calls(self):
+        """merge_pull_request merges the run's pull request on the code host: the merge to the default branch or to
+        another, as merge does. forge.pr.checks.wait only reads the checks."""
+        self.assertEqual(a.called(call("m", "git_action", "merge_pull_request"), MATRIX),
+                         {"forge.pr.merge.default", "forge.pr.merge.non_default"})
+        fail, _ = brain(ai("build"), call("merge", "git_action", "merge_pull_request"))
+        self.assertEqual(fail, ["merge: does forge.pr.merge.default, which Desktop's matrix keeps from running unasked, "
+                                "with no approval for it"])
+        self.assertEqual(brain(ai("build"), gate("g", "forge.pr.merge.default"),
+                               call("merge", "git_action", "merge_pull_request"))[0], [])
+        self.assertEqual(a.called(call("w", "tracker_action", "forge.pr.checks.wait"), MATRIX), set())
+        self.assertEqual(brain(ai("build"), call("w", "tracker_action", "forge.pr.checks.wait"))[0], [])
+        wait = {**call("w", "tracker_action", "forge.pr.checks.wait")}
+        wait["call"] = {**wait["call"], "params": {"pr": {"fill": "{open.pr_number}"}, "deadline_minutes": 60}}
+        self.assertEqual(a.called(wait, MATRIX), set())
+        self.assertEqual(brain(ai("build"), wait), ([], []))
+
+    def test_either_merge_approval_or_the_stages_own_ask_covers_merge_pull_request(self):
+        """Desktop merges by the pull request's base: an approval of either merge covers the call, a gate before it
+        or the stage's own ask. Approving the pull request's opening does not."""
+        for key in ("forge.pr.merge.default", "forge.pr.merge.non_default"):
+            with self.subTest(key):
+                self.assertEqual(brain(ai("build"), gate("g", key), call("merge", "git_action", "merge_pull_request"))[0], [])
+                self.assertEqual(brain(ai("build"), call("merge", "git_action", "merge_pull_request", ask=key))[0], [])
+        fail, _ = brain(ai("build"), gate("g", "forge.pr.create"), bk("open", "forge.pr.create"),
+                        call("merge", "git_action", "merge_pull_request"))
+        self.assertEqual(fail, ["merge: does forge.pr.merge.default, which Desktop's matrix keeps from running unasked, "
+                                "with no approval for it"])
+
+    def test_a_merge_pull_request_in_after_needs_an_approval(self):
+        merge = {"type": "git_action", "key": "merge_pull_request"}
+        work = {**ai("build"), "after": [merge]}
+        self.assertEqual(a.called(work, MATRIX), {"forge.pr.merge.default", "forge.pr.merge.non_default"})
+        fail, _ = brain(work)
+        self.assertEqual(fail, ["build: does forge.pr.merge.default, which Desktop's matrix keeps from running unasked, "
+                                "with no approval for it"])
+        for key in ("forge.pr.merge.default", "forge.pr.merge.non_default"):
+            with self.subTest(key):
+                self.assertEqual(brain(gate("g", key), work)[0], [])
+                self.assertEqual(brain({**work, "human_approval_action": key})[0], [])
+
+    def test_a_git_action_key_desktop_does_not_run_fails(self):
+        """A git_action key outside the ones Desktop runs acts on nothing the check can see, so it would pass unasked:
+        a tracker key sent as a git_action, or a made-up one, fails, as a call and in `after`."""
+        for key in ("forge.pr.checks.wait", "made.up"):
+            with self.subTest(key):
+                fail, _ = brain(ai("build"), call("w", "git_action", key))
+                self.assertEqual(fail, [f"w: git_action {key} is not a call Desktop runs"])
+                fail, _ = brain({**ai("build"), "after": [{"type": "git_action", "key": key}]})
+                self.assertEqual(fail, [f"build: git_action {key} is not a call Desktop runs"])
+
     def test_a_tracker_action_key_is_the_matrix_action_it_does(self):
         self.assertEqual(a.called(call("m", "tracker_action", "triage.mark"), MATRIX), {"tracker.issue.label"})
         self.assertEqual(a.called(call("u", "tracker_action", "triage.unmark"), MATRIX), {"tracker.issue.label"})
