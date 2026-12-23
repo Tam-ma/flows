@@ -1016,11 +1016,11 @@ class TheReleasePublish(unittest.TestCase):
 
 
 class ThePreviewTeardown(unittest.TestCase):
-    """Desktop will run a preview.teardown call (a tracker_action whose items each name one environment id a create step
-    reported; the client declares the capability preview_teardown). No release does yet: a version that sends one stays
-    held."""
+    """Desktop will run a preview.teardown call (a tracker_action, engine 18, whose environment_id is filled from an id a
+    create step reported; the client declares the capability preview_teardown). No release does yet: a version that
+    sends one stays held."""
 
-    TEARDOWN = {"type": "tracker_action", "key": "preview.teardown", "params": {"items": {"from": "a.preview_environment_id"}}}
+    TEARDOWN = {"type": "tracker_action", "key": "preview.teardown", "params": {"environment_id": {"fill": "{{a.preview_environment_id}}"}}}
     USES = "a stage's call or after sends preview.teardown"
 
     def sends(self, where):
@@ -1057,6 +1057,17 @@ class ThePreviewTeardown(unittest.TestCase):
             with self.subTest(where=where):
                 doc = json.loads(brain(stages=self.sends(where), needs=["preview-teardown"]))
                 self.assertEqual(ft.held("brain", "brain", "alpha", "1.0.0", doc, REAL, {})["waiting_for"], ["preview-teardown"])
+
+    def test_tammas_engine_table_sets_its_engine_by_the_key(self):
+        """Engine 18 brings the call. Once the pinned engine table names it, a version below that engine is reported."""
+        catalog = {"engine_version": 18, "engines": [{"engine": 1, "spec_fields_added": []},
+                                                     {"engine": 18, "spec_fields_added": ["tracker_action preview.teardown"]}]}
+        for where in ("call", "after"):
+            with self.subTest(where=where):
+                got = ft.catalog_problems("brain", catalog, {"p": brain(stages=self.sends(where), engine=17)})
+                self.assertEqual(got, ["p: uses the catalog spec field tracker_action preview.teardown, from engine 18; "
+                                       "its requires.engine is lower"])
+                self.assertEqual(ft.catalog_problems("brain", catalog, {"p": brain(stages=self.sends(where), engine=18)}), [])
 
 
 if __name__ == "__main__":
