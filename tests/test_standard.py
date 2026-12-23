@@ -732,7 +732,7 @@ class InTheCheck(unittest.TestCase):
 
     def test_the_command_runs_both_rule_sets(self):
         root = Path(__file__).resolve().parent.parent
-        self.assertIn("standard.findings(", (root / "tools/check.py").read_text())
+        self.assertIn("standard.findings(", (root / "tools/check.py").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
