@@ -65,10 +65,10 @@ def undo(sid, tools=("read",), **more):
     return ai(sid, tools, only_on_fail=True, **more)
 
 
-def flow(*stages, fid="made-up", version="1.0.0", name="A flow", description="Does a thing."):
+def flow(*stages, fid="made-up", version="1.0.0", name="A flow", description="Does a thing.", **spec):
     return {"definitionId": fid, "name": name, "description": description,
             "customProperties": {"tamma:flowVersion": version,
-                                 "tamma:catalogSpec": {"workflow_id": fid, "stages": list(stages)}}}
+                                 "tamma:catalogSpec": {"workflow_id": fid, "stages": list(stages), **spec}}}
 
 
 def brain(*stages, **kw):
@@ -305,7 +305,7 @@ class Failure(unittest.TestCase):
         self.assertEqual(fail, ["failure: draft: its on_fail.goto goes back to stage 1; a failure route goes forward"])
         # A gate routed to a normal stage.
         fail, _ = brain(gate("ok", "doc.accept.plan", on_fail={"goto": "write"}), ai("write"))
-        self.assertEqual(fail, ["failure: ok: its on_fail.goto goes to stage 2, which is not an undo stage (only_on_fail)"])
+        self.assertEqual(rule(fail, "failure"), ["failure: ok: its on_fail.goto goes to stage 2, which is not an undo stage (only_on_fail)"])
         # A gate after a change, routed to an undo stage, is fine.
         self.assertEqual(brain(ai("write"), gate("ok", "doc.accept.plan", on_fail={"goto": "put_back"}), undo("put_back")),
                          ([], []))
@@ -553,6 +553,142 @@ class Procedures(unittest.TestCase):
         # The step's own wording is tools/approvals.py's to name (an AI turn that starts with "deploy").
         self.assertEqual(rule(fail, "promises"),
                          ["promises: the flow's name or description promises to deploy, and no step does it"])
+
+
+def stops(fail):
+    return rule(fail, "stops")
+
+
+class Stops(unittest.TestCase):
+    """In a flow with an approved action, each procedure step, live check and call stage routes denied itself: the
+    engine's default retries a refused step, then escalates. An unrouted blocked waits for the person, and an
+    unrouted needs_approval for the approval."""
+
+    WHY = "routes no denied; in a flow with an approved action it routes a refused tool itself"
+
+    def test_each_procedure_step_live_check_and_call_routes_denied(self):
+        fail, _ = brain(*Procedures.steps(), bk("note", "tracker.issue.create", call={"type": "tracker_action", "key": "file_issue"}))
+        self.assertEqual(stops(fail), [f"stops: {sid}: {self.WHY}" for sid in ("go", "check", "back", "checked", "note")])
+
+    def test_blocked_and_needs_approval_may_go_unrouted(self):
+        steps = [dict(st) for st in Procedures.steps()]
+        for st in steps[2:]:
+            st["routes"] = {**(st.get("routes") or {}), "denied": "next" if st.get("only_on_fail") else {"goto": "back"}}
+        self.assertEqual(stops(brain(*steps)[0]), [])
+        steps[2] = {**steps[2], "routes": {"blocked": "halt", "needs_approval": "halt"}}
+        self.assertEqual(stops(brain(*steps)[0]), [f"stops: go: {self.WHY}"])
+
+    def test_a_flow_with_only_a_decision_gate_is_not_held_to_it(self):
+        fail, _ = brain(ai("plan"), gate("accept", "doc.accept.plan"),
+                        bk("note", "tracker.issue.create", call={"type": "tracker_action", "key": "file_issue"}))
+        self.assertEqual(stops(fail), [])
+
+
+def outcome(fail):
+    return rule(fail, "acceptance")
+
+
+class AcceptanceGate(unittest.TestCase):
+    """In a flow with an acceptance gate, no way to a successful end goes round that gate. A report reached any other
+    way ends as declined, stopped or escalated."""
+
+    REPORT = {"ask": {"choices": {"report": {"goto": "report"}, "stop": "halt"}}}
+
+    def test_a_path_through_the_gate_passes(self):
+        fail, _ = brain(ai("work"), gate("accept", "doc.accept.plan", routes={"revise": {"goto": "work", "loop": "r", "else": "escalate"}}),
+                        ai("report"))
+        self.assertEqual(outcome(fail), [])
+
+    def test_a_report_choice_that_skips_the_gate_is_refused(self):
+        fail, _ = brain(ai("work", routes={"failed": self.REPORT}), gate("accept", "doc.accept.plan"), ai("report"))
+        self.assertEqual(outcome(fail), ["acceptance: accept: a run can end well without passing it: work (failed) → "
+                                         "report (pass) → a successful end"])
+
+    def test_a_gate_turned_down_has_not_passed(self):
+        fail, _ = brain(ai("work"), gate("accept", "doc.accept.plan", routes={"denied": {"goto": "report"}}), ai("ship"),
+                        ai("report"))
+        self.assertTrue(outcome(fail))
+
+    def test_a_report_that_ends_as_escalate_passes(self):
+        report_ = ai("report", routes={"pass": {"end": "unfinished"}})
+        fail, _ = brain(ai("work", routes={"failed": {"ask": {"choices": {"report": {"goto": "report"}, "stop": "halt"}}}}),
+                        gate("accept", "doc.accept.plan", routes={"pass": {"goto": "done"}}), report_, ai("done"),
+                        outcomes={"unfinished": "escalate"})
+        self.assertEqual(outcome(fail), [])
+
+    def test_a_report_that_ends_as_declined_passes(self):
+        report_ = ai("report", routes={"pass": {"end": "declined"}})
+        stages = (ai("work", routes={"failed": self.REPORT}), gate("accept", "doc.accept.plan", routes={"pass": {"goto": "done"}}),
+                  report_, ai("done"))
+        self.assertEqual(outcome(brain(*stages, outcomes={"declined": "complete"})[0]), [])
+        done = {**report_, "routes": {"pass": {"end": "done_early"}}}
+        self.assertTrue(outcome(brain(*stages[:2], done, stages[3], outcomes={"done_early": "complete"})[0]))
+
+    def test_a_gate_of_another_action_is_not_held_to_it(self):
+        fail, _ = brain(ai("work", routes={"failed": self.REPORT}), gate("approve", "deploy.dev"), ai("report"))
+        self.assertEqual(outcome(fail), [])
+
+
+def question(fill):
+    return {"fill": fill}
+
+
+def source(sid, field="target", cap=80, **more):
+    return ai(sid, output={"local": {field: {"type": "string", "max_chars": cap}}}, **more)
+
+
+def ask(sid="approve", q=None, reads=("plan",), **more):
+    return gate(sid, "deploy.dev", human_approval_question=q if q is not None else question("Deploy {plan.target}?"),
+                reads_stages=list(reads), **more)
+
+
+class Questions(unittest.TestCase):
+    """A filled gate question fits the client's cap (1000 characters) at the caps its fields declare, and fills only
+    top-level fields of a step that has run on every way to it."""
+
+    def found(self, *stages, **spec):
+        return rule(brain(*stages, **spec)[0], "question")
+
+    def test_a_question_within_its_caps_passes(self):
+        self.assertEqual(self.found(source("plan"), ask(), ai("do", ["read", "deploy_dev"])), [])
+
+    def test_the_longest_filled_text_is_at_most_1000(self):
+        long = question("x" * 900 + " {plan.target}")
+        self.assertEqual(self.found(source("plan", cap=150), ask(q=long), ai("do", ["read", "deploy_dev"])),
+                         ["question: approve: filled at its caps it can be 1051 characters; the client shows at most 1000"])
+
+    def test_a_field_with_no_cap_is_refused(self):
+        plan = ai("plan", output={"local": {"target": {"type": "string"}}})
+        self.assertEqual(self.found(plan, ask(), ai("do", ["read", "deploy_dev"])),
+                         ["question: approve: {plan.target} has no cap (max_chars, or an enum in report)"])
+
+    def test_a_report_enum_is_a_cap(self):
+        plan = ai("plan", output={"report": {"target": {"type": "string", "enum": ["staging", "dev"]}}})
+        self.assertEqual(self.found(plan, ask(), ai("do", ["read", "deploy_dev"])), [])
+
+    def test_only_a_top_level_field_fills(self):
+        plan = ai("plan", output={"local": {"sections": ["target"]}})
+        self.assertEqual(self.found(plan, ask(), ai("do", ["read", "deploy_dev"])),
+                         ["question: approve: {plan.target} is no top-level field of plan's output.local or report"])
+
+    def test_the_step_runs_on_every_way_to_the_question(self):
+        start = ai("start", routes={"pass": {"goto": "approve"}, "failed": "halt"})
+        self.assertEqual(self.found(start, source("plan"), ask(), ai("do", ["read", "deploy_dev"])),
+                         ["question: approve: {plan.target} is filled from plan, which a way to the question skips"])
+        later = [source("plan2"), ask(reads=("plan2",), q=question("Deploy {plan2.target}?"))]
+        self.assertEqual(self.found(ai("start"), *later, ai("do", ["read", "deploy_dev"])), [])
+
+    def test_a_plain_question_is_at_most_1000(self):
+        self.assertEqual(self.found(ai("plan"), ask(q="y" * 1001), ai("do", ["read", "deploy_dev"])),
+                         ["question: approve: is 1001 characters; the client shows at most 1000"])
+
+    def test_an_input_needs_a_cap_too(self):
+        q = question("Deploy {input.target}?")
+        self.assertEqual(self.found(ai("plan"), ask(q=q, reads=()), ai("do", ["read", "deploy_dev"]),
+                                    inputs={"target": {"type": "string", "max_chars": 60}}), [])
+        self.assertEqual(self.found(ai("plan"), ask(q=q, reads=()), ai("do", ["read", "deploy_dev"]),
+                                    inputs={"target": {"type": "string"}}),
+                         ["question: approve: {input.target} has no cap (max_chars)"])
 
 
 class Reach(unittest.TestCase):

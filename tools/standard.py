@@ -80,6 +80,7 @@ from pathlib import Path
 
 from approvals import DIAL, GIT_ACTIONS, TRACKER_ACTIONS, Matrix, call_actions, called, does, name, said
 import routes
+import walk
 from features import catalog_specs
 
 OUTSIDE_GROUPS = {"deploy-control", "secrets"}
@@ -587,10 +588,7 @@ def by_procedure() -> frozenset:
 
 
 READ_ONLY_TOOLS = {"read", "grep", "glob"}
-# The route keys a step takes when it did not succeed: it failed or was stopped, its approval no longer matches
-# (hash_changed), it waits for one (needs_approval), or a child ran too deep; a sub-flow's escalated and halted.
-FAILURES = {"failed", "blocked", "denied", "timed_out", routes.HASH_CHANGED, routes.DEPTH_LIMIT, routes.NEEDS_APPROVAL,
-            "escalated", "halted"}
+FAILURES = walk.FAILURES  # the route keys a step takes when it did not succeed
 ENDINGS = ("end", "halt", "escalate", "invalid")
 MAX_DEPTH = 64  # nested elses and choices followed; routes.py allows far fewer
 
@@ -661,69 +659,13 @@ def _goes_on(stages: list[dict], j: int) -> bool:
     return _keeps_on(stages, j, _failed_route(stages[j]))
 
 
-END = -1  # the run ends well: a route past the last stage that does work, or an end
+def _success_skips_check(stages: list[dict], i: int, checks: set[int], outcomes=None) -> bool:
+    """A way on from stage i's success to a successful end (tools/walk.py) that passes none of `checks`."""
+    w = walk.Walk(stages, outcomes)
+    return w.reaches(w.after(i), walk.OK, covered={j: None for j in checks})
 
 
-def _targets(stages: list[dict], k: int, raw) -> set[int]:
-    """Where a stage's route `raw` can take the run: stage indices, or END. A halt or an escalation stops the run
-    for a person, and an undo stage undoes it: neither is a successful end. Every else and every choice counts."""
-    try:
-        todo = [routes.parse(raw)]
-    except (ValueError, TypeError, RecursionError):
-        return set()
-    ids, out, seen = _ids(stages), set(), 0
-    while todo and seen < 1000:
-        r, seen = todo.pop(), seen + 1
-        if r.kind == "next":
-            nxt = next((n for n in range(k + 1, len(stages)) if stages[n].get("only_on_fail") is not True
-                        and stages[n].get("finally") is not True), None)
-            out.add(END if nxt is None else nxt)
-        elif r.kind == "goto" and r.target in ids:
-            n = ids.index(r.target)
-            if stages[n].get("only_on_fail") is not True:
-                out.add(n)
-            if r.other is not None:
-                todo.append(r.other)
-        elif r.kind == "end":
-            out.add(END)
-        elif r.kind == "retry":
-            out.add(k)
-        elif r.kind == "ask":
-            todo += list(r.choices.values()) if r.choices else []
-            if r.choices is None:
-                out.add(k)
-    return out
-
-
-def _success_next(stages: list[dict], k: int) -> set[int]:
-    """Where stage k's successful outcomes take the run: every route key but the failing ones, each declared result
-    (a result with no route goes on to the next stage), and pass (by default the next stage)."""
-    rs = stages[k].get("routes") if isinstance(stages[k].get("routes"), dict) else {}
-    results = stages[k].get("result") if isinstance(stages[k].get("result"), list) else []
-    keys = {key for key in rs if key not in FAILURES} | {x for x in results if isinstance(x, str)}
-    if not results:
-        keys.add("pass")
-    out = set()
-    for key in keys:
-        out |= _targets(stages, k, rs.get(key, "next"))
-    return out
-
-
-def _success_skips_check(stages: list[dict], i: int, checks: set[int]) -> bool:
-    """A way on from stage i's success to a successful end that passes none of `checks`."""
-    todo, seen = list(_success_next(stages, i)), set()
-    while todo:
-        n = todo.pop()
-        if n == END:
-            return True
-        if n in seen or n in checks:
-            continue
-        seen.add(n)
-        todo += list(_success_next(stages, n))
-    return False
-
-
-def procedure_gap(stages: list[dict], i: int, key: str, m: Matrix) -> str | None:
+def procedure_gap(stages: list[dict], i: int, key: str, m: Matrix, outcomes=None) -> str | None:
     """Why stage i, which names `key`, does not do it by the recorded procedure; None when it does."""
     st, key = stages[i], m.canon(key)
     if key in CALLED:
@@ -750,18 +692,126 @@ def procedure_gap(stages: list[dict], i: int, key: str, m: Matrix) -> str | None
     checks = [j for j in checks if _goes_on(stages, j)]
     if not checks:
         return "every later step that confirms it ends the run when the check fails"
-    if _success_skips_check(stages, i, set(checks)):
+    if _success_skips_check(stages, i, set(checks), outcomes):
         return "a successful run can end without passing a step that confirms it"
     return None
 
 
-def procedure_runs(stages: list[dict], m: Matrix) -> dict[int, set[str]]:
+def procedure_runs(stages: list[dict], m: Matrix, outcomes=None) -> dict[int, set[str]]:
     """The actions each stage does by the recorded procedure, by its index."""
     out = {}
     for i, st in enumerate(stages):
-        keys = {k for k in procedure_names(st, m) if procedure_gap(stages, i, k, m) is None}
+        keys = {k for k in procedure_names(st, m) if procedure_gap(stages, i, k, m, outcomes) is None}
         if keys:
             out[i] = keys
+    return out
+
+
+# A step a tool refusal stops (denied: a tool the run may not use) and that does not route it retries once and then
+# escalates (the engine's default). In a flow with an approved action, each step that does or confirms it, and each
+# call stage, says itself where denied goes. An unrouted blocked (a sign-in, a missing tool) waits for the person, and
+# an unrouted needs_approval waits for the approval: both are fine.
+def stops_findings(stages: list[dict], m: Matrix) -> list[str]:
+    if not any(st.get("kind") == "gate" and m.canon(st.get("human_approval_action")) in m
+               and (m.acts(m.canon(st["human_approval_action"])) or m.asks(m.canon(st["human_approval_action"])))
+               for st in stages):
+        return []
+    out = []
+    for st in stages:
+        if not (_field(st, "by_procedure") or _field(st, "confirms") or "call" in st):
+            continue
+        rs = st.get("routes") if isinstance(st.get("routes"), dict) else {}
+        if "denied" not in rs:
+            out.append(f"stops: {name(st.get('stage_id'))}: routes no denied; in a flow with an approved action it routes a "
+                       "refused tool itself")
+    return out
+
+
+ACCEPTANCE = "review-and-acceptance"
+DECLINED = frozenset({"declined"})  # the outcome a run ends with when its plan or result is turned down
+
+
+def acceptance_findings(stages: list[dict], m: Matrix, outcomes=None) -> list[str]:
+    """In a flow with an acceptance gate (its action is in the matrix's review-and-acceptance group), no way from the
+    start to a successful end (tools/walk.py) goes round the gate. A gate's way on when it is not approved (any key
+    but pass) has not passed it. A run that ends as declined, stopped or escalated did not end well."""
+    w, out = walk.Walk(stages, outcomes, DECLINED), []
+    start = w.first()
+    for g, st in enumerate(w.stages):
+        key = m.canon(st.get("human_approval_action"))
+        if st.get("kind") != "gate" or st.get("only_on_fail") is True or key not in m or m[key][1] != ACCEPTANCE:
+            continue
+        rs = st.get("routes") if isinstance(st.get("routes"), dict) else {}
+        escapes = frozenset(k for k in (*rs, "failed", "revise") if k != "pass")
+        way = w.way([start], walk.OK, "all", covered={g: escapes}) if start is not None else None
+        if way is not None:
+            shown = " → ".join(f"{w.ids[n]} ({key})" for n, key in way[-3:])
+            out.append(f"acceptance: {name(st.get('stage_id'))}: a run can end well without passing it: "
+                       f"{'… → ' if len(way) > 3 else ''}{shown} → a successful end")
+    return out
+
+
+MAX_QUESTION = 1000  # the client's cap on a filled gate question (tamma CatalogFlowPolicy.Fill.cs MaxQuestion)
+PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
+
+
+def _cap(field) -> int | None:
+    if not isinstance(field, dict):
+        return None
+    if isinstance(field.get("max_chars"), int) and not isinstance(field.get("max_chars"), bool):
+        return field["max_chars"]
+    enum = field.get("enum")
+    if isinstance(enum, list) and enum and all(isinstance(x, str) for x in enum):
+        return max(map(len, enum))
+    return None
+
+
+def question_findings(spec: dict, stages: list[dict]) -> list[str]:
+    """A gate question fits the client's cap: plain text at most MAX_QUESTION characters; a filled one at most that
+    with each placeholder at its cap (max_chars, or the longest value of a report enum). It fills only a top-level
+    field the step declares in output.local or report, of a step that runs on every way to the question."""
+    w, out = walk.Walk(stages, spec.get("outcomes")), []
+    inputs = spec.get("inputs") if isinstance(spec.get("inputs"), dict) else {}
+    start = w.first()
+    for g, st in enumerate(w.stages):
+        q, sid = st.get("human_approval_question"), name(st.get("stage_id"))
+        if isinstance(q, str):
+            if len(q) > MAX_QUESTION:
+                out.append(f"question: {sid}: is {len(q)} characters; the client shows at most {MAX_QUESTION}")
+            continue
+        if not (isinstance(q, dict) and isinstance(q.get("fill"), str)):
+            continue
+        text, total, ok = q["fill"], len(PLACEHOLDER.sub("", q["fill"])), True
+        for path in PLACEHOLDER.findall(text):
+            src, _, field = path.rpartition(".")
+            if src == "input":
+                cap = _cap(inputs.get(field))
+                if cap is None:
+                    out.append(f"question: {sid}: {{{path}}} has no cap (max_chars)")
+                    ok = False
+                else:
+                    total += cap
+                continue
+            if src not in w.ids:
+                continue  # tools/routes.py and tamma refuse a placeholder of no stage
+            n = w.ids.index(src)
+            output = w.stages[n].get("output") if isinstance(w.stages[n].get("output"), dict) else {}
+            found = [part[field] for part in (output.get("local"), output.get("report"))
+                     if isinstance(part, dict) and field in part and field not in ("sections", "documents")]
+            if not found:
+                out.append(f"question: {sid}: {{{path}}} is no top-level field of {name(src)}'s output.local or report")
+                ok = False
+                continue
+            cap = next((c for c in map(_cap, found) if c is not None), None)
+            if cap is None:
+                out.append(f"question: {sid}: {{{path}}} has no cap (max_chars, or an enum in report)")
+                ok = False
+            else:
+                total += cap
+            if start is not None and st.get("only_on_fail") is not True and w.reaches([start], g, "all", covered={n: None}):
+                out.append(f"question: {sid}: {{{path}}} is filled from {name(src)}, which a way to the question skips")
+        if ok and total > MAX_QUESTION:
+            out.append(f"question: {sid}: filled at its caps it can be {total} characters; the client shows at most {MAX_QUESTION}")
     return out
 
 
@@ -881,7 +931,7 @@ def spec_findings(spec: dict, m: Matrix) -> tuple[list[str], list[str], set[str]
     ids = [s.get("stage_id") for s in stages]
     out, warn = [], []
     normal = [s.get("only_on_fail") is not True for s in stages]  # an undo stage never runs in a run that went well
-    runs = procedure_runs(stages, m)
+    runs = procedure_runs(stages, m, spec.get("outcomes"))
     for i, st in enumerate(stages):
         sid, kind = name(st.get("stage_id")), st.get("kind")
         before = [s for j, s in enumerate(stages[:i]) if normal[j]]
@@ -909,6 +959,7 @@ def spec_findings(spec: dict, m: Matrix) -> tuple[list[str], list[str], set[str]
     more, also = undo_findings(stages, m)
     out, warn = out + route_findings(stages) + more, warn + also
     out += brain_reach_findings(stages)
+    out += stops_findings(stages, m) + acceptance_findings(stages, m, spec.get("outcomes")) + question_findings(spec, stages)
     for i, st in enumerate(stages):
         if st.get("kind") in AI and not calls_only(st):
             out += read_tool_findings(st.get("brief"), st.get("allowed_tools"), at(i), "brief", given=bool(st.get("reads_stages")))

@@ -180,7 +180,8 @@ def brain_findings(doc: dict, matrix: Matrix) -> tuple[list[str], list[str]]:
         return ["its catalog spec has no list of stages"], []
     out, warn = [], []
     from standard import procedure_gap, procedure_names, procedure_runs  # standard.py imports this module
-    runs = procedure_runs(stages, matrix)  # what a step does by the recorded procedure (standard.py)
+    outcomes = spec.get("outcomes")
+    runs = procedure_runs(stages, matrix, outcomes)  # what a step does by the recorded procedure (standard.py)
     approved: set[str] = set()  # by a gate so far
     for i, st in enumerate(stages):
         sid, kind, later = name(st.get("stage_id")), st.get("kind"), stages[i + 1:]
@@ -198,7 +199,7 @@ def brain_findings(doc: dict, matrix: Matrix) -> tuple[list[str], list[str]]:
                                           for j, s in enumerate(stages) if j > i):
                 # A later step that names the action, and why it does not do it: never its text.
                 named = [j for j in range(i + 1, len(stages)) if asks in procedure_names(stages[j], matrix)]
-                why = f": stage {named[0] + 1} names it but {procedure_gap(stages, named[0], asks, matrix)}" if named else ""
+                why = f": stage {named[0] + 1} names it but {procedure_gap(stages, named[0], asks, matrix, outcomes)}" if named else ""
                 out.append(f"{sid}: approves {name(asks)}, and no later step does it{why}")
         mine = approved | ({asks} if asks else set())
         if mine & set(alts):  # the call is one of these, and one of them is approved
