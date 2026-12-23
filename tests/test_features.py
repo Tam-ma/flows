@@ -236,7 +236,7 @@ class Activation(unittest.TestCase):
         # tamma 5444175a) moved nothing: engine 12 activates the same versions and holds the same ones. A version
         # that names stored prompts is held at each, since it also waits for the Desktop release that sends them
         # (review/required-features.json).
-        self.assertEqual(registry["targets"]["brain"], {"engine": "15"})
+        self.assertEqual(registry["targets"]["brain"], {"engine": "16"})
         at_12 = {**registry, "targets": {**registry["targets"], "brain": {"engine": "12"}}}
         self.assertEqual(baseline_changes({**tree, ft.REGISTRY: json.dumps(at_12).encode()}), [])
         def held(t):
@@ -1000,16 +1000,19 @@ class TheReleasePublish(unittest.TestCase):
         self.assertEqual(ft.catalog_problems("brain", catalog, {"p": brain(stages=push, engine=14)}),
                          ["p: uses the catalog spec field git_action git-commit-push.push, from engine 15; its requires.engine is lower"])
 
-    def test_a_new_version_that_sends_it_needs_engine_16_whatever_the_pinned_table_says(self):
-        """The released Brain pin's table (engine 15) has no entry for the call yet, so the engine floor is a fixed fact."""
-        for where in ("call", "after"):
-            with self.subTest(where=where):
-                head = {ft.REGISTRY: REAL_BYTES,
-                        "brain/alpha/1.0.0.json": brain(stages=self.sends(where), needs=["release-publish"], engine=15)}
-                self.assertIn("brain/alpha/1.0.0.json: sends git.release.publish, which needs engine 16; its requires.engine "
-                              "is lower", problems({}, head))
-                head["brain/alpha/1.0.0.json"] = brain(stages=self.sends(where), needs=["release-publish"], engine=16)
-                self.assertFalse([p for p in problems({}, head) if "engine 16" in p])
+    def test_the_pinned_table_must_still_name_the_call(self):
+        """With no fixed floor, catalog_problems is the only check of a version that sends the call; at the released pin
+        the table must still list it, or that check would pass any engine (a renamed or grouped entry)."""
+        listed = {"engine_version": 16, "engines": [{"engine": 1, "spec_fields_added": []},
+                                                    {"engine": 16, "spec_fields_added": ["tracker_action git.release.publish"]}]}
+        self.assertEqual(ft.release_table_problems(listed), [])
+        for engines in ([{"engine": 1, "spec_fields_added": []}],
+                        [{"engine": 1, "spec_fields_added": []}, {"engine": 16, "spec_fields_added": ["tracker_action release_calls"]}]):
+            with self.subTest(engines=engines):
+                got = ft.release_table_problems({"engine_version": 16, "engines": engines})
+                self.assertEqual(len(got), 1)
+                self.assertIn("names no tracker_action git.release.publish", got[0])
+        self.assertEqual(len(ft.release_table_problems({"engine_version": 16})), 1, "no table at all names nothing")
 
 
 if __name__ == "__main__":
