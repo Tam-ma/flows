@@ -161,8 +161,8 @@ class CheckRepo(unittest.TestCase):
 
     def test_a_main_older_than_the_released_pin_is_not_checked(self):
         """A PR's main is the one the last run of main saw: when that is an ancestor of the released pin, it can tell
-        nothing the released run does not, so only the released run is made and it decides."""
-        self.assertEqual(cr.runs("a", "b", main_older=True), [("released", "a")])
+        nothing the pin does not. The pin is checked once, as main is: every version, and the expected results."""
+        self.assertEqual(cr.runs("a", "b", main_older=True), [("main", "a")])
         self.assertEqual(cr.runs("a", "a", main_older=True), [("main", "a")])
         self.assertEqual(cr.runs("a", "b", main_older=False), [("released", "a"), ("main", "b")])
 
@@ -555,6 +555,19 @@ class CheckRepo(unittest.TestCase):
             self.assertEqual(cr.main(["--only", "local", "--product", "released", "--tooling", "local=x", "--main", "m"]), 0)
             self.assertEqual(pc.call_args[0][0], "local")
 
+
+    def test_review_118_an_older_main_checks_the_pin_as_main(self):
+        """The pin is checked in main's place: as main (released=False), so the expected results are still compared."""
+        released = cr.load_layout(cr.ROOT)["sources"]["local"]["tooling"]["released"]
+        with unittest.mock.patch.object(cr, "changed_tiers", return_value=["shared"]), \
+             unittest.mock.patch.object(cr, "main_older", return_value=True), \
+             unittest.mock.patch.object(cr, "product_check", return_value={"status": "passed", "only_results_differ": False}) as pc, \
+             unittest.mock.patch.object(cr, "problems", return_value=[]), unittest.mock.patch.object(cr, "changed_modes", return_value={}):
+            self.assertEqual(cr.main(["--only", "local", "--tooling", "local=x", "--main", "m"]), 0)
+            self.assertEqual(len(pc.call_args_list), 1)
+            tier, _, commit, is_released = pc.call_args[0][:4]
+            self.assertEqual((tier, is_released), ("local", False))
+            self.assertEqual(commit, released)
 
 class BrainShards(unittest.TestCase):
     """CI splits Brain's check into its tests and shards of its versions. Together they are the one check."""

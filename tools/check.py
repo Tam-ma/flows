@@ -823,11 +823,12 @@ def engine_checks(tier: str, clone: Path, commit: str, base: Tree, head: Tree) -
 
 
 def runs(released: str, main: str, main_older: bool = False) -> list[tuple[str, str]]:
-    """The checkouts to check at. main is one, the run that sees every version, unless it is older than the released
-    pin (main_older): then it can tell nothing the released run does not, and the released run alone decides."""
-    if released == main:
-        return [("main", main)]
-    return [("released", released)] + ([] if main_older else [("main", main)])
+    """The checkouts to check at. main is always one: it is the run that sees every version and compares the expected
+    results. A main older than the released pin (main_older) can tell nothing the pin does not, so the pin is checked
+    once, in main's place."""
+    if released == main or main_older:
+        return [("main", released)]
+    return [("released", released), ("main", main)]
 
 
 def main_older(clone: Path, main: str, released: str) -> bool:
@@ -987,7 +988,8 @@ def main(argv: list[str] | None = None) -> int:
             older = main_older(Path(tooling[tier]), main_commit, tool["released"])
             if older:
                 print(f"{tier}: main {main_commit[:12]} is older than the released pin {tool['released'][:12]}: "
-                      "its check is skipped, and the released check decides", file=sys.stderr)
+                      "its check is skipped, and the pin is checked in its place, every version and the expected results",
+                      file=sys.stderr)
             todo = runs(tool["released"], main_commit, older)
         else:
             older = False
@@ -995,7 +997,7 @@ def main(argv: list[str] | None = None) -> int:
         if a.product:
             todo = [t for t in todo if t[0] == a.product]
             if not todo:
-                print(f"{tier}: " + ("main is older than the released pin, so it has no run" if older
+                print(f"{tier}: " + ("main is older than the released pin, which is checked in main's run" if older
                                      else "the released commit is main, which has its own run"), file=sys.stderr)
         for product, commit in todo:
             result = {"status": "not_run", "only_results_differ": False}
