@@ -165,13 +165,13 @@ class Activation(unittest.TestCase):
         self.assertEqual([ft.supported(r, t) for t in ("desktop", "brain", "lite")], [set(), set(), set()])
         r = json.loads(reg(desktop="0.1.69"))
         self.assertEqual(sorted(r["features"]), ["calls-and-fill", "delivery-result", "file-issue", "for-each-flows", "for-each-target", "hash-lock", "on-fail-route",
-                                                 "open-wait", "orchestrator-asks", "plan-approval", "release-publish", "routes", "seats", "stage-prompts",
-                                                 "step-outputs", "step-report", "subflow-call"])
+                                                 "open-wait", "orchestrator-asks", "plan-approval", "read-only-steps", "release-publish", "routes", "seats",
+                                                 "stage-prompts", "step-outputs", "step-report", "subflow-call"])
         # Desktop 0.1.69 starts a sub-flow but passes it no inputs and gives the caller none of its output.
         self.assertIsNone(r["features"]["subflow-call"]["desktop"])
         released = set(r["features"]) - {"routes", "step-report", "hash-lock", "open-wait", "calls-and-fill", "seats", "for-each-flows", "file-issue",
                                          "stage-prompts", "subflow-call", "orchestrator-asks", "delivery-result",
-                                         "release-publish"}  # no Desktop release has these yet
+                                         "release-publish", "read-only-steps"}  # no Desktop release has these yet
         self.assertEqual(ft.supported(r, "brain"), released)  # Brain's steps run on Desktop
         # 0.1.69 handles reads_stages, for_each and on_fail in the Brain runs it drives, not in shared and local flows.
         self.assertEqual(ft.supported(r, "desktop"), released - {"step-outputs", "for-each-target", "on-fail-route"})
