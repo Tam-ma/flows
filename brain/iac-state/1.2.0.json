@@ -2,7 +2,7 @@
   "$schema": "../../schema/brain-flow.schema.json",
   "definitionId": "iac-state",
   "name": "Locked infrastructure state operation",
-  "description": "Infrastructure state operation (import, move, remove or backend migration): names the stack and each operation, identifies the state and its access, gathers the recorded procedures, reads the state and the plan, plans the exact commands from the tool's documentation, backs the state up and reads the backup back, has the exact commands approved (production, an unnamed environment, a remove or a backend migration always asks the person), checks the state did not change since, runs the operation by its environment's procedure and checks the plan afterwards, and reports; when it fails it reports the restore from the backup for a person to run.",
+  "description": "Infrastructure state operation (import, move, remove or backend migration): names the stack and each operation, identifies the state and its access, gathers the recorded procedures, reads the state and the plan, plans the exact commands from the tool's documentation, backs the state up and reads the backup back, has the exact commands approved at the gate of the stack's tier (an unnamed environment counts as production), checks the state did not change since, runs the operation by its environment's procedure and checks the plan afterwards, and reports; when it fails it reports the restore from the backup for a person to run.",
   "version": 3,
   "requires": {
     "engine": ">=15",
@@ -306,13 +306,12 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Read the infrastructure tool's documentation for its state commands at the version in use, and the project's recorded procedure for state operations, and cite both. Write the exact commands, in order, for: the backup, the operations, and the way back, which restores the state from that backup. Say what the plan must show afterwards: for the addresses touched, no change; anything else, as plan_before showed it. With no recorded procedure for the operations or for restoring state, return `blocked` and say what is missing. A command run here only reads: the project's recorded plan or state-listing command, run so that it changes no infrastructure and saves no state, with the read-only access the project records. Print no credential, and mask every value the tool marks sensitive. Run the stack's plan, save it as a plan file in the run's folder (for Terraform, `terraform plan -out`), and read it in the tool's own machine-readable form (for Terraform, `terraform show -json` of the file): list every address it would destroy or replace. Report `approval`: removes when that plan, or the expected plan, would destroy or replace anything (a replacement counts as a removal), or when the machine-readable plan cannot be read in full; otherwise ask when scope_state's tier is production or unknown, or when an operation is remove or migrate_backend; by_level otherwise, so the person's approval level decides. The approved commands are saved with this plan and run exactly, by its hash. Act on the person's notes, or on what changed, when the plan comes back. With no note, keep it as it is and ask in open_questions what to change. Reads from `scope_state`: `stack`, `operations`, `code_files`; from `gather_repo_facts`: `facts`, `open_questions` and its files; from `read_state`: `state`, `addresses`, `plan_before`; from `recheck_state`: `state_now`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `approval` (removes | ask | by_level): the reported result; always present; `removes` (list of (address, action: replace | destroy)): each address the plan or the expected plan destroys or replaces; empty unless removes; `plan_file` (object (path, sha256)): the saved plan file read in machine-readable form; always present; `commands` (object (backup, operations: list of string, way_back)): the exact commands of the recorded procedure; always present; `expected_plan` (list of (address, action)): what the plan must show afterwards; always present; `procedure` (object (source, doc_citation)): where the procedure is recorded and the documentation it follows; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'State operation plan' with the sections 'Removes', 'State now', 'Backup', 'Operations', 'Expected plan', 'Way back'. Return `blocked` when the project records no procedure for the operations or for restoring state. Return `failed` when read_state gave no state.",
+          "brief": "Read the infrastructure tool's documentation for its state commands at the version in use, and the project's recorded procedure for state operations, and cite both. Write the exact commands, in order, for: the backup, the operations, and the way back, which restores the state from that backup. Say what the plan must show afterwards: for the addresses touched, no change; anything else, as plan_before showed it. With no recorded procedure for the operations or for restoring state, return `blocked` and say what is missing. A command run here only reads: the project's recorded plan or state-listing command, run so that it changes no infrastructure and saves no state, with the read-only access the project records. Print no credential, and mask every value the tool marks sensitive. Run the stack's plan, save it as a plan file in the run's folder (for Terraform, `terraform plan -out`), and read it in the tool's own machine-readable form (for Terraform, `terraform show -json` of the file): list every address it would destroy or replace. Report `approval`: removes when that plan, or the expected plan, would destroy or replace anything (a replacement counts as a removal), or when the machine-readable plan cannot be read in full; ask otherwise, and the approval of the stack's tier decides. The approved commands are saved with this plan and run exactly, by its hash. Act on the person's notes, or on what changed, when the plan comes back. With no note, keep it as it is and ask in open_questions what to change. Reads from `scope_state`: `stack`, `operations`, `code_files`; from `gather_repo_facts`: `facts`, `open_questions` and its files; from `read_state`: `state`, `addresses`, `plan_before`; from `recheck_state_production`: `state_now`, `open_questions` (absent on the first pass); from `recheck_state_other`: `state_now`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `approval` (removes | ask): the reported result; always present; `removes` (list of (address, action: replace | destroy)): each address the plan or the expected plan destroys or replaces; empty unless removes; `plan_file` (object (path, sha256)): the saved plan file read in machine-readable form; always present; `commands` (object (backup, operations: list of string, way_back)): the exact commands of the recorded procedure; always present; `expected_plan` (list of (address, action)): what the plan must show afterwards; always present; `procedure` (object (source, doc_citation)): where the procedure is recorded and the documentation it follows; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'State operation plan' with the sections 'Removes', 'State now', 'Backup', 'Operations', 'Expected plan', 'Way back'. Return `blocked` when the project records no procedure for the operations or for restoring state. Return `failed` when read_state gave no state.",
           "acceptance_checks": [
             "Every command comes from the recorded procedure",
             "way_back restores from the backup",
             "No credential is in the plan",
             "approval is removes whenever removes is not empty or the machine-readable plan cannot be read in full",
-            "approval is ask whenever it is not removes and tier is production or unknown, or an operation is remove or migrate_backend",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
@@ -320,20 +319,19 @@
             "scope_state",
             "gather_repo_facts",
             "read_state",
-            "recheck_state"
+            "recheck_state_production",
+            "recheck_state_other"
           ],
           "result": [
             "removes",
-            "ask",
-            "by_level"
+            "ask"
           ],
           "output": {
             "report": {
               "approval": {
                 "enum": [
                   "removes",
-                  "ask",
-                  "by_level"
+                  "ask"
                 ]
               }
             },
@@ -384,8 +382,7 @@
                 }
               }
             },
-            "ask": "next",
-            "by_level": "next"
+            "ask": "next"
           }
         },
         {
@@ -400,7 +397,7 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Run exactly the backup command of `plan_state_op`. It only copies the state; it changes no infrastructure and leaves the state as it is. Then read the backup back and compare its serial, lineage and resource count with read_state's. Report `backup`: verified when they match; not_saved otherwise. Record each command with its exit status and where the backup is. Reads from `plan_state_op`: `commands`; from `read_state`: `state`. Reply data: `backup` (verified | not_saved): the reported result; always present; `location` (string): where the backup is; always present; `backup_state` (object (serial, lineage, resources: number, locked: boolean, read_at)): the backup as read back; always present; `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the backup command fails.",
+          "brief": "Run exactly the backup command of `plan_state_op`. It only copies the state; it changes no infrastructure and leaves the state as it is, so it runs before the approval and needs no action of its own: the copy is what the approved operation and its way back start from. Then read the backup back and compare its serial, lineage and resource count with read_state's. Report `backup`: verified when they match; not_saved otherwise. Record each command with its exit status and where the backup is. Reads from `plan_state_op`: `commands`; from `read_state`: `state`. Reply data: `backup` (verified | not_saved): the reported result; always present; `location` (string): where the backup is; always present; `backup_state` (object (serial, lineage, resources: number, locked: boolean, read_at)): the backup as read back; always present; `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the backup command fails.",
           "acceptance_checks": [
             "backup is verified only when serial, lineage and resource count match read_state",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -468,6 +465,43 @@
           }
         },
         {
+          "stage_id": "approve_state_op_other",
+          "title": "Approve the state operation (non-production)",
+          "role": "orchestrator",
+          "kind": "gate",
+          "human_approval_action": "infra.apply",
+          "human_approval_question": "Run the state operation in 'State operation plan' on its non-production stack by running exactly its commands, from the verified backup? If it fails or the plan afterwards is not what it expects, the run stops and reports the way back for a person to run. Change sends it back with your notes; Stop changes nothing.",
+          "timeout": "none",
+          "choices": {
+            "go": "Run it",
+            "change": "Change the plan",
+            "stop": "Stop"
+          },
+          "routes": {
+            "go": {
+              "goto": "recheck_state_other"
+            },
+            "change": {
+              "goto": "plan_state_op",
+              "loop": "person"
+            },
+            "stop": {
+              "goto": "report"
+            },
+            "failed": "escalate"
+          },
+          "max_retries": 0,
+          "binds": "plan",
+          "when": [
+            {
+              "stage": "scope_state",
+              "in": [
+                "other"
+              ]
+            }
+          ]
+        },
+        {
           "stage_id": "approve_state_op",
           "title": "Approve the state operation",
           "role": "orchestrator",
@@ -489,74 +523,14 @@
             "stop": {
               "goto": "report"
             },
-            "failed": {
-              "goto": "report"
-            }
+            "failed": "escalate"
           },
           "max_retries": 0,
-          "binds": "plan",
-          "when": [
-            {
-              "stage": "plan_state_op",
-              "in": [
-                "ask"
-              ]
-            },
-            {
-              "stage": "scope_state",
-              "in": [
-                "production",
-                "unknown"
-              ]
-            }
-          ]
+          "binds": "plan"
         },
         {
-          "stage_id": "approve_state_op_other",
-          "title": "Approve the state operation (non-production)",
-          "role": "orchestrator",
-          "kind": "gate",
-          "human_approval_action": "infra.apply",
-          "human_approval_question": "Run the state operation in 'State operation plan' on its non-production stack by running exactly its commands, from the verified backup? It removes a resource from the state or moves the state to another backend. If it fails or the plan afterwards is not what it expects, the run stops and reports the way back for a person to run. Change sends it back with your notes; Stop changes nothing.",
-          "timeout": "none",
-          "choices": {
-            "go": "Run it",
-            "change": "Change the plan",
-            "stop": "Stop"
-          },
-          "routes": {
-            "go": "next",
-            "change": {
-              "goto": "plan_state_op",
-              "loop": "person"
-            },
-            "stop": {
-              "goto": "report"
-            },
-            "failed": {
-              "goto": "report"
-            }
-          },
-          "max_retries": 0,
-          "binds": "plan",
-          "when": [
-            {
-              "stage": "plan_state_op",
-              "in": [
-                "ask"
-              ]
-            },
-            {
-              "stage": "scope_state",
-              "in": [
-                "other"
-              ]
-            }
-          ]
-        },
-        {
-          "stage_id": "recheck_state",
-          "title": "Check that the state did not change since the backup",
+          "stage_id": "recheck_state_production",
+          "title": "Check that the state did not change since the backup (production)",
           "role": "sre",
           "kind": "work",
           "allowed_tools": [
@@ -566,27 +540,24 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "A command run here only reads: the project's recorded plan or state-listing command, run so that it changes no infrastructure and saves no state, with the read-only access the project records. Print no credential, and mask every value the tool marks sensitive. Just before the operation, read the state's serial, lineage and lock again and compare them with the backup's. Report `state`: changed when they do not match or someone holds the lock: the backup would no longer restore what is there. When they match and nobody holds the lock, report where the operation goes by scope_state's tier: production when the tier is production or unknown, other when it is other. Reads from `backup_state`: `backup_state`; from `scope_state`: `tier`. Reply data: `state` (production | other | changed): the reported result; always present; `state_now` (object (serial, lineage, resources: number, locked: boolean, read_at)): the state as read now; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the state cannot be read.",
+          "brief": "A command run here only reads: the project's recorded plan or state-listing command, run so that it changes no infrastructure and saves no state, with the read-only access the project records. Print no credential, and mask every value the tool marks sensitive. Just before the operation, read the state's serial, lineage and lock again and compare them with the backup's. Report `state`: changed when they do not match or someone holds the lock: the backup would no longer restore what is there; unchanged when they match and nobody holds the lock. Reads from `backup_state`: `backup_state`. Reply data: `state` (unchanged | changed): the reported result; always present; `state_now` (object (serial, lineage, resources: number, locked: boolean, read_at)): the state as read now; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the state cannot be read.",
           "acceptance_checks": [
             "state_now has its serial, lineage and time",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
-            "backup_state",
-            "scope_state"
+            "backup_state"
           ],
           "result": [
-            "production",
-            "other",
+            "unchanged",
             "changed"
           ],
           "output": {
             "report": {
               "state": {
                 "enum": [
-                  "production",
-                  "other",
+                  "unchanged",
                   "changed"
                 ]
               }
@@ -620,12 +591,7 @@
                 }
               }
             },
-            "production": {
-              "goto": "run_state_op_production"
-            },
-            "other": {
-              "goto": "run_state_op_other"
-            },
+            "unchanged": "next",
             "changed": {
               "ask": {
                 "timeout": "none",
@@ -780,6 +746,87 @@
           }
         },
         {
+          "stage_id": "recheck_state_other",
+          "title": "Check that the state did not change since the backup (other)",
+          "role": "sre",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "A command run here only reads: the project's recorded plan or state-listing command, run so that it changes no infrastructure and saves no state, with the read-only access the project records. Print no credential, and mask every value the tool marks sensitive. Just before the operation, read the state's serial, lineage and lock again and compare them with the backup's. Report `state`: changed when they do not match or someone holds the lock: the backup would no longer restore what is there; unchanged when they match and nobody holds the lock. Reads from `backup_state`: `backup_state`. Reply data: `state` (unchanged | changed): the reported result; always present; `state_now` (object (serial, lineage, resources: number, locked: boolean, read_at)): the state as read now; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the state cannot be read.",
+          "acceptance_checks": [
+            "state_now has its serial, lineage and time",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "backup_state"
+          ],
+          "result": [
+            "unchanged",
+            "changed"
+          ],
+          "output": {
+            "report": {
+              "state": {
+                "enum": [
+                  "unchanged",
+                  "changed"
+                ]
+              }
+            },
+            "result_from": "state"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "unchanged": "next",
+            "changed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "state_changed",
+                "choices": {
+                  "plan_again": {
+                    "goto": "read_state",
+                    "loop": "replan"
+                  },
+                  "stop": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
           "stage_id": "run_state_op_other",
           "title": "Run the approved state operation (other environment)",
           "role": "devops",
@@ -838,9 +885,7 @@
                 }
               }
             }
-          },
-          "human_approval_action": "infra.apply",
-          "human_approval_question": "Run the planned state operation on the non-production stack, exactly as in 'State operation plan', from the verified backup?"
+          }
         },
         {
           "stage_id": "check_state_other",
