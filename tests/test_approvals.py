@@ -211,6 +211,19 @@ class Calls(unittest.TestCase):
         fail, _ = brain(call("pr", "git_action", "open_pull_request"), gate("pr_gate", "forge.pr.create"))
         self.assertIn("pr: does forge.pr.create before a later step asks to approve it", fail)
 
+    def test_the_engine_18_delivery_calls(self):
+        """merge_pull_request merges the run's pull request on the code host: the merge to the default branch or to
+        another, as merge does. forge.pr.checks.wait only reads the checks."""
+        self.assertEqual(a.called(call("m", "git_action", "merge_pull_request"), MATRIX),
+                         {"forge.pr.merge.default", "forge.pr.merge.non_default"})
+        fail, _ = brain(ai("build"), call("merge", "git_action", "merge_pull_request"))
+        self.assertEqual(fail, ["merge: does forge.pr.merge.default, which Desktop's matrix keeps from running unasked, "
+                                "with no approval for it"])
+        self.assertEqual(brain(ai("build"), gate("g", "forge.pr.merge.default"),
+                               call("merge", "git_action", "merge_pull_request"))[0], [])
+        self.assertEqual(a.called(call("w", "tracker_action", "forge.pr.checks.wait"), MATRIX), set())
+        self.assertEqual(brain(ai("build"), call("w", "tracker_action", "forge.pr.checks.wait"))[0], [])
+
     def test_a_tracker_action_key_is_the_matrix_action_it_does(self):
         self.assertEqual(a.called(call("m", "tracker_action", "triage.mark"), MATRIX), {"tracker.issue.label"})
         self.assertEqual(a.called(call("u", "tracker_action", "triage.unmark"), MATRIX), {"tracker.issue.label"})
