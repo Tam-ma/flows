@@ -1,0 +1,1819 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "release",
+  "name": "Repository release",
+  "description": "Prepares and publishes a release of a repository. States the request and gathers the repository facts, plans the next version from the recorded versioning rule and the changes since the last release, with its tag and the open blockers, writes a reviewed release plan for a person to accept, sets the version and the changelog entry on this run's branch, has them reviewed, delivers them through deliver-pull-request, which opens the pull request and merges it after its checks, verifies the merge commit on the release branch, and hands that exact tag and commit to release-repo, which asks a person to approve them, never moves an existing tag, checks the result and runs any recorded deploy with its health check. It reports what was done.",
+  "version": 3,
+  "requires": {
+    "engine": ">=18",
+    "flows": {
+      "gather-repo-facts": "1.0.0",
+      "verify-citations": "1.0.0",
+      "write-and-review-brief": "1.0.0",
+      "deliver-pull-request": "1.0.0",
+      "release-repo": "1.0.0"
+    }
+  },
+  "customProperties": {
+    "tamma:flowVersion": "2.0.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:needsEngine": [
+      "calls-and-fill",
+      "hash-lock",
+      "on-fail-route",
+      "open-wait",
+      "orchestrator-asks",
+      "pr-delivery",
+      "read-only-steps",
+      "release-publish",
+      "routes",
+      "step-outputs",
+      "step-report",
+      "subflow-call"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "release",
+      "max_steps": 200,
+      "loops": {
+        "review_rounds": {
+          "max": 2
+        },
+        "fix_rounds": {
+          "max": 3
+        },
+        "wait_rounds": {
+          "max": 3
+        },
+        "edits": {},
+        "person": {},
+        "replan": {
+          "max": 2
+        }
+      },
+      "outcomes": {
+        "declined": "complete",
+        "not_delivered": "escalate",
+        "release_unfinished": "escalate"
+      },
+      "stages": [
+        {
+          "stage_id": "state_request",
+          "title": "State the request",
+          "role": "product_owner",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "tracker_read",
+            "forge_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Before anything is looked at or changed, read the request (and its tracker issue, incident or pull request, if it names one) and state it. Read the repository's HEAD. Change nothing here. Note the version or bump the request asks for, if any, and whether it asks for a deploy. Reply data: `asked` (string): the release asked for, in one sentence; always present; `refs` (list of (kind, ref, source)): every commit, pull request, issue, tag, branch, version or environment the request names, as written; empty when it names none; `reason` (string): why it is asked, quoted from the request; always present; `constraints` (list of (text, source)): requirements, limits and deadlines the request states, each quoted with where it came from; empty when the request states none; `out_of_scope` (list of string): what this run will not do; empty when nothing is left out; `commit` (string): the full HEAD SHA; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the request names no repository the run can work in, or a version that is not a version. Return `failed` when no request text can be read.",
+          "acceptance_checks": [
+            "asked names exactly what the run must do",
+            "Every ref and constraint is quoted with where it came from",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "gather_repo_facts",
+          "title": "Gather the repository facts",
+          "role": "researcher",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "gather-repo-facts",
+            "version": "1.0.0",
+            "inputs": {
+              "focus": "how this project releases: its versioning rule, version files, changelog and release-notes format, tags and their naming, the branch releases are made from, required checks, release blockers, and the recorded deploy of a release"
+            },
+            "reads_stages": [
+              "state_request"
+            ]
+          },
+          "routes": {
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "halted": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "plan_release",
+          "title": "Plan the release",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "forge_read",
+            "tracker_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read the last release (its tag, its commit and its version) and every change merged into the release branch since then, with its pull request and linked issues. Mark each change that breaks compatibility, adds a feature or only fixes. Work out the next version from the project's recorded versioning rule and those changes. When the request names a version, take it, and check it against the rule and the changes: a version that is not later than the last release's, or that the rule would not give, is a blocker. Default: with no recorded versioning rule, the next version follows semantic versioning from the changes: a change that breaks compatibility raises the major version, a feature the minor, and only fixes the patch. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs, runbooks and agent instruction files). Name the tag by the project's naming, and confirm on the code host that it does not exist yet. An existing tag is never moved, replaced or deleted: a tag that already exists is a blocker, never a reason to reuse it. List the open release blockers and the checks on the release branch's head. Default: a release blocker is an open issue or pull request the project marks as blocking the release, and every required check on the release branch's head must pass; the release is deployed when the project records a deploy of its releases. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs, runbooks and agent instruction files). Report `blocked` when a blocker is open or a required check is not passing. Change nothing. Reads from `state_request`: `asked`, `refs`, `constraints`, `out_of_scope`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `last_release` (object (tag, commit, version, source)): the release before this one; always present; `changes` (list of (ref, title, kind: breaking | feature | fix | other, link)): every change since the last release; always present; `version` (string): the next version; always present; `tag` (string): the tag for it, by the project's naming; always present; `bump_reason` (string): how the version follows from the rule and the changes, with the rule's citation; always present; `files` (list of (path, change)): every version file and the changelog, and what changes in each; always present; `blockers` (list of (ref, title, link)): the open release blockers; empty when there are none; `branch_head` (string): the full SHA of the release branch's head when the plan was made; always present; `checks` (list of (name, required, state, url)): the checks on the release branch's head; always present; `deploy` (object (deploy: boolean, service, source)): whether the release is deployed, and the service, with where that is recorded; service is null when it is not; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the release branch or its history cannot be read.",
+          "acceptance_checks": [
+            "version follows from the recorded rule and the changes, with the rule cited",
+            "The tag was read from the code host in this step and does not exist",
+            "Every change since the last release is listed with its link",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "gather_repo_facts"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "verify_evidence",
+          "title": "Verify every citation",
+          "role": "researcher",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "verify-citations",
+            "version": "1.0.0",
+            "inputs": {
+              "evidence": "gather_repo_facts, plan_release"
+            },
+            "reads_stages": [
+              "state_request",
+              "gather_repo_facts",
+              "plan_release"
+            ]
+          },
+          "routes": {
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "halted": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "write_and_review",
+          "title": "Write and review the release plan",
+          "role": "tech_writer",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "write-and-review-brief",
+            "version": "1.0.0",
+            "inputs": {
+              "document": "Release plan",
+              "sections": "Version and tag; Changes; Files that change; Blockers and checks; Deploy",
+              "checks": "the version follows from the recorded rule; every change since the last release is listed; the tag does not exist; no blocker is open"
+            },
+            "reads_stages": [
+              "state_request",
+              "verify_evidence",
+              "plan_release"
+            ]
+          },
+          "routes": {
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "halted": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "accept_plan",
+          "title": "Accept the plan",
+          "role": "orchestrator",
+          "kind": "gate",
+          "human_approval_action": "doc.accept.plan",
+          "human_approval_question": "Accept the release plan: the document returned by the step 'Write and review the release plan'? Its open sections and this run's open questions are listed in that step's result. Approving lets the run change the version files and the changelog the plan names on this run's branch, run the project's checks, commit, push it and open a pull request; the merge, the publish of the tag at the merged commit and any deploy are each asked separately. Change sends the plan back with your answers. Declining ends the run before anything is changed.",
+          "max_retries": 0,
+          "timeout": "none",
+          "choices": {
+            "approve": "Approve and go on",
+            "change": "Change the plan",
+            "decline": "Decline: change nothing"
+          },
+          "routes": {
+            "approve": "next",
+            "change": {
+              "goto": "plan_release",
+              "loop": "edits"
+            },
+            "decline": {
+              "goto": "report_declined"
+            }
+          }
+        },
+        {
+          "stage_id": "prepare_release",
+          "title": "Prepare the release changes",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "write",
+            "edit",
+            "grep",
+            "glob",
+            "git_read",
+            "test_run"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "tests_passed",
+          "max_retries": 0,
+          "brief": "On this run's branch, set the version of the accepted plan in every version file it names, and add the changelog entry for it in the project's format, from the plan's changes, each with its link. Write the release notes for the publish from the same changes: what is new, what is fixed, what breaks and how to move, in the project's format. Change no other file. Run the project's checks. The step's calls run the project's tests and commit the result. Reads from `plan_release`: `version`, `tag`, `changes`, `files`, `open_questions`; from `write_and_review`: `sections`, `decisions`, `open_questions` and its files. Open the files with read. Reply data: `changed` (list of (path, change)): every file changed; always present; `release_notes` (string): the release notes for the publish, in the project's format; always present; `release_notes_at` (string (time)): when this step wrote release_notes; always present; `checks_run` (list of (command, passed, output_tail)): each check run; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a file of the plan cannot be changed as it says, or a check fails.",
+          "acceptance_checks": [
+            "Every changed file is one the plan names",
+            "The changelog entry names the plan's version",
+            "Every check ran and passed",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_release",
+            "write_and_review"
+          ],
+          "after": [
+            {
+              "type": "verify_gate",
+              "checks": [
+                "tests"
+              ]
+            },
+            {
+              "type": "git_action",
+              "key": "commit"
+            }
+          ],
+          "routes": {
+            "denied": {
+              "goto": "report_not_delivered"
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "review_release",
+          "title": "Review the release changes",
+          "role": "reviewer",
+          "kind": "review_vote",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "review_approved",
+          "max_retries": 2,
+          "brief": "Compare the run's commits with the accepted release plan. Default: open the sources of at least 5 items stated as facts, or all of them when there are fewer. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs, runbooks and agent instruction files). Approve only if every changed file is one the plan names, each version is exactly the plan's, the changelog entry and the release notes list the plan's changes and no other, and every check passed. The release notes are the release_notes of the step that wrote them last, by its release_notes_at, of those this step reads. Each issue's owner is the step that must make the change: `rework_release`. Reads from `plan_release`: `version`, `tag`, `changes`, `files`, `open_questions`; from `prepare_release`: `changed`, `release_notes`, `checks_run`, `open_questions`; from `rework_release`: `changes_made`, `checks_run`, `release_notes`, `release_notes_at`, `open_questions`. Reply data: `approved` (true, false or null): true only when every required item is present and supported and every sampled outcome is holds; false when any required item is missing, cannot be opened, is unsupported or is contradicted, each with an issue; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change, ids R1, R2, ...; owner is one of the steps named above; empty when approved is true; `sampled` (list of (item, source_opened, outcome: holds | wrong | could_not_open, reason)): each item opened; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `release_notes` (string): the newest release notes this review checked, copied exactly; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: a source that cannot be opened is a could_not_open outcome and an issue. Return `failed` when a step it reads gave nothing to check, or a tool error stopped the check; that is an execution failure, never the verdict.",
+          "acceptance_checks": [
+            "sampled holds as many items as the sample rule in policy_used asks, each with the source opened",
+            "approved is true only when every sampled outcome is holds and no required item is missing",
+            "When approved is false, issues has one entry per required change, each with its owner",
+            "Every changed file is checked against the plan",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_release",
+            "prepare_release",
+            "rework_release"
+          ],
+          "routes": {
+            "pass": {
+              "goto": "deliver"
+            },
+            "revise": "next",
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "rework_release",
+          "title": "Answer the review of the release changes",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "write",
+            "edit",
+            "grep",
+            "glob",
+            "git_read",
+            "test_run"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "tests_passed",
+          "max_retries": 0,
+          "brief": "Act on the issues of `review_release` whose owner is `rework_release`, and change nothing else: only the version files and the changelog the release plan names change, to exactly the version and the entry it settled. Record each issue in changes_made. Run the project's checks. The step's calls run the project's tests and commit the result. When an issue is about the release notes, write them again; either way give the release notes as they stand. Reads from `review_release`: `issues`, `open_questions`; from `plan_release`: `version`, `tag`, `changes`, `files`, `open_questions`; from `prepare_release`: `changed`, `release_notes`, `release_notes_at`, `open_questions`. Reply data: `changes_made` (list of (issue_id, change, files)): one per review issue owned by this step; always present; `checks_run` (list of (command, passed, output_tail)): each check run; always present; `release_notes` (string): the release notes for the publish, in the project's format, as they stand after this step: changed or not; always present; `release_notes_at` (string (time)): when this step wrote release_notes; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when an issue cannot be answered within the accepted plan, or a check fails.",
+          "acceptance_checks": [
+            "Every review issue owned by rework_release is answered in changes_made",
+            "No file outside the accepted plan is changed",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "review_release",
+            "plan_release",
+            "prepare_release"
+          ],
+          "after": [
+            {
+              "type": "verify_gate",
+              "checks": [
+                "tests"
+              ]
+            },
+            {
+              "type": "git_action",
+              "key": "commit"
+            }
+          ],
+          "routes": {
+            "pass": {
+              "goto": "review_release",
+              "loop": "review_rounds",
+              "else": {
+                "ask": {
+                  "choices": {
+                    "review": {
+                      "goto": "review_release",
+                      "loop": "person",
+                      "reset": [
+                        "review_rounds"
+                      ]
+                    },
+                    "report": {
+                      "goto": "report_not_delivered"
+                    },
+                    "stop": "halt"
+                  },
+                  "timeout": "none"
+                }
+              }
+            },
+            "denied": {
+              "goto": "report_not_delivered"
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "deliver",
+          "title": "Deliver it through a pull request",
+          "role": "developer",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "deliver-pull-request",
+            "version": "1.0.0",
+            "inputs": {
+              "change": "the release changes on this run's branch: the version files and the changelog entry of the accepted release plan"
+            },
+            "reads_stages": [
+              "state_request",
+              "plan_release",
+              "prepare_release",
+              "review_release"
+            ]
+          },
+          "routes": {
+            "completed": {
+              "goto": "verify_release_commit"
+            },
+            "checks_failing": "next",
+            "not_delivered": {
+              "goto": "report_not_delivered"
+            },
+            "escalated": {
+              "ask": {
+                "choices": {
+                  "redeliver": {
+                    "goto": "deliver",
+                    "loop": "fix_rounds",
+                    "else": {
+                      "ask": {
+                        "choices": {
+                          "redeliver": {
+                            "goto": "deliver",
+                            "loop": "person",
+                            "reset": [
+                              "fix_rounds"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report_not_delivered"
+                          },
+                          "stop": "halt"
+                        },
+                        "timeout": "none"
+                      }
+                    }
+                  },
+                  "person": {
+                    "ask": {
+                      "choices": {
+                        "report": {
+                          "goto": "report_not_delivered"
+                        },
+                        "stop": "halt"
+                      },
+                      "timeout": "none"
+                    }
+                  },
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "halted": {
+              "ask": {
+                "choices": {
+                  "redeliver": {
+                    "goto": "deliver",
+                    "loop": "fix_rounds",
+                    "else": {
+                      "ask": {
+                        "choices": {
+                          "redeliver": {
+                            "goto": "deliver",
+                            "loop": "person",
+                            "reset": [
+                              "fix_rounds"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report_not_delivered"
+                          },
+                          "stop": "halt"
+                        },
+                        "timeout": "none"
+                      }
+                    }
+                  },
+                  "person": {
+                    "ask": {
+                      "choices": {
+                        "report": {
+                          "goto": "report_not_delivered"
+                        },
+                        "stop": "halt"
+                      },
+                      "timeout": "none"
+                    }
+                  },
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "redeliver": {
+                    "goto": "deliver",
+                    "loop": "fix_rounds",
+                    "else": {
+                      "ask": {
+                        "choices": {
+                          "redeliver": {
+                            "goto": "deliver",
+                            "loop": "person",
+                            "reset": [
+                              "fix_rounds"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report_not_delivered"
+                          },
+                          "stop": "halt"
+                        },
+                        "timeout": "none"
+                      }
+                    }
+                  },
+                  "person": {
+                    "ask": {
+                      "choices": {
+                        "report": {
+                          "goto": "report_not_delivered"
+                        },
+                        "stop": "halt"
+                      },
+                      "timeout": "none"
+                    }
+                  },
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "fix_checks",
+          "title": "Fix the failing checks",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "write",
+            "edit",
+            "grep",
+            "glob",
+            "bash",
+            "git_read",
+            "forge_read",
+            "test_run"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "tests_passed",
+          "max_retries": 0,
+          "brief": "The pull request's required checks failed, or it cannot be merged. Read each failing check's log on the code host, find the cause and fix it within the accepted plan: only the version files and the changelog the release plan names change, to exactly the version and the entry it settled. When it cannot be merged because it conflicts with its base, fetch the base and merge its head into this run's branch with a merge commit (git_fetch, git_merge_local), never a rebase or a force-push, and resolve each conflict, keeping both the base's changes and this change. A check that fails for a reason outside this change, such as a flaky test or a broken runner, is not fixed here: say so with its evidence and return `blocked`. Run the project's checks. The step's calls run the project's tests and commit the result. Reads from `deliver`: `failing`, `unmergeable`, `checks`, `pr`, `pr_url`, `open_questions`; from `plan_release`: `version`, `files`, `open_questions`. Reply data: `causes` (list of (check, cause, evidence)): one per failing check, and one for a conflict; always present; `fixes` (list of (check, change, files)): what was changed for each; always present; `checks_run` (list of (command, passed, output_tail)): each check run; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when a check fails for a reason outside this change; name it and its evidence. Return `failed` when a check cannot be fixed within the accepted plan.",
+          "acceptance_checks": [
+            "Every failing check has its cause, with the log line that shows it",
+            "No file outside the accepted plan is changed",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "deliver",
+            "plan_release"
+          ],
+          "after": [
+            {
+              "type": "verify_gate",
+              "checks": [
+                "tests"
+              ]
+            },
+            {
+              "type": "git_action",
+              "key": "commit"
+            }
+          ],
+          "routes": {
+            "pass": {
+              "goto": "deliver",
+              "loop": "fix_rounds",
+              "else": {
+                "ask": {
+                  "choices": {
+                    "deliver": {
+                      "goto": "deliver",
+                      "loop": "person",
+                      "reset": [
+                        "fix_rounds"
+                      ]
+                    },
+                    "report": {
+                      "goto": "report_not_delivered"
+                    },
+                    "stop": "halt"
+                  },
+                  "timeout": "none"
+                }
+              }
+            },
+            "denied": {
+              "goto": "report_not_delivered"
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "verify_release_commit",
+          "title": "Verify the release commit on the release branch",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "git_read",
+            "forge_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "On the release branch at the merge commit of `deliver`, read every version file and the changelog the plan names and confirm each has the plan's version and entry, citing file:line, and read the checks the code host ran on that commit. Read contains_change of the delivery: false means the base lacked part of the change after the merge. Check both the merge commit and the base's current head; the change must be at the head. Every check the code host runs on the merge commit must finish and pass. Default: wait up to 60 minutes for running checks, reading them again every 5 minutes. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs, runbooks and agent instruction files). Report `verified` when everything is confirmed and every check passed; `not_fully_delivered` when part of the change is missing at the merge commit or the head, a later change was lost, or a check on the merge commit failed; `pending` when the wait ran out with a check still running; `unknown` when the branch, the merge commit or the code host cannot be read, naming each with the error: it is never reported as `verified`. When verified, give the release this run publishes: the repository, the plan's tag, the merge commit as a full SHA, the release branch, the release notes, and the plan's deploy and service, with the release notes of review_release. Read the tag on the code host again: it must still not exist. An existing tag is never moved, replaced or deleted: a tag that already exists is a blocker, never a reason to reuse it. Then list every commit that reached the release branch between the branch_head of plan_release and the merge commit, other than this run's own: when any of them is a change the plan did not list and that changes the version or the release notes (one that breaks compatibility, adds a feature or fixes something), return `blocked`, naming each, because the plan must be made again. Reads from `deliver`: `pr`, `pr_url`, `merge_commit`, `base`, `contains_change`, `open_questions`; from `plan_release`: `version`, `tag`, `changes`, `branch_head`, `files`, `deploy`, `open_questions`; from `prepare_release`: `changed`, `open_questions`; from `review_release`: `release_notes`, `open_questions`. Reply data: `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `files` (list of (path, expected, found, citation)): every file of the plan; always present; `checks` (list of (name, state, url)): the checks on the merge commit; empty when the code host ran none; `later_changes` (list of (commit, title, kind: breaking | feature | fix | other, link)): every commit that reached the release branch after the plan, other than this run's own; empty when there is none; `release` (object (repository, tag, commit, branch, notes, deploy: boolean, service)): the release to publish, with commit the merge commit and notes the release notes review_release checked; null unless the result is verified; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tag now exists on the code host, or a later change the plan did not list changes the version or the release notes. Return `failed` when a tool error stops the step.",
+          "acceptance_checks": [
+            "Every file is read at the merge commit, with a citation",
+            "release.commit is the merge commit, as a full SHA, and release.tag is the plan's tag",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "deliver",
+            "plan_release",
+            "prepare_release",
+            "review_release"
+          ],
+          "result": [
+            "verified",
+            "not_fully_delivered",
+            "pending",
+            "unknown"
+          ],
+          "routes": {
+            "verified": {
+              "goto": "publish"
+            },
+            "not_fully_delivered": "next",
+            "pending": {
+              "goto": "verify_release_commit",
+              "loop": "wait_rounds",
+              "else": {
+                "ask": {
+                  "choices": {
+                    "wait": {
+                      "goto": "verify_release_commit",
+                      "loop": "person",
+                      "reset": [
+                        "wait_rounds"
+                      ]
+                    },
+                    "report": {
+                      "goto": "report_not_delivered"
+                    },
+                    "stop": "halt"
+                  },
+                  "timeout": "none"
+                }
+              }
+            },
+            "unknown": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "person": {
+                    "ask": {
+                      "choices": {
+                        "stop": "halt"
+                      },
+                      "timeout": "none"
+                    }
+                  }
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "plan": {
+                    "goto": "plan_release",
+                    "loop": "replan"
+                  },
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "fix_delivered",
+          "title": "Fix what the release branch is missing",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "write",
+            "edit",
+            "grep",
+            "glob",
+            "bash",
+            "git_read",
+            "forge_read",
+            "test_run"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "tests_passed",
+          "max_retries": 0,
+          "brief": "`verify_release_commit` found that the release branch, after the merge, does not hold what was delivered, or a check failed on the merge commit. First fetch the release branch and merge its head into this run's branch with a merge commit (git_fetch, git_merge_local). Then find the cause of each finding of the verify step, with its evidence, and fix it within the accepted plan: only the version files and the changelog the release plan names change, to exactly the version and the entry it settled. A finding caused by something outside this change, such as a later commit by someone else or a broken runner, is not fixed here: say so with its evidence and return `blocked`. Run the project's checks. The step's calls run the project's tests and commit the result. Reads from `verify_release_commit`: `files`, `checks`, `open_questions`; from `plan_release`: `version`, `files`, `open_questions`. Reply data: `causes` (list of (finding, cause, evidence)): one per finding of verify_release_commit; always present; `fixes` (list of (finding, change, files)): what was changed for each; always present; `checks_run` (list of (command, passed, output_tail)): each check run; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when a finding has a cause outside this change; name it and its evidence. Return `failed` when a finding cannot be fixed within the accepted plan, or a check fails.",
+          "acceptance_checks": [
+            "Every finding of verify_release_commit has its cause, with its evidence",
+            "No file outside the accepted plan is changed",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "verify_release_commit",
+            "plan_release"
+          ],
+          "after": [
+            {
+              "type": "verify_gate",
+              "checks": [
+                "tests"
+              ]
+            },
+            {
+              "type": "git_action",
+              "key": "commit"
+            }
+          ],
+          "routes": {
+            "pass": {
+              "goto": "deliver",
+              "loop": "fix_rounds",
+              "else": {
+                "ask": {
+                  "choices": {
+                    "deliver": {
+                      "goto": "deliver",
+                      "loop": "person",
+                      "reset": [
+                        "fix_rounds"
+                      ]
+                    },
+                    "report": {
+                      "goto": "report_not_delivered"
+                    },
+                    "stop": "halt"
+                  },
+                  "timeout": "none"
+                }
+              }
+            },
+            "denied": {
+              "goto": "report_not_delivered"
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "publish",
+          "title": "Run release-repo for the release",
+          "role": "devops",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "release-repo",
+            "version": "1.0.0",
+            "inputs": {
+              "release": "the release verify_release_commit gives, at its tag and merge commit"
+            },
+            "reads_stages": [
+              "plan_release",
+              "prepare_release",
+              "verify_release_commit"
+            ]
+          },
+          "routes": {
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "choices": {
+                  "report": {
+                    "goto": "report_unfinished"
+                  },
+                  "stop": "halt"
+                },
+                "timeout": "none"
+              }
+            },
+            "halted": {
+              "ask": {
+                "choices": {
+                  "report": {
+                    "goto": "report_unfinished"
+                  },
+                  "stop": "halt"
+                },
+                "timeout": "none"
+              }
+            },
+            "declined": {
+              "ask": {
+                "choices": {
+                  "report": {
+                    "goto": "report_unfinished"
+                  },
+                  "stop": "halt"
+                },
+                "timeout": "none"
+              }
+            },
+            "plan_changed": {
+              "ask": {
+                "choices": {
+                  "report": {
+                    "goto": "report_unfinished"
+                  },
+                  "stop": "halt"
+                },
+                "timeout": "none"
+              }
+            },
+            "deploy_declined": {
+              "ask": {
+                "choices": {
+                  "report": {
+                    "goto": "report_unfinished"
+                  },
+                  "stop": "halt"
+                },
+                "timeout": "none"
+              }
+            },
+            "deploy_failed": {
+              "ask": {
+                "choices": {
+                  "report": {
+                    "goto": "report_unfinished"
+                  },
+                  "stop": "halt"
+                },
+                "timeout": "none"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "report",
+          "title": "Report what was done and what is left",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report the run from the steps' results only, adding nothing they do not say. Say which tag was published at which commit, and whether it was deployed and found healthy. When the publish or the deploy did not run or did not finish, say so, and that a person decides what follows. A step that did not run, because the run went round it or was stopped, is reported as not done, with the reason its results give. Reads from `state_request`: `asked`, `out_of_scope`, `open_questions`; from `plan_release`: `version`, `tag`, `blockers`, `open_questions`; from `prepare_release`: `changed`, `open_questions`; from `deliver`: `pr`, `pr_url`, `merge_commit`, `open_questions`; from `fix_delivered`: `causes`, `fixes`, `open_questions`; from `verify_release_commit`: `release`, `checks`, `open_questions`; from `publish`: `release`, `published`, `deployed`, `live_after`, `open_questions`. Reply data: `done` (list of (item, evidence)): what the run did, each with the step result or link that shows it; always present; `not_done` (list of (item, why)): what was asked and not done, and every step that did not run; empty when nothing was left undone; `left` (list of (item, who)): every open question, unknown and follow-up, with who should act where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result can be read.",
+          "acceptance_checks": [
+            "Every done item cites the result or link that shows it",
+            "Every open question of the steps read is in left or open_questions",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "plan_release",
+            "prepare_release",
+            "deliver",
+            "fix_delivered",
+            "verify_release_commit",
+            "publish"
+          ],
+          "routes": {
+            "pass": "complete",
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "report_unfinished",
+          "title": "Report the release that did not finish",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "The release did not finish: the publish or the deploy was declined, failed or stopped. Report the run from the steps' results only, adding nothing they do not say. Say which tag was published at which commit, and whether it was deployed and found healthy. When the publish or the deploy did not run or did not finish, say so, and that a person decides what follows. A step that did not run, because the run went round it or was stopped, is reported as not done, with the reason its results give. Reads from `state_request`: `asked`, `out_of_scope`, `open_questions`; from `plan_release`: `version`, `tag`, `blockers`, `open_questions`; from `prepare_release`: `changed`, `open_questions`; from `deliver`: `pr`, `pr_url`, `merge_commit`, `open_questions`; from `fix_delivered`: `causes`, `fixes`, `open_questions`; from `verify_release_commit`: `release`, `checks`, `open_questions`; from `publish`: `release`, `published`, `deployed`, `live_after`, `open_questions`. Reply data: `done` (list of (item, evidence)): what the run did, each with the step result or link that shows it; always present; `not_done` (list of (item, why)): what was asked and not done, and every step that did not run; empty when nothing was left undone; `left` (list of (item, who)): every open question, unknown and follow-up, with who should act where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result can be read.",
+          "acceptance_checks": [
+            "Every done item cites the result or link that shows it",
+            "Every open question of the steps read is in left or open_questions",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "plan_release",
+            "prepare_release",
+            "deliver",
+            "fix_delivered",
+            "verify_release_commit",
+            "publish"
+          ],
+          "routes": {
+            "pass": {
+              "end": "release_unfinished"
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "report_declined",
+          "title": "Report the declined plan",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "The person declined the plan: nothing was changed. Say so, with what was found before. Report the run from the steps' results only, adding nothing they do not say. Every open blocker of the plan goes in left. A step that did not run, because the run went round it or was stopped, is reported as not done, with the reason its results give. Reads from `state_request`: `asked`, `out_of_scope`, `open_questions`; from `plan_release`: `version`, `tag`, `blockers`, `open_questions`. Reply data: `done` (list of (item, evidence)): what the run did, each with the step result or link that shows it; always present; `not_done` (list of (item, why)): what was asked and not done, and every step that did not run; empty when nothing was left undone; `left` (list of (item, who)): every open question, unknown and follow-up, with who should act where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result can be read.",
+          "acceptance_checks": [
+            "Every done item cites the result or link that shows it",
+            "Every open question of the steps read is in left or open_questions",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "plan_release"
+          ],
+          "routes": {
+            "pass": {
+              "end": "declined"
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "report_not_delivered",
+          "title": "Report the change that was not delivered",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "The change was not delivered: a commit, the push, the pull request or the merge was refused or declined, or a person stopped the delivery. Say where the committed work is and what a person does to deliver it. Report the run from the steps' results only, adding nothing they do not say. Every open blocker of the plan goes in left. A step that did not run, because the run went round it or was stopped, is reported as not done, with the reason its results give. Reads from `state_request`: `asked`, `out_of_scope`, `open_questions`; from `plan_release`: `version`, `tag`, `blockers`, `open_questions`; from `prepare_release`: `changed`, `open_questions`; from `review_release`: `approved`, `issues`, `open_questions`; from `rework_release`: `changes_made`, `checks_run`, `open_questions`; from `deliver`: `pr`, `pr_url`, `merge_commit`, `open_questions`; from `fix_checks`: `causes`, `fixes`, `open_questions`; from `fix_delivered`: `causes`, `fixes`, `open_questions`. Reply data: `done` (list of (item, evidence)): what the run did, each with the step result or link that shows it; always present; `not_done` (list of (item, why)): what was asked and not done, and every step that did not run; empty when nothing was left undone; `left` (list of (item, who)): every open question, unknown and follow-up, with who should act where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result can be read.",
+          "acceptance_checks": [
+            "Every done item cites the result or link that shows it",
+            "Every open question of the steps read is in left or open_questions",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "plan_release",
+            "prepare_release",
+            "review_release",
+            "rework_release",
+            "deliver",
+            "fix_checks",
+            "fix_delivered"
+          ],
+          "routes": {
+            "pass": {
+              "end": "not_delivered"
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}
