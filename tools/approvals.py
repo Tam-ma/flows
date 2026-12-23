@@ -150,6 +150,15 @@ def call_actions(call) -> tuple[str, ...]:
     return ()
 
 
+def unknown_git_actions(stage: dict) -> list[str]:
+    """The git_action keys a stage sends (its bookkeeping `call`, or in `after`) that are not in GIT_ACTIONS: such a
+    call acts on nothing call_actions can name, so no approval rule would see it."""
+    after = stage.get("after") if isinstance(stage.get("after"), list) else []
+    sent = ([stage.get("call")] if stage.get("kind") == "bookkeeping" else []) + after
+    return list(dict.fromkeys(c["key"] for c in sent if isinstance(c, dict) and c.get("type") == "git_action"
+                              and isinstance(c.get("key"), str) and c["key"] not in GIT_ACTIONS))
+
+
 def call_alternatives(stage: dict, matrix: Matrix) -> tuple[str, ...]:
     keys = call_actions(stage.get("call")) if stage.get("kind") == "bookkeeping" else ()
     return tuple(dict.fromkeys(matrix.canon(k) for k in keys))
@@ -222,6 +231,8 @@ def brain_findings(doc: dict, matrix: Matrix, steps: dict | None = None,
         groups = call_groups(st, matrix)
         calls = set().union(*groups)
         done = does(st, matrix) | {g[0] for g in groups} | runs.get(i, set())
+        for key in unknown_git_actions(st):
+            out.append(f"{sid}: git_action {name(key)} is not a call Desktop runs")
         for key in dict.fromkeys(filter(None, (st.get("human_approval_action"), st.get("action_key"), *calls))):
             if key in known:
                 continue
@@ -231,7 +242,7 @@ def brain_findings(doc: dict, matrix: Matrix, steps: dict | None = None,
             else:
                 out.append(f"{sid}: {name(key)} is not an action in Desktop's action matrix")
         if (kind in ("work", "review_vote") and asks in matrix and not matrix.decision(asks)
-                and not can_do(st, asks, matrix) and asks not in runs.get(i, set())):
+                and not can_do(st, asks, matrix) and asks not in runs.get(i, set()) and asks not in calls):
             out.append(f"{sid}: asks to approve {name(asks)}, but none of its tools does it")
         if kind == "gate" and asks and not matrix.decision(asks):
             if asks in matrix and not any(asks in does(s, matrix) | called(s, matrix) | runs.get(j, set())

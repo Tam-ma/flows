@@ -942,7 +942,7 @@ class ThePrDelivery(unittest.TestCase):
 
     MERGE = {"type": "git_action", "key": "merge_pull_request"}
     WAIT = {"type": "tracker_action", "key": "forge.pr.checks.wait", "params": {"deadline_minutes": 60}}
-    WHAT = "a stage's call sends git_action merge_pull_request or tracker_action forge.pr.checks.wait"
+    WHAT = "a stage's call or after sends git_action merge_pull_request or tracker_action forge.pr.checks.wait"
 
     def test_the_registry_lists_it_with_no_release_yet(self):
         self.assertIsNone(REAL["features"]["pr-delivery"]["desktop"])
@@ -955,6 +955,55 @@ class ThePrDelivery(unittest.TestCase):
                 self.assertEqual(ft.used("brain", doc, REAL).get("pr-delivery"), self.WHAT)
                 self.assertEqual(ft.held("brain", "brain", "alpha", "1.0.0", doc, REAL, {})["waiting_for"], ["pr-delivery"])
 
+    def test_a_step_that_sends_either_in_after_uses_it(self):
+        for call in (self.MERGE, self.WAIT):
+            with self.subTest(call=call["key"]):
+                st = {**stage("deliver"), "after": [{"type": "git_action", "key": "commit"}, call]}
+                doc = json.loads(brain(stages=[stage("a"), st], needs=["pr-delivery"], engine=18))
+                self.assertEqual(ft.used("brain", doc, REAL).get("pr-delivery"), self.WHAT)
+                self.assertEqual(ft.held("brain", "brain", "alpha", "1.0.0", doc, REAL, {})["waiting_for"], ["pr-delivery"])
+
+    def test_a_version_that_sends_it_needs_engine_18(self):
+        """Engine 18 brings both calls: a version that sends either below it is reported, whatever the pinned engine
+        table says."""
+        for call in (self.MERGE, self.WAIT):
+            for where in ("call", "after"):
+                st = {**stage("deliver", "bookkeeping"), "call": call} if where == "call" else \
+                    {**stage("deliver"), "after": [call]}
+                for engine, bad in ((1, True), (17, True), (18, False), (19, False)):
+                    with self.subTest(call=call["key"], where=where, engine=engine):
+                        head = {ft.REGISTRY: REAL_BYTES,
+                                "brain/alpha/1.0.0.json": brain(stages=[stage("a"), st], needs=["pr-delivery"], engine=engine)}
+                        got = [p for p in problems({}, head) if "pr-delivery" in p]
+                        want = [f"brain/alpha/1.0.0.json: uses pr-delivery ({self.WHAT}), from engine 18; its "
+                                "requires.engine is lower"] if bad else []
+                        self.assertEqual(got, want)
+
+    def test_the_pinned_table_must_name_both_calls_once_a_pin_brings_them(self):
+        fields = ["git_action merge_pull_request", "tracker_action forge.pr.checks.wait"]
+        base = [{"engine": 1, "spec_fields_added": ["tracker_action git.release.publish"]}]
+        listed = {"engine_version": 18, "engines": base + [{"engine": 18, "spec_fields_added": [*fields, "tracker_action preview.teardown"]}]}
+        for name, r in (("a Desktop release has it", json.loads(reg(brain="16", pr_delivery="0.1.71", preview_teardown="0.1.71"))),
+                        ("tamma is at engine 18", json.loads(reg(brain="18"))),
+                        ("tamma is past engine 18", json.loads(reg(brain="19")))):
+            with self.subTest(trigger=name):
+                self.assertEqual(ft.table_call_problems(listed, r), [])
+                for gone in fields:
+                    table = {"engine_version": 18, "engines": base + [{"engine": 18, "spec_fields_added": [
+                        f for f in [*fields, "tracker_action preview.teardown"] if f != gone]}]}
+                    got = ft.table_call_problems(table, r)
+                    self.assertEqual(len(got), 1, gone)
+                    self.assertIn(f"names no {gone}", got[0])
+        unlisted = {"engine_version": 17, "engines": base}
+        self.assertEqual(ft.table_call_problems(unlisted, json.loads(reg(brain="17"))), [], "no pin brings them yet")
+        self.assertFalse(ft.pr_delivery_brought(json.loads(reg(brain="16"))))
+        self.assertTrue(ft.pr_delivery_brought(json.loads(reg(brain="16", pr_delivery="0.1.71"))))
+
+    def test_the_calls_are_not_held_calls(self):
+        """A held call is one Desktop's matrix may lack; these two are git and tracker calls the matrix already maps."""
+        for key in ("merge_pull_request", "forge.pr.checks.wait"):
+            self.assertNotIn(key, ft.CALL_FEATURES)
+
     def test_the_old_delivery_calls_do_not(self):
         for other in ({"type": "git_action", "key": "merge"}, {"type": "git_action", "key": "open_pull_request"},
                       {"type": "tracker_action", "key": "merge_pull_request"}, None):
@@ -964,10 +1013,10 @@ class ThePrDelivery(unittest.TestCase):
 
     def test_a_version_that_sends_it_must_declare_it(self):
         stages = [stage("a"), {**stage("merge", "bookkeeping"), "call": self.MERGE}]
-        head = {ft.REGISTRY: REAL_BYTES, "brain/alpha/1.0.0.json": brain(stages=stages, needs=[])}
+        head = {ft.REGISTRY: REAL_BYTES, "brain/alpha/1.0.0.json": brain(stages=stages, needs=[], engine=18)}
         self.assertIn(f"brain/alpha/1.0.0.json: uses pr-delivery ({self.WHAT}) but does not declare it in "
                       "customProperties.tamma:needsEngine", problems({}, head))
-        head["brain/alpha/1.0.0.json"] = brain(stages=stages, needs=["pr-delivery"])
+        head["brain/alpha/1.0.0.json"] = brain(stages=stages, needs=["pr-delivery"], engine=18)
         self.assertFalse([p for p in problems({}, head) if "pr-delivery" in p])
 
 
@@ -1124,9 +1173,9 @@ class ThePreviewTeardown(unittest.TestCase):
         has it, or the pinned tamma is at engine 18 or later), the pinned table must name it, or a renamed entry, or a
         version merged before the table named the key, would go unchecked."""
         listed = {"engine_version": 18, "engines": [{"engine": 1, "spec_fields_added": ["tracker_action git.release.publish"]},
-                                                    {"engine": 18, "spec_fields_added": ["tracker_action preview.teardown"]}]}
+                                                    {"engine": 18, "spec_fields_added": ["tracker_action preview.teardown", *ft.PR_DELIVERY_FIELDS]}]}
         unlisted = {"engine_version": 18, "engines": [{"engine": 1, "spec_fields_added": ["tracker_action git.release.publish"]},
-                                                      {"engine": 18, "spec_fields_added": ["tracker_action teardown_calls"]}]}
+                                                      {"engine": 18, "spec_fields_added": ["tracker_action teardown_calls", *ft.PR_DELIVERY_FIELDS]}]}
         for name, r in (("a Desktop release has it", json.loads(reg(brain="16", preview_teardown="0.1.71"))),
                         ("tamma is at engine 18", json.loads(reg(brain="18"))),
                         ("tamma is past engine 18", json.loads(reg(brain="19")))):
