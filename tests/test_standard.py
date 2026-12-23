@@ -532,14 +532,15 @@ class Procedures(unittest.TestCase):
 
     @staticmethod
     def steps(key="deploy.production", title="Deploy the release", failed={"goto": "back"}):
-        brief = f"This step runs {key} by the recorded procedure, exactly as approved."
+        brief = "Run it exactly as approved."
         return (ai("read_live", ["read", "bash"]), gate("approve", key),
-                ai("go", ["read", "bash"], title=title, brief=brief, proof_kind="action_done"),
+                ai("go", ["read", "bash"], title=title, brief=brief, proof_kind="action_done", by_procedure=key),
                 ai("check", ["read", "bash", "web_fetch"], title="Check the live result", reads_stages=["go"],
-                   routes={"failed": failed}),
-                undo("back", ["read", "bash"], title="Roll back the deploy",
-                     brief="This step runs deploy.rollback.production by the recorded procedure."),
-                undo("checked", ["read", "bash", "web_fetch"], title="Check the live result", reads_stages=["back"]))
+                   routes={"failed": failed}, confirms=key),
+                undo("back", ["read", "bash"], title="Roll back the deploy", brief="Roll back as approved.",
+                     by_procedure="deploy.rollback.production"),
+                undo("checked", ["read", "bash", "web_fetch"], title="Check the live result", reads_stages=["back"],
+                     confirms="deploy.rollback.production"))
 
     def test_it_keeps_the_flows_promise_and_its_own(self):
         fail, _ = brain(*self.steps(), description="Deploy the release, and watch it.")

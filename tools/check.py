@@ -286,7 +286,7 @@ DESKTOP = ("shared", "local")
 # all. Other tooling, the tests, docs and review pages run no product check. tests/test_check.py keeps this list whole.
 CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tools/check.py", "tools/brain_scenarios.py",
            "tools/step_outputs.py", "tools/features.py", "tools/routes.py", "tools/enabled.py", enabled.FILE, "tools/layout.py",
-           "tools/approvals.py", "tools/standard.py", "tools/subflows.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json",
+           "tools/approvals.py", "tools/standard.py", "procedures.json", "tools/subflows.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json",
            "review/step-reads.json", features.REQUIRED, "tools/review_status.py", "tools/prompts.py", "tools/reply_fields.py",
            "tools/bump.py", "tools/action_keys.py", action_keys.FILE, action_keys.COPY, "tools/steps.py",
            "tools/brain_tools.py", brain_tools.FILE, brain_tools.COPY)

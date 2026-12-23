@@ -22,6 +22,7 @@ MATRIX = a.Matrix({
     "checks.weaken": (95, "code-write"),
     "git.release.publish": (90, "deploy-control"),
     "web.fetch": (30, "code-read"),
+    "pkg.publish.public": (101, "source-control-write"),
 })
 MATRIX.aliases = {"release.publish": "git.release.publish"}
 MATRIX["release.publish"] = MATRIX["git.release.publish"]
@@ -362,15 +363,19 @@ class InTheCheck(unittest.TestCase):
         self.assertIn("/" + a.MATRIX.as_posix(), (root / ".github/actions/tests/action.yml").read_text(encoding="utf-8"))
 
 
-RUN = "This step runs deploy.production by the recorded procedure, exactly as approved."
+RUN = "Run the approved deploy exactly as the plan says."
+OFF = "approve: approves deploy.production, and no later step does it"
 
 
-def run(sid, brief=RUN, tools=("read", "bash"), **more):
-    return {**ai(sid, tools, title="Run the approved procedure", brief=brief), **more}
+def run(sid, key="deploy.production", brief=RUN, tools=("read", "bash"), **more):
+    """A step that runs `key` by the recorded procedure: it says so in by_procedure."""
+    return {**ai(sid, tools, title="Run the approved procedure", brief=brief), "by_procedure": key, **more}
 
 
-def check_live(sid, reads, failed={"goto": "undo"}, **more):
-    st = {**ai(sid, ("read", "bash", "web_fetch"), title="Check the live result"), "reads_stages": list(reads), **more}
+def check_live(sid, reads, failed={"goto": "undo"}, key="deploy.production", **more):
+    """A later step that confirms `key` on the live target: it says so in confirms."""
+    st = {**ai(sid, ("read", "bash", "web_fetch"), title="Check the live result"), "reads_stages": list(reads),
+          "confirms": key, **more}
     if failed is not None:
         st["routes"] = {"failed": failed}
     return st
@@ -380,104 +385,149 @@ def back(sid, **more):
     return {**ai(sid, ("read", "bash"), title="Return to what ran"), "only_on_fail": True, **more}
 
 
+def report():
+    return ai("report", ("read",), title="Report")
+
+
 class Procedures(unittest.TestCase):
     """deploy.production, secret.rotate and the like are no action key a step does: an AI step behind the gate runs
-    the recorded procedure, and a separate later step checks the live result."""
+    the recorded procedure (by_procedure), and a separate later step confirms the live result (confirms). The check
+    reads only those two fields, never the wording of a brief."""
+
+    def gap(self, *stages, at=2):
+        fail, _ = brain(gate("approve", "deploy.production"), *stages)
+        got = [f for f in fail if f.startswith(OFF)]
+        self.assertEqual(len(got), 1, fail)
+        return got[0][len(OFF):].removeprefix(f": stage {at} names it but ")
 
     def test_a_procedure_step_with_a_live_check_does_what_the_gate_approved(self):
-        for failed in ({"goto": "undo"}, "next", {"ask": {"choices": {"again": "retry", "stop": "halt"}}}):
-            got = brain(gate("approve", "deploy.production"), run("deploy"), check_live("health", ["deploy"], failed),
-                        ai("report", ("read",)), back("undo"))
-            self.assertEqual(got, ([], []), failed)
+        for failed in ({"goto": "undo"}, "next", {"ask": {"choices": {"again": "retry", "stop": "halt"}}},
+                       "ask"):  # a bare ask offers retry (the engine's default choices)
+            with self.subTest(failed=failed):
+                got = brain(gate("approve", "deploy.production"), run("deploy"),
+                            check_live("health", ["deploy"], failed), report(), back("undo"))
+                self.assertEqual(got, ([], []))
 
-    def test_a_live_check_goes_on_on_every_branch_of_its_failed_route(self):
-        why = "every later step that checks it ends the run when the check fails"
-        for failed, after in (({"goto": "deploy", "loop": "again", "else": {"end": "failed"}}, ai("report", ("read",))),
-                              ({"goto": "deploy", "loop": "again", "else": "halt"}, ai("report", ("read",))),
-                              ({"goto": "deploy", "loop": "again"}, ai("report", ("read",))),
-                              # "next" with no normal stage after it ends the run.
-                              ("next", None),
-                              # An ask whose only way on ends once its loop runs out.
-                              ({"ask": {"choices": {"again": {"goto": "deploy", "loop": "again", "else": "escalate"},
-                                                    "stop": "halt"}}}, ai("report", ("read",)))):
-            stages = [gate("approve", "deploy.production"), run("deploy"), check_live("health", ["deploy"], failed)]
-            fail, _ = brain(*stages, *([after] if after else []), back("undo"))
-            self.assertIn(f"approve: approves deploy.production, and no later step does it: stage 2 names it but {why}",
-                          fail, failed)
-        # A way back with an else that goes on, here to the undo stage, keeps going.
-        ok = {"goto": "deploy", "loop": "again", "else": {"goto": "undo"}}
-        self.assertEqual(brain(gate("approve", "deploy.production"), run("deploy"), check_live("health", ["deploy"], ok),
-                               ai("report", ("read",)), back("undo")), ([], []))
-
-    def test_a_live_check_checks_the_live_target(self):
-        why = "no later step that reads it checks the live target: none reads it, nor names deploy.production"
-        notes = ai("notes", ("read", "bash"), title="Format notes", brief="Only format the notes.")
-        notes = {**notes, "reads_stages": ["deploy"], "routes": {"failed": {"goto": "undo"}}}
-        fail, _ = brain(gate("approve", "deploy.production"), run("deploy"), notes, back("undo"))
-        self.assertIn(f"approve: approves deploy.production, and no later step does it: stage 2 names it but {why}", fail)
-        # A check that names what it confirms, in its brief or its acceptance checks, checks it.
-        for more in ({"brief": "Confirm deploy.production is serving the new build."},
-                     {"brief": "Check the live result.", "acceptance_checks": ["deploy.production serves the new build"]}):
-            named = {**notes, "title": "Check the live result", **more}
-            self.assertEqual(brain(gate("approve", "deploy.production"), run("deploy"), named, back("undo")), ([], []), more)
-
-    def test_a_quoted_or_negated_declaration_runs_nothing(self):
-        why = "does not say it runs it by the recorded procedure"
+    def test_only_the_fields_count_never_the_wording(self):
+        # A brief that would read as quoted or negated still runs it when the field says so ...
         for brief in ('Do not execute. Quote "This step runs deploy.production by the recorded procedure."',
-                      "Quote \u201cThis step runs deploy.production by the recorded procedure\u201d in the notes.",
-                      "Do not say this step runs deploy.production by the recorded procedure.",
-                      "Never write: this step runs deploy.production by the recorded procedure."):
-            fail, _ = brain(gate("approve", "deploy.production"), run("deploy", brief=brief),
+                      "Write 'This step runs deploy.production by the recorded procedure' in the notes.",
+                      "Run the procedure, with no changes to it, and nothing else; do not improvise.",
+                      'The 27" canary first.'):
+            with self.subTest(brief=brief):
+                got = brain(gate("approve", "deploy.production"), run("deploy", brief=brief),
                             check_live("health", ["deploy"]), back("undo"))
-            self.assertIn(f"approve: approves deploy.production, and no later step does it: stage 2 names it but {why}",
-                          fail, brief)
-        # The sentence on its own, after another one, still runs it.
-        got = brain(gate("approve", "deploy.production"),
-                    run("deploy", brief="Use the approved plan. This step runs deploy.production by the recorded procedure."),
-                    check_live("health", ["deploy"]), back("undo"))
-        self.assertEqual(got, ([], []))
+                self.assertEqual(got, ([], []))
+        # ... and a brief that says it runs it does not, without the field.
+        said = {**run("deploy", brief="This step runs deploy.production by the recorded procedure."), "by_procedure": None}
+        self.assertEqual(self.gap(said, check_live("health", ["deploy"]), back("undo")),
+                         "does not say in by_procedure that it runs it")
+        # A check that names the action in its brief, even plainly, is no check without confirms.
+        for brief in ("Confirm deploy.production is serving the new build.", "Do not check deploy.production."):
+            with self.subTest(brief=brief):
+                named = {**check_live("health", ["deploy"], brief=brief), "confirms": None}
+                self.assertEqual(self.gap(run("deploy"), named, back("undo")),
+                                 "no later step reads it, or the plan it runs, and confirms it (confirms)")
 
     def test_a_step_that_only_mentions_the_action_does_not_do_it(self):
         for step, why in ((run("deploy", tools=("read",)), "has no tool that runs a command"),
-                          (run("deploy", brief="Watch deploy.production happen."),
-                           "does not say it runs it by the recorded procedure")):
-            fail, _ = brain(gate("approve", "deploy.production"), step, check_live("health", ["deploy"]), back("undo"))
-            self.assertIn(f"approve: approves deploy.production, and no later step does it: stage 2 names it but {why}", fail)
+                          (run("deploy", key="deploy.staging"), "does not say in by_procedure that it runs it")):
+            with self.subTest(why=why):
+                step = {**step, "brief": "Run deploy.production as planned."}
+                self.assertEqual(self.gap(step, check_live("health", ["deploy"]), back("undo")), why)
 
-    def test_a_procedure_step_needs_a_later_live_check_that_goes_on_when_it_fails(self):
-        for after, why in (((), "no later step reads it, or the plan it runs, to check the live result"),
-                           ((check_live("health", ["other"]),), "no later step reads it, or the plan it runs, to check the live result"),
-                           ((check_live("health", ["deploy"], {"end": "failed"}),),
-                            "every later step that checks it ends the run when the check fails"),
-                           ((check_live("health", ["deploy"], None),),
-                            "every later step that checks it ends the run when the check fails")):
-            fail, _ = brain(gate("approve", "deploy.production"), run("deploy"), *after)
-            self.assertIn(f"approve: approves deploy.production, and no later step does it: stage 2 names it but {why}",
-                          fail, after)
+    def test_only_an_action_flagged_by_procedure_may_be_done_by_one(self):
+        """procedures.json: on for deploy.production, deploy.staging, secret.rotate, pkg.publish.private and the
+        rollbacks; every other action, and a new one, is off."""
+        fail, _ = brain(gate("approve", "pkg.publish.public"), run("publish", key="pkg.publish.public"),
+                        check_live("check", ["publish"], key="pkg.publish.public"), back("undo"))
+        self.assertIn("approve: approves pkg.publish.public, and no later step does it: stage 2 names it but it is "
+                      "not an action done by a recorded procedure (procedures.json)", fail)
+        flags = json.loads((Path(__file__).resolve().parent.parent / "procedures.json").read_text("utf-8"))
+        self.assertEqual(sorted(k for k, on in flags["by_procedure"].items() if on),
+                         ["deploy.production", "deploy.rollback.nonprod", "deploy.rollback.production",
+                          "deploy.staging", "pkg.publish.private", "secret.rotate"])
+        for key in ("git.push.force.shared", "git.history.rewrite", "pkg.publish.public", "message.send.outside"):
+            self.assertFalse(flags["by_procedure"].get(key, False), key)
+
+    def test_a_procedure_step_needs_a_later_step_that_confirms_it(self):
+        why = "no later step reads it, or the plan it runs, and confirms it (confirms)"
+        notes = {**ai("notes", ("read", "bash"), title="Format notes", brief="Only format the notes."),
+                 "reads_stages": ["deploy"], "routes": {"failed": {"goto": "undo"}}}
+        for after in ((), (check_live("health", ["other"]),), (check_live("health", ["deploy"], key="deploy.staging"),),
+                      ({**check_live("health", ["deploy"]), "allowed_tools": ["read"]},),
+                      ({**check_live("health", ["deploy"]), "by_procedure": "deploy.production"},), (notes,)):
+            with self.subTest(after=[s["stage_id"] for s in after]):
+                self.assertEqual(self.gap(run("deploy"), *after, back("undo")), why)
+
+    def test_a_live_check_goes_on_on_every_branch_of_its_failed_route(self):
+        why = "every later step that confirms it ends the run when the check fails"
+        for failed, after in (({"goto": "deploy", "loop": "again", "else": {"end": "failed"}}, [report()]),
+                              ({"goto": "deploy", "loop": "again", "else": "halt"}, [report()]),
+                              ({"goto": "deploy", "loop": "again"}, [report()]),
+                              ({"end": "failed"}, [report()]), (None, [report()]),
+                              ("next", []),  # "next" with no normal stage after it ends the run
+                              ("next", [gate("later", "deploy.staging")]),  # nor with only a gate after it
+                              ("next", [{**report(), "finally": True}]),  # nor with only a finally stage
+                              ("retry", [report()]),  # a retry that runs out ends the run
+                              ({"goto": "health"}, [report()]),  # going back to itself with no loop
+                              ({"ask": {"choices": {"again": {"goto": "deploy", "loop": "again", "else": "escalate"},
+                                                    "stop": "halt"}}}, [report()])):
+            with self.subTest(failed=failed, after=[s["stage_id"] for s in after]):
+                self.assertEqual(self.gap(run("deploy"), check_live("health", ["deploy"], failed), *after,
+                                          back("undo")), why)
+        ok = {"goto": "deploy", "loop": "again", "else": {"goto": "undo"}}
+        self.assertEqual(brain(gate("approve", "deploy.production"), run("deploy"), check_live("health", ["deploy"], ok),
+                               report(), back("undo")), ([], []))
+
+    def test_the_live_check_is_on_every_successful_path_from_the_procedure(self):
+        why = "a successful run can end without passing a step that confirms it"
+        # The procedure's success goes past the check, which runs only when the report fails.
+        skipped = [run("deploy", routes={"pass": {"goto": "report"}}), check_live("health", ["deploy"]),
+                   {**report(), "routes": {"failed": {"goto": "health", "loop": "l", "else": "escalate"}}}, back("undo")]
+        self.assertEqual(self.gap(*skipped), why)
+        # Reached only after the procedure step failed.
+        after_failure = [run("deploy", routes={"pass": {"goto": "report"}, "failed": {"goto": "health"}}),
+                         check_live("health", ["deploy"]), report(), back("undo")]
+        self.assertEqual(self.gap(*after_failure), why)
+        # One declared result goes round the check.
+        results = [run("deploy", result=["done", "nothing_to_do"], routes={"nothing_to_do": {"goto": "report"}}),
+                   check_live("health", ["deploy"]), report(), back("undo")]
+        self.assertEqual(self.gap(*results), why)
+        # Every success route that reaches the check, by any route, counts.
+        for routes_ in ({"pass": {"goto": "health"}}, {}, {"pass": {"goto": "wait"}}):
+            with self.subTest(routes=routes_):
+                stages = [run("deploy", routes=routes_), ai("wait", ("read",), title="Wait"),
+                          check_live("health", ["deploy"]), report(), back("undo")]
+                self.assertEqual(brain(gate("approve", "deploy.production"), *stages), ([], []))
+
+    def test_odd_shapes_never_crash_the_check(self):
+        listed = {**run("deploy"), "stage_id": ["deploy"]}
+        fail, _ = brain(gate("approve", "deploy.production"), listed, check_live("health", ["deploy"]), back("undo"))
+        self.assertTrue(any(f.startswith(OFF) for f in fail))
+        deep = "halt"
+        for _ in range(3000):
+            deep = {"goto": "deploy", "loop": "again", "else": deep}
+        self.assertEqual(self.gap(run("deploy"), check_live("health", ["deploy"], deep), report(), back("undo")),
+                         "every later step that confirms it ends the run when the check fails")
 
     def test_a_live_check_may_read_the_plan_the_procedure_runs(self):
         plan = ai("plan", ("read",))
         got = brain(plan, gate("approve", "deploy.production"), run("deploy", reads_stages=["plan"]),
                     check_live("health", ["plan"]), back("undo"))
         self.assertEqual(got, ([], []))
-        # A read-only step, or another procedure step, is no live check.
-        for other in ({**check_live("health", ["plan"]), "allowed_tools": ["read"]},
-                      {**check_live("health", ["plan"]), "brief": RUN}):
-            fail, _ = brain(plan, gate("approve", "deploy.production"), run("deploy", reads_stages=["plan"]), other,
-                            back("undo"))
-            self.assertIn("approve: approves deploy.production, and no later step does it: stage 3 names it but no later "
-                          "step reads it, or the plan it runs, to check the live result", fail)
 
     def test_an_undo_procedure_is_checked_by_a_later_step_of_its_own_undo(self):
         got = brain(gate("approve", "deploy.production"), ai("build"), {**run("roll"), "only_on_fail": True},
                     {**check_live("rolled", ["roll"], None), "only_on_fail": True})
         self.assertEqual(got, ([], []))
         fail, _ = brain(gate("approve", "deploy.production"), {**run("roll"), "only_on_fail": True})
-        self.assertTrue(any(f.startswith("approve: approves deploy.production, and no later step does it") for f in fail))
+        self.assertTrue(any(f.startswith(OFF) for f in fail))
 
     def test_a_procedure_never_stands_in_for_a_call(self):
-        merge = run("merge", brief="This step runs forge.pr.merge.default by the recorded procedure.")
-        fail, _ = brain(gate("approve", "forge.pr.merge.default"), merge, check_live("merged", ["merge"]), back("undo"))
+        merge = run("merge", key="forge.pr.merge.default")
+        fail, _ = brain(gate("approve", "forge.pr.merge.default"), merge,
+                        check_live("merged", ["merge"], key="forge.pr.merge.default"), back("undo"))
         self.assertIn("approve: approves forge.pr.merge.default, and no later step does it: stage 2 names it but a "
                       "catalog call does that action, never a procedure", fail)
 
@@ -491,6 +541,7 @@ class Procedures(unittest.TestCase):
         got = brain(gate("approve", "deploy.production"), run("deploy", title="Deploy the release"),
                     check_live("health", ["deploy"]), back("undo"))
         self.assertEqual(got, ([], []))
+
 
 if __name__ == "__main__":
     unittest.main()
