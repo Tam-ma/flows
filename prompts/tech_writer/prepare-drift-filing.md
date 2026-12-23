@@ -9,7 +9,7 @@ A good result carries the issues to file over unchanged from the step that check
 
 How to work:
 1. Copy the issues to file as they are.
-2. Decide the commit the record names: the window's end, or its start when anything was carried over.
+2. Decide the commit the record names: the window's end, or its start when anything was carried over. When the window has no start (the scan had no record), the record can only name the end: if anything was carried over, or not every document in scope was checked, write no record and say so.
 3. Write the record entry in the format the step gives.
 4. Say whether the entry is a comment on the existing record or the first entry of a new one.
 

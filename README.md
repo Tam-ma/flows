@@ -247,7 +247,7 @@ written in that shape: `dba/dry-run-database-change`, `devops/implement-hosting`
 `orchestrator/decide-escalation`, `orchestrator/settle-review`, `orchestrator/summarize-conversation`,
 `researcher/investigate-code`, `reviewer/review-tests`, `sre/verify-service-health`, `support/intake-report` and
 `tester/quarantine-test`, and every action written new for
-`developer`, `senior_developer` and `dba` since. The other actions, copied from
+`developer`, `senior_developer`, `dba`, `devops`, `tester` and `tech_writer` since. The other actions, copied from
 tamma, still carry their inputs and replies in the method part; splitting them comes next.
 
 A Full cell (tamma engine 16) leaves out every flow version that names a prompt it cannot use, and every version
@@ -310,6 +310,7 @@ shared and Local flows may use has to be in the released Desktop's flow schema.
 | `calls-and-fill` | Full engine 9: exact calls without a model, texts the client fills, questions the client keeps (the client declares `calls_and_fill`) | `call`, `after`, `questions_from`, or a `fill` brief or question on a catalog spec's stage (Brain only); an ask's `questions_from` inside `routes` is not looked for |
 | `release-publish` | Full engine 16: a step sends a `git.release.publish` call, which publishes a release at an exact tag and commit (the client declares `release_publish`; no Desktop release has it yet) | a stage's `call` or `after` that sends it (found by `tools/features.py`; Brain only); its version also needs `requires.engine` `>=16` (checked against tamma's engine table, which must name the call at the released pin) |
 | `pr-delivery` | Engine 18: a step merges the run's own pull request on the code host at the checked head (`git_action merge_pull_request`), or waits for a pull request's checks in one step (`tracker_action forge.pr.checks.wait`) (the client declares `pr_delivery`; no Desktop release has it yet) | a stage's `call` that sends either (found by `tools/features.py`; Brain only); its version also needs `requires.engine` `>=18` |
+| `preview-teardown` | Full engine 18, Desktop 0.1.71: a step sends a `preview.teardown` call, which removes only a preview environment Desktop recorded creating, by the id the create step reported, filled into its one param `environment_id` (the client declares `preview_teardown`; no Desktop release has it yet). Once a Desktop release has it or the pinned tamma is at engine 18, the pinned engine table must name the call | a stage's `call` or `after` that sends it (found by `tools/features.py`; Brain only) |
 
 A version declares the ones it uses:
 - **Brain**: `customProperties["tamma:needsEngine"]`, a list of feature ids. tamma's schema allows other keys
