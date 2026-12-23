@@ -165,12 +165,13 @@ class Activation(unittest.TestCase):
         self.assertEqual([ft.supported(r, t) for t in ("desktop", "brain", "lite")], [set(), set(), set()])
         r = json.loads(reg(desktop="0.1.69"))
         self.assertEqual(sorted(r["features"]), ["calls-and-fill", "delivery-result", "file-issue", "for-each-flows", "for-each-target", "hash-lock", "on-fail-route",
-                                                 "open-wait", "orchestrator-asks", "plan-approval", "routes", "seats", "stage-prompts", "step-outputs",
-                                                 "step-report", "subflow-call"])
+                                                 "open-wait", "orchestrator-asks", "plan-approval", "release-publish", "routes", "seats", "stage-prompts",
+                                                 "step-outputs", "step-report", "subflow-call"])
         # Desktop 0.1.69 starts a sub-flow but passes it no inputs and gives the caller none of its output.
         self.assertIsNone(r["features"]["subflow-call"]["desktop"])
         released = set(r["features"]) - {"routes", "step-report", "hash-lock", "open-wait", "calls-and-fill", "seats", "for-each-flows", "file-issue",
-                                         "stage-prompts", "subflow-call", "orchestrator-asks", "delivery-result"}  # no Desktop release has these yet
+                                         "stage-prompts", "subflow-call", "orchestrator-asks", "delivery-result",
+                                         "release-publish"}  # no Desktop release has these yet
         self.assertEqual(ft.supported(r, "brain"), released)  # Brain's steps run on Desktop
         # 0.1.69 handles reads_stages, for_each and on_fail in the Brain runs it drives, not in shared and local flows.
         self.assertEqual(ft.supported(r, "desktop"), released - {"step-outputs", "for-each-target", "on-fail-route"})
@@ -923,6 +924,31 @@ class TheDeliveryResult(unittest.TestCase):
         tree["brain/alpha/1.0.0.json"] = brain(stages=[deliver, stage("check")], needs=[])
         self.assertEqual(ft.required_problems(tree, REAL, lambda got: None, set()),
                          [f"brain/alpha/1.0.0.json: {ft.REQUIRED} says it must use delivery-result, and it does not"])
+
+
+class TheReleasePublish(unittest.TestCase):
+    """Desktop will run a git.release.publish call (a tracker_action that publishes a release at an exact tag and
+    commit). No release does yet: a version that sends one stays held."""
+
+    def test_the_registry_lists_it_with_no_release_yet(self):
+        self.assertIsNone(REAL["features"]["release-publish"]["desktop"])
+        self.assertEqual(REAL["features"]["release-publish"]["detect"], {"brain": [], "desktop": []})
+
+    def test_a_step_that_sends_the_call_uses_it(self):
+        r = json.loads(reg(desktop="9.9.9"))
+        call = {"type": "tracker_action", "key": "git.release.publish", "params": {"items": {"from": "a.items"}}}
+        doc = json.loads(brain(stages=[stage("a"), {**stage("publish", "bookkeeping"), "call": call}], needs=["release-publish"]))
+        self.assertEqual(ft.used("brain", doc, r).get("release-publish"), "stages.call sends git.release.publish")
+        self.assertEqual(ft.held("brain", "brain", "alpha", "1.0.0", doc, r, {}), {"waiting_for": ["release-publish"], "requires": {}})
+        for other in ({"type": "tracker_action", "key": "tracker.doc.publish"}, {"type": "git_action", "key": "git.release.publish"}, None):
+            with self.subTest(call=other):
+                st = {**stage("publish", "bookkeeping"), **({"call": other} if other else {})}
+                self.assertNotIn("release-publish", ft.used("brain", json.loads(brain(stages=[stage("a"), st])), r))
+
+    def test_a_version_that_sends_it_must_declare_it(self):
+        call = {"type": "tracker_action", "key": "git.release.publish"}
+        doc = json.loads(brain(stages=[{**stage("publish", "bookkeeping"), "call": call}], needs=[]))
+        self.assertIn("release-publish", ft.used("brain", doc, REAL))
 
 
 if __name__ == "__main__":

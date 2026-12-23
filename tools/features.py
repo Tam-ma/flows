@@ -222,6 +222,17 @@ def reads_delivery(spec: dict) -> bool:
                for s in stages)
 
 
+RELEASE_KEY = "git.release.publish"
+RELEASE = "stages.call sends git.release.publish"
+
+
+def sends_release(spec: dict) -> bool:
+    """A stage of `spec` sends the tracker_action call that publishes a release (release-publish)."""
+    stages = spec.get("stages") if isinstance(spec.get("stages"), list) else []
+    return any(isinstance(s, dict) and isinstance(s.get("call"), dict) and s["call"].get("type") == "tracker_action"
+               and s["call"].get("key") == RELEASE_KEY for s in stages)
+
+
 def seen(shape: list[str], doc: dict) -> bool:
     """One object in `doc` has every path of `shape`. A shape of `stages.` paths is looked for only on the
     stages of the catalog specs."""
@@ -248,6 +259,8 @@ def used(tier: str, doc: dict, reg: dict, shared_ids=frozenset()) -> dict[str, s
         out["orchestrator-asks"] = ANSWERS
     if tier == "brain" and "delivery-result" in reg["features"] and any(reads_delivery(spec) for spec in catalog_specs(doc)):
         out["delivery-result"] = DELIVERY
+    if tier == "brain" and "release-publish" in reg["features"] and any(sends_release(spec) for spec in catalog_specs(doc)):
+        out["release-publish"] = RELEASE
     if tier == "brain" and "subflow-call" in reg["features"]:
         named = (doc.get("requires") or {}).get("flows") or {}
         if isinstance(named, dict) and set(named) & set(shared_ids):
