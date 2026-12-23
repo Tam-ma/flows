@@ -121,8 +121,9 @@ READ_ONLY_READ_TOOLS = READ_ONLY_TOOLS + ("git_read", "forge_read", "tracker_rea
 
 
 def read_only_problems(st: dict, engine: int = 1) -> list[str]:
-    """tamma's ValidateReadOnly (CatalogFlowPolicy.ReadOnly.cs at f61e0c2) for a stage that writes read_only. In a
-    version for engine 18 or later its tools may also be git_read, forge_read and tracker_read (Tam-ma/tamma#853)."""
+    """tamma's ValidateReadOnly for a stage that writes read_only: read, grep, glob and bash
+    (CatalogFlowPolicy.ReadOnly.cs at f61e0c2), and in a version for engine 18 or later also git_read, forge_read and
+    tracker_read (CatalogFlowPolicy.ReadOnly.cs:9 at 74cb1fb, Tam-ma/tamma#853)."""
     out = []
     allowed = READ_ONLY_READ_TOOLS if engine >= READ_TOOLS_ENGINE else READ_ONLY_TOOLS
     if st.get("read_only") is not True:
@@ -143,10 +144,15 @@ def read_only_problems(st: dict, engine: int = 1) -> list[str]:
 
 
 def engine_of(flow: dict) -> int:
-    """The lowest engine a version's requires.engine takes; 1 when it says none or nothing this reads."""
+    """The lowest engine a version's requires.engine takes, as tamma reads it (BrainFlowIndex.ParseEngineRequirement
+    at 2b7ab196): `>=` and then whole numbers split by dots, with nothing around them; a part after the first that is
+    not 0 needs the next engine (>=17.1 takes 18). 1 when it says none, or nothing tamma reads."""
     r = flow.get("requires")
-    m = re.fullmatch(r">=\s*([0-9]+)", str(r.get("engine", ">=1") if isinstance(r, dict) else ">=1").strip())
-    return int(m[1]) if m else 1
+    text = r.get("engine") if isinstance(r, dict) else None
+    if not isinstance(text, str) or not re.fullmatch(r">=[0-9]+(\.[0-9]+)*", text):
+        return 1
+    parts = [int(p) for p in text[2:].split(".")]
+    return parts[0] + 1 if any(parts[1:]) else parts[0]
 
 
 def fields_in(source: str) -> list[str] | None:
