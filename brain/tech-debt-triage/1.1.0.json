@@ -8,7 +8,7 @@
     "engine": ">=15",
     "flows": {
       "gather-repo-facts": "1.0.0",
-      "file-tracker-issues": "1.0.0"
+      "file-tracker-issues": "1.1.0"
     }
   },
   "customProperties": {
@@ -19,12 +19,14 @@
     ],
     "tamma:catalogSpec": {
       "workflow_id": "tech-debt-triage",
-      "max_steps": 200,
+      "max_steps": 500,
       "loops": {
-        "rounds": {
+        "extra": {
           "max": 2
         },
-        "extra": {}
+        "rounds": {
+          "max": 2
+        }
       },
       "stages": [
         {
@@ -63,6 +65,17 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -107,7 +120,18 @@
                   "stop": "halt"
                 }
               }
-            }
+            },
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "depth_limit": "halt"
           }
         },
         {
@@ -125,10 +149,11 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "List the debt candidates with their evidence: churn hotspots, complex functions, debt markers, deprecated dependencies in use, and tech-debt issues already filed. Default: churn is the number of commits touching a file in the last 90 days; a function is complex above 15 branches or 80 lines; markers are TODO, FIXME, HACK and XXX; a dependency is deprecated when the lockfile, the package metadata in the repository or the project's notes mark its pinned version deprecated; a dependency whose status cannot be read from these goes in unknowns, never on the list. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). A candidate already filed names its issue. Act on the issues of `review_ranking` whose owner is `scan_debt`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `state_scope`: `paths`, `excluded`, `commit`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `review_ranking`: `issues`, `sampled`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `candidates` (list of (id, kind: churn | complexity | marker | deprecated | filed, where, evidence, existing_issue)): ids D1, D2, ...; empty when none is found; `commit` (string): the HEAD SHA scanned; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "List the debt candidates with their evidence: churn hotspots, complex functions, debt markers, deprecated dependencies in use, and tech-debt issues already filed. Default: churn is the number of commits touching a file in the last 90 days; a function is complex above 15 branches or 80 lines; markers are TODO, FIXME, HACK and XXX; a dependency is deprecated when the lockfile, the package metadata in the repository or the project's notes mark its pinned version deprecated; a dependency whose status cannot be read from these goes in unknowns, never on the list; on a large repository the complexity scan covers at most 2,000 files, the most-churned first, and the files left out are counted in unknowns. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). A candidate already filed names its issue. Act on the issues of `review_ranking` whose owner is `scan_debt`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `state_scope`: `paths`, `excluded`, `commit`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `review_ranking`: `issues`, `sampled`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `scan_result` (string): some when at least one candidate is found; none when no candidate is found; always present; `candidates` (list of (id, kind: churn | complexity | marker | deprecated | filed, where, evidence, existing_issue)): ids D1, D2, ...; empty when none is found; `commit` (string): the HEAD SHA scanned; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "Every candidate has file:line or an issue link as evidence",
             "The scan rules are in policy_used",
+            "The complexity scan covers at most the file limit in policy_used, and the files left out are in unknowns",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
@@ -162,10 +187,32 @@
                 }
               }
             },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
             "some": "next",
             "none": {
               "goto": "report"
             }
+          },
+          "output": {
+            "report": {
+              "scan_result": {
+                "enum": [
+                  "some",
+                  "none"
+                ]
+              }
+            },
+            "result_from": "scan_result"
           }
         },
         {
@@ -280,6 +327,17 @@
                   "stop": "halt"
                 }
               }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
             }
           }
         },
@@ -294,7 +352,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Draft one issue per rank to file: the debt, its evidence with file:line, its score and effort, and what done looks like; labels `tech-debt` and its priority (`tamma:p1` to `tamma:p3`). Write the ranking and the cutoff as filing notes (one line per rank: score, priority, effort, filed or not), so the person approves the list knowing the ranking. Reads from `scan_debt`: `candidates`, `commit`, `open_questions`; from `rank_debt`: `ranked`, `to_file`, `cutoff`, `open_questions` and its files. Open the files with read. Reply data: `drafts` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): the issues to file, in tracker.issue.create's item fields plus source; ref is this list's own id; body is at most 20,000 characters and title at most 200; empty when there is nothing to file; source is the rank; `filing_notes` (list of string): the cutoff, then one line per rank; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Draft one issue per rank to file: the debt, its evidence with file:line, its score and effort, and what done looks like; labels `tech-debt` and its priority (`tamma:p1` to `tamma:p3`). Write the ranking and the cutoff as filing notes (one line per rank: score, priority, effort, filed or not), so the person approves the list knowing the ranking. Reads from `scan_debt`: `candidates`, `commit`, `open_questions`; from `rank_debt`: `ranked`, `to_file`, `cutoff`, `open_questions` and its files. Open the files with read. Reply data: `drafts` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): the issues to file, in tracker.issue.create's item fields plus source; ref is this list's own id; body is at most 20,000 characters and title at most 200; empty when there is nothing to file; source names this scan and this rank, so no other run files the same line: 'debt scan ' then scan_debt's commit (its first 12 characters), then 'rank' and the rank (for example 'debt scan 3f2a9c1b7d04 rank 2'); `filing_notes` (list of string): the cutoff, then one line per rank; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "One draft per rank to file, each with evidence and a done criterion",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -335,7 +393,7 @@
           "kind": "work",
           "sub_flow": {
             "workflow_id": "file-tracker-issues",
-            "version": "1.0.0",
+            "version": "1.1.0",
             "inputs": {
               "purpose": "ranked tech-debt items, with the ranking"
             },
@@ -366,6 +424,17 @@
                 }
               }
             },
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "depth_limit": "halt",
             "nothing_filed": "next"
           }
         },
@@ -380,7 +449,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report the ranking and, per rank to file, the issue created (with its link) or why it was not; and the items already filed. When the scan found nothing, say what was scanned and by which rules. Add nothing the steps read do not say. Reads from `scan_debt`: `candidates`, `policy_used`, `open_questions`; from `rank_debt`: `ranked`, `policy_used`, `open_questions` and its files; from `file_debt`: `created`, `duplicates`, `not_filed`, `open_questions` and its files. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
+          "brief": "Report the ranking and, per rank to file, the issue created (with its link), the issue created with fields that differ from the approved list (mismatched, with each field, for a person to fix), or why it was not filed; and the items already filed. When the scan found nothing, say what was scanned and by which rules. Add nothing the steps read do not say. Reads from `scan_debt`: `candidates`, `policy_used`, `open_questions`; from `rank_debt`: `ranked`, `policy_used`, `open_questions` and its files; from `file_debt`: `created`, `mismatched`, `duplicates`, `not_filed`, `open_questions` and its files. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `per_rank` (list of (rank, issue, link, state: filed | mismatched | duplicate | not_filed, why)): one per rank to file; empty when the scan found nothing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
           "acceptance_checks": [
             "Every item of not_done says why",
             "Every open question of the steps read is in left or open_questions",
@@ -425,6 +494,7 @@
       "orchestrator-asks",
       "routes",
       "step-outputs",
+      "step-report",
       "subflow-call"
     ]
   },

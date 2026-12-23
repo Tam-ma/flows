@@ -7,7 +7,7 @@
   "requires": {
     "engine": ">=15",
     "flows": {
-      "file-tracker-issues": "1.0.0"
+      "file-tracker-issues": "1.1.0"
     }
   },
   "customProperties": {
@@ -18,13 +18,15 @@
     ],
     "tamma:catalogSpec": {
       "workflow_id": "support-triage",
-      "max_steps": 200,
+      "max_steps": 500,
       "loops": {
-        "rounds": {
+        "extra": {
           "max": 2
         },
-        "extra": {},
-        "repost": {}
+        "repost": {},
+        "rounds": {
+          "max": 2
+        }
       },
       "hashes": [
         "record"
@@ -69,6 +71,17 @@
                   "stop": "halt"
                 }
               }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
             }
           }
         },
@@ -88,9 +101,10 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Search the tracker for the same problem, merged pull requests and release notes for a fix, and the docs for a workaround, each with its link and the version it applies to. An open issue for the same problem is a duplicate; a closed one is a possible regression when the report's version is newer than its fix, and is listed, not treated as a duplicate. Read whether the tracker is public. Reads from `intake`: `report`, `kind`, `open_questions`. Reply data: `duplicates` (list of (issue, link, state, why)): empty when none is found; `fixes` (list of (link, version, why)): merged fixes or releases that address it; empty when none is found; `workarounds` (list of (text, link)): empty when none is found; `regressions` (list of (issue, link, fixed_in, why)): closed issues the report may reopen; empty when none is found; `tracker_public` (bool): true when anyone can read the tracker's issues; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Search the tracker for the same problem, merged pull requests and release notes for a fix, and the docs for a workaround, each with its link and the version it applies to. An open issue for the same problem is a duplicate; a closed one is a possible regression when the report's version is newer than its fix, and is listed, not treated as a duplicate. Read whether the tracker is public: when it cannot be told, treat it as public and record that in unknowns. Reads from `intake`: `report`, `kind`, `open_questions`. Reply data: `duplicates` (list of (issue, link, state, why)): empty when none is found; `fixes` (list of (link, version, why)): merged fixes or releases that address it; empty when none is found; `workarounds` (list of (text, link)): empty when none is found; `regressions` (list of (issue, link, fixed_in, why)): closed issues the report may reopen; empty when none is found; `tracker_public` (bool): true when anyone can read the tracker's issues, and also when that cannot be told; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "Every duplicate, fix and workaround has a link",
+            "When the tracker's visibility cannot be told, tracker_public is true and the reason is in unknowns",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
@@ -118,6 +132,17 @@
                   "stop": "halt"
                 }
               }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
             }
           }
         },
@@ -134,7 +159,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Give the report a severity, a first-response time and an owner, and choose where it goes. Default: sev1: data loss, a security exposure, or the product unusable for many users with no workaround; sev2: a main feature broken for many users, or for one with no workaround; sev3: a feature broken with a workaround; sev4: cosmetic or a question. First response within 1 hour, 4 hours, 1 working day and 3 working days. Owner: the code owner of the area, else the area label's owner, else unassigned for triage. sev1 and sev2 go to incident response; the others to triage. When the evidence fits two levels, take the more severe and say why. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). A duplicate of an open issue is recorded there; a new problem gets an issue; a question with a known answer gets none. Act on the issues of `review_triage` whose owner is `assess`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `intake`: `report`, `missing`, `kind`, `open_questions`; from `find_known`: `duplicates`, `fixes`, `workarounds`, `regressions`, `open_questions`; from `review_triage`: `issues`, `sampled`, `open_questions` (absent on the first pass). Reply data: `severity` (string): sev1 to sev4, with the reason; always present; `respond_by` (string): the first-response time; always present; `owner` (object (name, source)): name is empty when unassigned; always present; `route` (string): incident_response or triage; always present; `record` (string): new_issue, on_duplicate or none; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Give the report a severity, a first-response time and an owner, and choose where it goes. Default: sev1: data loss, a security exposure, or the product unusable for many users with no workaround; sev2: a main feature broken for many users, or for one with no workaround; sev3: a feature broken with a workaround; sev4: cosmetic or a question. First response within 1 hour, 4 hours, 1 working day and 3 working days. Owner: the code owner of the area, else the area label's owner, else unassigned for triage. sev1 and sev2 go to incident response; the others to triage. When the evidence fits two levels, take the more severe and say why. A working day is 9:00 to 17:00, Monday to Friday, in the team's time zone when the project's notes record one, else UTC; a response time counts only working hours. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). A duplicate of an open issue is recorded there; a new problem gets an issue; a question with a known answer gets none. Act on the issues of `review_triage` whose owner is `assess`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `intake`: `report`, `missing`, `kind`, `open_questions`; from `find_known`: `duplicates`, `fixes`, `workarounds`, `regressions`, `open_questions`; from `review_triage`: `issues`, `sampled`, `open_questions` (absent on the first pass). Reply data: `severity` (string): sev1 to sev4, with the reason; always present; `respond_by` (string): the first-response time; always present; `owner` (object (name, source)): name is empty when unassigned; always present; `route` (string): incident_response or triage; always present; `record` (string): new_issue, on_duplicate or none; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "severity follows the scale in policy_used, with the reason",
             "record is on_duplicate only with an open duplicate",
@@ -181,7 +206,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Draft the acknowledgement for a person to send: thanks, what was understood, the missing details asked for, a known workaround or fix, and when to expect the next answer. No internal names, issue links the reporter cannot open, or promised dates beyond the response time. This flow never sends it. Act on the issues of `review_triage` whose owner is `draft_reply`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `intake`: `report`, `missing`, `open_questions`; from `find_known`: `fixes`, `workarounds`, `open_questions`; from `assess`: `severity`, `respond_by`, `open_questions`; from `review_triage`: `issues`, `open_questions` (absent on the first pass). Reply data: `reply` (object (text, to)): to is the reporter_ref; always present; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Reply draft' with the sections 'Text'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Draft the acknowledgement for a person to send: thanks, what was understood, the missing details asked for, a known workaround or fix, and when to expect the next answer. No internal names, issue links the reporter cannot open, or promised dates beyond the response time. A detail the reply needs but the steps read do not give goes in unknowns, never in the reply as a guess. This flow never sends it. Act on the issues of `review_triage` whose owner is `draft_reply`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `intake`: `report`, `missing`, `open_questions`; from `find_known`: `fixes`, `workarounds`, `open_questions`; from `assess`: `severity`, `respond_by`, `open_questions`; from `review_triage`: `issues`, `open_questions` (absent on the first pass). Reply data: `reply` (object (text, to)): to is the reporter_ref; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Reply draft' with the sections 'Text'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "The reply asks for every missing detail",
             "No internal detail or promise beyond respond_by",
@@ -285,6 +310,17 @@
                   "stop": "halt"
                 }
               }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
             }
           }
         },
@@ -299,11 +335,12 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Write what goes in the tracker, by assess's record: a new issue draft with the report, severity, owner and missing details (labelled with the severity), or a comment on the open duplicate with what this report adds. Either one states the severity with its reason, the route, the owner and the first-response time, and links any possible regression. The reporter's contact details never go in. When the tracker is public, nothing internal goes in either: summarise logs, environment and attachments, leaving out secrets, personal data and internal hosts, and say so. Reads from `intake`: `report`, `missing`, `open_questions`; from `find_known`: `duplicates`, `regressions`, `tracker_public`, `open_questions`; from `assess`: `severity`, `respond_by`, `owner`, `route`, `record`, `open_questions`. Reply data: `drafts` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): the issues to file, in tracker.issue.create's item fields plus source; ref is this list's own id; body is at most 20,000 characters and title at most 200; empty when there is nothing to file; one draft for a new issue, else empty; its source is the report's own id as the report gives it, never a contact detail or an internal link, since it is written into the issue; `comments` (list of (issue, body)): tracker.issue.comment's item fields, one for a duplicate, else empty; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Support record' with the sections 'New issue or comment'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Write what goes in the tracker, by assess's record: a new issue draft with the report, severity, owner and missing details (labelled with the severity), or a comment on the open duplicate with what this report adds. Either one states the severity with its reason, the route, the owner and the first-response time, and links any possible regression. The reporter's contact details never go in. When the tracker is public, nothing internal goes in either: summarise logs, environment and attachments, leaving out secrets, personal data and internal hosts, and say so. A body is at most 20,000 characters: when longer, summarise the logs first and say so. Reads from `intake`: `report`, `missing`, `open_questions`; from `find_known`: `duplicates`, `regressions`, `tracker_public`, `open_questions`; from `assess`: `severity`, `respond_by`, `owner`, `route`, `record`, `open_questions`. The app locks this step's saved reply as `record` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `record_kind` (string): new_issue when assess's record is new_issue and drafts has the one draft; on_duplicate when assess's record is on_duplicate and comments has the one comment; none when assess's record is none; always present; `drafts` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): the issues to file, in tracker.issue.create's item fields plus source; ref is this list's own id; body is at most 20,000 characters and title at most 200; empty when there is nothing to file; one draft for a new issue, else empty; its source names this report and this run: 'support report ', the report's own id as the report gives it, then the date the report was received; never a contact detail or an internal link, since it is written into the issue; `comments` (list of (issue, body)): tracker.issue.comment's item fields, one for a duplicate, else empty; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Support record' with the sections 'New issue or comment'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "Exactly one of drafts and comments has an entry, unless record is none",
             "The record states severity, route, owner and response time",
             "When tracker_public is true, the record holds no internal detail",
+            "for_approval gives the issue the comment goes on and its first lines",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
@@ -346,6 +383,23 @@
               "goto": "report"
             }
           },
+          "output": {
+            "report": {
+              "record_kind": {
+                "enum": [
+                  "new_issue",
+                  "on_duplicate",
+                  "none"
+                ]
+              }
+            },
+            "result_from": "record_kind",
+            "local": {
+              "for_approval": {
+                "max_chars": 700
+              }
+            }
+          },
           "hash": {
             "lock": "record"
           }
@@ -357,7 +411,7 @@
           "kind": "work",
           "sub_flow": {
             "workflow_id": "file-tracker-issues",
-            "version": "1.0.0",
+            "version": "1.1.0",
             "inputs": {
               "purpose": "a support report that is a new problem",
               "duplicate_rule": "an open issue for the same problem is a duplicate; a closed one is not, and the new issue links it"
@@ -392,6 +446,17 @@
                 }
               }
             },
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "depth_limit": "halt",
             "nothing_filed": {
               "goto": "report"
             }
@@ -403,7 +468,10 @@
           "role": "support",
           "kind": "gate",
           "human_approval_action": "tracker.issue.comment",
-          "human_approval_question": "Post the comment in 'Support record' on the open issue it names?",
+          "human_approval_question": {
+            "fill": "Post this comment on the open issue it names?\n{prepare_record.for_approval}\nThe full list is in the result of prepare_record."
+          },
+          "max_retries": 0,
           "choices": {
             "post": "Post it",
             "skip": "Don't post it"
@@ -416,7 +484,10 @@
           },
           "timeout": "none",
           "brief": "",
-          "binds": "record"
+          "binds": "record",
+          "reads_stages": [
+            "prepare_record"
+          ]
         },
         {
           "stage_id": "post_comment",
@@ -454,6 +525,17 @@
                 }
               }
             },
+            "needs_approval": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "approve": "retry",
+                  "deny": {
+                    "goto": "report"
+                  }
+                }
+              }
+            },
             "denied": {
               "goto": "report"
             }
@@ -474,7 +556,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Find the comment on the duplicate and check its text is the one approved. Reads from `prepare_record`: `comments`, `open_questions` and its files. Open the files with read. Reply data: `posted` (object (link, matches)): link is empty when not found; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Find the comment on the duplicate and check its text is the one approved. Reads from `prepare_record`: `comments`, `open_questions` and its files. Open the files with read. Reply data: `verify_result` (string): posted when the comment is found and its text is the approved one; missing when it is not found, or its text differs; always present; `posted` (object (link, matches)): link is empty when not found; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "matches is true only when the text read is the approved one",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -508,6 +590,17 @@
                 }
               }
             },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
             "posted": "next",
             "missing": {
               "ask": {
@@ -521,6 +614,17 @@
                 }
               }
             }
+          },
+          "output": {
+            "report": {
+              "verify_result": {
+                "enum": [
+                  "posted",
+                  "missing"
+                ]
+              }
+            },
+            "result_from": "verify_result"
           }
         },
         {
@@ -534,7 +638,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report the severity, owner, route and response time; the issue created or the comment posted, with its link; and the reply draft in full, marked not sent, for a person to send to the reporter. For sev1 and sev2, say incident response is the next flow and the person starts it. Add nothing the steps read do not say. Reads from `intake`: `report`, `missing`, `open_questions`; from `assess`: `severity`, `respond_by`, `owner`, `route`, `record`, `policy_used`, `open_questions`; from `draft_reply`: `reply`, `open_questions` and its files; from `file_bug`: `created`, `duplicates`, `not_filed`, `open_questions`; from `verify_comment`: `posted`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `reply_draft` (string): the reply, not sent; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
+          "brief": "Report the severity, owner, route and response time; the issue created or the comment posted, with its link, or the issue created with fields that differ from the approved draft (mismatched, with each field, for a person to fix); and the reply draft in full, marked not sent, for a person to send to the reporter. For sev1 and sev2, say incident response is the next flow and the person starts it. Add nothing the steps read do not say. Reads from `intake`: `report`, `missing`, `open_questions`; from `assess`: `severity`, `respond_by`, `owner`, `route`, `record`, `policy_used`, `open_questions`; from `draft_reply`: `reply`, `open_questions` and its files; from `file_bug`: `created`, `mismatched`, `duplicates`, `not_filed`, `open_questions`; from `verify_comment`: `posted`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `reply_draft` (string): the reply, not sent; always present; `record_state` (string): filed, mismatched, commented, duplicate, not_filed or none, with the link when there is one; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
           "acceptance_checks": [
             "Every item of not_done says why",
             "Every open question of the steps read is in left or open_questions",
@@ -581,6 +685,7 @@
       "orchestrator-asks",
       "routes",
       "step-outputs",
+      "step-report",
       "subflow-call"
     ]
   },

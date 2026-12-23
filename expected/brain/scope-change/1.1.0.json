@@ -6,7 +6,7 @@
     "stage_id": "state_request",
     "role": "product_owner",
     "recommended_tier": "balanced",
-    "brief": "Read the requested change (and its issue, if it has one) and the current baseline: the milestone or epic it changes, its open issues, acceptance criteria and due dates. State what is added, removed or changed. Decide nothing here. Reply data: `asked` (string): the change, in one sentence; always present; `scope` (list of string): what is added, removed or changed, each with its criterion or issue; always present; `baseline` (object (milestone, due, issues: list of (issue, link, state))): the scope as it is; always present; `constraints` (list of (text, source)): deadlines and limits stated, each quoted with where; empty when none; `out_of_scope` (list of string): what this run will not assess; empty when nothing; `commit` (string): the full HEAD SHA; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the change names no milestone, epic or issue and none can be found. Return `failed` when no request text can be read.",
+    "brief": "Read the requested change (and its issue, if it has one) and the current baseline: the milestone or epic it changes, its open issues, acceptance criteria and due dates. State what is added, removed or changed, and where a decision would be recorded: the change's own issue, and the tracking issue of the milestone or epic. Decide nothing here. Reply data: `asked` (string): the change, in one sentence; always present; `scope` (list of string): what is added, removed or changed, each with its criterion or issue; always present; `baseline` (object (milestone, due, issues: list of (issue, link, state))): the scope as it is; always present; `constraints` (list of (text, source)): deadlines and limits stated, each quoted with where; empty when none; `out_of_scope` (list of string): what this run will not assess; empty when nothing; `commit` (string): the full HEAD SHA; always present; `issue` (object (id, link)): the change's own tracker issue; empty when it has none; `tracking_issue` (object (id, link)): the tracking issue of the milestone or epic it changes; empty when there is none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the change names no milestone, epic or issue and none can be found. Return `failed` when no request text can be read.",
     "acceptance_checks": [
      "Every constraint is quoted with where it came from",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -593,9 +593,11 @@
     "stage_id": "write_decision_records",
     "role": "orchestrator",
     "recommended_tier": "balanced",
-    "brief": "Write, from the reviewed document, the comment that records each decision on the change's issue, else the milestone's or epic's tracking issue: one for accept and one for reject, each with the effect on the date, the options, and the document's findings in full text (the run's files may not open from the tracker). When there is no issue to post on, write no record: the decision is left to a person with the document. Nothing is posted here. Reads from `state_request`: `asked`, `baseline`, `open_questions`; from `write_and_review`: `sections`, `decisions`, `unknowns`, `review`, `open_questions` and its files. Open the files with read. Reply data: `accepted` (list of (issue, body)): tracker.issue.comment's item fields for an accept; always present; `rejected` (list of (issue, body)): tracker.issue.comment's item fields for a reject; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Scope decision records' with the sections 'If accepted', 'If rejected'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Write, from the reviewed document, the comment that records each decision on state_request's issue, else its tracking_issue: one for accept and one for reject, each with the effect on the date, the options, and the document's findings in full text (the run's files may not open from the tracker). A record is at most 20,000 characters: when the findings do not fit, keep the decision, the effect on the date and each option whole, shorten each finding to its first sentence with its citation, and end with a line saying the full document is in the run's result. When there is no issue to post on, write no record: the decision is left to a person with the document. Nothing is posted here. Reads from `state_request`: `asked`, `baseline`, `issue`, `tracking_issue`, `open_questions`; from `write_and_review`: `sections`, `decisions`, `unknowns`, `review`, `open_questions` and its files. Open the files with read. The app locks this step's saved reply as `decision` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `records_result` (string): records when both records are written for an issue; no_issue when state_request names neither an issue nor a tracking issue; always present; `accepted` (list of (issue, body)): tracker.issue.comment's item fields for an accept; always present; `rejected` (list of (issue, body)): tracker.issue.comment's item fields for a reject; always present; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Scope decision records' with the sections 'If accepted', 'If rejected'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "Both records carry the document's findings and state the effect on the date",
+     "Each record body is at most 20,000 characters",
+     "for_approval gives the issue, the effect on the date and each option in one line",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
     ],
@@ -614,6 +616,22 @@
      "state_request",
      "write_and_review"
     ],
+    "output": {
+     "report": {
+      "records_result": {
+       "enum": [
+        "records",
+        "no_issue"
+       ]
+      }
+     },
+     "result_from": "records_result",
+     "local": {
+      "for_approval": {
+       "max_chars": 700
+      }
+     }
+    },
     "hash": {
      "lock": "decision"
     }
@@ -626,7 +644,13 @@
     "stage_id": "decide",
     "kind": "action_approval",
     "reason_code": "human_approval_required",
-    "question": "Accept or reject the scope change described in 'Scope change impact'? The matching record in 'Scope decision records' is posted on the issue.",
+    "question": "Decide the scope change: what should happen next?",
+    "question_fill": {
+     "fill": "Accept or reject this scope change? The matching record in 'Scope decision records' is posted on the issue.\n{write_decision_records.for_approval}\nThe full list is in the result of write_decision_records."
+    },
+    "reads_stages": [
+     "write_decision_records"
+    ],
     "options": [
      {
       "id": "accept",
@@ -684,7 +708,7 @@
     "stage_id": "verify_record",
     "role": "orchestrator",
     "recommended_tier": "balanced",
-    "brief": "Find the decision comment this run posted on the issue: the decision taken is the one whose record is there word for word, posted after the run started; when both or neither are there, the decision is none and the summary says what was found. Post nothing. Reads from `write_decision_records`: `accepted`, `rejected`, `open_questions` and its files. Open the files with read. Reply data: `recorded` (object (decision: accepted | rejected | none, link, matches)): what was found; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Find the decision comment this run posted on the issue: the decision taken is the one whose record is there word for word, posted after the run started; when both or neither are there, the decision is none and the summary says what was found. Post nothing. Reads from `write_decision_records`: `accepted`, `rejected`, `open_questions` and its files. Open the files with read. Reply data: `verify_result` (string): recorded when exactly one record is found word for word, posted after the run started; not_recorded when none is found, both are, or the one found differs; always present; `recorded` (object (decision: accepted | rejected | none, link, matches)): what was found; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "matches is true only when the comment read is a record word for word",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -704,7 +728,18 @@
     "max_retries": 2,
     "reads_stages": [
      "write_decision_records"
-    ]
+    ],
+    "output": {
+     "report": {
+      "verify_result": {
+       "enum": [
+        "recorded",
+        "not_recorded"
+       ]
+      }
+     },
+     "result_from": "verify_result"
+    }
    }
   },
   "write_team_message #1": {
@@ -743,7 +778,7 @@
     "stage_id": "report",
     "role": "tech_writer",
     "recommended_tier": "balanced",
-    "brief": "Report the decision and its record (or that it was deferred), the effect on the milestone, and the team message in full, marked not sent, for a person to send. When there was no issue to record it on, say so and give the document for a person. An accepted change still needs a re-plan: name it as left for the project's planning flow. Add nothing the steps read do not say. Reads from `state_request`: `asked`, `out_of_scope`, `open_questions`; from `write_and_review`: `sections`, `decisions`, `unknowns`, `open_questions` and its files; from `verify_record`: `recorded`, `open_questions`; from `write_team_message`: `message`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
+    "brief": "Report the decision and its record (or that it was deferred), the effect on the milestone, and the team message in full, marked not sent, for a person to send. When there was no issue to record it on, say so and give the document for a person. An accepted change still needs a re-plan: name it as left for the project's planning flow. Add nothing the steps read do not say. Reads from `state_request`: `asked`, `out_of_scope`, `open_questions`; from `write_and_review`: `sections`, `decisions`, `unknowns`, `open_questions` and its files; from `write_decision_records`: `accepted`, `rejected`, `open_questions`; from `verify_record`: `recorded`, `open_questions`; from `write_team_message`: `message`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
     "acceptance_checks": [
      "Every item of not_done says why",
      "Every open question of the steps read is in left or open_questions",
@@ -764,6 +799,7 @@
     "reads_stages": [
      "state_request",
      "write_and_review",
+     "write_decision_records",
      "verify_record",
      "write_team_message"
     ]
@@ -821,11 +857,25 @@
    }
   },
   "state_request #4": {
-   "kind": "escalate",
+   "kind": "await_human",
    "body": {
+    "wait_id": "ask-state_request-1",
     "stage_id": "state_request",
-    "reason_code": "blocked",
-    "message": "The action of stage 'state_request' was refused."
+    "kind": "escalation",
+    "reason_code": "action_denied",
+    "question": "'State the scope change' needs a decision (action_denied). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
    }
   },
   "compile_repo_facts #2": {
@@ -1027,6 +1077,64 @@
     ]
    }
   },
+  "write_decision_records #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-write_decision_records-1",
+    "stage_id": "write_decision_records",
+    "kind": "escalation",
+    "reason_code": "output_invalid",
+    "question": "'Write the decision records' needs a decision (output_invalid). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #2": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'write_decision_records'."
+   }
+  },
+  "verify_record #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_record-2",
+    "stage_id": "verify_record",
+    "kind": "escalation",
+    "reason_code": "output_invalid",
+    "question": "'Read the record back' needs a decision (output_invalid). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #3": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'verify_record'."
+   }
+  },
   "inventory_repository #2": {
    "kind": "escalate",
    "body": {
@@ -1057,7 +1165,7 @@
     "expires": "never"
    }
   },
-  "halt #2": {
+  "halt #4": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
@@ -1118,7 +1226,7 @@
     "expires": "never"
    }
   },
-  "halt #3": {
+  "halt #5": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
@@ -1147,7 +1255,7 @@
     "expires": "never"
    }
   },
-  "halt #4": {
+  "halt #6": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
@@ -1184,7 +1292,7 @@
     "expires": "never"
    }
   },
-  "halt #5": {
+  "halt #7": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
@@ -1221,7 +1329,7 @@
     "expires": "never"
    }
   },
-  "halt #6": {
+  "halt #8": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
@@ -1252,7 +1360,7 @@
     "message": "Stage 'return_document' failed."
    }
   },
-  "write_decision_records #2": {
+  "write_decision_records #3": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-write_decision_records-1",
@@ -1274,14 +1382,7 @@
     "expires": "never"
    }
   },
-  "halt #7": {
-   "kind": "halt",
-   "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'write_decision_records'."
-   }
-  },
-  "verify_record #2": {
+  "verify_record #3": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-verify_record-2",
@@ -1301,13 +1402,6 @@
      }
     ],
     "expires": "never"
-   }
-  },
-  "halt #8": {
-   "kind": "halt",
-   "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'verify_record'."
    }
   },
   "write_team_message #2": {
@@ -1598,6 +1692,72 @@
     "expires": "never"
    }
   },
+  "state_request #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-state_request-2",
+    "stage_id": "state_request",
+    "kind": "escalation",
+    "reason_code": "action_denied",
+    "question": "'State the scope change' needs a decision (action_denied). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "write_decision_records #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-write_decision_records-2",
+    "stage_id": "write_decision_records",
+    "kind": "escalation",
+    "reason_code": "output_invalid",
+    "question": "'Write the decision records' needs a decision (output_invalid). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_record #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_record-3",
+    "stage_id": "verify_record",
+    "kind": "escalation",
+    "reason_code": "output_invalid",
+    "question": "'Read the record back' needs a decision (output_invalid). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
   "gather_repo_facts #3": {
    "kind": "await_human",
    "body": {
@@ -1708,7 +1868,7 @@
     "expires": "never"
    }
   },
-  "write_decision_records #3": {
+  "write_decision_records #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-write_decision_records-2",
@@ -1730,7 +1890,7 @@
     "expires": "never"
    }
   },
-  "verify_record #3": {
+  "verify_record #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-verify_record-3",
@@ -1952,7 +2112,9 @@
      "summary": "stub"
     }
    ],
-   "result": "records",
+   "report": {
+    "records_result": "records"
+   },
    "hashes": {
     "decision": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -1976,7 +2138,9 @@
      "summary": "stub"
     }
    ],
-   "result": "recorded",
+   "report": {
+    "verify_result": "recorded"
+   },
    "executed_role": "orchestrator"
   },
   "write_team_message succeeded #1": {
@@ -2606,7 +2770,9 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
-   "result": "records",
+   "report": {
+    "records_result": "records"
+   },
    "hashes": {
     "decision": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -2632,7 +2798,9 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
-   "result": "records",
+   "report": {
+    "records_result": "records"
+   },
    "hashes": {
     "decision": "0000000000000000000000000000000000000000000000000000000000000000"
    },
@@ -2676,7 +2844,9 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
-   "result": "recorded",
+   "report": {
+    "verify_result": "recorded"
+   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -2699,7 +2869,9 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
-   "result": "recorded",
+   "report": {
+    "verify_result": "recorded"
+   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -2807,8 +2979,27 @@
     }
    ],
    "result": "no_issue",
+   "report": {
+    "records_result": "records"
+   },
    "hashes": {
     "decision": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "orchestrator"
+  },
+  "verify_record succeeded #2": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "neither record found on the issue"
+    }
+   ],
+   "result": "not_recorded",
+   "report": {
+    "verify_result": "recorded"
    },
    "executed_role": "orchestrator"
   },
@@ -3903,7 +4094,9 @@
    "state_request #1",
    "  -> state_request failed #2",
    "state_request #4",
-   "finished: escalate:blocked"
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v1, recover": [
    "started as v1",
@@ -5080,7 +5273,9 @@
    "state_request #1",
    "  -> state_request failed #2",
    "state_request #4",
-   "finished: escalate:blocked"
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v2, recover": [
    "started as v2",
@@ -6257,7 +6452,9 @@
    "state_request #1",
    "  -> state_request failed #2",
    "state_request #4",
-   "finished: escalate:blocked"
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v3, recover": [
    "started as v3",
@@ -7434,7 +7631,9 @@
    "state_request #1",
    "  -> state_request failed #2",
    "state_request #4",
-   "finished: escalate:blocked"
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v3, recover, sub-flows": [
    "started as v3",
@@ -7675,7 +7874,9 @@
    "state_request #1",
    "  -> state_request failed #2",
    "state_request #4",
-   "finished: escalate:blocked"
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v3, recover, sub-flows, docs": [
    "started as v3",
@@ -7876,10 +8077,86 @@
    },
    "write_decision_records #1",
    "  -> write_decision_records succeeded #2",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #2",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v1, the decision record is not found after posting": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "assess_design #1",
+   "  -> assess_design succeeded #1",
+   "assess_schedule #1",
+   "  -> assess_schedule succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #1",
+   "decide #1",
+   "  -> accept",
+   "post_accepted #1",
+   "  -> post_accepted succeeded #1",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #2",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
   ],
   "v3, no issue to record the decision on": [
    "started as v3",
@@ -7938,10 +8215,86 @@
    },
    "write_decision_records #1",
    "  -> write_decision_records succeeded #2",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #2",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, the decision record is not found after posting": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "assess_design #1",
+   "  -> assess_design succeeded #1",
+   "assess_schedule #1",
+   "  -> assess_schedule succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #1",
+   "decide #1",
+   "  -> accept",
+   "post_accepted #1",
+   "  -> post_accepted succeeded #1",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #2",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
   ],
   "v1, no issue to record the decision on, sub-flows": [
    "started as v1",
@@ -8000,10 +8353,86 @@
    },
    "write_decision_records #1",
    "  -> write_decision_records succeeded #2",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #2",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v1, the decision record is not found after posting, sub-flows": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "assess_design #1",
+   "  -> assess_design succeeded #1",
+   "assess_schedule #1",
+   "  -> assess_schedule succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #1",
+   "decide #1",
+   "  -> accept",
+   "post_accepted #1",
+   "  -> post_accepted succeeded #1",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #2",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
   ],
   "v1, no issue to record the decision on, sub-flows, docs": [
    "started as v1",
@@ -8062,10 +8491,86 @@
    },
    "write_decision_records #1",
    "  -> write_decision_records succeeded #2",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #2",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v1, the decision record is not found after posting, sub-flows, docs": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "assess_design #1",
+   "  -> assess_design succeeded #1",
+   "assess_schedule #1",
+   "  -> assess_schedule succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #1",
+   "decide #1",
+   "  -> accept",
+   "post_accepted #1",
+   "  -> post_accepted succeeded #1",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #2",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
   ],
   "v3, no issue to record the decision on, sub-flows": [
    "started as v3",
@@ -8124,10 +8629,86 @@
    },
    "write_decision_records #1",
    "  -> write_decision_records succeeded #2",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #2",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, the decision record is not found after posting, sub-flows": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "assess_design #1",
+   "  -> assess_design succeeded #1",
+   "assess_schedule #1",
+   "  -> assess_schedule succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #1",
+   "decide #1",
+   "  -> accept",
+   "post_accepted #1",
+   "  -> post_accepted succeeded #1",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #2",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
   ],
   "v3, no issue to record the decision on, sub-flows, docs": [
    "started as v3",
@@ -8186,10 +8767,86 @@
    },
    "write_decision_records #1",
    "  -> write_decision_records succeeded #2",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #2",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, the decision record is not found after posting, sub-flows, docs": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "assess_design #1",
+   "  -> assess_design succeeded #1",
+   "assess_schedule #1",
+   "  -> assess_schedule succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #1",
+   "decide #1",
+   "  -> accept",
+   "post_accepted #1",
+   "  -> post_accepted succeeded #1",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #2",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
   ],
   "v3, state_request fails": [
    "started as v3",
@@ -8225,7 +8882,7 @@
    },
    "gather_repo_facts #2",
    "  -> stop",
-   "halt #2",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, read_notes_and_docs fails": [
@@ -8251,7 +8908,7 @@
    },
    "gather_repo_facts #2",
    "  -> stop",
-   "halt #2",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, compile_repo_facts fails": [
@@ -8279,7 +8936,7 @@
    },
    "gather_repo_facts #2",
    "  -> stop",
-   "halt #2",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, review_repo_facts fails": [
@@ -8309,7 +8966,7 @@
    },
    "gather_repo_facts #2",
    "  -> stop",
-   "halt #2",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, return_repo_facts fails": [
@@ -8341,7 +8998,7 @@
    },
    "gather_repo_facts #2",
    "  -> stop",
-   "halt #2",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, assess_design fails": [
@@ -8375,7 +9032,7 @@
    "  -> assess_design failed #1",
    "assess_design #2",
    "  -> stop",
-   "halt #3",
+   "halt #5",
    "finished: halt:cancelled"
   ],
   "v3, assess_schedule fails": [
@@ -8411,7 +9068,7 @@
    "  -> assess_schedule failed #1",
    "assess_schedule #2",
    "  -> stop",
-   "halt #4",
+   "halt #6",
    "finished: halt:cancelled"
   ],
   "v3, verify_claims fails": [
@@ -8458,7 +9115,7 @@
    },
    "verify_evidence #2",
    "  -> stop",
-   "halt #5",
+   "halt #7",
    "finished: halt:cancelled"
   ],
   "v3, receive_documents fails": [
@@ -8516,7 +9173,7 @@
    },
    "write_and_review #2",
    "  -> stop",
-   "halt #6",
+   "halt #8",
    "finished: halt:cancelled"
   ],
   "v3, write_document fails": [
@@ -8576,7 +9233,7 @@
    },
    "write_and_review #2",
    "  -> stop",
-   "halt #6",
+   "halt #8",
    "finished: halt:cancelled"
   ],
   "v3, review_document fails": [
@@ -8638,7 +9295,7 @@
    },
    "write_and_review #2",
    "  -> stop",
-   "halt #6",
+   "halt #8",
    "finished: halt:cancelled"
   ],
   "v3, return_document fails": [
@@ -8702,7 +9359,7 @@
    },
    "write_and_review #2",
    "  -> stop",
-   "halt #6",
+   "halt #8",
    "finished: halt:cancelled"
   ],
   "v3, write_decision_records fails": [
@@ -8766,9 +9423,9 @@
    "  -> write_decision_records failed #1",
    "write_decision_records #1",
    "  -> write_decision_records failed #1",
-   "write_decision_records #2",
+   "write_decision_records #3",
    "  -> stop",
-   "halt #7",
+   "halt #2",
    "finished: halt:cancelled"
   ],
   "v3, post_accepted fails": [
@@ -8908,9 +9565,9 @@
    "  -> verify_record failed #1",
    "verify_record #1",
    "  -> verify_record failed #1",
-   "verify_record #2",
+   "verify_record #3",
    "  -> stop",
-   "halt #8",
+   "halt #3",
    "finished: halt:cancelled"
   ],
   "v3, write_team_message fails": [
@@ -9094,7 +9751,7 @@
    },
    "gather_repo_facts #2",
    "  -> stop",
-   "halt #2",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, review_document rejects": [
@@ -9160,7 +9817,7 @@
    },
    "write_and_review #2",
    "  -> stop",
-   "halt #6",
+   "halt #8",
    "finished: halt:cancelled"
   ],
   "v3, pass, decide answered reject": [
@@ -9327,6 +9984,19 @@
    "state_request #1",
    "  -> state_request blocked #1",
    "state_request #6",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, denied, state_request answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #4",
+   "  -> retry",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #7",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -9769,6 +10439,19 @@
    "halt #1",
    "finished: halt:cancelled"
   ],
+  "v3, denied, sub-flows, state_request answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #4",
+   "  -> retry",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #7",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
   "v3, recover, sub-flows, decide answered reject": [
    "started as v3",
    "state_request #1",
@@ -10207,6 +10890,19 @@
    "halt #1",
    "finished: halt:cancelled"
   ],
+  "v3, denied, sub-flows, docs, state_request answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #4",
+   "  -> retry",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #7",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
   "v3, recover, sub-flows, docs, decide answered reject": [
    "started as v3",
    "state_request #1",
@@ -10477,6 +11173,876 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, no issue to record the decision on, write_decision_records answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "assess_design #1",
+   "  -> assess_design succeeded #1",
+   "assess_schedule #1",
+   "  -> assess_schedule succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #2",
+   "  -> retry",
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #4",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, the decision record is not found after posting, decide answered reject": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "assess_design #1",
+   "  -> assess_design succeeded #1",
+   "assess_schedule #1",
+   "  -> assess_schedule succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #1",
+   "decide #1",
+   "  -> reject",
+   "post_rejected #1",
+   "  -> post_rejected succeeded #1",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #2",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, the decision record is not found after posting, decide answered defer": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "assess_design #1",
+   "  -> assess_design succeeded #1",
+   "assess_schedule #1",
+   "  -> assess_schedule succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #1",
+   "decide #1",
+   "  -> defer",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the decision record is not found after posting, verify_record answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "assess_design #1",
+   "  -> assess_design succeeded #1",
+   "assess_schedule #1",
+   "  -> assess_schedule succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #1",
+   "decide #1",
+   "  -> accept",
+   "post_accepted #1",
+   "  -> post_accepted succeeded #1",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #2",
+   "  -> retry",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #4",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, no issue to record the decision on, sub-flows, write_decision_records answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "assess_design #1",
+   "  -> assess_design succeeded #1",
+   "assess_schedule #1",
+   "  -> assess_schedule succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #2",
+   "  -> retry",
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #4",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, the decision record is not found after posting, sub-flows, decide answered reject": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "assess_design #1",
+   "  -> assess_design succeeded #1",
+   "assess_schedule #1",
+   "  -> assess_schedule succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #1",
+   "decide #1",
+   "  -> reject",
+   "post_rejected #1",
+   "  -> post_rejected succeeded #1",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #2",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, the decision record is not found after posting, sub-flows, decide answered defer": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "assess_design #1",
+   "  -> assess_design succeeded #1",
+   "assess_schedule #1",
+   "  -> assess_schedule succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #1",
+   "decide #1",
+   "  -> defer",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the decision record is not found after posting, sub-flows, verify_record answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "assess_design #1",
+   "  -> assess_design succeeded #1",
+   "assess_schedule #1",
+   "  -> assess_schedule succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #1",
+   "decide #1",
+   "  -> accept",
+   "post_accepted #1",
+   "  -> post_accepted succeeded #1",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #2",
+   "  -> retry",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #4",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, no issue to record the decision on, sub-flows, docs, write_decision_records answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "assess_design #1",
+   "  -> assess_design succeeded #1",
+   "assess_schedule #1",
+   "  -> assess_schedule succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #2",
+   "  -> retry",
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #2",
+   "write_decision_records #4",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, the decision record is not found after posting, sub-flows, docs, decide answered reject": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "assess_design #1",
+   "  -> assess_design succeeded #1",
+   "assess_schedule #1",
+   "  -> assess_schedule succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #1",
+   "decide #1",
+   "  -> reject",
+   "post_rejected #1",
+   "  -> post_rejected succeeded #1",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #2",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, the decision record is not found after posting, sub-flows, docs, decide answered defer": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "assess_design #1",
+   "  -> assess_design succeeded #1",
+   "assess_schedule #1",
+   "  -> assess_schedule succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #1",
+   "decide #1",
+   "  -> defer",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the decision record is not found after posting, sub-flows, docs, verify_record answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "assess_design #1",
+   "  -> assess_design succeeded #1",
+   "assess_schedule #1",
+   "  -> assess_schedule succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_decision_records #1",
+   "  -> write_decision_records succeeded #1",
+   "decide #1",
+   "  -> accept",
+   "post_accepted #1",
+   "  -> post_accepted succeeded #1",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #2",
+   "  -> retry",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #1",
+   "  -> verify_record succeeded #2",
+   "verify_record #4",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
   "v3, state_request fails, state_request answered retry": [
    "started as v3",
    "state_request #1",
@@ -10536,7 +12102,7 @@
    },
    "gather_repo_facts #3",
    "  -> stop",
-   "halt #2",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, read_notes_and_docs fails, gather_repo_facts answered retry": [
@@ -10581,7 +12147,7 @@
    },
    "gather_repo_facts #3",
    "  -> stop",
-   "halt #2",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, compile_repo_facts fails, gather_repo_facts answered retry": [
@@ -10630,7 +12196,7 @@
    },
    "gather_repo_facts #3",
    "  -> stop",
-   "halt #2",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, review_repo_facts fails, gather_repo_facts answered retry": [
@@ -10683,7 +12249,7 @@
    },
    "gather_repo_facts #3",
    "  -> stop",
-   "halt #2",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, return_repo_facts fails, gather_repo_facts answered retry": [
@@ -10740,7 +12306,7 @@
    },
    "gather_repo_facts #3",
    "  -> stop",
-   "halt #2",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, assess_design fails, assess_design answered retry": [
@@ -10782,7 +12348,7 @@
    "  -> assess_design failed #1",
    "assess_design #3",
    "  -> stop",
-   "halt #3",
+   "halt #5",
    "finished: halt:cancelled"
   ],
   "v3, assess_schedule fails, assess_schedule answered retry": [
@@ -10826,7 +12392,7 @@
    "  -> assess_schedule failed #1",
    "assess_schedule #3",
    "  -> stop",
-   "halt #4",
+   "halt #6",
    "finished: halt:cancelled"
   ],
   "v3, verify_claims fails, verify_evidence answered retry": [
@@ -10890,7 +12456,7 @@
    },
    "verify_evidence #3",
    "  -> stop",
-   "halt #5",
+   "halt #7",
    "finished: halt:cancelled"
   ],
   "v3, receive_documents fails, write_and_review answered retry": [
@@ -10965,7 +12531,7 @@
    },
    "write_and_review #3",
    "  -> stop",
-   "halt #6",
+   "halt #8",
    "finished: halt:cancelled"
   ],
   "v3, write_document fails, write_and_review answered retry": [
@@ -11044,7 +12610,7 @@
    },
    "write_and_review #3",
    "  -> stop",
-   "halt #6",
+   "halt #8",
    "finished: halt:cancelled"
   ],
   "v3, review_document fails, write_and_review answered retry": [
@@ -11127,7 +12693,7 @@
    },
    "write_and_review #3",
    "  -> stop",
-   "halt #6",
+   "halt #8",
    "finished: halt:cancelled"
   ],
   "v3, return_document fails, write_and_review answered retry": [
@@ -11214,7 +12780,7 @@
    },
    "write_and_review #3",
    "  -> stop",
-   "halt #6",
+   "halt #8",
    "finished: halt:cancelled"
   ],
   "v3, write_decision_records fails, write_decision_records answered retry": [
@@ -11278,7 +12844,7 @@
    "  -> write_decision_records failed #1",
    "write_decision_records #1",
    "  -> write_decision_records failed #1",
-   "write_decision_records #2",
+   "write_decision_records #3",
    "  -> retry",
    "write_decision_records #1",
    "  -> write_decision_records failed #1",
@@ -11286,9 +12852,9 @@
    "  -> write_decision_records failed #1",
    "write_decision_records #1",
    "  -> write_decision_records failed #1",
-   "write_decision_records #3",
+   "write_decision_records #5",
    "  -> stop",
-   "halt #7",
+   "halt #2",
    "finished: halt:cancelled"
   ],
   "v3, post_accepted fails, decide answered reject": [
@@ -11492,9 +13058,9 @@
    "  -> verify_record failed #1",
    "verify_record #1",
    "  -> verify_record failed #1",
-   "verify_record #2",
+   "verify_record #3",
    "  -> stop",
-   "halt #8",
+   "halt #3",
    "finished: halt:cancelled"
   ],
   "v3, verify_record fails, decide answered defer": [
@@ -11628,7 +13194,7 @@
    "  -> verify_record failed #1",
    "verify_record #1",
    "  -> verify_record failed #1",
-   "verify_record #2",
+   "verify_record #3",
    "  -> retry",
    "verify_record #1",
    "  -> verify_record failed #1",
@@ -11636,9 +13202,9 @@
    "  -> verify_record failed #1",
    "verify_record #1",
    "  -> verify_record failed #1",
-   "verify_record #3",
+   "verify_record #5",
    "  -> stop",
-   "halt #8",
+   "halt #3",
    "finished: halt:cancelled"
   ],
   "v3, write_team_message fails, decide answered reject": [
@@ -12149,7 +13715,7 @@
    },
    "gather_repo_facts #3",
    "  -> stop",
-   "halt #2",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, review_document rejects, write_and_review answered retry": [
@@ -12240,7 +13806,7 @@
    },
    "write_and_review #3",
    "  -> stop",
-   "halt #6",
+   "halt #8",
    "finished: halt:cancelled"
   ]
  }

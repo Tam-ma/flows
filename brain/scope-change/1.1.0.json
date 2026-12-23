@@ -20,12 +20,8 @@
     ],
     "tamma:catalogSpec": {
       "workflow_id": "scope-change",
-      "max_steps": 200,
+      "max_steps": 500,
       "loops": {
-        "rounds": {
-          "max": 2
-        },
-        "extra": {},
         "repost": {}
       },
       "hashes": [
@@ -48,7 +44,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Read the requested change (and its issue, if it has one) and the current baseline: the milestone or epic it changes, its open issues, acceptance criteria and due dates. State what is added, removed or changed. Decide nothing here. Reply data: `asked` (string): the change, in one sentence; always present; `scope` (list of string): what is added, removed or changed, each with its criterion or issue; always present; `baseline` (object (milestone, due, issues: list of (issue, link, state))): the scope as it is; always present; `constraints` (list of (text, source)): deadlines and limits stated, each quoted with where; empty when none; `out_of_scope` (list of string): what this run will not assess; empty when nothing; `commit` (string): the full HEAD SHA; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the change names no milestone, epic or issue and none can be found. Return `failed` when no request text can be read.",
+          "brief": "Read the requested change (and its issue, if it has one) and the current baseline: the milestone or epic it changes, its open issues, acceptance criteria and due dates. State what is added, removed or changed, and where a decision would be recorded: the change's own issue, and the tracking issue of the milestone or epic. Decide nothing here. Reply data: `asked` (string): the change, in one sentence; always present; `scope` (list of string): what is added, removed or changed, each with its criterion or issue; always present; `baseline` (object (milestone, due, issues: list of (issue, link, state))): the scope as it is; always present; `constraints` (list of (text, source)): deadlines and limits stated, each quoted with where; empty when none; `out_of_scope` (list of string): what this run will not assess; empty when nothing; `commit` (string): the full HEAD SHA; always present; `issue` (object (id, link)): the change's own tracker issue; empty when it has none; `tracking_issue` (object (id, link)): the tracking issue of the milestone or epic it changes; empty when there is none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the change names no milestone, epic or issue and none can be found. Return `failed` when no request text can be read.",
           "acceptance_checks": [
             "Every constraint is quoted with where it came from",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -70,6 +66,17 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -114,7 +121,18 @@
                   "stop": "halt"
                 }
               }
-            }
+            },
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "depth_limit": "halt"
           }
         },
         {
@@ -158,6 +176,17 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -214,6 +243,17 @@
                   "stop": "halt"
                 }
               }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
             }
           }
         },
@@ -256,7 +296,18 @@
                   "stop": "halt"
                 }
               }
-            }
+            },
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "depth_limit": "halt"
           }
         },
         {
@@ -300,7 +351,18 @@
                   "stop": "halt"
                 }
               }
-            }
+            },
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "depth_limit": "halt"
           }
         },
         {
@@ -314,9 +376,11 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Write, from the reviewed document, the comment that records each decision on the change's issue, else the milestone's or epic's tracking issue: one for accept and one for reject, each with the effect on the date, the options, and the document's findings in full text (the run's files may not open from the tracker). When there is no issue to post on, write no record: the decision is left to a person with the document. Nothing is posted here. Reads from `state_request`: `asked`, `baseline`, `open_questions`; from `write_and_review`: `sections`, `decisions`, `unknowns`, `review`, `open_questions` and its files. Open the files with read. Reply data: `accepted` (list of (issue, body)): tracker.issue.comment's item fields for an accept; always present; `rejected` (list of (issue, body)): tracker.issue.comment's item fields for a reject; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Scope decision records' with the sections 'If accepted', 'If rejected'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Write, from the reviewed document, the comment that records each decision on state_request's issue, else its tracking_issue: one for accept and one for reject, each with the effect on the date, the options, and the document's findings in full text (the run's files may not open from the tracker). A record is at most 20,000 characters: when the findings do not fit, keep the decision, the effect on the date and each option whole, shorten each finding to its first sentence with its citation, and end with a line saying the full document is in the run's result. When there is no issue to post on, write no record: the decision is left to a person with the document. Nothing is posted here. Reads from `state_request`: `asked`, `baseline`, `issue`, `tracking_issue`, `open_questions`; from `write_and_review`: `sections`, `decisions`, `unknowns`, `review`, `open_questions` and its files. Open the files with read. The app locks this step's saved reply as `decision` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `records_result` (string): records when both records are written for an issue; no_issue when state_request names neither an issue nor a tracking issue; always present; `accepted` (list of (issue, body)): tracker.issue.comment's item fields for an accept; always present; `rejected` (list of (issue, body)): tracker.issue.comment's item fields for a reject; always present; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Scope decision records' with the sections 'If accepted', 'If rejected'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "Both records carry the document's findings and state the effect on the date",
+            "Each record body is at most 20,000 characters",
+            "for_approval gives the issue, the effect on the date and each option in one line",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
@@ -354,6 +418,22 @@
               "goto": "report"
             }
           },
+          "output": {
+            "report": {
+              "records_result": {
+                "enum": [
+                  "records",
+                  "no_issue"
+                ]
+              }
+            },
+            "result_from": "records_result",
+            "local": {
+              "for_approval": {
+                "max_chars": 700
+              }
+            }
+          },
           "hash": {
             "lock": "decision"
           }
@@ -364,7 +444,10 @@
           "role": "product_owner",
           "kind": "gate",
           "human_approval_action": "tracker.issue.comment",
-          "human_approval_question": "Accept or reject the scope change described in 'Scope change impact'? The matching record in 'Scope decision records' is posted on the issue.",
+          "human_approval_question": {
+            "fill": "Accept or reject this scope change? The matching record in 'Scope decision records' is posted on the issue.\n{write_decision_records.for_approval}\nThe full list is in the result of write_decision_records."
+          },
+          "max_retries": 0,
           "choices": {
             "accept": "Accept the change",
             "reject": "Reject the change",
@@ -381,7 +464,10 @@
           },
           "timeout": "none",
           "brief": "",
-          "binds": "decision"
+          "binds": "decision",
+          "reads_stages": [
+            "write_decision_records"
+          ]
         },
         {
           "stage_id": "post_accepted",
@@ -418,6 +504,17 @@
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
+                }
+              }
+            },
+            "needs_approval": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "approve": "retry",
+                  "deny": {
+                    "goto": "report"
+                  }
                 }
               }
             },
@@ -465,6 +562,17 @@
                 }
               }
             },
+            "needs_approval": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "approve": "retry",
+                  "deny": {
+                    "goto": "report"
+                  }
+                }
+              }
+            },
             "denied": {
               "goto": "report"
             }
@@ -485,7 +593,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Find the decision comment this run posted on the issue: the decision taken is the one whose record is there word for word, posted after the run started; when both or neither are there, the decision is none and the summary says what was found. Post nothing. Reads from `write_decision_records`: `accepted`, `rejected`, `open_questions` and its files. Open the files with read. Reply data: `recorded` (object (decision: accepted | rejected | none, link, matches)): what was found; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Find the decision comment this run posted on the issue: the decision taken is the one whose record is there word for word, posted after the run started; when both or neither are there, the decision is none and the summary says what was found. Post nothing. Reads from `write_decision_records`: `accepted`, `rejected`, `open_questions` and its files. Open the files with read. Reply data: `verify_result` (string): recorded when exactly one record is found word for word, posted after the run started; not_recorded when none is found, both are, or the one found differs; always present; `recorded` (object (decision: accepted | rejected | none, link, matches)): what was found; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "matches is true only when the comment read is a record word for word",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -519,6 +627,17 @@
                 }
               }
             },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
             "recorded": "next",
             "not_recorded": {
               "ask": {
@@ -532,6 +651,17 @@
                 }
               }
             }
+          },
+          "output": {
+            "report": {
+              "verify_result": {
+                "enum": [
+                  "recorded",
+                  "not_recorded"
+                ]
+              }
+            },
+            "result_from": "verify_result"
           }
         },
         {
@@ -591,7 +721,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report the decision and its record (or that it was deferred), the effect on the milestone, and the team message in full, marked not sent, for a person to send. When there was no issue to record it on, say so and give the document for a person. An accepted change still needs a re-plan: name it as left for the project's planning flow. Add nothing the steps read do not say. Reads from `state_request`: `asked`, `out_of_scope`, `open_questions`; from `write_and_review`: `sections`, `decisions`, `unknowns`, `open_questions` and its files; from `verify_record`: `recorded`, `open_questions`; from `write_team_message`: `message`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
+          "brief": "Report the decision and its record (or that it was deferred), the effect on the milestone, and the team message in full, marked not sent, for a person to send. When there was no issue to record it on, say so and give the document for a person. An accepted change still needs a re-plan: name it as left for the project's planning flow. Add nothing the steps read do not say. Reads from `state_request`: `asked`, `out_of_scope`, `open_questions`; from `write_and_review`: `sections`, `decisions`, `unknowns`, `open_questions` and its files; from `write_decision_records`: `accepted`, `rejected`, `open_questions`; from `verify_record`: `recorded`, `open_questions`; from `write_team_message`: `message`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
           "acceptance_checks": [
             "Every item of not_done says why",
             "Every open question of the steps read is in left or open_questions",
@@ -601,6 +731,7 @@
           "reads_stages": [
             "state_request",
             "write_and_review",
+            "write_decision_records",
             "verify_record",
             "write_team_message"
           ],
@@ -637,6 +768,7 @@
       "orchestrator-asks",
       "routes",
       "step-outputs",
+      "step-report",
       "subflow-call"
     ]
   },

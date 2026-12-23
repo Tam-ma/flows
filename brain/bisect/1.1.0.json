@@ -2,7 +2,7 @@
   "$schema": "../../schema/brain-flow.schema.json",
   "definitionId": "bisect",
   "name": "Git bisect culprit search",
-  "description": "Git bisect. States the bug and the good and bad commits by a stated rule, gathers the build and test commands, writes a repro that exits 0, 1 or 125 and proves it flips between the bounds on a clean tree, runs git bisect (skipping commits that cannot be built, always resetting), confirms the culprit fails and its parent passes, posts the result on the bug's issue after a person approves, reads it back, and reports. On failure it restores the checkout.",
+  "description": "Git bisect. States the bug and the good and bad commits by a stated rule, gathers the build and test commands, writes a repro that exits 0, 1 or 125 and proves it flips between the bounds on a clean tree, runs git bisect (skipping commits that cannot be built, always resetting), confirms the culprit fails and its parent passes, posts the result on the bug's issue after a person approves, reads it back, and reports. A repro that does not flip, a bisect that ends among skipped commits and a culprit that does not confirm are reported as findings; when a step fails, the Orchestrator may retry it, and a person may have it restore the checkout and stop.",
   "version": 2,
   "requires": {
     "engine": ">=15",
@@ -18,12 +18,8 @@
     ],
     "tamma:catalogSpec": {
       "workflow_id": "bisect",
-      "max_steps": 200,
+      "max_steps": 500,
       "loops": {
-        "rounds": {
-          "max": 2
-        },
-        "extra": {},
         "repost": {}
       },
       "hashes": [
@@ -73,6 +69,17 @@
                   "stop": "halt"
                 }
               }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
             }
           }
         },
@@ -112,7 +119,18 @@
                   "stop": "halt"
                 }
               }
-            }
+            },
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "depth_limit": "halt"
           }
         },
         {
@@ -132,7 +150,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Write a repro script in the run's folder, outside the tracked files, that builds what it needs and exits 0 when the bug is absent, 1 when it is present, and 125 when the commit cannot be built or tested. Use the existing check when there is one, and the time limit of state_bug's policy_used. First check the working tree is clean and at state_bug's start_ref; stop if it is not. Run the repro at good and at bad the number of times state_bug's policy_used gives; return to the recorded ref after, also when a run fails. Reads from `state_bug`: `symptom`, `bounds`, `existing_check`, `start_ref`, `policy_used`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `open_questions` and its files. Open the files with read. Reply data: `repro` (object (path, command)): the script; always present; `start_ref` (string): the ref checked out before; always present; `runs` (list of (sha, attempt, exit)): every run; always present; `flips` (bool): true when every run at good exits 0 and every run at bad exits 1; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Repro' with the sections 'Script', 'Runs at the bounds'. Return `blocked` when the working tree has uncommitted changes: list them. Return `failed` when the repro does not flip between the bounds, or gives different answers at one bound.",
+          "brief": "Write a repro script in the run's folder, outside the tracked files, that builds what it needs and exits 0 when the bug is absent, 1 when it is present, and 125 when the commit cannot be built or tested. Use the existing check when there is one, and the time limit of state_bug's policy_used. First check the working tree is clean and at state_bug's start_ref; stop if it is not. Run the repro at good and at bad the number of times state_bug's policy_used gives; return to the recorded ref after, also when a run fails. A repro that does not flip is a finding, not a failure. Reads from `state_bug`: `symptom`, `bounds`, `existing_check`, `start_ref`, `policy_used`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `open_questions` and its files. Open the files with read. Reply data: `repro_result` (string): flips when flips is true; no_flip when the repro does not flip between the bounds, or gives different answers at one bound; always present; `repro` (object (path, command)): the script; always present; `start_ref` (string): the ref checked out before; always present; `runs` (list of (sha, attempt, exit)): every run; always present; `flips` (bool): true when every run at good exits 0 and every run at bad exits 1; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Repro' with the sections 'Script', 'Runs at the bounds'. Return `blocked` when the working tree has uncommitted changes: list them. Return `failed` when a tool error stopped the runs, or the checkout could not be returned to start_ref.",
           "acceptance_checks": [
             "flips is true only with every run listed",
             "The checkout is back at start_ref",
@@ -143,9 +161,30 @@
             "state_bug",
             "gather_repo_facts"
           ],
+          "result": [
+            "flips",
+            "no_flip"
+          ],
           "routes": {
             "failed": {
-              "goto": "restore_checkout"
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "restore": {
+                          "goto": "restore_checkout"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
             },
             "blocked": {
               "ask": {
@@ -157,7 +196,24 @@
                 }
               }
             },
-            "pass": "next"
+            "denied": {
+              "goto": "restore_checkout"
+            },
+            "flips": "next",
+            "no_flip": {
+              "goto": "report"
+            }
+          },
+          "output": {
+            "report": {
+              "repro_result": {
+                "enum": [
+                  "flips",
+                  "no_flip"
+                ]
+              }
+            },
+            "result_from": "repro_result"
           }
         },
         {
@@ -168,13 +224,14 @@
           "allowed_tools": [
             "read",
             "git_read",
+            "write",
             "test_run",
             "git_switch_ref"
           ],
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 0,
-          "brief": "Run git bisect between the bounds with the repro: start, mark good and bad, run the repro at each step (125 skips a commit), and record each step. When it ends with only skipped commits between the last good and the first bad, record them as the candidates. Before git bisect reset, also after an error, write the bisect log and the candidates to the file bisect-log.txt in the run's folder, outside the tracked files. Always end with git bisect reset and return to start_ref, also after an error. Reads from `state_bug`: `bounds`, `open_questions`; from `prepare_repro`: `repro`, `start_ref`, `flips`, `open_questions` and its files. Open the files with read. Reply data: `log` (list of (sha, verdict: good | bad | skip)): every step; always present; `culprit` (string): the first bad SHA; empty when bisect ended without one; `skipped` (list of string): SHAs skipped; empty when none was; `candidates` (list of string): the SHAs the culprit is among when skips left more than one; empty otherwise; `reset` (bool): true when the bisect was reset and start_ref checked out; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when git bisect ends without a first bad commit, or with only skipped commits between the last good and the first bad.",
+          "brief": "Run git bisect between the bounds with the repro: start, mark good and bad, run the repro at each step (125 skips a commit), and record each step. When it ends with only skipped commits between the last good and the first bad, record them as the candidates: that is a finding, not a failure. Before git bisect reset, also after an error, write the bisect log and the candidates with write to the file bisect-log.txt in the run's folder, outside the tracked files, and give the same log in the reply. Always end with git bisect reset and return to start_ref, also after an error. Reads from `state_bug`: `bounds`, `open_questions`; from `prepare_repro`: `repro`, `start_ref`, `flips`, `open_questions` and its files. Open the files with read. Reply data: `bisect_result` (string): found when git bisect named a first bad commit; only_skipped when it ended with only skipped commits between the last good and the first bad, listed in candidates; always present; `log` (list of (sha, verdict: good | bad | skip)): every step; always present; `culprit` (string): the first bad SHA; empty when bisect ended without one; `skipped` (list of string): SHAs skipped; empty when none was; `candidates` (list of string): the SHAs the culprit is among when skips left more than one; empty otherwise; `reset` (bool): true when the bisect was reset and start_ref checked out; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Bisect log' with the sections 'Log', 'Candidates'. Return `blocked` when something only the person can supply is missing. Return `failed` when a tool error stopped the bisect, or it could not be reset to start_ref.",
           "acceptance_checks": [
             "reset is true",
             "Every step of log has a verdict from the repro's exit code",
@@ -185,9 +242,30 @@
             "state_bug",
             "prepare_repro"
           ],
+          "result": [
+            "found",
+            "only_skipped"
+          ],
           "routes": {
             "failed": {
-              "goto": "restore_checkout"
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "restore": {
+                          "goto": "restore_checkout"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
             },
             "blocked": {
               "ask": {
@@ -199,7 +277,24 @@
                 }
               }
             },
-            "pass": "next"
+            "denied": {
+              "goto": "restore_checkout"
+            },
+            "found": "next",
+            "only_skipped": {
+              "goto": "report"
+            }
+          },
+          "output": {
+            "report": {
+              "bisect_result": {
+                "enum": [
+                  "found",
+                  "only_skipped"
+                ]
+              }
+            },
+            "result_from": "bisect_result"
           }
         },
         {
@@ -216,10 +311,12 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Run the repro at the culprit and at its parent the number of times state_bug's policy_used gives: the culprit must fail and its parent pass every time. When the culprit is a merge, run the repro at each of its parents and record which pass and which fail: when one parent fails, the bug came from that side and the bisect is narrowed there in the summary; when every parent passes, the merge itself brought the bug. Summarise the culprit's change: files, what it does and how it can cause the symptom. Return to start_ref after, also when a run fails. Reads from `state_bug`: `symptom`, `policy_used`, `open_questions`; from `prepare_repro`: `repro`, `start_ref`, `open_questions`; from `run_bisect`: `log`, `culprit`, `skipped`, `open_questions`. Reply data: `culprit` (object (sha, parent, subject, author_date, link, files)): always present; `proof` (list of (sha, attempt, exit)): every run at the culprit and its parent; always present; `confirmed` (bool): true when the culprit fails on every run and, for a merge, every parent result is recorded; for any other commit, its parent passes on every run; always present; `merge_parents` (list of (sha, passes)): for a merge culprit, each parent's result; empty otherwise; `confidence` (string): high when confirmed and nothing was skipped next to it, else medium, with the reason; always present; `comments` (list of (issue, body)): tracker.issue.comment's item fields, one for the bug's issue with the culprit, proof and log; empty when the bug has no issue; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Bisect result' with the sections 'Culprit', 'Proof', 'Change summary', 'Log'. Return `blocked` when something only the person can supply is missing. Return `failed` when the culprit does not fail or its parent does not pass on every run.",
+          "brief": "Run the repro at the culprit and at its parent the number of times state_bug's policy_used gives: the culprit must fail and its parent pass every time. When the culprit is a merge, run the repro at each of its parents and record which pass and which fail: when one parent fails, the bug came from that side, the merge is not the culprit, and the result is not_confirmed with the failing parent named for a new bisect; when every parent passes, the merge itself brought the bug. Summarise the culprit's change: files, what it does and how it can cause the symptom. Write the comment for state_bug's issue with the culprit, the proof and the log; a body is at most 20,000 characters: when the log does not fit, keep its first and last 20 steps and say how many were left out. Return to start_ref after, also when a run fails. Reads from `state_bug`: `symptom`, `issue`, `policy_used`, `open_questions`; from `prepare_repro`: `repro`, `start_ref`, `open_questions`; from `run_bisect`: `log`, `culprit`, `skipped`, `open_questions`. The app locks this step's saved reply as `result` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `culprit_result` (string): with_issue when the culprit is confirmed and the bug has an issue; no_issue when the culprit is confirmed and the bug has no issue; not_confirmed when the culprit does not fail, its parent does not pass, or a merge's parent fails; always present; `culprit` (object (sha, parent, subject, author_date, link, files)): always present; `proof` (list of (sha, attempt, exit)): every run at the culprit and its parents; always present; `confirmed` (bool): true when the culprit fails on every run and its parent, or every parent of a merge, passes on every run; always present; `merge_parents` (list of (sha, passes)): for a merge culprit, each parent's result; empty otherwise; `confidence` (string): high when confirmed and nothing was skipped next to it, medium when confirmed with a skip next to it, low when not confirmed, with the reason; always present; `comments` (list of (issue, body)): tracker.issue.comment's item fields, one for state_bug's issue with the culprit, proof and log; empty when the bug has no issue or the culprit is not confirmed; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Bisect result' with the sections 'Culprit', 'Proof', 'Change summary', 'Log'. Return `blocked` when something only the person can supply is missing. Return `failed` when a tool error stopped the runs, or the checkout could not be returned to start_ref.",
           "acceptance_checks": [
             "confirmed only with every run in proof",
             "The checkout is back at start_ref",
+            "A merge with a failing parent is never confirmed",
+            "for_approval gives the issue, the culprit's SHA and subject, the confidence and the proof in one line",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
@@ -230,11 +327,29 @@
           ],
           "result": [
             "with_issue",
-            "no_issue"
+            "no_issue",
+            "not_confirmed"
           ],
           "routes": {
             "failed": {
-              "goto": "restore_checkout"
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "restore": {
+                          "goto": "restore_checkout"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
             },
             "blocked": {
               "ask": {
@@ -246,9 +361,32 @@
                 }
               }
             },
+            "denied": {
+              "goto": "restore_checkout"
+            },
             "with_issue": "next",
             "no_issue": {
               "goto": "report"
+            },
+            "not_confirmed": {
+              "goto": "report"
+            }
+          },
+          "output": {
+            "report": {
+              "culprit_result": {
+                "enum": [
+                  "with_issue",
+                  "no_issue",
+                  "not_confirmed"
+                ]
+              }
+            },
+            "result_from": "culprit_result",
+            "local": {
+              "for_approval": {
+                "max_chars": 700
+              }
             }
           },
           "hash": {
@@ -261,7 +399,10 @@
           "role": "tester",
           "kind": "gate",
           "human_approval_action": "tracker.issue.comment",
-          "human_approval_question": "Post the bisect result in 'Bisect result' on the bug's issue?",
+          "human_approval_question": {
+            "fill": "Post this bisect result on the bug's issue?\n{confirm_culprit.for_approval}\nThe full list is in the result of confirm_culprit."
+          },
+          "max_retries": 0,
           "choices": {
             "post": "Post it",
             "skip": "Don't post it"
@@ -274,7 +415,10 @@
           },
           "timeout": "none",
           "brief": "",
-          "binds": "result"
+          "binds": "result",
+          "reads_stages": [
+            "confirm_culprit"
+          ]
         },
         {
           "stage_id": "post_result",
@@ -312,6 +456,17 @@
                 }
               }
             },
+            "needs_approval": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "approve": "retry",
+                  "deny": {
+                    "goto": "report"
+                  }
+                }
+              }
+            },
             "denied": {
               "goto": "report"
             }
@@ -332,7 +487,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Find the comment on the bug's issue and check its text is the one approved. Reads from `confirm_culprit`: `comments`, `open_questions` and its files. Open the files with read. Reply data: `posted` (object (link, matches)): link is empty when not found; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Find the comment on the bug's issue and check its text is the one approved. Reads from `confirm_culprit`: `comments`, `open_questions` and its files. Open the files with read. Reply data: `verify_result` (string): posted when the comment is found and its text is the approved one; missing when it is not found, or its text differs; always present; `posted` (object (link, matches)): link is empty when not found; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "matches is true only when the text read is the approved one",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -366,6 +521,17 @@
                 }
               }
             },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
             "posted": "next",
             "missing": {
               "ask": {
@@ -379,6 +545,17 @@
                 }
               }
             }
+          },
+          "output": {
+            "report": {
+              "verify_result": {
+                "enum": [
+                  "posted",
+                  "missing"
+                ]
+              }
+            },
+            "result_from": "verify_result"
           }
         },
         {
@@ -392,7 +569,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report the culprit with its proof, change summary and confidence, the repro to keep, and where the result was posted. Add nothing the steps read do not say. Reads from `state_bug`: `symptom`, `bounds`, `issue`, `policy_used`, `open_questions`; from `prepare_repro`: `repro`, `flips`, `open_questions`; from `confirm_culprit`: `culprit`, `confirmed`, `confidence`, `open_questions` and its files; from `verify_comment`: `posted`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `culprit` (string): the confirmed SHA; empty when none was confirmed; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
+          "brief": "Report what the bisect found: the culprit with its proof, change summary and confidence, and where the result was posted; or the finding that ended it early: a repro that does not flip (with its runs), a bisect that ended among skipped commits (with the candidates), or a culprit that did not confirm (with the failing parent of a merge, for a new bisect). Give the repro to keep. Add nothing the steps read do not say. Reads from `state_bug`: `symptom`, `bounds`, `issue`, `policy_used`, `open_questions`; from `prepare_repro`: `repro`, `runs`, `flips`, `open_questions`; from `run_bisect`: `log`, `culprit`, `skipped`, `candidates`, `open_questions`; from `confirm_culprit`: `culprit`, `confirmed`, `merge_parents`, `confidence`, `open_questions` and its files; from `verify_comment`: `posted`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `culprit` (string): the confirmed SHA; empty when none was confirmed; `ended` (string): culprit_found, no_flip, only_skipped or not_confirmed; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
           "acceptance_checks": [
             "Every item of not_done says why",
             "Every open question of the steps read is in left or open_questions",
@@ -402,11 +579,12 @@
           "reads_stages": [
             "state_bug",
             "prepare_repro",
+            "run_bisect",
             "confirm_culprit",
             "verify_comment"
           ],
           "routes": {
-            "pass": "next",
+            "pass": "complete",
             "failed": {
               "ask": {
                 "answers": "orchestrator",
@@ -442,7 +620,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "A step that switches the checkout failed. When a bisect is in progress, save its log first, then run git bisect reset; check out state_bug's start_ref, and confirm the working tree is clean and at start_ref. Report what was found before the failure, from the saved log, or else from bisect-log.txt in the run's folder when the bisect step wrote one. Reads from `state_bug`: `start_ref`, `open_questions`. Reply data: `restored` (bool): true when no bisect is in progress and HEAD is at start_ref; always present; `log` (list of (sha, verdict)): from the saved log or bisect-log.txt; empty when neither exists; `candidates` (list of string): the commits the log left the culprit among; empty when it names none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "A step that switches the checkout failed or was refused, and the person chose to restore. When a bisect is in progress, save its log first, then run git bisect reset; check out state_bug's start_ref, and confirm the working tree is clean and at start_ref. Report what was found before the failure, from the saved log, or else from bisect-log.txt in the run's folder when the bisect step wrote one: this step's result is the run's last, so it names the step that failed and what is left for a person. Reads from `state_bug`: `start_ref`, `open_questions`. Reply data: `restored` (bool): true when no bisect is in progress and HEAD is at start_ref; always present; `log` (list of (sha, verdict)): from the saved log or bisect-log.txt; empty when neither exists; `candidates` (list of string): the commits the log left the culprit among; empty when it names none; `failed_step` (string): the step that failed or was refused; always present; `left` (list of (item, who)): what a person should do next; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "restored is read from git, not assumed",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -466,6 +644,7 @@
       "orchestrator-asks",
       "routes",
       "step-outputs",
+      "step-report",
       "subflow-call"
     ]
   },
