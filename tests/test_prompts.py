@@ -258,7 +258,18 @@ class MethodPart(unittest.TestCase):
                             "prompts/reviewer/verify-merge.md", "prompts/tech_writer/mark-adr-accepted.md",
                             "prompts/tech_writer/prepare-drift-filing.md", "prompts/tech_writer/scope-docs.md",
                             "prompts/tester/verify-docs-build.md"]
-        must = [p for p in files if p.endswith("/_system.md")] + split + infrastructure_flows + repository_flows
+        # The actions of the release and delivery flows, method part only.
+        release_flows = ["prompts/developer/answer-review.md", "prompts/developer/check-backport-target.md",
+                         "prompts/developer/fix-delivered-change.md", "prompts/developer/fix-failing-checks.md",
+                         "prompts/devops/locate-secret-consumers.md", "prompts/devops/plan-procedure-run.md",
+                         "prompts/devops/run-approved-procedure.md", "prompts/devops/survey-toolchain.md",
+                         "prompts/reviewer/review-change-against-plan.md",
+                         "prompts/security/audit-dependency-advisories.md", "prompts/sre/find-last-good-release.md",
+                         "prompts/sre/recheck-live-state.md", "prompts/tester/verify-on-base-branch.md",
+                         "prompts/tester/describe-change.md", "prompts/tester/confirm-landed.md",
+                         "prompts/tester/check-pull-request.md",
+                         "prompts/devops/confirm-release-target.md", "prompts/tester/verify-release-published.md"]
+        must = [p for p in files if p.endswith("/_system.md")] + split + infrastructure_flows + repository_flows + release_flows
         self.assertEqual([p for p in must if p not in passing], [])
         self.assertNotIn("prompts/developer/implement-tdd.md", passing, "its final summary is a reply format")
 
