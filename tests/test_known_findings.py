@@ -97,7 +97,10 @@ class KnownFindings(unittest.TestCase):
     def test_a_published_merge_finding_must_be_listed_too(self):
         merge = {"stage_id": "merge", "title": "Merge", "role": "developer", "kind": "bookkeeping",
                  "call": {"type": "git_action", "key": "merge_pull_request"}, "routes": {"denied": "halt"}}
-        doc = json.dumps(flow(ai("work"), merge, ai("report"), fid="made-up", version="1.1.0")).encode()
+        # Approved, so the only finding is the merge rule's (engine 18's merge needs a merge approval, #161).
+        ok = {"stage_id": "approve_merge", "title": "Approve", "role": "orchestrator", "kind": "gate",
+              "human_approval_action": "forge.pr.merge.default", "routes": {"denied": "halt"}}
+        doc = json.dumps(flow(ai("work"), ok, merge, ai("report"), fid="made-up", version="1.1.0")).encode()
         out, _ = check.approval_problems({PATH: doc}, {PATH: doc}, MATRIX)
         self.assertTrue(any(o.startswith(f"{PATH} (published): merge: merge:") and kf.FILE in o for o in out), out)
         listed = known({("made-up", "1.1.0", "merge"): ["merge"]})
