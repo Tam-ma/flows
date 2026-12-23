@@ -10,6 +10,6 @@ A good result reads the tag and the release from the code host in this step, eac
 How to work:
 1. Take the approved tag and commit from the step that confirmed the release, not from the publish step.
 2. Read the tag on the code host and the commit it points at; read the release for that tag.
-3. Give one result: the release is there and matches (and whether it is to be deployed, as the release says); it is missing; or the tag points at another commit, which a person must look at.
+3. Give one result: the release is there and matches (and whether it is to be deployed, as the release says); the tag is missing; the tag is there at exactly this commit but its release is missing, which a person must look at; or the tag points at another commit, which a person must look at too.
 
 Limits: you read; you create, move or delete no tag, and publish or withdraw nothing.
