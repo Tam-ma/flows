@@ -371,6 +371,7 @@ class Stage:
         self.calls = raw.get("call") is not None or raw.get("after") is not None
         self.fills = any(isinstance(raw.get(k), dict) for k in FILLED)
         self.questions_from = _stage_of(raw.get("questions_from"))
+        self.asks_questions = raw.get("questions_from") is not None  # as tamma's QuestionsFrom is not null
 
     def reads_when_sent_back(self, at: int, read: int, rid) -> bool:
         """Tam-ma/tamma#821: a step a model works on may read a later stage, which tells it why it was sent back;
@@ -852,8 +853,10 @@ def _validate_reads(stages: list[Stage], errors: list[str], can_run_before) -> N
         reads = s.reads
         if not reads:
             continue
-        if not s.ai:
-            errors.append(f"stage {i + 1}: reads_stages is only allowed on work and review_vote stages")
+        # ValidateReadsStages: a stage with a call or a sub-flow, and a gate that shows a filled text or questions.
+        if not (s.ai or s.sub_flow or s.raw.get("call") is not None
+                or isinstance(s.raw.get("human_approval_question"), dict) or s.questions_from is not None):
+            errors.append(f"stage {i + 1}: reads_stages is only allowed on work and review_vote stages, a stage with call, and a gate that shows a filled text or questions")
         if len(reads) > MAX_READS:
             errors.append(f"stage {i + 1}: reads_stages names more than {MAX_READS} stages")
             continue
@@ -871,7 +874,7 @@ def _validate_reads(stages: list[Stage], errors: list[str], can_run_before) -> N
                 errors.append(f"stage {i + 1}: reads_stages {k} does not match any stage_id")
             elif j == i:
                 errors.append(f"stage {i + 1}: reads_stages must not name the stage itself")
-            elif stages[j].gate:
+            elif stages[j].gate and not stages[j].asks_questions:  # a gate with questions_from keeps the answers
                 errors.append(f"stage {i + 1}: reads_stages {k} names stage {j + 1}, which is a gate and has no output")
             elif stages[j].only_on_fail and not s.only_on_fail and not s.final:
                 errors.append(f"stage {i + 1}: reads_stages {k} names stage {j + 1}, which runs only after a failure")
