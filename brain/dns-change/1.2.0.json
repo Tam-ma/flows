@@ -606,8 +606,9 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 0,
-          "brief": "A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Ask every authoritative name server for each record until all answer the lowered TTL with the values of before, then wait the old TTL of plan_dns out from that time. Record each reading with its server and time. Reads from `plan_dns`: `before`, `waits`. Reply data: `readings` (list of (server, name, values: list of string, ttl, at)): each reading; always present; `waited_until` (string (time)): when the old TTL ran out; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a server still answers the old TTL after the wait, or answers other values.",
+          "brief": "A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Ask every authoritative name server for each record until all answer the lowered TTL with the values of before, then wait the old TTL of plan_dns out from that time. Record each reading with its server and time. Report `check`: confirmed when every reading was taken and holds; unknown when a server, service or source could not be read in full, listing what was not read in open_questions; a reading not taken is never confirmed. Reads from `plan_dns`: `before`, `waits`. Reply data: `check` (confirmed | unknown): the reported result; always present; `readings` (list of (server, name, values: list of string, ttl, at)): each reading; always present; `waited_until` (string (time)): when the old TTL ran out; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a server still answers the old TTL after the wait, or answers other values.",
           "acceptance_checks": [
+            "check is confirmed only when every reading was taken",
             "Every authoritative server answers the lowered TTL",
             "waited_until is the old TTL after the last server answered",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -628,6 +629,20 @@
             "failed": {
               "goto": "report_failed"
             },
+            "confirmed": "next",
+            "unknown": {
+              "ask": {
+                "timeout": "none",
+                "reason": "could_not_check",
+                "choices": {
+                  "check_again": {
+                    "goto": "wait_ttl",
+                    "loop": "person"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
             "denied": {
               "ask": {
                 "timeout": "none",
@@ -641,6 +656,21 @@
                 }
               }
             }
+          },
+          "result": [
+            "confirmed",
+            "unknown"
+          ],
+          "output": {
+            "report": {
+              "check": {
+                "enum": [
+                  "confirmed",
+                  "unknown"
+                ]
+              }
+            },
+            "result_from": "check"
           }
         },
         {
@@ -718,8 +748,9 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 0,
-          "brief": "A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Ask every authoritative name server for each record until all answer the values of after, waiting up to the plan's propagation time. Then check each service through the name: it answers on its port, and a certificate it serves is valid for the name. Also ask a few public resolvers and record what they answer, as information: they may still hold the old values until the lowered TTL runs out. Reads from `plan_dns`: `after`, `waits`; from `apply_record`: `ran`, `change_id`. Reply data: `readings` (list of (server, name, values: list of string, ttl, at)): each authoritative reading; always present; `health` (list of (name, port, answers: boolean, certificate_valid, at)): each service checked through the name; empty for a delete; `public` (list of (resolver, name, values: list of string, at)): what public resolvers answered; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a server does not answer the new values in time, or a service fails through the name.",
+          "brief": "A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Ask every authoritative name server for each record until all answer the values of after, waiting up to the plan's propagation time. Then check each service through the name: it answers on its port, and a certificate it serves is valid for the name. Also ask a few public resolvers and record what they answer, as information: they may still hold the old values until the lowered TTL runs out. Report `check`: confirmed when every reading was taken and holds; unknown when a server, service or source could not be read in full, listing what was not read in open_questions; a reading not taken is never confirmed. Reads from `plan_dns`: `after`, `waits`; from `apply_record`: `ran`, `change_id`. Reply data: `check` (confirmed | unknown): the reported result; always present; `readings` (list of (server, name, values: list of string, ttl, at)): each authoritative reading; always present; `health` (list of (name, port, answers: boolean, certificate_valid, at)): each service checked through the name; empty for a delete; `public` (list of (resolver, name, values: list of string, at)): what public resolvers answered; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a server does not answer the new values in time, or a service fails through the name.",
           "acceptance_checks": [
+            "check is confirmed only when every reading was taken",
             "Every authoritative server answers every value of after",
             "Every service answers through the name",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -732,6 +763,20 @@
           "routes": {
             "failed": {
               "goto": "report_failed"
+            },
+            "confirmed": "next",
+            "unknown": {
+              "ask": {
+                "timeout": "none",
+                "reason": "could_not_check",
+                "choices": {
+                  "check_again": {
+                    "goto": "check_propagation",
+                    "loop": "person"
+                  },
+                  "abort": "escalate"
+                }
+              }
             },
             "denied": {
               "ask": {
@@ -746,6 +791,21 @@
                 }
               }
             }
+          },
+          "result": [
+            "confirmed",
+            "unknown"
+          ],
+          "output": {
+            "report": {
+              "check": {
+                "enum": [
+                  "confirmed",
+                  "unknown"
+                ]
+              }
+            },
+            "result_from": "check"
           }
         },
         {
@@ -831,8 +891,9 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 0,
-          "brief": "A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Ask every authoritative name server for each record and confirm it answers the values of after with the final TTL. Record each reading with its server and time. Reads from `plan_dns`: `after`; from `restore_ttl`: `ran`. Reply data: `readings` (list of (server, name, values: list of string, ttl, at)): each reading; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a server answers other values or another TTL.",
+          "brief": "A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Ask every authoritative name server for each record and confirm it answers the values of after with the final TTL. Record each reading with its server and time. Report `check`: confirmed when every reading was taken and holds; unknown when a server, service or source could not be read in full, listing what was not read in open_questions; a reading not taken is never confirmed. Reads from `plan_dns`: `after`; from `restore_ttl`: `ran`. Reply data: `check` (confirmed | unknown): the reported result; always present; `readings` (list of (server, name, values: list of string, ttl, at)): each reading; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a server answers other values or another TTL.",
           "acceptance_checks": [
+            "check is confirmed only when every reading was taken",
             "Every authoritative server answers the values and TTL of after",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
@@ -842,9 +903,6 @@
             "restore_ttl"
           ],
           "routes": {
-            "pass": {
-              "goto": "report"
-            },
             "failed": {
               "ask": {
                 "timeout": "none",
@@ -852,6 +910,22 @@
                 "choices": {
                   "report": {
                     "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "confirmed": {
+              "goto": "report"
+            },
+            "unknown": {
+              "ask": {
+                "timeout": "none",
+                "reason": "could_not_check",
+                "choices": {
+                  "check_again": {
+                    "goto": "check_final",
+                    "loop": "person"
                   },
                   "abort": "escalate"
                 }
@@ -870,6 +944,21 @@
                 }
               }
             }
+          },
+          "result": [
+            "confirmed",
+            "unknown"
+          ],
+          "output": {
+            "report": {
+              "check": {
+                "enum": [
+                  "confirmed",
+                  "unknown"
+                ]
+              }
+            },
+            "result_from": "check"
           }
         },
         {
@@ -986,15 +1075,7 @@
             }
           },
           "max_retries": 0,
-          "binds": "ttl",
-          "when": [
-            {
-              "stage": "record_ttl",
-              "in": [
-                "needed"
-              ]
-            }
-          ]
+          "binds": "ttl"
         },
         {
           "stage_id": "put_ttl_back",
@@ -1020,30 +1101,9 @@
           "hash": {
             "match": "ttl"
           },
-          "when": [
-            {
-              "stage": "record_ttl",
-              "in": [
-                "needed"
-              ]
-            }
-          ],
           "routes": {
-            "failed": {
-              "ask": {
-                "timeout": "none",
-                "reason": "ttl_not_put_back",
-                "choices": {
-                  "report": {
-                    "goto": "report"
-                  },
-                  "abort": "escalate"
-                }
-              }
-            },
-            "hash_changed": {
-              "goto": "report"
-            },
+            "failed": "escalate",
+            "hash_changed": "escalate",
             "denied": {
               "ask": {
                 "timeout": "none",
@@ -1075,22 +1135,15 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 0,
-          "brief": "A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Ask every authoritative name server for each record of record_ttl and confirm it answers that TTL, with the values it had before the run. Record each reading with its server and time. Reads from `record_ttl`: `ttls`. Reply data: `readings` (list of (server, name, values: list of string, ttl, at)): each reading; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a server answers another TTL.",
+          "brief": "A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Ask every authoritative name server for each record of record_ttl and confirm it answers that TTL, with the values it had before the run. Record each reading with its server and time. Report `check`: confirmed when every reading was taken and holds; unknown when a server, service or source could not be read in full, listing what was not read in open_questions; a reading not taken is never confirmed. Reads from `record_ttl`: `ttls`. Reply data: `check` (confirmed | unknown): the reported result; always present; `readings` (list of (server, name, values: list of string, ttl, at)): each reading; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a server answers another TTL.",
           "acceptance_checks": [
+            "check is confirmed only when every reading was taken",
             "Every authoritative server answers each TTL of record_ttl",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
             "record_ttl"
-          ],
-          "when": [
-            {
-              "stage": "record_ttl",
-              "in": [
-                "needed"
-              ]
-            }
           ],
           "routes": {
             "failed": {
@@ -1100,6 +1153,20 @@
                 "choices": {
                   "report": {
                     "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "confirmed": "next",
+            "unknown": {
+              "ask": {
+                "timeout": "none",
+                "reason": "could_not_check",
+                "choices": {
+                  "check_again": {
+                    "goto": "check_ttl_back",
+                    "loop": "person"
                   },
                   "abort": "escalate"
                 }
@@ -1118,6 +1185,21 @@
                 }
               }
             }
+          },
+          "result": [
+            "confirmed",
+            "unknown"
+          ],
+          "output": {
+            "report": {
+              "check": {
+                "enum": [
+                  "confirmed",
+                  "unknown"
+                ]
+              }
+            },
+            "result_from": "check"
           }
         },
         {

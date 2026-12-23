@@ -718,8 +718,9 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 0,
-          "brief": "A command run here only reads: the project's recorded plan or state-listing command, run so that it changes no infrastructure and saves no state, with the read-only access the project records. Print no credential, and mask every value the tool marks sensitive. Run the stack's plan again, and list the addresses the operations touched. Compare with the plan's expected_plan: the touched addresses show no change, and nothing else differs from plan_before. Record each command with its exit code. Reads from `plan_state_op`: `expected_plan`; from `read_state`: `plan_before`. Reply data: `plan_after` (object (changes: list of (address, action), output_tail)): the plan now; always present; `state_after` (object (serial, lineage, resources: number, locked: boolean, read_at)): the state as read now; always present; `matches` (boolean): true when plan_after is expected_plan; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the plan is not the expected one.",
+          "brief": "A command run here only reads: the project's recorded plan or state-listing command, run so that it changes no infrastructure and saves no state, with the read-only access the project records. Print no credential, and mask every value the tool marks sensitive. Run the stack's plan again, and list the addresses the operations touched. Compare with the plan's expected_plan: the touched addresses show no change, and nothing else differs from plan_before. Record each command with its exit code. Report `check`: confirmed when every reading was taken and holds; unknown when a server, service or source could not be read in full, listing what was not read in open_questions; a reading not taken is never confirmed. Reads from `plan_state_op`: `expected_plan`; from `read_state`: `plan_before`. Reply data: `check` (confirmed | unknown): the reported result; always present; `plan_after` (object (changes: list of (address, action), output_tail)): the plan now; always present; `state_after` (object (serial, lineage, resources: number, locked: boolean, read_at)): the state as read now; always present; `matches` (boolean): true when plan_after is expected_plan; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the plan is not the expected one.",
           "acceptance_checks": [
+            "check is confirmed only when every reading was taken",
             "matches is true only when plan_after is expected_plan",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
@@ -732,8 +733,21 @@
             "failed": {
               "goto": "report_failed"
             },
-            "pass": {
+            "confirmed": {
               "goto": "report"
+            },
+            "unknown": {
+              "ask": {
+                "timeout": "none",
+                "reason": "could_not_check",
+                "choices": {
+                  "check_again": {
+                    "goto": "check_state_production",
+                    "loop": "person"
+                  },
+                  "abort": "escalate"
+                }
+              }
             },
             "denied": {
               "ask": {
@@ -748,6 +762,21 @@
                 }
               }
             }
+          },
+          "result": [
+            "confirmed",
+            "unknown"
+          ],
+          "output": {
+            "report": {
+              "check": {
+                "enum": [
+                  "confirmed",
+                  "unknown"
+                ]
+              }
+            },
+            "result_from": "check"
           }
         },
         {
@@ -827,8 +856,9 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 0,
-          "brief": "A command run here only reads: the project's recorded plan or state-listing command, run so that it changes no infrastructure and saves no state, with the read-only access the project records. Print no credential, and mask every value the tool marks sensitive. Run the stack's plan again, and list the addresses the operations touched. Compare with the plan's expected_plan: the touched addresses show no change, and nothing else differs from plan_before. Record each command with its exit code. Reads from `plan_state_op`: `expected_plan`; from `read_state`: `plan_before`. Reply data: `plan_after` (object (changes: list of (address, action), output_tail)): the plan now; always present; `state_after` (object (serial, lineage, resources: number, locked: boolean, read_at)): the state as read now; always present; `matches` (boolean): true when plan_after is expected_plan; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the plan is not the expected one.",
+          "brief": "A command run here only reads: the project's recorded plan or state-listing command, run so that it changes no infrastructure and saves no state, with the read-only access the project records. Print no credential, and mask every value the tool marks sensitive. Run the stack's plan again, and list the addresses the operations touched. Compare with the plan's expected_plan: the touched addresses show no change, and nothing else differs from plan_before. Record each command with its exit code. Report `check`: confirmed when every reading was taken and holds; unknown when a server, service or source could not be read in full, listing what was not read in open_questions; a reading not taken is never confirmed. Reads from `plan_state_op`: `expected_plan`; from `read_state`: `plan_before`. Reply data: `check` (confirmed | unknown): the reported result; always present; `plan_after` (object (changes: list of (address, action), output_tail)): the plan now; always present; `state_after` (object (serial, lineage, resources: number, locked: boolean, read_at)): the state as read now; always present; `matches` (boolean): true when plan_after is expected_plan; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the plan is not the expected one.",
           "acceptance_checks": [
+            "check is confirmed only when every reading was taken",
             "matches is true only when plan_after is expected_plan",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
@@ -840,6 +870,20 @@
           "routes": {
             "failed": {
               "goto": "report_failed"
+            },
+            "confirmed": "next",
+            "unknown": {
+              "ask": {
+                "timeout": "none",
+                "reason": "could_not_check",
+                "choices": {
+                  "check_again": {
+                    "goto": "check_state_other",
+                    "loop": "person"
+                  },
+                  "abort": "escalate"
+                }
+              }
             },
             "denied": {
               "ask": {
@@ -854,6 +898,21 @@
                 }
               }
             }
+          },
+          "result": [
+            "confirmed",
+            "unknown"
+          ],
+          "output": {
+            "report": {
+              "check": {
+                "enum": [
+                  "confirmed",
+                  "unknown"
+                ]
+              }
+            },
+            "result_from": "check"
           }
         },
         {
