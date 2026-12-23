@@ -5,7 +5,8 @@
 
 A role is lowercase words joined by `_`, an action lowercase words joined by `-`. Each file starts with front
 matter between two `---` lines: `version` (a whole number from 1), and optionally `variables` (comma separated),
-`enableTools` (true or false) and `maxTokens` (a whole number from 1). Those are the only keys.
+`required` (comma separated, some of `variables`, never empty), `enableTools` (true or false) and `maxTokens` (a whole
+number from 1). Those are the only keys.
 
 A file may hold the line `## Standalone input and reply` once. Above it is the method part, the only part the
 engines send; from it on is the standalone part, for callers that are not flows. A file without it is all method.
@@ -38,7 +39,7 @@ METHOD_VARIABLES = ("role", "conventions")  # filled by the engine itself, the s
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 NUMBER = re.compile(r"[1-9][0-9]*")
 PLACEHOLDER = re.compile(r"\{\{(.*?)\}\}")
-KEYS = ("version", "variables", "enableTools", "maxTokens")
+KEYS = ("version", "variables", "required", "enableTools", "maxTokens")
 
 # An input block: a line [name], later a line [/name]. A block named inside a sentence is not one.
 BLOCK = re.compile(r"^\[([A-Za-z][A-Za-z0-9_-]*)\][ \t]*$.*?^\[/\1\][ \t]*$", re.M | re.S)
@@ -132,10 +133,17 @@ def parse(data: bytes) -> tuple[dict, str]:
         else:
             names = [v.strip() for v in value.split(",")] if value else []
             if not all(NAME.fullmatch(n) for n in names) or len(set(names)) != len(names):
-                raise Invalid("variables is a comma-separated list of different names")
+                raise Invalid(f"{key} is a comma-separated list of different names")
+            if key == "required" and not names:
+                # tamma's PublishedPrompt.Read drops a prompt with an empty `required` (PublishedPrompt.cs:56).
+                raise Invalid("required names no variable: leave the line out instead")
             front[key] = names
     if "version" not in front:
         raise Invalid("the front matter needs a version")
+    # A required name is one of the variables (PublishedPrompt.cs:61), or tamma drops the prompt.
+    for name in front.get("required", []):
+        if name not in front.get("variables", []):
+            raise Invalid(f"required lists {name}, which variables does not list")
     return front, "\n".join(lines[end + 1:])
 
 
@@ -221,6 +229,7 @@ def file_problems(path: str, data: bytes) -> list[str]:
     listed = front.get("variables", [])
     out += [f"{path}: uses {{{{{v}}}}}, which variables does not list" for v in sorted(names - set(listed))]
     out += [f"{path}: variables lists {v}, which it never uses" for v in listed if v not in names]
+    out += [f"{path}: required lists {v}, which it never uses" for v in front.get("required", []) if v not in names]
     if body.split("\n").count(STANDALONE) > 1:
         out.append(f"{path}: the line {STANDALONE} comes more than once")
     text = data.decode("utf-8")
@@ -602,6 +611,28 @@ def lite_entry_ok(key: str, entry: dict) -> bool:
 
 
 BRAIN, LITE = "brain", "lite"
+
+
+# tamma's reader of the store's prompts (Tamma.Api, which the SaaS server and the cells run). Before tamma #827 it drops a
+# prompt whose front matter has a key it does not know, `required` among them (PublishedPrompt.cs:48-56 at 5444175).
+PUBLISHED_PROMPT = "apps/tamma-elsa/src/Tamma.Api/Services/PromptStore/Published/PublishedPrompt.cs"
+
+
+def reader_problems(tree: Tree, reader: str | None) -> list[str]:
+    """The prompts in `tree` that list `required` when `reader`, the source of the tamma's PublishedPrompt.cs (None: it
+    has none, so it reads no prompts from the store), does not read that key: that tamma would drop them."""
+    if reader is None or re.search(r'"required"\s*=>', reader):
+        return []
+    out = []
+    for path in sorted(tree):
+        if PROMPT_PATH.fullmatch(path):
+            try:
+                front = parse(tree[path])[0]
+            except Invalid:
+                continue
+            if "required" in front:
+                out.append(f"{path}: lists required, which this tamma does not read: it would drop the prompt")
+    return out
 
 
 def entry_faults(key: str, entry, objects: dict[str, bytes]) -> list[tuple[str, set[str]]]:
