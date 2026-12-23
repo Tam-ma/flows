@@ -264,6 +264,11 @@ class Failure(unittest.TestCase):
                                "retry": {"goto": "write", "loop": "retries", "else": person}, "ask_person": person}}})):
             ok = brain(ai("write", routes={"pass": "next", key: route}), undo("put_back"))
             self.assertEqual(rule(ok[0] + ok[1], "failure"), [], (key, route))
+        # A goto that is not a stage name reaches nothing, and is no error.
+        for bad in ({"x": 1}, ["put_back"], 3, None):
+            fail, _ = brain(ai("write", routes={"pass": "next", "failed": {"ask": {"timeout": "none", "choices": {
+                "retry": "retry", "restore": {"goto": bad}}}}}), undo("put_back"))
+            self.assertIn("failure: put_back: an undo stage no on_fail leads to", fail, bad)
         # A choice that goes elsewhere still leaves the undo block unreached.
         fail, _ = brain(ai("write", routes={"pass": "next", "failed": {"ask": {"timeout": "none", "choices": {
             "retry": "retry", "on": {"goto": "tidy"}}}}}), ai("tidy"), undo("put_back"))
