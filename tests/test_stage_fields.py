@@ -126,18 +126,36 @@ class Later(unittest.TestCase):
                                                  "take it out of later"])
 
     def test_read_only_as_tamma_validates_it(self):
-        def found(**more):
+        def found(engine=">=17", **more):
             st = {"stage_id": "look", "title": "Look", "kind": "work", "read_only": True, **more}
             return sf.problems({}, tree(copy(fields=FIELDS + ["allowed_tools", "proof_kind", "action_key",
                                                               "human_approval_action"], later=LATER),
-                                        **{"brain/x/1.0.0.json": versioned(">=17", st)}))
+                                        **{"brain/x/1.0.0.json": versioned(engine, st)}))
         self.assertEqual(found(allowed_tools=["read", "grep", "glob", "bash"], proof_kind="document"), [])
         self.assertEqual(found(allowed_tools=["read", "web_fetch"]),
-                         ["brain/x/1.0.0.json: stage look: with read_only, allowed_tools has only read, grep, glob, bash"])
+                         ["brain/x/1.0.0.json: stage look: with read_only, allowed_tools has only read, grep, glob, bash "
+                          "(git_read, forge_read and tracker_read too from engine 18)"])
         self.assertEqual(found(kind="gate"), ["brain/x/1.0.0.json: stage look: read_only is only allowed on work and "
                                               "review_vote stages"])
         self.assertEqual(found(read_only=False), ["brain/x/1.0.0.json: stage look: read_only is true or left out"])
         self.assertEqual(len(found(proof_kind="action_done", action_key="x", human_approval_action="y")), 3)
+
+    def test_read_only_reads_git_the_code_host_and_the_tracker_from_engine_18(self):
+        """Tam-ma/tamma#853 (engine 18) lets a read_only stage use git_read, forge_read and tracker_read."""
+        def found(engine, tools):
+            st = {"stage_id": "look", "title": "Look", "kind": "work", "read_only": True, "allowed_tools": tools,
+                  "proof_kind": "document"}
+            return sf.problems({}, tree(copy(fields=FIELDS + ["allowed_tools", "proof_kind"], later=LATER),
+                                        **{"brain/x/1.0.0.json": versioned(engine, st)}))
+        reads = ["read", "git_read", "forge_read", "tracker_read"]
+        self.assertEqual(found(">=18", reads), [])
+        self.assertEqual(found(">=19", reads + ["grep", "glob", "bash"]), [])
+        for tool in ("git_read", "forge_read", "tracker_read"):
+            with self.subTest(tool=tool):
+                self.assertEqual(len(found(">=17", ["read", tool])), 1, "engine 17 has no read tools on read_only")
+        self.assertEqual(found(">=18", ["read", "edit"]),
+                         ["brain/x/1.0.0.json: stage look: with read_only, allowed_tools has only read, grep, glob, bash, "
+                          "git_read, forge_read, tracker_read"])
 
     def test_its_shape(self):
         for bad in ({"commit": "x", "fields": {}}, {"commit": "a" * 40, "fields": {"read_only": "17"}},

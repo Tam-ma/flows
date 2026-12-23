@@ -10,7 +10,8 @@
       "gather-repo-facts": "1.0.0",
       "verify-citations": "1.0.0",
       "write-and-review-brief": "1.0.0",
-      "release-repo": "1.0.0"
+      "release-repo": "1.0.0",
+      "deliver-pull-request": "1.0.0"
     }
   },
   "customProperties": {
@@ -48,9 +49,6 @@
         },
         "edits": {},
         "person": {},
-        "redeliver": {
-          "max": 2
-        },
         "rework": {}
       },
       "outcomes": {
@@ -58,9 +56,6 @@
         "not_delivered": "escalate",
         "release_unfinished": "escalate"
       },
-      "hashes": [
-        "merge"
-      ],
       "stages": [
         {
           "stage_id": "state_request",
@@ -638,7 +633,7 @@
           ],
           "routes": {
             "pass": {
-              "goto": "receive_change"
+              "goto": "deliver"
             },
             "revise": "next",
             "failed": {
@@ -745,519 +740,217 @@
           }
         },
         {
-          "stage_id": "receive_change",
-          "title": "Receive the change to deliver",
-          "role": "tester",
+          "stage_id": "deliver",
+          "title": "Deliver it through a pull request",
+          "role": "developer",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "deliver-pull-request",
+            "version": "1.0.0",
+            "inputs": {
+              "change": "the hotfix commits on this run's branch, made from the production release branch, as the accepted hotfix plan names them"
+            },
+            "reads_stages": [
+              "state_request",
+              "find_production",
+              "plan_fix",
+              "review_hotfix"
+            ]
+          },
+          "routes": {
+            "completed": {
+              "goto": "verify_hotfix"
+            },
+            "checks_failing": "next",
+            "not_delivered": {
+              "goto": "report_not_delivered"
+            },
+            "escalated": {
+              "ask": {
+                "choices": {
+                  "redeliver": {
+                    "goto": "deliver",
+                    "loop": "fix_rounds",
+                    "else": {
+                      "ask": {
+                        "choices": {
+                          "redeliver": {
+                            "goto": "deliver",
+                            "loop": "person",
+                            "reset": [
+                              "fix_rounds"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report_not_delivered"
+                          },
+                          "stop": "halt"
+                        },
+                        "timeout": "none"
+                      }
+                    }
+                  },
+                  "person": {
+                    "ask": {
+                      "choices": {
+                        "report": {
+                          "goto": "report_not_delivered"
+                        },
+                        "stop": "halt"
+                      },
+                      "timeout": "none"
+                    }
+                  },
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "halted": {
+              "ask": {
+                "choices": {
+                  "redeliver": {
+                    "goto": "deliver",
+                    "loop": "fix_rounds",
+                    "else": {
+                      "ask": {
+                        "choices": {
+                          "redeliver": {
+                            "goto": "deliver",
+                            "loop": "person",
+                            "reset": [
+                              "fix_rounds"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report_not_delivered"
+                          },
+                          "stop": "halt"
+                        },
+                        "timeout": "none"
+                      }
+                    }
+                  },
+                  "person": {
+                    "ask": {
+                      "choices": {
+                        "report": {
+                          "goto": "report_not_delivered"
+                        },
+                        "stop": "halt"
+                      },
+                      "timeout": "none"
+                    }
+                  },
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "redeliver": {
+                    "goto": "deliver",
+                    "loop": "fix_rounds",
+                    "else": {
+                      "ask": {
+                        "choices": {
+                          "redeliver": {
+                            "goto": "deliver",
+                            "loop": "person",
+                            "reset": [
+                              "fix_rounds"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report_not_delivered"
+                          },
+                          "stop": "halt"
+                        },
+                        "timeout": "none"
+                      }
+                    }
+                  },
+                  "person": {
+                    "ask": {
+                      "choices": {
+                        "report": {
+                          "goto": "report_not_delivered"
+                        },
+                        "stop": "halt"
+                      },
+                      "timeout": "none"
+                    }
+                  },
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "fix_checks",
+          "title": "Fix the failing checks",
+          "role": "developer",
           "kind": "work",
           "allowed_tools": [
             "read",
+            "write",
+            "edit",
             "grep",
             "glob",
-            "git_read"
-          ],
-          "recommended_tier": "balanced",
-          "proof_kind": "document",
-          "max_retries": 2,
-          "brief": "Describe the committed change this flow delivers, from the run's own working copy. Name the working branch and the base it will merge into (the production release branch this run's working copy was made from), the commits on the branch that the base does not have, oldest first, and the head commit. Check that the working copy has no uncommitted change. Read the project's contributing notes (README, CONTRIBUTING, code owners, the CI configuration and agent instruction files) and list the checks and reviews they require before a merge, each with where it is written. Change nothing. Also reads from `find_production`: `release_branch`. The base must be that branch: return `failed` when it is not. Reply data: `branch` (string): the working branch; always present; `base` (string): the branch the change merges into; always present; `worktree` (string): the folder of the run's working copy; always present; `head_commit` (string): the full SHA of the branch's head; always present; `commits` (list of (sha, subject)): every commit on the branch that the base lacks, oldest first; always present; `clean` (boolean): true when the working copy has no uncommitted change; always present; `required_checks` (list of (name, source)): each check or review the project's notes require; empty when the notes require none; `merge_method` (string or null): the merge method the project's notes ask for, with its source; null when they name none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the branch has no commit the base lacks, or the working copy has an uncommitted change: list the files in open_questions.",
-          "acceptance_checks": [
-            "base is the release_branch of find_production",
-            "head_commit is the branch's head and commits lists every commit the base lacks",
-            "clean is true, or the step failed",
-            "Every required check names where the project requires it",
-            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type"
-          ],
-          "routes": {
-            "failed": {
-              "ask": {
-                "choices": {
-                  "again": "retry",
-                  "stop": "halt"
-                },
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
-              "ask": {
-                "choices": {
-                  "again": "retry",
-                  "stop": "halt"
-                },
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            }
-          },
-          "reads_stages": [
-            "find_production"
-          ]
-        },
-        {
-          "stage_id": "push_branch",
-          "title": "Push the branch",
-          "role": "orchestrator",
-          "kind": "bookkeeping",
-          "recommended_tier": "fast",
-          "proof_kind": "action_done",
-          "max_retries": 0,
-          "call": {
-            "type": "git_action",
-            "key": "push"
-          },
-          "routes": {
-            "denied": {
-              "goto": "report_not_delivered"
-            },
-            "failed": {
-              "goto": "confirm_push"
-            }
-          }
-        },
-        {
-          "stage_id": "confirm_push",
-          "title": "Confirm the push landed",
-          "role": "tester",
-          "kind": "work",
-          "allowed_tools": [
-            "read",
+            "bash",
             "git_read",
-            "forge_read"
+            "forge_read",
+            "test_run"
           ],
           "recommended_tier": "balanced",
-          "proof_kind": "document",
-          "max_retries": 2,
-          "brief": "Read the working branch's head on the code host with forge_read and confirm that it is the head_commit of `receive_change`. When the code host has no such branch, it was not pushed: say \"not pushed\", never \"delivered\". Change nothing. Reads from `receive_change`: `branch`, `head_commit`, `open_questions`. Reply data: `remote_head` (string or null): the full SHA of the branch's head on the code host; null when the code host has no such branch; `pushed` (boolean): true only when remote_head equals the head_commit of receive_change; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the code host has no such branch, or its head is not head_commit: the push did not land.",
+          "proof_kind": "tests_passed",
+          "max_retries": 0,
+          "brief": "The pull request's required checks failed, or it cannot be merged. Read each failing check's log on the code host, find the cause and fix it within the accepted plan: the change stays the smallest fix of the accepted plan, with its test, the version files and the changelog entry the plan names, and nothing else. When it cannot be merged because it conflicts with its base, fetch the base and merge its head into this run's branch with a merge commit (git_fetch, git_merge_local), never a rebase or a force-push, and resolve each conflict, keeping both the base's changes and this change. A check that fails for a reason outside this change, such as a flaky test or a broken runner, is not fixed here: say so with its evidence and return `blocked`. Run the project's checks. The step's calls run the project's tests and commit the result. Reads from `deliver`: `failing`, `unmergeable`, `checks`, `pr`, `pr_url`, `open_questions`; from `plan_fix`: `changes`, `test`, `commands`, `open_questions`. Reply data: `causes` (list of (check, cause, evidence)): one per failing check, and one for a conflict; always present; `fixes` (list of (check, change, files)): what was changed for each; always present; `checks_run` (list of (command, passed, output_tail)): each check run; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when a check fails for a reason outside this change; name it and its evidence. Return `failed` when a check cannot be fixed within the accepted plan.",
           "acceptance_checks": [
-            "remote_head is read from the code host in this step",
-            "pushed is true only when remote_head equals head_commit",
+            "Every failing check has its cause, with the log line that shows it",
+            "No file outside the accepted plan is changed",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
-            "receive_change"
+            "deliver",
+            "plan_fix"
+          ],
+          "after": [
+            {
+              "type": "verify_gate",
+              "checks": [
+                "tests"
+              ]
+            },
+            {
+              "type": "git_action",
+              "key": "commit"
+            }
           ],
           "routes": {
-            "failed": {
+            "pass": {
               "ask": {
                 "choices": {
-                  "push": {
-                    "goto": "push_branch",
-                    "loop": "redeliver",
-                    "else": {
-                      "ask": {
-                        "choices": {
-                          "push": {
-                            "goto": "push_branch",
-                            "loop": "person",
-                            "reset": [
-                              "redeliver"
-                            ]
-                          },
-                          "report": {
-                            "goto": "report_not_delivered"
-                          },
-                          "stop": "halt"
-                        },
-                        "timeout": "none"
-                      }
-                    }
+                  "review": {
+                    "goto": "security_review",
+                    "loop": "rework"
                   },
                   "stop": "halt"
                 },
                 "timeout": "none",
                 "answers": "orchestrator"
               }
-            },
-            "blocked": {
-              "ask": {
-                "choices": {
-                  "again": "retry",
-                  "stop": "halt"
-                },
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            }
-          }
-        },
-        {
-          "stage_id": "open_pull_request",
-          "title": "Open the pull request",
-          "role": "orchestrator",
-          "kind": "bookkeeping",
-          "recommended_tier": "fast",
-          "proof_kind": "action_done",
-          "max_retries": 0,
-          "call": {
-            "type": "git_action",
-            "key": "open_pull_request"
-          },
-          "routes": {
-            "denied": {
-              "goto": "report_not_delivered"
-            },
-            "failed": {
-              "goto": "wait_for_checks"
-            }
-          }
-        },
-        {
-          "stage_id": "wait_for_checks",
-          "title": "Wait for the pull request's checks",
-          "role": "orchestrator",
-          "kind": "bookkeeping",
-          "recommended_tier": "fast",
-          "proof_kind": "action_done",
-          "max_retries": 0,
-          "call": {
-            "type": "tracker_action",
-            "key": "forge.pr.checks.wait",
-            "params": {
-              "deadline_minutes": 60
-            }
-          },
-          "routes": {
-            "passed": "next",
-            "checks_failed": {
-              "goto": "fix_checks"
             },
             "denied": {
               "goto": "report_not_delivered"
-            },
-            "still_running": {
-              "ask": {
-                "choices": {
-                  "wait": {
-                    "goto": "wait_for_checks",
-                    "loop": "person"
-                  },
-                  "report": {
-                    "goto": "report_not_delivered"
-                  }
-                },
-                "timeout": "none"
-              }
-            },
-            "failed": {
-              "ask": {
-                "choices": {
-                  "push": {
-                    "goto": "push_branch",
-                    "loop": "redeliver",
-                    "else": {
-                      "ask": {
-                        "choices": {
-                          "push": {
-                            "goto": "push_branch",
-                            "loop": "person",
-                            "reset": [
-                              "redeliver"
-                            ]
-                          },
-                          "report": {
-                            "goto": "report_not_delivered"
-                          },
-                          "stop": "halt"
-                        },
-                        "timeout": "none"
-                      }
-                    }
-                  },
-                  "stop": "halt"
-                },
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            }
-          },
-          "result": [
-            "passed",
-            "checks_failed",
-            "still_running"
-          ]
-        },
-        {
-          "stage_id": "check_pull_request",
-          "title": "Read the pull request and its checks",
-          "role": "tester",
-          "kind": "work",
-          "allowed_tools": [
-            "read",
-            "git_read",
-            "forge_read"
-          ],
-          "recommended_tier": "balanced",
-          "proof_kind": "document",
-          "max_retries": 2,
-          "brief": "The app locks this step's saved reply as `merge` and shows that reply at the merge approval, so the approval is for exactly the pull request and head commit it names. Give no hash yourself. Find on the code host, with forge_read, the open pull request from the working branch, and confirm that it merges into the base that receive_change named, and that its head is the head_commit of `receive_change`; a pull request into another base is `failed`. The step before waited for the checks on that commit, but its pass does not show that any ran: a pull request with no checks passes it too. Read them, its reviews, and whether it can be merged. Default: the required checks are those the project marks required, or else every check reported on the head commit; a required review the project's notes name must be given. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes and the code host's branch rules. Report `passed` when every required check passed, every required review is given and the pull request can be merged; `failing` when a required check failed or the pull request cannot be merged; `waiting_review` when every required check passed and it can be merged but a required review is not yet given; `unknown` when the code host, a check or a review cannot be read, or a required check is not reported on the head commit, naming each with the error or the missing check: it is never reported as `passed`. Change nothing: a check is not run again from here. Reads from `receive_change`: `branch`, `base`, `head_commit`, `required_checks`, `open_questions`; from `confirm_push`: `remote_head`, `pushed`, `open_questions`. Reply data: `pr` (number): the pull request; always present; `pr_url` (string): its link; always present; `base` (string): the branch it merges into; always present; `head_commit` (string): the full SHA of its head, equal to the head_commit of receive_change; always present; `checks` (list of (name, required, state: passed | failed | pending | skipped, url)): every check on the head commit; empty when the code host reports none; `reviews` (list of (reviewer, state)): every review given; empty when there are none; `reviews_wanted` (list of (review, asked)): every required review not yet given, and who is asked for it; empty unless the result is waiting_review; `mergeable` (true, false or null): what the code host says; null when it does not say; `failing` (list of (name, url, first_error)): every required check that failed, with the first error its log shows; empty when no check failed; `unmergeable` (string or null): why the code host cannot merge it, such as a conflict with the base, with the files; null when it can be merged; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the code host has no open pull request from the working branch, its base is not the base of receive_change, or its head is not head_commit.",
-          "acceptance_checks": [
-            "head_commit equals the head_commit of receive_change",
-            "The result follows the rule in policy_used, and every required check's state has its link",
-            "Every failing check has the first error its log shows",
-            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
-            "Every open question of the steps it reads is in its own open_questions"
-          ],
-          "reads_stages": [
-            "receive_change",
-            "confirm_push"
-          ],
-          "result": [
-            "passed",
-            "failing",
-            "waiting_review",
-            "unknown"
-          ],
-          "output": {
-            "local": {
-              "pr": {
-                "max_chars": 20
-              },
-              "base": {
-                "max_chars": 200
-              },
-              "head_commit": {
-                "max_chars": 64
-              }
-            }
-          },
-          "hash": {
-            "lock": "merge"
-          },
-          "routes": {
-            "passed": "next",
-            "failing": {
-              "goto": "fix_checks"
-            },
-            "waiting_review": {
-              "ask": {
-                "choices": {
-                  "wait": {
-                    "goto": "wait_for_checks",
-                    "loop": "person"
-                  },
-                  "report": {
-                    "goto": "report_not_delivered"
-                  }
-                },
-                "timeout": "none"
-              }
-            },
-            "unknown": {
-              "ask": {
-                "choices": {
-                  "again": "retry",
-                  "person": {
-                    "ask": {
-                      "choices": {
-                        "report": {
-                          "goto": "report_not_delivered"
-                        },
-                        "stop": "halt"
-                      },
-                      "timeout": "none"
-                    }
-                  }
-                },
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "failed": {
-              "ask": {
-                "choices": {
-                  "push": {
-                    "goto": "push_branch",
-                    "loop": "redeliver",
-                    "else": {
-                      "ask": {
-                        "choices": {
-                          "push": {
-                            "goto": "push_branch",
-                            "loop": "person",
-                            "reset": [
-                              "redeliver"
-                            ]
-                          },
-                          "report": {
-                            "goto": "report_not_delivered"
-                          },
-                          "stop": "halt"
-                        },
-                        "timeout": "none"
-                      }
-                    }
-                  },
-                  "stop": "halt"
-                },
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
-              "ask": {
-                "choices": {
-                  "again": "retry",
-                  "stop": "halt"
-                },
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            }
-          }
-        },
-        {
-          "stage_id": "approve_merge",
-          "title": "Approve the merge",
-          "role": "orchestrator",
-          "kind": "gate",
-          "human_approval_action": "forge.pr.merge.non_default",
-          "human_approval_question": {
-            "fill": "Merge pull request {check_pull_request.pr} into {check_pull_request.base} at head commit {check_pull_request.head_commit}? Its checks and reviews are in the result of the step 'Read the pull request and its checks'. Approving merges exactly that pull request by the project's merge method; it publishes and deploys nothing. Declining leaves the branch pushed and the pull request open, and the run ends as not delivered."
-          },
-          "max_retries": 0,
-          "timeout": "none",
-          "reads_stages": [
-            "check_pull_request"
-          ],
-          "binds": "merge",
-          "choices": {
-            "approve": "Merge it",
-            "decline": "Do not merge: leave the pull request open"
-          },
-          "routes": {
-            "approve": "next",
-            "decline": {
-              "goto": "report_not_delivered"
-            }
-          }
-        },
-        {
-          "stage_id": "merge_pull_request",
-          "title": "Merge the pull request",
-          "role": "orchestrator",
-          "kind": "bookkeeping",
-          "recommended_tier": "fast",
-          "proof_kind": "action_done",
-          "max_retries": 0,
-          "call": {
-            "type": "git_action",
-            "key": "merge_pull_request"
-          },
-          "routes": {
-            "denied": {
-              "goto": "report_not_delivered"
-            },
-            "failed": {
-              "goto": "confirm_merged"
-            },
-            "hash_changed": {
-              "goto": "wait_for_checks",
-              "loop": "redeliver",
-              "else": {
-                "ask": {
-                  "choices": {
-                    "check": {
-                      "goto": "wait_for_checks",
-                      "loop": "person",
-                      "reset": [
-                        "redeliver"
-                      ]
-                    },
-                    "report": {
-                      "goto": "report_not_delivered"
-                    },
-                    "stop": "halt"
-                  },
-                  "timeout": "none"
-                }
-              }
-            }
-          },
-          "hash": {
-            "match": "merge"
-          }
-        },
-        {
-          "stage_id": "confirm_merged",
-          "title": "Confirm the merge on the code host",
-          "role": "tester",
-          "kind": "work",
-          "allowed_tools": [
-            "read",
-            "git_read",
-            "forge_read"
-          ],
-          "recommended_tier": "balanced",
-          "proof_kind": "document",
-          "max_retries": 2,
-          "brief": "Read the pull request of `check_pull_request` on the code host with forge_read and confirm that it is merged at the head_commit of `check_pull_request`, and read the base branch there and confirm that it contains the change: its history holds the merge commit, and the files the commits changed have their new content there. Report `merged` when the code host shows it merged at that head, even if the base lacks part of the change (contains_change then says so, for the caller to fix); `not_merged` when it is not merged, or the head it was merged at is not the head_commit of check_pull_request; `unknown` when the code host or the base cannot be read, with the error: it is never reported as `merged`. Reads from `receive_change`: `base`, `head_commit`, `commits`, `open_questions`; from `check_pull_request`: `pr`, `pr_url`, `head_commit`, `open_questions`. Reply data: `pr` (number): the pull request; always present; `merged` (boolean): true when the code host shows it merged; always present; `merged_head` (string or null): the full SHA of the head the pull request was merged at; null when it is not merged; `merge_commit` (string or null): the full SHA of the commit that brought the change into the base; null unless the result is merged; `base_head` (string): the full SHA of the base's head when read; always present; `contains_change` (boolean): true when the base holds the merge commit and the changed files' new content; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a tool error stops the step.",
-          "acceptance_checks": [
-            "merged and contains_change are read from the code host and the base, or the result is unknown",
-            "The result is merged only when the code host shows it merged at the head_commit of check_pull_request",
-            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
-            "Every open question of the steps it reads is in its own open_questions"
-          ],
-          "reads_stages": [
-            "receive_change",
-            "check_pull_request"
-          ],
-          "result": [
-            "merged",
-            "not_merged",
-            "unknown"
-          ],
-          "routes": {
-            "merged": "next",
-            "not_merged": {
-              "ask": {
-                "choices": {
-                  "merge": {
-                    "goto": "wait_for_checks",
-                    "loop": "redeliver",
-                    "else": {
-                      "ask": {
-                        "choices": {
-                          "merge": {
-                            "goto": "wait_for_checks",
-                            "loop": "person",
-                            "reset": [
-                              "redeliver"
-                            ]
-                          },
-                          "report": {
-                            "goto": "report_not_delivered"
-                          },
-                          "stop": "halt"
-                        },
-                        "timeout": "none"
-                      }
-                    }
-                  },
-                  "stop": "halt"
-                },
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "unknown": {
-              "ask": {
-                "choices": {
-                  "again": "retry",
-                  "person": {
-                    "ask": {
-                      "choices": {
-                        "report": {
-                          "goto": "report_not_delivered"
-                        },
-                        "stop": "halt"
-                      },
-                      "timeout": "none"
-                    }
-                  }
-                },
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
             },
             "failed": {
               "ask": {
@@ -1295,7 +988,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "On the release branch at the merge commit of `confirm_merged`, confirm that every file of the plan has the fix, the version and the changelog entry, citing file:line, and read the checks the code host ran on that commit. Read contains_change of the delivery: false means the base lacked part of the change after the merge. Check both the merge commit and the base's current head; the change must be at the head. Every check the code host runs on the merge commit must finish and pass. Default: wait up to 60 minutes for running checks, reading them again every 5 minutes. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs, runbooks and agent instruction files). Report `verified` when everything is confirmed and every check passed; `not_fully_delivered` when part of the change is missing at the merge commit or the head, a later change was lost, or a check on the merge commit failed; `pending` when the wait ran out with a check still running; `unknown` when the branch, the merge commit or the code host cannot be read, naming each with the error: it is never reported as `verified`. When verified, give the release this run publishes: the repository, the plan's tag, the merge commit as a full SHA, the release branch, the release notes, and the plan's deploy and service, with the release notes of review_hotfix. Read the tag on the code host again: it must still not exist. An existing tag is never moved, replaced or deleted: a tag that already exists is a blocker, never a reason to reuse it. Reads from `confirm_merged`: `pr`, `merged`, `merge_commit`, `contains_change`, `base_head`, `open_questions`; from `plan_fix`: `changes`, `version`, `tag`, `deploy`, `open_questions`; from `implement_fix`: `changed`, `open_questions`; from `review_hotfix`: `release_notes`, `open_questions`. Reply data: `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `files` (list of (path, has_change, citation)): every file of the plan; always present; `checks` (list of (name, state, url)): the checks on the merge commit; empty when the code host ran none; `release` (object (repository, tag, commit, branch, notes, deploy: boolean, service)): the release to publish, with commit the merge commit and notes the release notes review_hotfix checked; null unless the result is verified; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tag now exists on the code host. Return `failed` when a tool error stops the step.",
+          "brief": "Confirm that `deliver` merged into the release_branch of `find_production`: a merge into another branch is `not_fully_delivered`, naming both. On that branch at the merge commit of `deliver`, confirm that every file of the plan has the fix, the version and the changelog entry, citing file:line, and read the checks the code host ran on that commit. Read contains_change of the delivery: false means the base lacked part of the change after the merge. Check both the merge commit and the base's current head; the change must be at the head. Every check the code host runs on the merge commit must finish and pass. Default: wait up to 60 minutes for running checks, reading them again every 5 minutes. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs, runbooks and agent instruction files). Report `verified` when everything is confirmed and every check passed; `not_fully_delivered` when part of the change is missing at the merge commit or the head, a later change was lost, or a check on the merge commit failed; `pending` when the wait ran out with a check still running; `unknown` when the branch, the merge commit or the code host cannot be read, naming each with the error: it is never reported as `verified`. When verified, give the release this run publishes: the repository, the plan's tag, the merge commit as a full SHA, the release branch, the release notes, and the plan's deploy and service, with the release notes of review_hotfix. Read the tag on the code host again: it must still not exist. An existing tag is never moved, replaced or deleted: a tag that already exists is a blocker, never a reason to reuse it. Reads from `deliver`: `pr`, `pr_url`, `merge_commit`, `base`, `contains_change`, `open_questions`; from `find_production`: `release_branch`, `open_questions`; from `plan_fix`: `changes`, `version`, `tag`, `deploy`, `open_questions`; from `implement_fix`: `changed`, `open_questions`; from `review_hotfix`: `release_notes`, `open_questions`. Reply data: `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `files` (list of (path, has_change, citation)): every file of the plan; always present; `checks` (list of (name, state, url)): the checks on the merge commit; empty when the code host ran none; `release` (object (repository, tag, commit, branch, notes, deploy: boolean, service)): the release to publish, with commit the merge commit and notes the release notes review_hotfix checked; null unless the result is verified; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tag now exists on the code host. Return `failed` when a tool error stops the step.",
           "acceptance_checks": [
             "Every file is read at the merge commit, with a citation",
             "release.commit is the merge commit, as a full SHA, and release.tag is the plan's tag",
@@ -1303,7 +996,8 @@
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
-            "confirm_merged",
+            "deliver",
+            "find_production",
             "plan_fix",
             "implement_fix",
             "review_hotfix"
@@ -1462,87 +1156,6 @@
           }
         },
         {
-          "stage_id": "fix_checks",
-          "title": "Fix the failing checks",
-          "role": "developer",
-          "kind": "work",
-          "allowed_tools": [
-            "read",
-            "write",
-            "edit",
-            "grep",
-            "glob",
-            "bash",
-            "git_read",
-            "forge_read",
-            "test_run"
-          ],
-          "recommended_tier": "balanced",
-          "proof_kind": "tests_passed",
-          "max_retries": 0,
-          "brief": "Find on the code host, with forge_read, the open pull request from this run's working branch. The pull request's required checks failed, or it cannot be merged. Read each failing check's log on the code host, find the cause and fix it within the accepted plan: the change stays the smallest fix of the accepted plan, with its test, the version files and the changelog entry the plan names, and nothing else. When it cannot be merged because it conflicts with its base, fetch the base and merge its head into this run's branch with a merge commit (git_fetch, git_merge_local), never a rebase or a force-push, and resolve each conflict, keeping both the base's changes and this change. A check that fails for a reason outside this change, such as a flaky test or a broken runner, is not fixed here: say so with its evidence and return `blocked`. Run the project's checks. The step's calls run the project's tests and commit the result. Reads from `confirm_push`: `remote_head`, `pushed`, `open_questions`; from `plan_fix`: `changes`, `test`, `commands`, `open_questions`. Reply data: `causes` (list of (check, cause, evidence)): one per failing check, and one for a conflict; always present; `fixes` (list of (check, change, files)): what was changed for each; always present; `checks_run` (list of (command, passed, output_tail)): each check run; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when a check fails for a reason outside this change; name it and its evidence. Return `failed` when a check cannot be fixed within the accepted plan.",
-          "acceptance_checks": [
-            "Every failing check has its cause, with the log line that shows it",
-            "No file outside the accepted plan is changed",
-            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
-            "Every open question of the steps it reads is in its own open_questions"
-          ],
-          "reads_stages": [
-            "confirm_push",
-            "plan_fix"
-          ],
-          "after": [
-            {
-              "type": "verify_gate",
-              "checks": [
-                "tests"
-              ]
-            },
-            {
-              "type": "git_action",
-              "key": "commit"
-            }
-          ],
-          "routes": {
-            "pass": {
-              "ask": {
-                "choices": {
-                  "review": {
-                    "goto": "security_review",
-                    "loop": "rework"
-                  },
-                  "stop": "halt"
-                },
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "denied": {
-              "goto": "report_not_delivered"
-            },
-            "failed": {
-              "ask": {
-                "choices": {
-                  "again": "retry",
-                  "stop": "halt"
-                },
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
-              "ask": {
-                "choices": {
-                  "again": "retry",
-                  "stop": "halt"
-                },
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            }
-          }
-        },
-        {
           "stage_id": "publish",
           "title": "Run release-repo for the hotfix",
           "role": "devops",
@@ -1640,7 +1253,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report the run from the steps' results only, adding nothing they do not say. Say which tag was published at which commit, and whether it was deployed and found healthy. The fix must also reach the default branch: put that in left, with the merge commit when there is one, for a separate pull request into the default branch. When the publish or the deploy did not run or did not finish, say so, and that a person decides what follows. A step that did not run, because the run went round it or was stopped, is reported as not done, with the reason its results give. Reads from `state_request`: `asked`, `out_of_scope`, `open_questions`; from `find_production`: `live`, `release_branch`, `open_questions`; from `plan_fix`: `cause`, `version`, `tag`, `open_questions`; from `implement_fix`: `test_before`, `changed`, `open_questions`; from `confirm_merged`: `merged`, `merge_commit`, `open_questions`; from `verify_hotfix`: `release`, `checks`, `open_questions`; from `fix_delivered`: `causes`, `fixes`, `open_questions`; from `publish`: `release`, `published`, `deployed`, `live_after`, `open_questions`. Reply data: `done` (list of (item, evidence)): what the run did, each with the step result or link that shows it; always present; `not_done` (list of (item, why)): what was asked and not done, and every step that did not run; empty when nothing was left undone; `left` (list of (item, who)): every open question, unknown and follow-up, with who should act where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result can be read.",
+          "brief": "Report the run from the steps' results only, adding nothing they do not say. Say which tag was published at which commit, and whether it was deployed and found healthy. The fix must also reach the default branch: put that in left, with the merge commit when there is one, for a separate pull request into the default branch. When the publish or the deploy did not run or did not finish, say so, and that a person decides what follows. A step that did not run, because the run went round it or was stopped, is reported as not done, with the reason its results give. Reads from `state_request`: `asked`, `out_of_scope`, `open_questions`; from `find_production`: `live`, `release_branch`, `open_questions`; from `plan_fix`: `cause`, `version`, `tag`, `open_questions`; from `implement_fix`: `test_before`, `changed`, `open_questions`; from `deliver`: `pr`, `pr_url`, `merge_commit`, `open_questions`; from `verify_hotfix`: `release`, `checks`, `open_questions`; from `fix_delivered`: `causes`, `fixes`, `open_questions`; from `publish`: `release`, `published`, `deployed`, `live_after`, `open_questions`. Reply data: `done` (list of (item, evidence)): what the run did, each with the step result or link that shows it; always present; `not_done` (list of (item, why)): what was asked and not done, and every step that did not run; empty when nothing was left undone; `left` (list of (item, who)): every open question, unknown and follow-up, with who should act where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result can be read.",
           "acceptance_checks": [
             "Every done item cites the result or link that shows it",
             "Every open question of the steps read is in left or open_questions",
@@ -1652,7 +1265,7 @@
             "find_production",
             "plan_fix",
             "implement_fix",
-            "confirm_merged",
+            "deliver",
             "verify_hotfix",
             "fix_delivered",
             "publish"
@@ -1692,7 +1305,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "The release did not finish: the publish or the deploy was declined, failed or stopped. Report the run from the steps' results only, adding nothing they do not say. Say which tag was published at which commit, and whether it was deployed and found healthy. The fix must also reach the default branch: put that in left, with the merge commit when there is one, for a separate pull request into the default branch. When the publish or the deploy did not run or did not finish, say so, and that a person decides what follows. A step that did not run, because the run went round it or was stopped, is reported as not done, with the reason its results give. Reads from `state_request`: `asked`, `out_of_scope`, `open_questions`; from `find_production`: `live`, `release_branch`, `open_questions`; from `plan_fix`: `cause`, `version`, `tag`, `open_questions`; from `implement_fix`: `test_before`, `changed`, `open_questions`; from `confirm_merged`: `merged`, `merge_commit`, `open_questions`; from `verify_hotfix`: `release`, `checks`, `open_questions`; from `fix_delivered`: `causes`, `fixes`, `open_questions`; from `publish`: `release`, `published`, `deployed`, `live_after`, `open_questions`. Reply data: `done` (list of (item, evidence)): what the run did, each with the step result or link that shows it; always present; `not_done` (list of (item, why)): what was asked and not done, and every step that did not run; empty when nothing was left undone; `left` (list of (item, who)): every open question, unknown and follow-up, with who should act where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result can be read.",
+          "brief": "The release did not finish: the publish or the deploy was declined, failed or stopped. Report the run from the steps' results only, adding nothing they do not say. Say which tag was published at which commit, and whether it was deployed and found healthy. The fix must also reach the default branch: put that in left, with the merge commit when there is one, for a separate pull request into the default branch. When the publish or the deploy did not run or did not finish, say so, and that a person decides what follows. A step that did not run, because the run went round it or was stopped, is reported as not done, with the reason its results give. Reads from `state_request`: `asked`, `out_of_scope`, `open_questions`; from `find_production`: `live`, `release_branch`, `open_questions`; from `plan_fix`: `cause`, `version`, `tag`, `open_questions`; from `implement_fix`: `test_before`, `changed`, `open_questions`; from `deliver`: `pr`, `pr_url`, `merge_commit`, `open_questions`; from `verify_hotfix`: `release`, `checks`, `open_questions`; from `fix_delivered`: `causes`, `fixes`, `open_questions`; from `publish`: `release`, `published`, `deployed`, `live_after`, `open_questions`. Reply data: `done` (list of (item, evidence)): what the run did, each with the step result or link that shows it; always present; `not_done` (list of (item, why)): what was asked and not done, and every step that did not run; empty when nothing was left undone; `left` (list of (item, who)): every open question, unknown and follow-up, with who should act where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result can be read.",
           "acceptance_checks": [
             "Every done item cites the result or link that shows it",
             "Every open question of the steps read is in left or open_questions",
@@ -1704,7 +1317,7 @@
             "find_production",
             "plan_fix",
             "implement_fix",
-            "confirm_merged",
+            "deliver",
             "verify_hotfix",
             "fix_delivered",
             "publish"
@@ -1795,7 +1408,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "The change was not delivered: a commit, the push, the pull request or the merge was refused or declined, or a person stopped the delivery. Say where the committed work is and what a person does to deliver it. Report the run from the steps' results only, adding nothing they do not say. Production still runs the release with the fault: say so. The fix must also reach the default branch: put that in left, with the merge commit when there is one, for a separate pull request into the default branch. A step that did not run, because the run went round it or was stopped, is reported as not done, with the reason its results give. Reads from `state_request`: `asked`, `out_of_scope`, `open_questions`; from `find_production`: `live`, `release_branch`, `open_questions`; from `plan_fix`: `cause`, `version`, `tag`, `open_questions`; from `implement_fix`: `test_before`, `changed`, `open_questions`; from `security_review`: `approved`, `issues`, `open_questions`; from `review_hotfix`: `approved`, `issues`, `open_questions`; from `check_pull_request`: `pr`, `pr_url`, `checks`, `open_questions`; from `fix_checks`: `causes`, `fixes`, `open_questions`. Reply data: `done` (list of (item, evidence)): what the run did, each with the step result or link that shows it; always present; `not_done` (list of (item, why)): what was asked and not done, and every step that did not run; empty when nothing was left undone; `left` (list of (item, who)): every open question, unknown and follow-up, with who should act where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result can be read.",
+          "brief": "The change was not delivered: a commit, the push, the pull request or the merge was refused or declined, or a person stopped the delivery. Say where the committed work is and what a person does to deliver it. Report the run from the steps' results only, adding nothing they do not say. Production still runs the release with the fault: say so. The fix must also reach the default branch: put that in left, with the merge commit when there is one, for a separate pull request into the default branch. A step that did not run, because the run went round it or was stopped, is reported as not done, with the reason its results give. Reads from `state_request`: `asked`, `out_of_scope`, `open_questions`; from `find_production`: `live`, `release_branch`, `open_questions`; from `plan_fix`: `cause`, `version`, `tag`, `open_questions`; from `implement_fix`: `test_before`, `changed`, `open_questions`; from `security_review`: `approved`, `issues`, `open_questions`; from `review_hotfix`: `approved`, `issues`, `open_questions`; from `deliver`: `pr`, `pr_url`, `merge_commit`, `open_questions`; from `fix_checks`: `causes`, `fixes`, `open_questions`. Reply data: `done` (list of (item, evidence)): what the run did, each with the step result or link that shows it; always present; `not_done` (list of (item, why)): what was asked and not done, and every step that did not run; empty when nothing was left undone; `left` (list of (item, who)): every open question, unknown and follow-up, with who should act where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result can be read.",
           "acceptance_checks": [
             "Every done item cites the result or link that shows it",
             "Every open question of the steps read is in left or open_questions",
@@ -1809,7 +1422,7 @@
             "implement_fix",
             "security_review",
             "review_hotfix",
-            "check_pull_request",
+            "deliver",
             "fix_checks"
           ],
           "routes": {
