@@ -769,10 +769,13 @@ READ_GROUPS = frozenset({"source-control-read", "code-read", "ci-and-test"})
 
 def changes(stage: dict, m: Matrix) -> bool:
     """The stage changes something: a call (its own, or in `after`), a tool that writes or runs commands, or a tool
-    whose matrix action is no read. A sub-flow is its own flow's to check."""
+    whose matrix action is no read. A sub-flow is its own flow's to check. A read_only step's tools only read: the
+    client refuses every action above a read in it (engine 17); its calls still count."""
     after = stage.get("after") if isinstance(stage.get("after"), list) else []
     if stage.get("call") is not None or any(isinstance(a, dict) and a.get("type") in AFTER_CALLS for a in after):
         return True
+    if stage.get("read_only") is True:
+        return False
     for t in stage.get("allowed_tools") or []:
         key = m.tool(t) if isinstance(t, str) else None
         if t in WRITES or (key in m and "read" not in key.split(".") and m[key][1] not in READ_GROUPS):

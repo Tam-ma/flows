@@ -704,6 +704,14 @@ class NothingToDo(unittest.TestCase):
         self.assertEqual(nothing(fail), ["nothing: report_nothing: a run can end as nothing_to_do after a step that "
                                          "changed something: fix (pass) → report_nothing (pass)"])
 
+    def test_a_read_only_look_with_a_shell_changed_nothing(self):
+        fail, _ = brain(*self.stages(["read", "bash"]), outcomes={"nothing_to_do": "complete"})
+        self.assertTrue(nothing(fail))
+        st = list(self.stages(["read", "bash"]))
+        st[0] = {**st[0], "read_only": True}
+        fail, _ = brain(*st, outcomes={"nothing_to_do": "complete"})
+        self.assertEqual(nothing(fail), [])
+
     def test_another_complete_end_round_the_gate_is_still_refused(self):
         st = list(self.stages())
         st[4] = ai("report_nothing", routes={"pass": {"end": "done_early"}})
