@@ -438,10 +438,28 @@ def failure_route(stage: dict, ids: list[str], i: int) -> str | None:
     return "its on_fail neither stops, escalates nor goes to an undo stage"
 
 
+FAILURE_KEYS = ("failed", "denied", "timed_out")  # the route keys that may lead to an undo stage (engine 5)
+
+
+def fail_route(stages: list[dict], i: int):
+    """A stage's failure route: its `on_fail`, or in a version with routes (engine 5) a `routes.failed`, `denied` or
+    `timed_out` that goes to an undo stage, which is the same route spelled the routed way (tamma's RouteFor)."""
+    st = stages[i]
+    if st.get("on_fail") is not None:
+        return st["on_fail"]
+    undo = {s.get("stage_id") for s in stages if s.get("only_on_fail") is True}
+    for key in FAILURE_KEYS:
+        r = (st.get("routes") or {}).get(key) if isinstance(st.get("routes"), dict) else None
+        if isinstance(r, dict) and set(r) == {"goto"} and r["goto"] in undo:
+            return r
+    return None
+
+
 def brain_route(stages: list[dict], i: int) -> str | None:
-    """A stage's own Full on_fail, as #792 reads it: None when good, "none" when there is none, else why it is wrong."""
+    """A stage's own Full on_fail, as #792 reads it: None when good, "none" when there is none, else why it is wrong.
+    A routed version's failure route to an undo stage counts as its on_fail (fail_route)."""
     st, ids = stages[i], [s.get("stage_id") for s in stages]
-    route = st.get("on_fail")
+    route = fail_route(stages, i)
     if route is None:
         return "none"
     if st.get("only_on_fail") is True:
@@ -469,7 +487,7 @@ def route_findings(stages: list[dict]) -> list[str]:
         if why not in (None, "none"):
             out.append(f"failure: {sid}: {why}")
         elif why is None:
-            targets.add(ids.index(st["on_fail"]["goto"]))
+            targets.add(ids.index(fail_route(stages, i)["goto"]))
         revise = st.get("on_revise_stage")
         if revise in ids and undo[ids.index(revise)] != undo[i]:
             out.append(f"failure: {sid}: its on_revise_stage crosses between normal and undo stages")
