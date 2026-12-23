@@ -752,6 +752,13 @@ class NothingLooked(unittest.TestCase):
         self.assertEqual(self.run_({"failed": {"ask": {"timeout": "none", "choices": {
             "again": {"goto": "look", "loop": "person"}, "stop": "halt"}}}}), [])
 
+    def test_a_report_that_retries_itself_passes(self):
+        again = {"ask": {"timeout": "none", "answers": "orchestrator", "choices": {"again": "retry", "stop": "halt"}}}
+        look = ai("look", ["read"], result=["found", "none"], routes={"found": "next", "none": {"goto": "report_nothing"}})
+        stages = (look, gate("accept", "doc.accept.plan"), ai("ship", ["read", "write"]), ai("report", routes={"pass": "complete"}),
+                  ai("report_nothing", routes={**self.END, "failed": again, "blocked": again}))
+        self.assertEqual(nothing(brain(*stages, outcomes={"nothing_to_do": "complete"})[0]), [])
+
     def test_cause_elsewhere_is_never_a_success(self):
         stages = (ai("look", result=["change", "no_local_change"], routes={"no_local_change": {"goto": "report_elsewhere"}}),
                   gate("accept", "doc.accept.plan"), ai("ship", ["read", "write"]), ai("report", routes={"pass": "complete"}),
@@ -983,6 +990,17 @@ class OrchestratorChoices(unittest.TestCase):
                      sub_flow={"workflow_id": "deliver", "version": "=1.0.0"}, done=False)
         verify2 = {**child, "stage_id": "verify2", "routes": {"completed": "next"}}
         self.assertEqual(picks(brain(deliver, verify2, report_)[0]), [])
+
+    def test_a_choice_to_check_again_passes(self):
+        # artifact-publish: when the publish fails, the Orchestrator may have the registry read again.
+        run = ai("publish", ["read", "bash"], routes={"failed": {"ask": {**ORC, "choices": {"check": {"goto": "verify"},
+                                                                                         "stop": "halt"}}}})
+        for verify in (ai("verify", ["read", "bash"], read_only=True, confirms="publish"),
+                       ai("verify", ["read", "bash"], read_only=True, result=["published", "missing", "unknown"])):
+            with self.subTest(verify=verify):
+                self.assertEqual(picks(brain(run, verify, self.report_())[0]), [])
+        plain = ai("verify", ["read", "bash"], read_only=True)
+        self.assertEqual(len(picks(brain(run, plain, self.report_())[0])), 1)
 
     def test_a_choice_through_a_finally_stage_to_the_end_is_refused(self):
         tidy = {**ai("tidy", title="Tidy up"), "finally": True}

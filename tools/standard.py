@@ -849,7 +849,8 @@ def nothing_findings(stages: list[dict], m: Matrix, outcomes=None) -> list[str]:
             if key not in NOT_LOOKED:
                 continue
             hit = (c, key, []) if _ends_as(raw, NOTHING) else None
-            for t in sorted(x for x in w.targets(c, raw) if isinstance(x, int)):
+            # A retry runs the step again: it looks again, or it is the report itself.
+            for t in sorted(x for x in w.targets(c, raw) if isinstance(x, int) and x != c):
                 for k in ends if hit is None else []:
                     way = [] if t == k else w.way([t], k, "all", covered={**deciders, c: None})
                     if way is not None:
@@ -941,9 +942,15 @@ def orchestrator_choice_findings(spec: dict, stages: list[dict]) -> list[str]:
         st = w.stages[n]
         return any(isinstance(x, str) and UNDOES.match(x.strip()) for x in (st.get("stage_id"), st.get("title")))
 
+    def checks(n: int) -> bool:
+        """A step that checks or decides (a live check, or one with declared results) is no report: to check
+        again keeps the run going."""
+        raw = w.stages[n]
+        return bool(_field(raw, "confirms")) or isinstance(raw.get("result"), list)
+
     def winds_up(n: int, seen=frozenset()) -> bool:
         st = rstages[n]
-        reports = st.ai and not st.changes and not st.sub_flow and not st.for_each
+        reports = st.ai and not st.changes and not st.sub_flow and not st.for_each and not checks(n)
         return (st.final or reports or undoes(n)) and ending(n, seen)
 
     def asks(r, key):
