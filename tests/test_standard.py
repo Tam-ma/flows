@@ -254,6 +254,21 @@ class Failure(unittest.TestCase):
         fail, warn = brain(ai("write", routes={"pass": "next", "failed": {"goto": "tidy"}}), ai("tidy"), undo("put_back"))
         self.assertEqual(fail, ["failure: put_back: an undo stage no on_fail leads to"])
 
+    def test_a_persons_choice_to_an_undo_stage_reaches_it(self):
+        """tamma's UndoOf (CatalogFlowPolicy.Routes.cs) looks through an ask's choices and a goto's else: a person's
+        choice under failed or denied that goes to the undo stage reaches it, however deep the ask sits."""
+        person = {"ask": {"timeout": "none", "choices": {"retry": "retry", "restore": {"goto": "put_back"}}}}
+        for key, route in (("failed", person),
+                           ("denied", person),
+                           ("failed", {"ask": {"answers": "orchestrator", "timeout": "none", "choices": {
+                               "retry": {"goto": "write", "loop": "retries", "else": person}, "ask_person": person}}})):
+            ok = brain(ai("write", routes={"pass": "next", key: route}), undo("put_back"))
+            self.assertEqual(rule(ok[0] + ok[1], "failure"), [], (key, route))
+        # A choice that goes elsewhere still leaves the undo block unreached.
+        fail, _ = brain(ai("write", routes={"pass": "next", "failed": {"ask": {"timeout": "none", "choices": {
+            "retry": "retry", "on": {"goto": "tidy"}}}}}), ai("tidy"), undo("put_back"))
+        self.assertEqual(fail, ["failure: put_back: an undo stage no on_fail leads to"])
+
     def test_only_a_routed_failed_is_the_on_fail_of_a_production_change(self):
         """tamma's RouteFor aliases only failed to on_fail: a denial routed to an undo stage leaves a failed one that
         retries and escalates, so the production warning stays."""

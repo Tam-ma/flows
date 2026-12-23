@@ -545,11 +545,23 @@ def fail_route(stages: list[dict], i: int):
     return st.get("on_fail")
 
 
+def _reached(r, depth: int = 0) -> list[str]:
+    """Every stage a route can go to, as tamma's UndoOf looks (CatalogFlowPolicy.Routes.cs): a goto's target, its
+    else, and each choice of an ask, however deep."""
+    if depth > 20 or not isinstance(r, dict):
+        return []
+    if "goto" in r:
+        return [r["goto"], *_reached(r.get("else"), depth + 1)]
+    ask = r.get("ask")
+    choices = ask.get("choices") if isinstance(ask, dict) else None
+    return [to for c in (choices.values() if isinstance(choices, dict) else []) for to in _reached(c, depth + 1)]
+
+
 def undo_routes(stages: list[dict], i: int) -> list[dict]:
-    """Every routed failed, denied or timed_out goto of a stage that leads to an undo stage (engine 5): each one
-    reaches that undo stage, whichever of them the run takes."""
+    """Every routed failed, denied or timed_out goto of a stage that leads to an undo stage (engine 5), also one a
+    person picks in an ask under that key: each one reaches that undo stage, whichever of them the run takes."""
     undo = _undo_ids(stages)
-    return [{"goto": to} for key in FAILURE_KEYS for to in _gotos(_route(stages, i, key)) if to in undo]
+    return [{"goto": to} for key in FAILURE_KEYS for to in _reached(_route(stages, i, key)) if to in undo]
 
 
 # A recorded procedure (the owner's ruling): deploy.production, secret.rotate and the like are no action key a
