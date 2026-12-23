@@ -13,6 +13,7 @@ import standard as s  # noqa: E402
 MATRIX = a.Matrix({
     "dns.apply": (101, "deploy-control"),
     "deploy.production": (101, "deploy-control"),
+    "deploy.rollback.production": (101, "deploy-control"),
     "deploy.dev": (70, "deploy-control"),
     "secret.rotate": (101, "secrets"),
     "db.migrate.production": (101, "command-execution"),
@@ -70,8 +71,22 @@ def flow(*stages, fid="made-up", version="1.0.0", name="A flow", description="Do
                                  "tamma:catalogSpec": {"workflow_id": fid, "stages": list(stages)}}}
 
 
+def lift(stages):
+    """The stages without the by_procedure and confirms a test writes on them for short, and the procedure facts they
+    make, {stage id: {field: value}}, as procedure-steps.json keeps them beside the flow."""
+    steps, out = {}, []
+    for st in stages:
+        st = dict(st)
+        for f in ("by_procedure", "confirms"):
+            if isinstance(st.get("stage_id"), str) and st.get(f) is not None:
+                steps.setdefault(st["stage_id"], {})[f] = st.pop(f)
+        out.append(st)
+    return out, steps
+
+
 def brain(*stages, **kw):
-    return s.brain_findings(flow(*stages, **kw), MATRIX)
+    stages, steps = lift(stages)
+    return s.brain_findings(flow(*stages, **kw), MATRIX, steps=steps)
 
 
 def rule(found, name):
@@ -524,6 +539,53 @@ class Promises(unittest.TestCase):
                    "exact_calls": [{"type": "git_action", "action_key": "open_pull_request"}]}
         self.assertEqual(lite(lstage("fix", title="Fix it", exact_calls=turn), deliver, title="Fix it, then open a pull request"),
                          ([], []))
+
+
+class Procedures(unittest.TestCase):
+    """A step behind the gate that runs the recorded procedure, with a later live check, does the action it names."""
+
+    @staticmethod
+    def steps(key="deploy.production", title="Deploy the release", failed={"goto": "back"}):
+        brief = "Run it exactly as approved."
+        return (ai("read_live", ["read", "bash"]), gate("approve", key),
+                ai("go", ["read", "bash"], title=title, brief=brief, proof_kind="action_done", by_procedure=key),
+                ai("check", ["read", "bash", "web_fetch"], title="Check the live result", reads_stages=["go"],
+                   routes={"failed": failed}, confirms="go"),
+                undo("back", ["read", "bash"], title="Roll back the deploy", brief="Roll back as approved.",
+                     by_procedure="deploy.rollback.production"),
+                undo("checked", ["read", "bash", "web_fetch"], title="Check the live result", reads_stages=["back"],
+                     confirms="back"))
+
+    def test_it_keeps_the_flows_promise_and_its_own(self):
+        fail, _ = brain(*self.steps(), description="Deploy the release, and watch it.")
+        self.assertEqual(rule(fail, "promises"), [])
+        fail, _ = brain(*self.steps("secret.rotate", "Rotate the secret"), description="Rotate a secret.")
+        self.assertEqual(rule(fail, "promises"), [])
+
+    def test_without_a_live_check_that_goes_on_it_keeps_no_promise(self):
+        fail, _ = brain(*self.steps(failed={"end": "failed"}), description="Deploy the release.")
+        # The step's own wording is tools/approvals.py's to name (an AI turn that starts with "deploy").
+        self.assertEqual(rule(fail, "promises"),
+                         ["promises: the flow's name or description promises to deploy, and no step does it"])
+
+
+class ProcedureFacts(unittest.TestCase):
+    """The checks read by_procedure and confirms from procedure-steps.json, never from a stage: tamma's engine 17
+    refuses a stage field it does not know (tools/stage_fields.py)."""
+
+    def test_a_stage_field_does_not_count(self):
+        doc = flow(*Procedures.steps(), description="Deploy the release, and watch it.")
+        fail, _ = s.brain_findings(doc, MATRIX, steps={})
+        self.assertIn("promises: the flow's name or description promises to deploy, and no step does it", rule(fail, "promises"))
+        stages, steps = lift(Procedures.steps())
+        fail, _ = s.brain_findings(flow(*stages, description="Deploy the release, and watch it."), MATRIX, steps=steps)
+        self.assertEqual(rule(fail, "promises"), [])
+
+    def test_without_steps_the_repository_file_is_read(self):
+        stages, _ = lift(Procedures.steps())
+        doc = flow(*stages, fid="no-such-flow", description="Deploy the release, and watch it.")
+        fail, _ = s.brain_findings(doc, MATRIX)
+        self.assertIn("promises: the flow's name or description promises to deploy, and no step does it", rule(fail, "promises"))
 
 
 class Reach(unittest.TestCase):
