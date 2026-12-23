@@ -343,9 +343,10 @@ shows before the product check, without .NET: closed route keys, a route for eve
 that exist, a `loop` on every way back (a person's choice too), `reset` and `retry` only on a person's choice, undo
 stages reached only by `failed`, `denied` or `timed_out`, every stage reachable and able to end the run, no
 `failed`, `blocked` or the like completing the run unless a person picks it, no stage that changes something
-(a tool beyond read, grep and glob, a sub-flow, or a call other than a verify_gate, a project_probe and the few keys
-that change nothing) reading a stage the run can skip, a `when` included, or whose approval can be refused (undo
-and `finally` stages too), no stage's questions needing such a stage, no named
+(a tool beyond read, grep and glob, a sub-flow, or a call other than a verify_gate and the keys that change nothing,
+a known `project_probe` among them) reading a stage the run can skip, a `when` included, or whose approval can be
+refused (undo and `finally` stages too), no stage whose questions or filled texts need such a stage, read or not,
+no `reads_stages` next to `sub_flow` (a sub-flow names its own in `sub_flow.reads_stages`), no named
 choices on an undo gate, no `max_retries` above 0 next to `on_fail` (leaving it out means 2, so write `0`; tamma
 takes `-1` too), and no `hash_changed`, `depth_limit` or `next_flow` yet. A route object, an `ask`, its `choices`
 and a `retry` may not name a field twice; elsewhere the last of two counts, as in tamma. A spec tamma cannot read
@@ -353,8 +354,9 @@ and a `retry` may not name a field twice; elsewhere the last of two counts, as i
 `tamma:catalogSpec` that is neither an object nor a JSON string. A spec written on the `InitCatalogFlow` activity is
 checked too, an object value as its JSON. A spec that also uses a field of engine 6 to 11 (`sub_flow`, `for_each`, `inputs`, `hashes`, a loop
 without `max`, a stage's `when`, `output`, `hash`, `binds`, `timeout`, `call`, `after`, `questions_from`, `seats` or `pass`, a `fill` brief or
-question, an ask's `timeout` or `questions_from`, or a route's `next_flow`) is checked only by tamma's own checker,
-in the product check. Such a version declares `requires.engine` `">=5"`, and the `routes`
+question, an ask's `timeout` or `questions_from`, or a route's `next_flow`) gets only that reach rule and the
+sub-flow reads rule here, on the routing graph tamma builds for those fields; the rest is tamma's own checker's, in
+the product check. Such a version declares `requires.engine` `">=5"`, and the `routes`
 feature when a stage sets `routes`, `result` or `choices` to a value.
 
 **What the targets have.** `targets` in `engine-features.json` pins what each target's released commit offers:

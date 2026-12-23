@@ -111,7 +111,9 @@ STAGE_SHAPE = {
 
 def _loops_shape(v) -> bool:
     return v is None or (isinstance(v, dict) and all(
-        loop is None or (isinstance(loop, dict) and set(loop) == {"max"} and _int(loop["max"])) for loop in v.values()))
+        # CatalogLoop (CatalogRoutes.cs:41-47 at b36f4da7): only max, which may be left out or null.
+        loop is None or (isinstance(loop, dict) and set(loop) <= {"max"} and (loop.get("max") is None or _int(loop["max"])))
+        for loop in v.values()))
 
 
 SPEC_SHAPE = {
@@ -173,9 +175,9 @@ FILLED = ("brief", "human_approval_question")
 
 def later_fields(spec) -> list[str]:
     """The fields of engine 6 to 11 a spec uses (sub_flow, for_each, engine 8's values, conditions, locks and
-    open waits, engine 9's calls, filled texts and local questions, and engine 10's seats and next_flow). This
-    module does not check those; tamma's own checker does, in the product check. Engine 15's `answers` is checked
-    here."""
+    open waits, engine 9's calls, filled texts and local questions, and engine 10's seats and next_flow). For a
+    spec with any of them, findings() applies only the reach rule (reach_problems); tamma's own checker applies
+    the rest, in the product check. Engine 15's `answers` is checked here."""
     try:
         spec = loads(spec) if isinstance(spec, (str, bytes)) else spec
     except ValueError:
@@ -391,10 +393,6 @@ class Stage:
         self.timeout = raw.get("timeout")
         # AsksLocalText (CatalogFlowPolicy.Fill.cs:18)
         self.asks_local_text = isinstance(raw.get("human_approval_question"), dict) or raw.get("questions_from") is not None
-        # Engine 9's calls and filled texts are tamma's to read (findings() leaves such a spec to it). Here any call
-        # counts as one that changes something, and any filled text as one that needs every stage it reads.
-        self.calls = raw.get("call") is not None or raw.get("after") is not None
-        self.fills = any(isinstance(raw.get(k), dict) for k in FILLED)
         self.questions_from = _stage_of(raw.get("questions_from"))
         self.asks_questions = raw.get("questions_from") is not None  # as tamma's QuestionsFrom is not null
         self.needed = _needed_by(raw)
@@ -604,7 +602,7 @@ def _validate_routes(raw: dict, errors: list[str]) -> None:
         for name, loop in loops.items():
             if not _is_id(name):
                 errors.append("loops: a name is lower-case letters, digits, _ and -, at most 32, starting with a letter")
-            if not (isinstance(loop, dict) and 1 <= loop["max"] <= MAX_LOOP_COUNT):
+            if not (isinstance(loop, dict) and (loop.get("max") is None or 1 <= loop["max"] <= MAX_LOOP_COUNT)):
                 errors.append(f"loops: max is 1 to {MAX_LOOP_COUNT}")
     outcomes = raw.get("outcomes")
     if outcomes is not None:

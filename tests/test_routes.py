@@ -238,6 +238,14 @@ class ReadsThatCanBeSkippedAsTammaRefusesThem(Base):
         self.assertTrue(any(self.SKIPPED in f for f in found), found)
         self.assertEqual(routes.findings(brain_file(Flow("", a, S("b", when), S("c", ' "reads_stages": ["b"] ')), ">=15")), [])
 
+    def test_a_loop_without_max_does_not_hide_it(self):
+        # CatalogLoop (CatalogRoutes.cs:41-47): max is optional, so such a spec is read and checked too.
+        when = ' "when": [{"stage": "a", "in": ["x"]}] '
+        a = S("a", ' "result": ["x", "y"], "routes": {"x": "next", "y": "next"} ')
+        c = S("c", ' "reads_stages": ["b"], "routes": {"pass": "next", "revise": {"ask": {"choices": {"again": {"goto": "a", "loop": "p"}}}}} ' + EDITS)
+        found = routes.findings(brain_file(Flow(' "loops": {"p": {}} ', a, S("b", when), c), ">=15"))
+        self.assertTrue(any(self.SKIPPED in f for f in found), found)
+
     def test_a_sub_flow_reads_what_its_own_reads_stages_names(self):
         # CatalogStageSpec.Reads (CatalogFlowPolicy.cs:244): a sub-flow's reads are sub_flow.reads_stages, and
         # CatalogFlowPolicy.SubFlows.cs:76 refuses reads_stages next to sub_flow.
@@ -667,7 +675,7 @@ class TheCatalogDecidesTheEngine(Base):
 class ShapesTammaCannotRead(Base):
     def test(self):
         for top, stage, why in (("", ' "finally": "yes" ', "finally"), ("", ' "choices": {"x": 1} ', "choices"),
-                                (' "loops": {"l": {"max": 1, "min": 0}} ', "", "loops"), (' "loops": {"l": {}} ', "", "loops"),
+                                (' "loops": {"l": {"max": 1, "min": 0}} ', "", "loops"), (' "loops": {"l": {"max": "2"}} ', "", "loops"),
                                 ("", ' "max_retries": 1.5 ', "max_retries")):
             with self.subTest(why=why):
                 found = problems(top, S("a", stage))
