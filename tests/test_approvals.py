@@ -23,6 +23,7 @@ MATRIX = a.Matrix({
     "git.release.publish": (90, "deploy-control"),
     "web.fetch": (30, "code-read"),
     "pkg.publish.public": (101, "source-control-write"),
+    "secret.rotate": (101, "deploy-control"),
 })
 MATRIX.aliases = {"release.publish": "git.release.publish"}
 MATRIX["release.publish"] = MATRIX["git.release.publish"]
@@ -372,10 +373,10 @@ def run(sid, key="deploy.production", brief=RUN, tools=("read", "bash"), **more)
     return {**ai(sid, tools, title="Run the approved procedure", brief=brief), "by_procedure": key, **more}
 
 
-def check_live(sid, reads, failed={"goto": "undo"}, key="deploy.production", **more):
-    """A later step that confirms `key` on the live target: it says so in confirms."""
+def check_live(sid, reads, failed={"goto": "undo"}, of="deploy", **more):
+    """A later step that confirms the live result of procedure step `of`: it names that step in confirms."""
     st = {**ai(sid, ("read", "bash", "web_fetch"), title="Check the live result"), "reads_stages": list(reads),
-          "confirms": key, **more}
+          "confirms": of, **more}
     if failed is not None:
         st["routes"] = {"failed": failed}
     return st
@@ -440,7 +441,7 @@ class Procedures(unittest.TestCase):
         """procedures.json: on for deploy.production, deploy.staging, secret.rotate, pkg.publish.private and the
         rollbacks; every other action, and a new one, is off."""
         fail, _ = brain(gate("approve", "pkg.publish.public"), run("publish", key="pkg.publish.public"),
-                        check_live("check", ["publish"], key="pkg.publish.public"), back("undo"))
+                        check_live("check", ["publish"], of="publish"), back("undo"))
         self.assertIn("approve: approves pkg.publish.public, and no later step does it: stage 2 names it but it is "
                       "not an action done by a recorded procedure (procedures.json)", fail)
         flags = json.loads((Path(__file__).resolve().parent.parent / "procedures.json").read_text("utf-8"))
@@ -454,11 +455,27 @@ class Procedures(unittest.TestCase):
         why = "no later step reads it, or the plan it runs, and confirms it (confirms)"
         notes = {**ai("notes", ("read", "bash"), title="Format notes", brief="Only format the notes."),
                  "reads_stages": ["deploy"], "routes": {"failed": {"goto": "undo"}}}
-        for after in ((), (check_live("health", ["other"]),), (check_live("health", ["deploy"], key="deploy.staging"),),
+        for after in ((), (check_live("health", ["other"]),), (check_live("health", ["deploy"], of="other"),),
+                      (check_live("health", ["deploy"], of="deploy.production"),),
                       ({**check_live("health", ["deploy"]), "allowed_tools": ["read"]},),
                       ({**check_live("health", ["deploy"]), "by_procedure": "deploy.production"},), (notes,)):
             with self.subTest(after=[s["stage_id"] for s in after]):
                 self.assertEqual(self.gap(run("deploy"), *after, back("undo")), why)
+
+    def test_a_live_check_names_the_step_it_confirms(self):
+        """One action may have several procedure steps (secret-rotation rotates, retires and restores by secret.rotate):
+        a check confirms the step it names, never every step of that action."""
+        rotate, retire = run("rotate", key="secret.rotate"), run("retire", key="secret.rotate", reads_stages=["rotate"])
+        both = brain(gate("approve", "secret.rotate"), rotate, check_live("live", ["rotate"], of="rotate"),
+                     gate("approve_retire", "secret.rotate"), retire, check_live("retired", ["retire"], of="retire"),
+                     report(), back("undo"))
+        self.assertEqual(both, ([], []))
+        # The first step's check, which the second step's reads reach, does not confirm the second step.
+        fail, _ = brain(gate("approve", "secret.rotate"), rotate, check_live("live", ["rotate"], of="rotate"),
+                        gate("approve_retire", "secret.rotate"), retire,
+                        check_live("retired", ["retire", "rotate"], of="rotate"), report(), back("undo"))
+        self.assertIn("approve_retire: approves secret.rotate, and no later step does it: stage 5 names it but no "
+                      "later step reads it, or the plan it runs, and confirms it (confirms)", fail)
 
     def test_a_live_check_goes_on_on_every_branch_of_its_failed_route(self):
         why = "every later step that confirms it ends the run when the check fails"
@@ -523,7 +540,7 @@ class Procedures(unittest.TestCase):
 
     def test_an_undo_procedure_is_checked_by_a_later_step_of_its_own_undo(self):
         got = brain(gate("approve", "deploy.production"), ai("build"), {**run("roll"), "only_on_fail": True},
-                    {**check_live("rolled", ["roll"], None), "only_on_fail": True})
+                    {**check_live("rolled", ["roll"], None, of="roll"), "only_on_fail": True})
         self.assertEqual(got, ([], []))
         fail, _ = brain(gate("approve", "deploy.production"), {**run("roll"), "only_on_fail": True})
         self.assertTrue(any(f.startswith(OFF) for f in fail))
@@ -531,7 +548,7 @@ class Procedures(unittest.TestCase):
     def test_a_procedure_never_stands_in_for_a_call(self):
         merge = run("merge", key="forge.pr.merge.default")
         fail, _ = brain(gate("approve", "forge.pr.merge.default"), merge,
-                        check_live("merged", ["merge"], key="forge.pr.merge.default"), back("undo"))
+                        check_live("merged", ["merge"], of="merge"), back("undo"))
         self.assertIn("approve: approves forge.pr.merge.default, and no later step does it: stage 2 names it but a "
                       "catalog call does that action, never a procedure", fail)
 

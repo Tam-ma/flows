@@ -536,11 +536,11 @@ class Procedures(unittest.TestCase):
         return (ai("read_live", ["read", "bash"]), gate("approve", key),
                 ai("go", ["read", "bash"], title=title, brief=brief, proof_kind="action_done", by_procedure=key),
                 ai("check", ["read", "bash", "web_fetch"], title="Check the live result", reads_stages=["go"],
-                   routes={"failed": failed}, confirms=key),
+                   routes={"failed": failed}, confirms="go"),
                 undo("back", ["read", "bash"], title="Roll back the deploy", brief="Roll back as approved.",
                      by_procedure="deploy.rollback.production"),
                 undo("checked", ["read", "bash", "web_fetch"], title="Check the live result", reads_stages=["back"],
-                     confirms="deploy.rollback.production"))
+                     confirms="back"))
 
     def test_it_keeps_the_flows_promise_and_its_own(self):
         fail, _ = brain(*self.steps(), description="Deploy the release, and watch it.")

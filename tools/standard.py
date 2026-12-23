@@ -555,14 +555,15 @@ def undo_routes(stages: list[dict], i: int) -> list[dict]:
 # confirms the live result. The check reads two fields of those steps, never the wording of a brief (the brief and the
 # prompt still tell the agent):
 #   - `by_procedure` on the procedure step: the action it does by the recorded procedure;
-#   - `confirms` on the live check: the action whose live result it confirms.
+#   - `confirms` on the live check: the stage id of the procedure step whose live result it confirms (one action may
+#     have several procedure steps, such as rotating, retiring and restoring by secret.rotate).
 # tamma's catalog spec takes a stage field it does not know and leaves it out (CatalogStageSpec has no
 # JsonUnmappedMemberHandling.Disallow, CatalogFlowPolicy.cs:62-63 at b36f4da), so the fields ride on the stages.
 # A step does `key` by the recorded procedure when
 #   (a) procedures.json flags `key` as one done by a recorded procedure (default off: a new action stays off), and no
 #       catalog call does it (CALLED);
 #   (b) it has a tool that runs a command (RUN_TOOLS) and its by_procedure is `key`;
-#   (c) a separate later AI step confirms it: its confirms is `key`, it is no procedure step itself, it has a tool
+#   (c) a separate later AI step confirms it: its confirms names the step, it is no procedure step itself, it has a tool
 #       beyond read, grep and glob, and it reads the procedure step or a stage it reads, such as the approved plan;
 #       its failed route goes on along every branch it can take (_keeps_on); and every way the run can go on from a
 #       successful procedure step to a successful end passes such a check (_success_skips_check). An undo stage has
@@ -738,7 +739,7 @@ def procedure_gap(stages: list[dict], i: int, key: str, m: Matrix) -> str | None
     checks = [j for j in range(i + 1, len(stages)) if stages[j].get("kind") in AI
               and (stages[j].get("only_on_fail") is True) == undo
               and (not undo or undo_block(stages, j) == undo_block(stages, i))
-              and m.canon(_field(stages[j], "confirms")) == key
+              and sid is not None and _field(stages[j], "confirms") == sid
               and not _field(stages[j], "by_procedure")
               and set(stages[j].get("allowed_tools") or []) - READ_ONLY_TOOLS
               and sources & set(_reads(stages[j]))]
