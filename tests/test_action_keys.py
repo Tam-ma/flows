@@ -251,6 +251,26 @@ class Pinned(unittest.TestCase):
         found = ak.problems(tree, switch_on(tree, "brain", "desktop-coding"))  # no file pinned
         self.assertTrue(found and "tamma code" in found[0], found)
 
+    def test_a_coded_flow_the_file_does_not_name_is_refused(self):
+        # tamma's code sends git_action keys for git-commit-push and repo-hygiene (RepoGitPolicy.cs) that no flow file
+        # shows. Desktop's file says what it runs for a coded flow only where call_types_by_flow names it.
+        for flow in ("git-commit-push", "repo-hygiene"):
+            with self.subTest(flow=flow):
+                tree = self.flow_tree("desktop-coding")
+                tree[f"brain/{flow}/1.0.0.json"] = brain(flow, "1.0.0")
+                doc = json.loads(tree["enabled.json"])
+                doc["brain"][flow] = False
+                tree["enabled.json"] = json.dumps(doc).encode()
+                tree[ak.FILE] = pin_file(json.loads(tree[ak.FILE])["desktop"], coded=("git-commit-push", "repo-hygiene", "desktop-coding"))
+                found = ak.problems(tree, switch_on(tree, "brain", flow))
+                self.assertEqual(len(found), 1, found)
+                self.assertIn(f"runs tamma code whose keys no flow file shows ({flow}", found[0])
+                self.assertIn("Desktop's key file does not name it in call_types_by_flow", found[0])
+                caller = brain("caller", "1.0.0", {"stage_id": "c", "kind": "work", "sub_flow": {"workflow_id": flow, "version": "1.0.0"}})
+                found = ak.problems(tree, {**tree, "brain/caller/1.0.0.json": caller})
+                self.assertTrue(any(f"({flow}" in p and "call_types_by_flow" in p for p in found), found)
+        self.assertEqual(self.opens("desktop-coding"), [], "a coded flow the file names")
+
     def test_any_list_can_come_by_flow(self):
         # <list>_by_flow works the same for each list: the flow it names uses it, any other the general list.
         for field, call, key in (("verify_gate_checks", {"type": "verify_gate", "checks": ["lint"]}, "verify_gate:lint"),
