@@ -24,8 +24,10 @@ MATRIX = a.Matrix({
     "tracker.issue.create": (65, "issue-tracking"),
     "tracker.read": (3, "issue-tracking"),
     "forge.read": (3, "source-control-read"),
+    "git.read": (0, "source-control-read"),
     "forge.pr.create": (65, "source-control-write"),
     "forge.pr.merge.default": (95, "source-control-write"),
+    "forge.pr.merge.non_default": (80, "source-control-write"),
     "git.push": (60, "source-control-write"),
     "git.merge.local": (40, "source-control-write"),
     "git.commit": (30, "source-control-write"),
@@ -221,6 +223,76 @@ class Failure(unittest.TestCase):
             fail, _ = brain(LOOK, gate("ok", "dns.apply"), ai("apply", ["dns_apply"], on_fail={"goto": to}), CHECK)
             self.assertIn(f"failure: apply: {why}", fail)
 
+    def test_a_routed_failure_to_an_undo_stage_is_its_on_fail(self):
+        """Engine 5: in a version with routes, routes.failed (or denied, timed_out) to an undo stage is the same route."""
+        ok = brain(LOOK, gate("ok", "dns.apply"), ai("apply", ["dns_apply"], routes={"pass": "next", "failed": {"goto": "undo_change"}}),
+                   CHECK, undo("undo_change", ["dns_apply"]))
+        self.assertEqual(rule(ok[0] + ok[1], "failure"), [])
+        for key in ("denied", "timed_out"):
+            ok = brain(ai("write", routes={"pass": "next", key: {"goto": "put_back"}}), undo("put_back"))
+            self.assertEqual(rule(ok[0] + ok[1], "failure"), [])
+        # Each failure key reaches its own undo stage, not only the first one routed.
+        ok = brain(ai("write", routes={"pass": "next", "failed": {"goto": "tidy_b"}, "denied": {"goto": "tidy_a"}}),
+                   undo("tidy_a"), undo("tidy_b"))
+        self.assertEqual(rule(ok[0] + ok[1], "failure"), [])
+        # A routed failure to a normal stage is no failure route, and leaves the undo block unreached.
+        fail, warn = brain(ai("write", routes={"pass": "next", "failed": {"goto": "tidy"}}), ai("tidy"), undo("put_back"))
+        self.assertEqual(fail, ["failure: put_back: an undo stage no on_fail leads to"])
+
+    def test_only_a_routed_failed_is_the_on_fail_of_a_production_change(self):
+        """tamma's RouteFor aliases only failed to on_fail: a denial routed to an undo stage leaves a failed one that
+        retries and escalates, so the production warning stays."""
+        _, warn = brain(LOOK, gate("ok", "deploy.production"),
+                        ai("deploy", ["deploy_production"], routes={"pass": "next", "denied": {"goto": "roll_back"}}),
+                        CHECK, undo("roll_back", ["deploy_production"]))
+        self.assertEqual(rule(warn, "failure"), ["failure: deploy: changes production, data, access, money or releases; "
+                                                 "with no on_fail a failed stage retries and escalates (needs the on-fail feature)"])
+        _, warn = brain(LOOK, gate("ok", "deploy.production"),
+                        ai("deploy", ["deploy_production"], routes={"pass": "next", "failed": {"goto": "roll_back"}}),
+                        CHECK, undo("roll_back", ["deploy_production"]))
+        self.assertEqual(rule(warn, "failure"), [])
+
+    def test_review_109_a_loop_counted_failure_to_an_undo_stage_is_its_on_fail(self):
+        """routes.py and tamma's Routes read {"goto", "loop"} as a goto that also counts a declared loop."""
+        ok = brain(LOOK, gate("ok", "dns.apply"),
+                   ai("apply", ["dns_apply"], routes={"pass": "next", "failed": {"goto": "undo_change", "loop": "redo"}}),
+                   CHECK, undo("undo_change", ["dns_apply"]))
+        self.assertEqual(rule(ok[0] + ok[1], "failure"), [])
+        ok = brain(ai("write", routes={"pass": "next", "timed_out": {"goto": "put_back", "loop": "redo"}}), undo("put_back"))
+        self.assertEqual(rule(ok[0] + ok[1], "failure"), [])
+
+    def test_review_109_an_else_branch_is_followed_to_its_undo_stage(self):
+        """routes.py follows both branches of {"goto", "loop", "else"}: each undo stage either names is reached."""
+        ok = brain(LOOK, gate("ok", "dns.apply"),
+                   ai("apply", ["dns_apply"], routes={"pass": "next", "failed": {"goto": "rollback", "loop": "redo",
+                                                                                "else": "escalate"}}),
+                   CHECK, undo("rollback", ["dns_apply"]))
+        self.assertEqual(rule(ok[0] + ok[1], "failure"), [])
+        ok = brain(ai("write", routes={"pass": "next", "failed": {"goto": "write", "loop": "redo",
+                                                                  "else": {"goto": "put_back"}}}), undo("put_back"))
+        self.assertEqual(rule(ok[0], "failure"), [])
+
+    def test_review_109_an_explicit_routes_failed_wins_over_on_fail(self):
+        """At run time an explicit routes.failed is taken before on_fail, so a halt there keeps the production warning."""
+        _, warn = brain(LOOK, gate("ok", "deploy.production"),
+                        ai("deploy", ["deploy_production"], on_fail={"goto": "roll_back"},
+                           routes={"pass": "next", "failed": "halt"}),
+                        CHECK, undo("roll_back", ["deploy_production"]))
+        self.assertEqual(rule(warn, "failure"), ["failure: deploy: changes production, data, access, money or releases; "
+                                                 "with no on_fail a failed stage retries and escalates (needs the on-fail feature)"])
+
+    def test_review_109_a_routed_failure_to_a_missing_stage_is_no_failure_route(self):
+        _, warn = brain(LOOK, gate("ok", "deploy.production"),
+                        ai("deploy", ["deploy_production"], routes={"pass": "next", "failed": {"goto": "gone"}}), CHECK)
+        self.assertEqual(rule(warn, "failure"), ["failure: deploy: changes production, data, access, money or releases; "
+                                                 "with no on_fail a failed stage retries and escalates (needs the on-fail feature)"])
+
+    def test_review_109_a_production_timed_out_to_undo_keeps_the_warning(self):
+        _, warn = brain(LOOK, gate("ok", "deploy.production"),
+                        ai("deploy", ["deploy_production"], routes={"pass": "next", "timed_out": {"goto": "roll_back"}}),
+                        CHECK, undo("roll_back", ["deploy_production"]))
+        self.assertEqual(len(rule(warn, "failure")), 1)
+
     def test_full_has_only_a_goto(self):
         for route in ("halt", "escalate", {"goto": "x", "then": "y"}):
             fail, _ = brain(LOOK, gate("ok", "dns.apply"), ai("apply", ["dns_apply"], on_fail=route), CHECK)
@@ -390,8 +462,8 @@ class Promises(unittest.TestCase):
         text = "Build it, then a commit, push, pull request and merge."
         fail, _ = brain(ai("write"), call("commit", "git_action", "commit"), call("push", "git_action", "push"),
                         call("pr", "git_action", "open_pull_request"), call("merge", "git_action", "merge"),
-                        description=text)
-        self.assertEqual(fail, [])  # Desktop runs a call and reports it done: no later step has to verify it
+                        FORGE, description=text)
+        self.assertEqual(fail, [])  # a push and a merge are verified like their action_key (see DeliveryCalls)
         fail, _ = brain(ai("write"), call("file", "tracker_action", "tracker.issue.create"),
                         description="Scan the logs, and file follow-up issues.")
         self.assertEqual(rule(fail, "promises"), [])
@@ -733,6 +805,96 @@ class InTheCheck(unittest.TestCase):
     def test_the_command_runs_both_rule_sets(self):
         root = Path(__file__).resolve().parent.parent
         self.assertIn("standard.findings(", (root / "tools/check.py").read_text(encoding="utf-8"))
+
+
+def deliver(sid, key, **more):
+    return {"stage_id": sid, "title": "Deliver", "role": "orchestrator", "kind": "bookkeeping",
+            "call": {"type": "git_action", "key": key}, "proof_kind": "action_done", **more}
+
+
+FAILED = {"failed": {"ask": {"timeout": "none", "answers": "orchestrator"}}}
+
+
+def reader(sid, reads, brief, routes=FAILED, tools=("read",)):
+    return ai(sid, tools, brief=brief, reads_stages=list(reads), **({"routes": routes} if routes else {}))
+
+
+class DeliveryCalls(unittest.TestCase):
+    """A git_action push or merge call acts as its action_key did, so a later step verifies it. Desktop saves the
+    call's result as the stage's result (delivery-result): commit, branch, remote (null with none), pull_request
+    {number, url}, merged. A later step that reads it, names the fields it checks in its brief and has a failed route
+    is evidence, as a forge or git read is."""
+
+    PUSHED = "Check the push: commit is set and remote names where it went; with remote null, say it was not pushed."
+
+    def test_a_push_or_merge_call_needs_a_later_check(self):
+        for key, action in (("push", "git.push"), ("merge", "forge.pr.merge.default"), ("open_pull_request", "forge.pr.create")):
+            with self.subTest(key=key):
+                fail, _ = brain(gate("ok", "forge.pr.merge.default"), deliver("ship", key))
+                self.assertEqual(rule(fail, "verify"), [f"verify: ship: does {action} with no later step that reads its target (forge)"])
+                self.assertEqual(rule(brain(gate("ok", "forge.pr.merge.default"), deliver("ship", key), FORGE)[0], "verify"), [])
+                self.assertEqual(rule(brain(gate("ok", "forge.pr.merge.default"), deliver("ship", key), ai("look", ["git_read"]))[0], "verify"), [])
+        # A commit changes nothing a later step has to read back. A pull request call is a delivery: whatever its
+        # level, a later step checks it (its action_key, below the acting level, still needs none).
+        self.assertEqual(rule(brain(deliver("commit", "commit"))[0], "verify"), [])
+        self.assertEqual(rule(brain(deliver("pr", "open_pull_request"))[0], "verify"),
+                         ["verify: pr: does forge.pr.create with no later step that reads its target (forge)"])
+        self.assertEqual(rule(brain(bk("pr", "forge.pr.create"))[0], "verify"), [])
+
+    def test_a_step_that_reads_the_delivery_result_verifies_it(self):
+        brief = {"push": self.PUSHED, "merge": "Check commit is set and merged is true.",
+                 "open_pull_request": self.PUSHED + " Check pull_request has its number and its url."}
+        for key in ("push", "merge", "open_pull_request"):
+            with self.subTest(key=key):
+                ok = reader("confirm", ["ship"], brief[key])
+                self.assertEqual(rule(brain(gate("ok", "forge.pr.merge.default"), deliver("ship", key), ok)[0], "verify"), [])
+
+    def test_the_reading_step_names_the_fields_and_can_fail(self):
+        miss = ["verify: ship: does git.push with no later step that reads its target (forge)"]
+        for why, later in (("does not read it", reader("confirm", ["other"], self.PUSHED)),
+                           ("no commit", reader("confirm", ["ship"], "Check remote names where it went.")),
+                           ("no remote", reader("confirm", ["ship"], "Check the commit is set.")),
+                           ("no failed route", reader("confirm", ["ship"], self.PUSHED, routes=None)),
+                           ("committed is not commit", reader("confirm", ["ship"], "Check it committed; check the remotes.")),
+                           ("an undo stage", {**reader("confirm", ["ship"], self.PUSHED), "only_on_fail": True})):
+            with self.subTest(why=why):
+                self.assertEqual(rule(brain(ai("other"), deliver("ship", "push"), later)[0], "verify"), miss)
+        merged = ["verify: ship: does forge.pr.merge.default with no later step that reads its target (forge)"]
+        self.assertEqual(rule(brain(gate("ok", "forge.pr.merge.default"), deliver("ship", "merge"),
+                                    reader("confirm", ["ship"], self.PUSHED))[0], "verify"), merged, "a merge is checked by merged")
+        # Only the whole field name counts.
+        for text in ("Check commit and mergedAt.", "Check commit and merged_at.", "Check commit and merged2.", "Check commit and Merged.",
+                     "Check commit and merged\u00c9.", "Check commit and \u00e9merged.",
+                     "Check commit and merged\u0307.", "Check commit and \u0301merged.", "Check commit and merged\u20d7."):
+            with self.subTest(text=text):
+                self.assertEqual(rule(brain(gate("ok", "forge.pr.merge.default"), deliver("ship", "merge"),
+                                            reader("confirm", ["ship"], text))[0], "verify"), merged)
+        self.assertEqual(rule(brain(gate("ok", "forge.pr.merge.default"), deliver("ship", "merge"),
+                                    reader("confirm", ["ship"], "Check `commit` and `merged`."))[0], "verify"), [])
+        # A pull request's reader checks pull_request, its number and its url: which pull request was opened.
+        pr_miss = ["verify: pr: does forge.pr.create with no later step that reads its target (forge)"]
+        for text in (self.PUSHED, self.PUSHED + " Check pull_request is set.", self.PUSHED + " Check pull_request and its number."):
+            with self.subTest(text=text):
+                self.assertEqual(rule(brain(deliver("pr", "open_pull_request"), reader("confirm", ["pr"], text))[0], "verify"), pr_miss)
+        # on_fail is the failed route spelled the other way (tamma's RouteFor): it counts when routes.failed is absent.
+        later = {**reader("confirm", ["ship"], self.PUSHED, routes=None), "on_fail": {"goto": "put_back"}}
+        self.assertEqual(rule(brain(deliver("ship", "push"), later, undo("put_back"))[0], "verify"), [])
+        later = {**reader("confirm", ["ship"], self.PUSHED, routes={"failed": None}), "on_fail": {"goto": "put_back"}}
+        self.assertEqual(rule(brain(deliver("ship", "push"), later, undo("put_back"))[0], "verify"), [], "a null failed is absent")
+        # An explicit routes.failed wins (CatalogFlowPolicy.Routes.cs RouteFor, tamma b36f4da): one that only ends the
+        # run checks nothing, whatever on_fail says.
+        for failed in ("halt", {"end": "stopped"}, "complete", "escalate", "next", "retry"):
+            with self.subTest(failed=failed):
+                later = {**reader("confirm", ["ship"], self.PUSHED, routes={"failed": failed}), "on_fail": {"goto": "put_back"}}
+                self.assertEqual(rule(brain(deliver("ship", "push"), later, undo("put_back"))[0], "verify"), miss)
+        # A goto, also with a loop and its else, is a way on, as routes.py reads it; so is an ask.
+        for failed in ({"goto": "put_back"}, {"goto": "other", "loop": "l", "else": {"ask": {"reason": "stuck"}}}, "ask"):
+            with self.subTest(failed=failed):
+                later = reader("confirm", ["ship"], self.PUSHED, routes={"failed": failed})
+                self.assertEqual(rule(brain(ai("other"), deliver("ship", "push"), later, undo("put_back"))[0], "verify"), [])
+        # The fields may be in its acceptance checks instead.
+        later = {**reader("confirm", ["ship"], "Check the push."), "acceptance_checks": ["commit is a full hash", "remote is named, or null and said"]}
+        self.assertEqual(rule(brain(deliver("ship", "push"), later)[0], "verify"), [])
 
 
 if __name__ == "__main__":

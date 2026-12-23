@@ -75,6 +75,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import action_keys  # noqa: E402
 import approvals  # noqa: E402
+import brain_tools  # noqa: E402
 import bump  # noqa: E402
 import step_outputs  # noqa: E402
 import brain_scenarios  # noqa: E402
@@ -180,7 +181,7 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
             out.append(f"{path}: bad requires: each one is \">=N\"")
     return (out + features.problems(base, head, parts) + prompts.problems(base, head)
             + reply_fields.problems(head) + bump.problems(base, head) + action_keys.problems(base, head)
-            + steps.problems(head))
+            + steps.problems(head) + brain_tools.problems(base, head))
 
 
 def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple[list[str], list[str]]:
@@ -287,7 +288,8 @@ CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tool
            "tools/step_outputs.py", "tools/features.py", "tools/routes.py", "tools/enabled.py", enabled.FILE, "tools/layout.py",
            "tools/approvals.py", "tools/standard.py", "tools/subflows.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json",
            "review/step-reads.json", features.REQUIRED, "tools/review_status.py", "tools/prompts.py", "tools/reply_fields.py",
-           "tools/bump.py", "tools/action_keys.py", action_keys.FILE, action_keys.COPY, "tools/steps.py")
+           "tools/bump.py", "tools/action_keys.py", action_keys.FILE, action_keys.COPY, "tools/steps.py",
+           "tools/brain_tools.py", brain_tools.FILE, brain_tools.COPY)
 
 
 def changed(base: Tree, head: Tree) -> set[str]:
@@ -304,7 +306,19 @@ def changed_tiers(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
         found = list(tiers)
     else:
         found = [t for t in tiers if any(p.startswith((t + "/", f"expected/{t}/")) for p in paths)]
+        # A changed prompt that lists `required` runs Brain's check: its tests part asks whether that tamma reads the
+        # key (prompts.reader_problems), as one older than #827 drops the whole prompt.
+        if "brain" in tiers and "brain" not in found and any(prompts.PROMPT_PATH.fullmatch(p) and lists_required(head.get(p)) for p in paths):
+            found.append("brain")
     return [t for t in found if not (t == "local" and "shared" in found)]
+
+
+def lists_required(data: bytes | None) -> bool:
+    """The file is a prompt whose front matter lists `required`."""
+    try:
+        return data is not None and data.startswith(b"---\n") and "required" in prompts.parse(data)[0]
+    except prompts.Invalid:
+        return False
 
 
 def brain_versions(base: Tree, head: Tree) -> set[str] | None:
@@ -438,6 +452,12 @@ def check_brain(clone: Path, base: Tree, head: Tree, released: bool, record: boo
             print(f"brain: {w}", file=sys.stderr)
         if wrong:
             raise subprocess.CalledProcessError(1, "routes")
+        reader = clone / prompts.PUBLISHED_PROMPT
+        dropped = prompts.reader_problems(head, reader.read_text(encoding="utf-8") if reader.is_file() else None)
+        for d in dropped:
+            print(f"brain: {d}", file=sys.stderr)
+        if dropped:
+            raise subprocess.CalledProcessError(1, "prompts")
     definitions = clone / "apps/tamma-elsa/flows/brain/definitions"
     shutil.rmtree(definitions, ignore_errors=True)
     place(head, "brain", definitions)
@@ -812,6 +832,7 @@ def engine_checks(tier: str, clone: Path, commit: str, base: Tree, head: Tree) -
             files = {n: (clone / p).read_text("utf-8") for n, p in DESKTOP_FILES.items() if (clone / p).is_file()}
             wrong += features.pin_problems(tier, features.registry(head), {}, files)
             wrong += action_keys.desktop_problems(head, clone)
+            wrong += brain_tools.desktop_problems(head, clone)
         else:
             wrong += features.pin_problems(tier, features.registry(head), offer_of(tier, clone))
         if tier == "brain":
@@ -822,9 +843,23 @@ def engine_checks(tier: str, clone: Path, commit: str, base: Tree, head: Tree) -
         raise subprocess.CalledProcessError(1, "engine")
 
 
-def runs(released: str, main: str) -> list[tuple[str, str]]:
-    """The checkouts to check at. main is always one: it is the run that sees every version."""
-    return ([("released", released)] if released != main else []) + [("main", main)]
+def runs(released: str, main: str, main_older: bool = False) -> list[tuple[str, str]]:
+    """The checkouts to check at. main is always one: it is the run that sees every version and compares the expected
+    results. A main older than the released pin (main_older) can tell nothing the pin does not, so the pin is checked
+    once, in main's place."""
+    if released == main or main_older:
+        return [("main", released)]
+    return [("released", released), ("main", main)]
+
+
+def main_older(clone: Path, main: str, released: str) -> bool:
+    """Whether main is an ancestor of the released pin, and not the pin itself. A PR's main is the one the last run of
+    main saw (CI's brain-main), which can be older than a pin moved since. False when there is no clone or it lacks
+    either commit: main is then checked as before."""
+    if main == released or not clone.is_dir():
+        return False
+    return subprocess.run(["git", "merge-base", "--is-ancestor", main, released], cwd=clone,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
 
 def remote_main(repository: str) -> str:
@@ -971,13 +1006,20 @@ def main(argv: list[str] | None = None) -> int:
         tool = layout["sources"][tier]["tooling"]
         if tier in tooling:
             main_commit = a.main or git(Path(tooling[tier]), "rev-parse", "refs/remotes/origin/main").decode().strip()
-            todo = runs(tool["released"], main_commit)
+            older = main_older(Path(tooling[tier]), main_commit, tool["released"])
+            if older:
+                print(f"{tier}: main {main_commit[:12]} is older than the released pin {tool['released'][:12]}: "
+                      "its check is skipped, and the pin is checked in its place, every version and the expected results",
+                      file=sys.stderr)
+            todo = runs(tool["released"], main_commit, older)
         else:
+            older = False
             todo = [("released", tool["released"])]
         if a.product:
             todo = [t for t in todo if t[0] == a.product]
             if not todo:
-                print(f"{tier}: the released commit is main, which has its own run", file=sys.stderr)
+                print(f"{tier}: " + ("main is older than the released pin, which is checked in main's run" if older
+                                     else "the released commit is main, which has its own run"), file=sys.stderr)
         for product, commit in todo:
             result = {"status": "not_run", "only_results_differ": False}
             # No point in running a product's checks on files already known to be wrong.

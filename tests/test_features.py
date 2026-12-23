@@ -164,12 +164,13 @@ class Activation(unittest.TestCase):
         r = json.loads(reg())
         self.assertEqual([ft.supported(r, t) for t in ("desktop", "brain", "lite")], [set(), set(), set()])
         r = json.loads(reg(desktop="0.1.69"))
-        self.assertEqual(sorted(r["features"]), ["calls-and-fill", "file-issue", "for-each-flows", "for-each-target", "hash-lock", "on-fail-route", "open-wait",
-                                                 "orchestrator-asks", "plan-approval", "routes", "seats", "stage-prompts", "step-outputs", "step-report", "subflow-call"])
+        self.assertEqual(sorted(r["features"]), ["calls-and-fill", "delivery-result", "file-issue", "for-each-flows", "for-each-target", "hash-lock", "on-fail-route",
+                                                 "open-wait", "orchestrator-asks", "plan-approval", "routes", "seats", "stage-prompts", "step-outputs",
+                                                 "step-report", "subflow-call"])
         # Desktop 0.1.69 starts a sub-flow but passes it no inputs and gives the caller none of its output.
         self.assertIsNone(r["features"]["subflow-call"]["desktop"])
         released = set(r["features"]) - {"routes", "step-report", "hash-lock", "open-wait", "calls-and-fill", "seats", "for-each-flows", "file-issue",
-                                         "stage-prompts", "subflow-call", "orchestrator-asks"}  # no Desktop release has these yet
+                                         "stage-prompts", "subflow-call", "orchestrator-asks", "delivery-result"}  # no Desktop release has these yet
         self.assertEqual(ft.supported(r, "brain"), released)  # Brain's steps run on Desktop
         # 0.1.69 handles reads_stages, for_each and on_fail in the Brain runs it drives, not in shared and local flows.
         self.assertEqual(ft.supported(r, "desktop"), released - {"step-outputs", "for-each-target", "on-fail-route"})
@@ -191,12 +192,12 @@ class Activation(unittest.TestCase):
                          {"waiting_for": ["stage-prompts"], "requires": {}})
 
     def test_lite_engine_6(self):
-        """tamma-brain 0b1e191 is Lite engine 6 (stage prompts), gateway 0.6.0. Its catalog says a stage's prompt needs
+        """tamma-brain e4a2f4a is Lite engine 6 (stage prompts), gateway 0.6.0. Its catalog says a stage's prompt needs
         engine 6; a Lite pack holds no Desktop feature, so it waits on nothing else."""
         tree = layout.work_tree(ROOT)
         r = json.loads(tree[ft.REGISTRY])
         self.assertEqual(r["targets"]["lite"], {"engine": "6", "gateway": "0.6.0"})
-        self.assertEqual(layout.load_layout()["sources"]["lite"]["tooling"]["released"], "0b1e1916cea9566529ce0ca0fa33043e47b19541")
+        self.assertEqual(layout.load_layout()["sources"]["lite"]["tooling"]["released"], "e4a2f4a51d04c65a8d073d4f460b71a2c82be836")
         catalog = {"engine": {"current": 6, "features": {"field:StageDef.prompt": 6, "field:StageDef.reads_stages": 5}}}
         named = lite(engine="5", prompt={"role": "r", "action": "a"})
         self.assertEqual([p.split(": ", 1)[1] for p in ft.catalog_problems("lite", catalog, {"lite/pack/1.0.0.json": named})],
@@ -884,6 +885,44 @@ class RequiredFeatures(unittest.TestCase):
         listed = json.loads((ROOT / ft.REQUIRED).read_text("utf-8"))["versions"]
         for flow in ("desktop-coding", "desktop-debug", "desktop-issue-cycle"):
             self.assertEqual(listed.get(f"brain/{flow}/2.1.0.json"), ["stage-prompts"], flow)
+
+
+
+class TheDeliveryResult(unittest.TestCase):
+    """Desktop will save a push, open_pull_request or merge call's result as that stage's result, for a later step
+    that lists the stage in reads_stages. No release does yet: a version that reads one stays held."""
+
+    def test_the_registry_lists_it_with_no_release_yet(self):
+        self.assertIsNone(REAL["features"]["delivery-result"]["desktop"])
+        self.assertEqual(REAL["features"]["delivery-result"]["detect"], {"brain": [], "desktop": []})
+
+    def test_a_step_that_reads_a_delivery_call_uses_the_delivery_result(self):
+        r = json.loads(reg(desktop="9.9.9"))
+        for key in ("push", "open_pull_request", "merge"):
+            with self.subTest(key=key):
+                deliver = {**stage("deliver", "bookkeeping"), "call": {"type": "git_action", "key": key}}
+                doc = json.loads(brain(stages=[stage("a"), deliver, stage("check", reads=["a", "deliver"])], needs=["delivery-result"]))
+                self.assertEqual(ft.used("brain", doc, r).get("delivery-result"), "stages.reads_stages names a push, open_pull_request or merge call")
+                self.assertEqual(ft.held("brain", "brain", "alpha", "1.0.0", doc, r, {}), {"waiting_for": ["delivery-result"], "requires": {}})
+        for call in ({"type": "git_action", "key": "commit"}, {"type": "tracker_action", "key": "push"}, None):
+            with self.subTest(call=call):
+                other = {**stage("deliver", "bookkeeping"), **({"call": call} if call else {})}
+                doc = json.loads(brain(stages=[other, stage("check", reads=["deliver"])]))
+                self.assertNotIn("delivery-result", ft.used("brain", doc, r))
+        # Pushing without reading the result is not the feature.
+        deliver = {**stage("deliver", "bookkeeping"), "call": {"type": "git_action", "key": "push"}}
+        self.assertNotIn("delivery-result", ft.used("brain", json.loads(brain(stages=[stage("a"), deliver, stage("check", reads=["a"])])), r))
+
+    def test_a_required_feature_found_in_code_counts(self):
+        """engine-required.json may name a feature that no detect shape finds, such as delivery-result."""
+        deliver = {**stage("deliver", "bookkeeping"), "call": {"type": "git_action", "key": "push"}}
+        flow = brain(stages=[deliver, stage("check", reads=["deliver"])], needs=["delivery-result"])
+        want = json.dumps({"versions": {"brain/alpha/1.0.0.json": ["delivery-result"]}}).encode()
+        tree = {ft.REGISTRY: REAL_BYTES, "brain/alpha/1.0.0.json": flow, ft.REQUIRED: want}
+        self.assertEqual(ft.required_problems(tree, REAL, lambda got: None, set()), [])
+        tree["brain/alpha/1.0.0.json"] = brain(stages=[deliver, stage("check")], needs=[])
+        self.assertEqual(ft.required_problems(tree, REAL, lambda got: None, set()),
+                         [f"brain/alpha/1.0.0.json: {ft.REQUIRED} says it must use delivery-result, and it does not"])
 
 
 if __name__ == "__main__":
