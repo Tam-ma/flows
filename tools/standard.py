@@ -499,10 +499,59 @@ def failure_route(stage: dict, ids: list[str], i: int) -> str | None:
     return "its on_fail neither stops, escalates nor goes to an undo stage"
 
 
+FAILURE_KEYS = ("failed", "denied", "timed_out")  # the route keys that may lead to an undo stage (engine 5)
+
+
+GOTO_FIELDS = {"goto", "loop", "else", "reset"}  # routes.py _parse_object: a goto that may count a loop, with an else
+
+
+def _route(stages: list[dict], i: int, key: str):
+    routes = stages[i].get("routes")
+    return routes.get(key) if isinstance(routes, dict) else None
+
+
+def _undo_ids(stages: list[dict]) -> set:
+    return {s.get("stage_id") for s in stages if s.get("only_on_fail") is True}
+
+
+def _gotos(r) -> list[str]:
+    """Every stage a routed goto can go to: its own target, then each else branch in turn (routes.py follows both)."""
+    out = []
+    while isinstance(r, dict) and "goto" in r and set(r) <= GOTO_FIELDS:
+        out.append(r["goto"])
+        r = r.get("else")
+    return out
+
+
+def _undo_goto(stages: list[dict], i: int, key: str):
+    """The stage's `routes.<key>` as {"goto": <undo stage>} when its first branch goes to an undo stage, else None."""
+    gotos = _gotos(_route(stages, i, key))
+    return {"goto": gotos[0]} if gotos and gotos[0] in _undo_ids(stages) else None
+
+
+def fail_route(stages: list[dict], i: int):
+    """A stage's failure route. An explicit `routes.failed` is taken before `on_fail` at run time (tamma's RouteFor,
+    routes.py), so when one is written it decides: a goto to an undo stage is the failure route, anything else is none.
+    Without one, the stage's `on_fail`."""
+    st = stages[i]
+    routes = st.get("routes")
+    if isinstance(routes, dict) and routes.get("failed") is not None:
+        return _undo_goto(stages, i, "failed")
+    return st.get("on_fail")
+
+
+def undo_routes(stages: list[dict], i: int) -> list[dict]:
+    """Every routed failed, denied or timed_out goto of a stage that leads to an undo stage (engine 5): each one
+    reaches that undo stage, whichever of them the run takes."""
+    undo = _undo_ids(stages)
+    return [{"goto": to} for key in FAILURE_KEYS for to in _gotos(_route(stages, i, key)) if to in undo]
+
+
 def brain_route(stages: list[dict], i: int) -> str | None:
-    """A stage's own Full on_fail, as #792 reads it: None when good, "none" when there is none, else why it is wrong."""
+    """A stage's own Full on_fail, as #792 reads it: None when good, "none" when there is none, else why it is wrong.
+    A routed version's failure route to an undo stage counts as its on_fail (fail_route)."""
     st, ids = stages[i], [s.get("stage_id") for s in stages]
-    route = st.get("on_fail")
+    route = fail_route(stages, i)
     if route is None:
         return "none"
     if st.get("only_on_fail") is True:
@@ -530,7 +579,8 @@ def route_findings(stages: list[dict]) -> list[str]:
         if why not in (None, "none"):
             out.append(f"failure: {sid}: {why}")
         elif why is None:
-            targets.add(ids.index(st["on_fail"]["goto"]))
+            targets.add(ids.index(fail_route(stages, i)["goto"]))
+        targets.update(ids.index(r["goto"]) for r in undo_routes(stages, i))
         revise = st.get("on_revise_stage")
         if revise in ids and undo[ids.index(revise)] != undo[i]:
             out.append(f"failure: {sid}: its on_revise_stage crosses between normal and undo stages")
