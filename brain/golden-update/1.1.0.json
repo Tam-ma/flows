@@ -1,0 +1,1235 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "golden-update",
+  "name": "Golden file update",
+  "description": "Golden and snapshot update. States the intended output change, gathers the repository facts with the snapshot tool and its update command, runs the suite first to list failing snapshots and splits the ones the change affects into batches of 10, then for each batch proposes the new snapshots and restores the files, has each diff reviewed and asks approval for the batch's exact files and diffs, writing only an approved batch; a declined batch stays as it was and the next batch still comes up. It proves the suite passes apart from the unexpected and declined files it lists.",
+  "version": 2,
+  "requires": {
+    "engine": ">=15",
+    "flows": {
+      "gather-repo-facts": "1.0.0"
+    }
+  },
+  "customProperties": {
+    "tamma:flowVersion": "1.1.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "golden-update",
+      "max_steps": 500,
+      "loops": {
+        "batches": {
+          "max": 9
+        },
+        "review_snapshot_diffs_rounds": {
+          "max": 2
+        },
+        "person": {}
+      },
+      "outcomes": {
+        "done": "complete",
+        "declined": "complete",
+        "needs_person": "escalate",
+        "action_denied": "escalate"
+      },
+      "hashes": [
+        "snapshots"
+      ],
+      "stages": [
+        {
+          "stage_id": "state_request",
+          "title": "State the request",
+          "role": "product_owner",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "tracker_read",
+            "forge_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Before anything is changed, read the request (and its tracker issue or pull request, if it has one) and state it. Change nothing here. Reply data: `asked` (string): the intended output change the snapshots should follow, in one sentence; always present; `change` (object (what, why, source)): the intended change, with the commit, issue or pull request; always present; `constraints` (list of (text, source)): requirements and limits the request states, each quoted with where it came from; empty when it states none; `out_of_scope` (list of string): what this run will not do; empty when nothing is left out; `commit` (string): the full HEAD SHA; always present; `worktree_before` (list of (path, status)): files already changed or untracked when the run started, so the report can tell them from this run's work; empty when the worktree was clean; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the request does not say which output change is intended. Return `failed` when no request text can be read.",
+          "acceptance_checks": [
+            "Every constraint is quoted with where it came from",
+            "worktree_before matches git status at the start",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "gather_repo_facts",
+          "title": "Gather the repository facts",
+          "role": "researcher",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "gather-repo-facts",
+            "version": "1.0.0",
+            "inputs": {
+              "focus": "the snapshot or golden-file tool, where snapshots live and the command that updates them"
+            },
+            "reads_stages": [
+              "state_request"
+            ]
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "child_escalated",
+                "choices": {
+                  "retry": {
+                    "goto": "gather_repo_facts",
+                    "loop": "person"
+                  },
+                  "escalate": {
+                    "end": "needs_person"
+                  }
+                }
+              }
+            },
+            "halted": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "child_halted",
+                "choices": {
+                  "retry": {
+                    "goto": "gather_repo_facts",
+                    "loop": "person"
+                  },
+                  "escalate": {
+                    "end": "needs_person"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "list_failing_snapshots",
+          "title": "List the failing snapshots",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "test_run"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Run the test suite before any update, with the commands the repository facts name; a check they name that cannot run is in not_run. The proof this step needs: the list of failing snapshot files, each tied to the intended change, unexpected, or mixed (both in one file). Default: a batch holds at most 10 files, and one run takes at most 10 batches. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of state_request. Report outcome to_update, or nothing_to_update when no failing file is tied to the change. Change no file. Reads from `state_request`: `change`, `constraints`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `checks` (list of (check, command, passed, counts, failing_tests)): every check run, with its command and counts; always present; `not_run` (list of (check, command, reason)): checks the repository facts name that could not run; empty when every check ran; `failing` (list of (file, test, tied_to_change: yes | no | mixed)): each failing snapshot; empty when none fails; `batches` (list of (batch, files: list of file)): the files tied to the change, in path order, split into batches B1, B2, ...: a batch takes the next files up to the policy's size, and no more than fit in 640 characters of lines of path plus a 12-character digest; empty when none is tied; `left_for_next_run` (list of file): tied files past the policy's batch count; empty when every tied file is in a batch; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the suite cannot run.",
+          "acceptance_checks": [
+            "Every check names its command and counts",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "gather_repo_facts"
+          ],
+          "result": [
+            "to_update",
+            "nothing_to_update"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "to_update",
+                  "nothing_to_update"
+                ]
+              }
+            },
+            "result_from": "outcome"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "to_update": "next",
+            "nothing_to_update": {
+              "goto": "report"
+            }
+          }
+        },
+        {
+          "stage_id": "propose_snapshots",
+          "title": "Propose the next batch's snapshots, then restore the files",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "write",
+            "test_run",
+            "git_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 0,
+          "brief": "Take the next batch: the first one of list_failing_snapshots' batches that record_batch's ledger does not hold (B1 on the first pass), and carry the ledger as it is. For each file of the batch, take its bytes at the commit state_request names; when the file in the worktree differs, restore it to those bytes first, unless worktree_before lists it as changed before the run, which makes it unexpected. Run the update command for that file only, record the new content's git blob id (git hash-object) and keep its diff in the 'Snapshot diffs' document, then restore the file to its bytes at the commit and show git diff --quiet against the commit passes for it. A file whose diff runs over 300 lines is not proposed: it goes to unexpected, too large to review in one approval. Report outcome proposed, or nothing_proposed when no file of the batch is proposed. Nothing is left changed before the approval. A mixed file is not proposed. Stay inside the request's constraints and out_of_scope: a change they rule out is not made, and no test is deleted, skipped or weakened unless an approval names it. Act on the issues of `review_snapshot_diffs` whose owner is `propose_snapshots`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `list_failing_snapshots`: `failing`, `batches`, `open_questions`; from `state_request`: `change`, `commit`, `worktree_before`, `constraints`, `out_of_scope`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `record_batch`: `ledger`, `open_questions` (absent on the first pass); from `review_snapshot_diffs`: `issues`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `batch` (string): the batch id; always present; `ledger_so_far` (list of (batch, result: approved | declined | nothing_proposed, kept: list of (path, blob), declined: list of path, unexpected: list of path)): record_batch's ledger, as it is; empty when this is the first batch; `proposals` (list of (path, after_blob, diff_lines, diff_summary)): each proposed snapshot of the batch, with the git blob id of its new content; always present; `restored` (list of (path, matches_commit)): each file restored after its proposal; always present; `unexpected` (list of (file, diff_summary, why)): files of the batch not proposed: not tied to the change, mixed, changed before the run, or too large; empty when none is; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason, including each the review found unsupported; empty when every fact was established; `changes_made` (list of (issue_id, change)): one per review issue owned by this step; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Snapshot diffs' with the sections 'One section per file'. Return `blocked` when something only the person can supply is missing. Return `failed` when a file cannot be restored to its recorded bytes.",
+          "acceptance_checks": [
+            "Every review issue owned by propose_snapshots is answered in changes_made",
+            "Every restored entry has matches_commit true",
+            "git status is as it was before this batch",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "list_failing_snapshots",
+            "state_request",
+            "gather_repo_facts",
+            "record_batch",
+            "review_snapshot_diffs"
+          ],
+          "result": [
+            "proposed",
+            "nothing_proposed"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "proposed",
+                  "nothing_proposed"
+                ]
+              }
+            },
+            "result_from": "outcome"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "proposed": "next",
+            "nothing_proposed": {
+              "goto": "record_batch"
+            }
+          }
+        },
+        {
+          "stage_id": "review_snapshot_diffs",
+          "title": "Review each snapshot diff of the batch",
+          "role": "reviewer",
+          "kind": "review_vote",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "review_approved",
+          "max_retries": 2,
+          "brief": "Check each proposed snapshot's diff of this batch on its own. Default: read every proposed diff. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Approve only if every file's diff follows from the intended change, and verdicts has one entry per proposal and no other. for_approval names the batch, then each file of approval_set with the first 12 characters of its after_blob. The app locks this step's saved reply as `snapshots` and shows that reply at the approval, so the reply holds approval_set and approved_diffs in full. Give no hash yourself. Each issue's owner is the step that must make the change: `propose_snapshots`. Reads from `state_request`: `change`, `constraints`, `out_of_scope`, `open_questions`; from `propose_snapshots`: `batch`, `proposals`, `unexpected`, `open_questions` and its files. Open the files with read. Reply data: `approved` (boolean): true only when every required item is present and supported and every sampled outcome is holds; false when any required item is missing, cannot be opened, is unsupported or is contradicted, each with an issue; always present; `issues` (list of (id, owner, where, problem, change)): one per required change, ids R1, R2, ...; owner is one of the steps named above; an item whose source does not support it is moved to that owner's unknowns; empty when approved is true; `sampled` (list of (item, source_opened, outcome: holds | wrong | could_not_open, reason)): each item opened; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `verdicts` (list of (path, follows_change, reason)): one per proposal; always present; `approval_set` (list of (path, after_blob)): the proposals that follow the change; always present; `approved_diffs` (list of (path, diff)): the exact diff of each file of approval_set, copied whole from the 'Snapshot diffs' document; always present; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: a source that cannot be opened is a could_not_open outcome and an issue. Return `failed` when a step it reads gave nothing to check, or a tool error stopped the check; that is an execution failure, never the verdict.",
+          "acceptance_checks": [
+            "sampled holds as many items stated as facts as the sample rule in policy_used asks, each with the source opened; no unknown is sampled",
+            "approved is true only when every sampled outcome is holds and no required item is missing",
+            "When approved is false, issues has one entry per required change, each with its owner",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "propose_snapshots"
+          ],
+          "output": {
+            "local": {
+              "for_approval": {
+                "max_chars": 700
+              }
+            }
+          },
+          "hash": {
+            "lock": "snapshots"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "revise": {
+              "goto": "propose_snapshots",
+              "loop": "review_snapshot_diffs_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "answers": "orchestrator",
+                  "reason": "review_rounds_spent",
+                  "choices": {
+                    "retry": {
+                      "goto": "propose_snapshots",
+                      "loop": "person",
+                      "reset": [
+                        "review_snapshot_diffs_rounds"
+                      ]
+                    },
+                    "escalate": {
+                      "end": "needs_person"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "approve_snapshots",
+          "title": "Approve the batch",
+          "role": "orchestrator",
+          "kind": "gate",
+          "human_approval_action": "doc.accept.plan",
+          "human_approval_question": {
+            "fill": "Write this batch of snapshot files?\n{review_snapshot_diffs.for_approval}\nEach file's full diff is in the review shown with this question. Writing changes exactly these files in the managed worktree, with no commit and no push. Skipping leaves this batch's files as they are, and the run goes on to the next batch."
+          },
+          "max_retries": 0,
+          "timeout": "none",
+          "choices": {
+            "approve": "Write this batch",
+            "decline": "Skip this batch: change nothing"
+          },
+          "binds": "snapshots",
+          "reads_stages": [
+            "review_snapshot_diffs"
+          ],
+          "routes": {
+            "approve": "next",
+            "decline": {
+              "goto": "record_batch"
+            }
+          }
+        },
+        {
+          "stage_id": "apply_approved_snapshots",
+          "title": "Write the approved batch",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "write",
+            "test_run",
+            "git_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 0,
+          "brief": "Write exactly the approved snapshots of this batch: run the update command for each approved file and check its git blob id (git hash-object) equals the approved after_blob. When one differs, restore every file this step wrote to its bytes at the commit, show git diff --quiet against the commit passes for each, then fail. Touch no other file. Change only the managed worktree; make no commit and leave the remote untouched. The app starts this step only while the reply it locked as `snapshots` is still the one the person approved. Follow the batch's approval set exactly as approved and change nothing that approval did not cover. Give no hash yourself. Reads from `review_snapshot_diffs`: `approval_set`, `open_questions`; from `propose_snapshots`: `batch`, `proposals`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `state_request`: `commit`, `open_questions`. Open the files with read. Reply data: `batch` (string): the batch id; always present; `kept` (list of (path, blob)): each file written, with its git blob id; always present; `restored` (list of (path, matches_commit)): each file put back after a mismatch; empty when every blob id matched; `files_changed` (list of (path, why)): every file this step changed in the worktree; empty when it changed none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a written file's blob id differs from the approved one, after the batch's files are restored.",
+          "acceptance_checks": [
+            "kept equals the approval set",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "review_snapshot_diffs",
+            "propose_snapshots",
+            "gather_repo_facts",
+            "state_request"
+          ],
+          "hash": {
+            "match": "snapshots"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "record_batch",
+          "title": "Record the batch's result",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Add this batch to the ledger: nothing_proposed when propose_snapshots proposed no file of it, approved with the files kept when apply_approved_snapshots reports this batch's id, else declined, its files left as they were. Report outcome more_batches when list_failing_snapshots has a batch the ledger does not hold yet, else all_done. Change no file. Reads from `propose_snapshots`: `batch`, `ledger_so_far`, `proposals`, `unexpected`, `open_questions`; from `apply_approved_snapshots`: `batch`, `kept`, `open_questions`; from `list_failing_snapshots`: `batches`, `open_questions`. Reply data: `ledger` (list of (batch, result: approved | declined | nothing_proposed, kept: list of (path, blob), declined: list of path, unexpected: list of path)): every batch so far: propose_snapshots' ledger_so_far and this batch; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "The ledger holds each batch once",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "propose_snapshots",
+            "apply_approved_snapshots",
+            "list_failing_snapshots"
+          ],
+          "result": [
+            "all_done",
+            "more_batches"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "all_done",
+                  "more_batches"
+                ]
+              }
+            },
+            "result_from": "outcome"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "all_done": "next",
+            "more_batches": {
+              "goto": "propose_snapshots",
+              "loop": "batches",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "answers": "orchestrator",
+                  "reason": "batches_spent",
+                  "choices": {
+                    "finish": {
+                      "goto": "verify_suite"
+                    },
+                    "escalate": {
+                      "end": "needs_person"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "verify_suite",
+          "title": "Prove the suite passes",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "test_run"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 0,
+          "brief": "Run the full test suite, with the commands the repository facts name; a check they name that cannot run is in not_run. The proof this step needs: every snapshot test passes apart from the failing files of list_failing_snapshots that the ledger does not keep (unexpected, mixed, declined, or left for a next run), which fail as before; the changed files are exactly the kept ones, each with the git blob id the ledger records. Report `proof`: proven only when every check above holds; not_proven when any of them does not. Keep every failing run in the reply. This step is not retried: a measured failure stands, and only a changed fix earns a new proof. Change no file. Reads from `record_batch`: `ledger`, `open_questions`; from `list_failing_snapshots`: `failing`, `left_for_next_run`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `state_request`: `commit`, `worktree_before`, `open_questions`. Open the files with read. Reply data: `checks` (list of (check, command, passed, counts, failing_tests)): every check run, with its command and counts; always present; `not_run` (list of (check, command, reason)): checks the repository facts name that could not run; empty when every check ran; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from state_request.commit, untracked files included; made_by is before_run for a file of state_request.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a check needed for the proof cannot run at all.",
+          "acceptance_checks": [
+            "Every check names its command and counts",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "record_batch",
+            "list_failing_snapshots",
+            "gather_repo_facts",
+            "state_request"
+          ],
+          "result": [
+            "proven",
+            "not_proven"
+          ],
+          "output": {
+            "report": {
+              "proof": {
+                "enum": [
+                  "proven",
+                  "not_proven"
+                ]
+              }
+            },
+            "result_from": "proof"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "proven": "next",
+            "not_proven": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "not_proven",
+                "choices": {
+                  "report": {
+                    "goto": "report"
+                  },
+                  "escalate": {
+                    "end": "needs_person"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "report",
+          "title": "Report what was done and what is left",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report the run. The change stays in the worktree: nothing was committed and the remote is untouched. A step the run did not reach gives nothing: say so in not_done. List every batch with its result: the files kept, the files declined and left as they were, and the unexpected failures left for a person; list the files left for a next run; when nothing needed updating, say so. Reads from `state_request`: `change`, `open_questions`; from `list_failing_snapshots`: `outcome`, `failing`, `left_for_next_run`, `open_questions`; from `record_batch`: `ledger`, `open_questions`; from `verify_suite`: `proof`, `manifest`, `unknowns`, `open_questions`; from `propose_snapshots`: `unknowns`, `open_questions`; from `review_snapshot_diffs`: `issues`, `open_questions`. Reply data: `done` (list of string): what changed, one line per change, with the files; always present; `not_done` (list of (item, why)): what was out of scope, failed or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `files` (list of (path, status, made_by)): the latest manifest it reads, as it is: the last proof's, or an editor's when that editor changed files after the last proof or no proof ran; empty when no step it reads gives a manifest, or nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left', 'Files'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave anything it can use.",
+          "acceptance_checks": [
+            "files is the latest manifest it reads, with files made before the run marked so",
+            "Every unknown and open question of the run is in left",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "list_failing_snapshots",
+            "record_batch",
+            "verify_suite",
+            "propose_snapshots",
+            "review_snapshot_diffs"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "pass": {
+              "end": "done"
+            }
+          }
+        }
+      ]
+    },
+    "tamma:needsEngine": [
+      "calls-and-fill",
+      "hash-lock",
+      "open-wait",
+      "orchestrator-asks",
+      "routes",
+      "step-outputs",
+      "step-report",
+      "subflow-call"
+    ]
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}
