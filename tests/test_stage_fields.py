@@ -223,5 +223,29 @@ public sealed record CatalogStageSpec
         self.assertEqual(here, sorted(here))
 
 
+class EngineOf(unittest.TestCase):
+    """requires.engine read as tamma reads it (BrainFlowIndex.ParseEngineRequirement at 2b7ab196): `>=` then whole
+    numbers split by dots; a non-zero part after the first needs the next engine."""
+
+    @staticmethod
+    def of(text):
+        return sf.engine_of({"requires": {"engine": text}})
+
+    def test_whole_and_dotted_forms(self):
+        for text, want in ((">=18", 18), (">=18.0", 18), (">=17.1", 18), (">=17.0.1", 18), (">=17.0.0", 17)):
+            with self.subTest(text=text):
+                self.assertEqual(self.of(text), want)
+
+    def test_what_tamma_refuses_reads_as_engine_1(self):
+        for text in (">= 18", ">=x", ">=18.", ">=-1", " >=18", "18", ">=+18", ">=1 8"):
+            with self.subTest(text=text):
+                self.assertEqual(self.of(text), 1)
+
+    def test_no_requires_or_no_engine(self):
+        self.assertEqual(sf.engine_of({}), 1)
+        self.assertEqual(sf.engine_of({"requires": {}}), 1)
+        self.assertEqual(sf.engine_of({"requires": "x"}), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
