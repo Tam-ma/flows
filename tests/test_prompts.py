@@ -267,7 +267,8 @@ class MethodPart(unittest.TestCase):
                          "prompts/security/audit-dependency-advisories.md", "prompts/sre/find-last-good-release.md",
                          "prompts/sre/recheck-live-state.md", "prompts/tester/verify-on-base-branch.md",
                          "prompts/tester/describe-change.md", "prompts/tester/confirm-landed.md",
-                         "prompts/tester/check-pull-request.md"]
+                         "prompts/tester/check-pull-request.md",
+                         "prompts/devops/confirm-release-target.md", "prompts/tester/verify-release-published.md"]
         must = [p for p in files if p.endswith("/_system.md")] + split + infrastructure_flows + repository_flows + release_flows
         self.assertEqual([p for p in must if p not in passing], [])
         self.assertNotIn("prompts/developer/implement-tdd.md", passing, "its final summary is a reply format")
