@@ -64,7 +64,7 @@
     "stage_id": "write_update",
     "role": "tech_writer",
     "recommended_tier": "balanced",
-    "brief": "Write what classify decided is due. For a notice: the notice to the owner (or the team when there is no owner): what is escalated, why, its tier, the response time, what has been tried, and the link; a reminder says how long it has waited, a bump says the new tier; and the label change that adds the label when the subject, or the tracker issue linked to it, lacks it: the label marks it as waiting on a person. No step of this flow can send a message: the text goes in the result for a person to send, and the result says it was not sent. For a resolution: the comment that closes the escalation (what answered it, by whom, with the link, and that any stopped run stays stopped until a person restarts it) and the label change that removes the label. The comment goes on the subject when it is a tracker issue, else on the tracker issue linked to it; when there is none, nothing can be posted and the comment's text goes to the report for a person. Reads from `read_escalation`: `subject`, `history`, `labels`, `linked_issue`, `owner`, `stopped_by_person`, `open_questions`; from `classify`: `tier`, `due_by`, `bumped`, `action`, `policy_used`, `open_questions`. Reply data: `kind` (string): notice or resolution, as classify decided; always present; `message` (object (text, destination)): the notice; destination is the owner's or the team's channel when the project's notes record one, else empty; empty on a resolution; `labels` (list of (issue, add, remove)): tracker.issue.label's item fields, adding the label on a notice or removing it on a resolution; empty when there is nothing to change; `comments` (list of (issue, body)): tracker.issue.comment's item fields, one entry on a resolution; empty on a notice or when there is no tracker issue; `text` (string): the resolution comment's text; empty on a notice; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Escalation update' with the sections 'Notice', 'Comment', 'Label change'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Write what classify decided is due. For a notice: the notice to the owner (or the team when there is no owner): what is escalated, why, its tier, the response time, what has been tried, and the link; a reminder says how long it has waited, a bump says the new tier; and the label change that adds the label when the subject, or the tracker issue linked to it, lacks it: the label marks it as waiting on a person; notice_untracked when neither the subject nor a linked issue is in the tracker, so there is nothing to label or read back. No step of this flow can send a message: the text goes in the result for a person to send, and the result says it was not sent. For a resolution: the comment that closes the escalation (what answered it, by whom, with the link, and that any stopped run stays stopped until a person restarts it) and the label change that removes the label. The comment goes on the subject when it is a tracker issue, else on the tracker issue linked to it; when there is none, nothing can be posted and the comment's text goes to the report for a person. Reads from `read_escalation`: `subject`, `history`, `labels`, `linked_issue`, `owner`, `stopped_by_person`, `open_questions`; from `classify`: `tier`, `due_by`, `bumped`, `action`, `policy_used`, `open_questions`. Reply data: `kind` (string): notice or resolution, as classify decided; always present; `message` (object (text, destination)): the notice; destination is the owner's or the team's channel when the project's notes record one, else empty; empty on a resolution; `labels` (list of (issue, add, remove)): tracker.issue.label's item fields, adding the label on a notice or removing it on a resolution; empty when there is nothing to change; `comments` (list of (issue, body)): tracker.issue.comment's item fields, one entry on a resolution; empty on a notice or when there is no tracker issue; `text` (string): the resolution comment's text; empty on a notice; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Escalation update' with the sections 'Notice', 'Comment', 'Label change'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "A notice links the subject and states tier and response time",
      "A resolution's comment links what answered the escalation; comments is empty only when no tracker issue is the subject or linked to it",
@@ -122,7 +122,7 @@
     "stage_id": "verify_escalation",
     "role": "orchestrator",
     "recommended_tier": "balanced",
-    "brief": "Read the tracker issue this run changed (the subject, or the issue linked to it) now and check what this run meant to change: on a notice, the label of write_update is there; on a resolution, its comment is posted word for word and its label is gone. Change nothing: what is not as meant goes in the report for a person. Reads from `read_escalation`: `subject`, `labels`, `linked_issue`, `open_questions`; from `classify`: `action`, `open_questions`; from `write_update`: `kind`, `comments`, `labels`, `open_questions`. Reply data: `labels_now` (list of string): the subject's labels as read; always present; `comment` (object (link, matches)): the resolution comment found; link is empty when none was or on a notice; `as_meant` (bool): true when the subject is as this run meant; always present; `not_as_meant` (list of (what, expected, found)): each difference; empty when as_meant is true; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Read the tracker issue this run changed (the subject, or the issue linked to it) now and check what this run meant to change: on a notice, the label of write_update is there; on a resolution, its comment is posted word for word and its label is gone. Change nothing: what is not as meant goes in the report for a person. Reads from `read_escalation`: `subject`, `labels`, `linked_issue`, `open_questions`; from `classify`: `action`, `open_questions`; from `write_update`: `kind`, `comments`, `labels`, `open_questions`. Reply data: `issue` (string): the tracker issue read: the subject, or the issue linked to it; always present; `labels_now` (list of string): that issue's labels as read; always present; `comment` (object (link, matches)): the resolution comment found; link is empty when none was or on a notice; `as_meant` (bool): true when that issue is as this run meant; always present; `not_as_meant` (list of (what, expected, found)): each difference; empty when as_meant is true; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "as_meant is true only with the labels and comment read now",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -153,7 +153,7 @@
     "stage_id": "report",
     "role": "tech_writer",
     "recommended_tier": "balanced",
-    "brief": "Report the tier, what was due and what was done: the notice in full, marked not sent, for a person to send, or the resolution and label (with the comment's text when there was no tracker issue to post it on), what verify_escalation found not as meant, or that it is waiting until due_by. Say that a stopped run stays stopped and who can restart it. Add nothing the steps read do not say. Reads from `read_escalation`: `subject`, `owner`, `stopped_by_person`, `open_questions`; from `classify`: `tier`, `due_by`, `bumped`, `action`, `policy_used`, `open_questions`; from `write_update`: `kind`, `message`, `text`, `open_questions`; from `verify_escalation`: `labels_now`, `comment`, `as_meant`, `not_as_meant`, `open_questions`. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
+    "brief": "Report the tier, what was due and what was done: the notice in full, marked not sent, for a person to send, or the resolution and label (with the comment's text when there was no tracker issue to post it on), what verify_escalation found not as meant, or that it is waiting until due_by. Say that a stopped run stays stopped and who can restart it. Add nothing the steps read do not say. Reads from `read_escalation`: `subject`, `owner`, `stopped_by_person`, `open_questions`; from `classify`: `tier`, `due_by`, `bumped`, `action`, `policy_used`, `open_questions`; from `write_update`: `kind`, `message`, `text`, `open_questions`; from `verify_escalation`: `issue`, `labels_now`, `comment`, `as_meant`, `not_as_meant`, `open_questions`. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
     "acceptance_checks": [
      "Every item of not_done says why",
      "Every open question of the steps read is in left or open_questions",
@@ -1074,6 +1074,22 @@
      "kind": "summary",
      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
      "byte_len": 1,
+     "summary": "the subject is a run with no linked issue"
+    }
+   ],
+   "result": "notice_untracked",
+   "hashes": {
+    "resolution": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "tech_writer"
+  },
+  "write_update succeeded #5": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
      "summary": "no label to remove"
     }
    ],
@@ -1091,7 +1107,7 @@
     "resolution": "0000000000000000000000000000000000000000000000000000000000000000"
    }
   },
-  "write_update succeeded #5": {
+  "write_update succeeded #6": {
    "status": "succeeded",
    "documents": [
     {
@@ -2113,6 +2129,19 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, a notice with no tracker issue": [
+   "started as v1",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #4",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v1, answered, and the label is already gone": [
    "started as v1",
    "read_escalation #1",
@@ -2120,7 +2149,7 @@
    "classify #1",
    "  -> classify succeeded #2",
    "write_update #1",
-   "  -> write_update succeeded #4",
+   "  -> write_update succeeded #5",
    "approve_comment_only #1",
    "  -> post",
    "post_resolution_only #1",
@@ -2139,7 +2168,7 @@
    "classify #1",
    "  -> classify succeeded #2",
    "write_update #1",
-   "  -> write_update succeeded #5",
+   "  -> write_update succeeded #6",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -2192,6 +2221,19 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, a notice with no tracker issue": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #4",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, answered, and the label is already gone": [
    "started as v3",
    "read_escalation #1",
@@ -2199,7 +2241,7 @@
    "classify #1",
    "  -> classify succeeded #2",
    "write_update #1",
-   "  -> write_update succeeded #4",
+   "  -> write_update succeeded #5",
    "approve_comment_only #1",
    "  -> post",
    "post_resolution_only #1",
@@ -2218,7 +2260,7 @@
    "classify #1",
    "  -> classify succeeded #2",
    "write_update #1",
-   "  -> write_update succeeded #5",
+   "  -> write_update succeeded #6",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -2386,7 +2428,7 @@
    "classify #1",
    "  -> classify succeeded #2",
    "write_update #1",
-   "  -> write_update succeeded #4",
+   "  -> write_update succeeded #5",
    "approve_comment_only #1",
    "  -> keep",
    "report #1",
