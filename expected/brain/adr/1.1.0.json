@@ -330,11 +330,11 @@
     "stage_id": "draft_adr",
     "role": "architect",
     "recommended_tier": "balanced",
-    "brief": "Write the record at path, in the format of policy_used, with Status Proposed. Context states the forces with their evidence; Options considered gives at least two real options, each with its cost and what it rules out; Decision states the choice and why it wins; Consequences lists what gets easier, what gets harder and what must now be done; References link every related record, issue and file. Every statement about the code or the system cites a file and line, a commit or a link. When the record supersedes or amends another, say so in this record and in `supersedes`; do not edit the other record: its Status changes only once this one is accepted. Do not commit. When the work comes back, every file has already been checked to be as this run left it; first put back each Status line in mark_accepted's `edits` that reads its `after` text, to its `before` text exactly, and change no other line of another record. When a check sends it back, act on its issues and record each in changes_made. Reads from `state_request`: `question`, `choice`, `decider`, `prompted_by`; from `gather_repo_facts`: `facts`, `open_questions` and its files; from `find_related_adrs`: `related`, `next_number`, `path`, `policy_used`, `unknowns`; from `review_adr`: `issues`, `open_questions` (absent on the first pass); from `check_citations`: `issues`, `open_questions` (absent on the first pass); from `mark_accepted`: `edits` (absent unless the record was marked Accepted before). Open the files with read. Reply data: `path` (string): the record written; always present; `options` (list of (name, cost, rules_out)): each option the record weighs; always present; `supersedes` (list of (path, relation: supersedes | amends)): each record this one supersedes or amends; empty when none; `changed_files` (list of string): every file written or edited; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Decision record' with the sections 'Status', 'Context', 'Decision', 'Options considered', 'Consequences', 'References'. Return `blocked` when something only the person can supply is missing. Return `failed` when find_related_adrs gave no path.",
+    "brief": "Write the record at path, in the format of policy_used, with Status Proposed. Context states the forces with their evidence; Options considered gives at least two real options, each with its cost and what it rules out; Decision states the choice and why it wins; Consequences lists what gets easier, what gets harder and what must now be done; References link every related record, issue and file. Every statement about the code or the system cites a file and line, a commit or a link. When the record supersedes or amends another, say so in this record and in `supersedes`; do not edit the other record: its Status changes only once this one is accepted. Do not commit. When the work comes back, every file has already been checked to be as this run left it; first put back each Status line in mark_accepted's `edits` that reads its `after` text, to its `before` text exactly, and change no other line of another record. When mark_accepted's already_accepted is yes, the new record's Status line stays as snapshot_draft holds it. When a check sends it back, act on its issues and record each in changes_made. When the person sends it back, act on the person's notes, and record each in changes_made too. Reads from `state_request`: `question`, `choice`, `decider`, `prompted_by`; from `gather_repo_facts`: `facts`, `open_questions` and its files; from `find_related_adrs`: `related`, `next_number`, `path`, `policy_used`, `unknowns`; from `review_adr`: `issues`, `open_questions` (absent on the first pass); from `check_citations`: `issues`, `open_questions` (absent on the first pass); from `mark_accepted`: `already_accepted`, `edits` (absent unless the record was marked Accepted before); from `snapshot_draft`: `diff`, `files` (absent on the first pass). Open the files with read. Reply data: `path` (string): the record written; always present; `options` (list of (name, cost, rules_out)): each option the record weighs; always present; `supersedes` (list of (path, relation: supersedes | amends)): each record this one supersedes or amends; empty when none; `changed_files` (list of string): every file written or edited; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Decision record' with the sections 'Status', 'Context', 'Decision', 'Options considered', 'Consequences', 'References'. Return `blocked` when something only the person can supply is missing. Return `failed` when find_related_adrs gave no path.",
     "acceptance_checks": [
      "Status is Proposed",
      "options has at least two entries",
-     "changed_files holds path alone",
+     "changed_files holds path alone, apart from Status lines put back",
      "Every issue sent back is answered in changes_made",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
@@ -368,10 +368,11 @@
     "stage_id": "snapshot_draft",
     "role": "orchestrator",
     "recommended_tier": "fast",
-    "brief": "Record from git the worktree exactly as the new draft leaves it: the full text of `git diff HEAD` for every changed tracked file, the full content of every new file, and for each binary file its path and the blob id git gives for it (`git hash-object`). Change nothing. Reply data: `diff` (string): the full diff and the content of every new file, as git gives them; always present; `files` (list of (path, status, binary: boolean, blob)): every changed or new file; blob only for binary files; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when git cannot be read in the worktree.",
+    "brief": "Record from git the worktree exactly as the new draft leaves it: the full text of `git diff HEAD` for every changed tracked file, the full content of every new file, and for each binary file its path and the blob id git gives for it (`git hash-object`). Then check with git that the draft changed only the record: every Status line of another record put back reads as HEAD has it. Report `scope`: only_record when the record at draft_adr's path is the only changed or new file; extra_files otherwise, listing each other file. Change nothing. Reads from `draft_adr`: `path`, `changed_files`. Reply data: `scope` (only_record | extra_files): the reported result; always present; `diff` (string): the full diff and the content of every new file, as git gives them; always present; `files` (list of (path, status, binary: boolean, blob)): every changed or new file; blob only for binary files; always present; `extra` (list of string): each changed or new file other than the record; empty when only_record; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when git cannot be read in the worktree.",
     "acceptance_checks": [
      "files lists every file git shows changed or new",
      "diff holds the full text, nothing summarised",
+     "scope is only_record only when extra is empty",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
     ],
@@ -386,7 +387,21 @@
       ]
      }
     ],
-    "max_retries": 2
+    "max_retries": 2,
+    "reads_stages": [
+     "draft_adr"
+    ],
+    "output": {
+     "report": {
+      "scope": {
+       "enum": [
+        "only_record",
+        "extra_files"
+       ]
+      }
+     },
+     "result_from": "scope"
+    }
    }
   },
   "review_adr #1": {
@@ -587,9 +602,6 @@
      }
     ],
     "max_retries": 2,
-    "reads_stages": [
-     "check_worktree"
-    ],
     "hash": {
      "lock": "adr"
     }
@@ -635,10 +647,11 @@
     "stage_id": "mark_accepted",
     "role": "tech_writer",
     "recommended_tier": "fast",
-    "brief": "Change the record's Status line to Accepted with today's date, and the Status line of each record it supersedes to Superseded with a link to it. Change nothing else. Reads from `draft_adr`: `path`, `supersedes`. Reply data: `status` (string): the record's new Status line; always present; `edits` (list of (path, before, after)): each Status line changed, exactly as it read before and after; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the record has no Status line.",
+    "brief": "Change the new record's Status line to Accepted with today's date. When that line already reads Accepted as snapshot_draft holds it, the record is done: leave the line as it is, set `already_accepted` to yes, and put no entry for it in `edits`; otherwise set it to no. For each record in `supersedes`, by its relation: supersedes, change its Status line to Superseded with a link to this record; amends, change nothing in it (this record already says it amends it). A superseded record with no Status line is not edited: list it in `not_edited` with why. Change nothing else. Take each `before` from what the run recorded, never from the file as it is now: the record's Status line as snapshot_draft holds it, and each superseded record's as HEAD has it (`git show HEAD:<path>`). A run of this step again then records the same before, and sets each line to the same after. Reads from `draft_adr`: `path`, `supersedes`; from `snapshot_draft`: `diff`, `files`. Reply data: `status` (string): the record's Status line as it now reads; always present; `already_accepted` (yes | no): yes when the new record's Status line already read Accepted in snapshot_draft, so it was not edited; always present; `edits` (list of (path, before, after)): each Status line changed: before as the run recorded it, after as it reads now; empty when nothing was changed; `not_edited` (list of (path, why)): each superseded record not edited, because it has no Status line; empty when none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the new record has no Status line.",
     "acceptance_checks": [
      "Only Status lines changed",
-     "edits holds one entry per Status line changed, in path and the records of supersedes",
+     "edits holds the new record's Status line unless already_accepted is yes, and one entry for each superseded record that has a Status line",
+     "No record with relation amends is in edits",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
     ],
@@ -649,13 +662,15 @@
       "tier": "fast",
       "allowed_tools": [
        "read",
+       "git_read",
        "edit"
       ]
      }
     ],
     "max_retries": 2,
     "reads_stages": [
-     "draft_adr"
+     "draft_adr",
+     "snapshot_draft"
     ],
     "hash": {
      "match": "adr",
@@ -669,7 +684,7 @@
     "stage_id": "check_accepted",
     "role": "reviewer",
     "recommended_tier": "fast",
-    "brief": "Just before the commit, read from git again what the commit would hold, the same way record_change did, and compare it with record_change's diff and files. Report `same`: yes when they are the same byte for byte, apart from the new record's Status line set to Accepted with a date, and the Status line of each record it names as superseded or amended set to point at it, and the branch and HEAD are still check_worktree's start_point; no otherwise, listing every difference. Change nothing. Reads from `check_worktree`: `start_point`; from `record_change`: `diff`, `files`. Reply data: `same` (yes | no): the reported result; always present; `differences` (list of (path, what)): each difference from the approved change; empty when yes; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be read is a difference. Return `failed` when git cannot be read in the worktree.",
+    "brief": "Just before the commit, read from git again what the commit would hold, the same way record_change did, and compare it with record_change's diff and files. Report `same`: yes when they are the same byte for byte, apart from exactly the Status lines in mark_accepted's `edits`, each reading its `after` text where record_change has its `before` text (held to draft_adr's `supersedes`: the new record's line reads Accepted; each record with relation supersedes that has a Status line is set to Superseded with a link to the new record; a record with relation amends, or a superseded one with no Status line, is unchanged), and the branch and HEAD are still check_worktree's start_point; no otherwise, listing every difference. Change nothing. Reads from `check_worktree`: `start_point`; from `record_change`: `diff`, `files`; from `draft_adr`: `path`, `supersedes`; from `mark_accepted`: `already_accepted`, `edits`, `not_edited`. Reply data: `same` (yes | no): the reported result; always present; `differences` (list of (path, what)): each difference from the approved change; empty when yes; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be read is a difference. Return `failed` when git cannot be read in the worktree.",
     "acceptance_checks": [
      "same is yes only when differences is empty",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -689,7 +704,9 @@
     "max_retries": 2,
     "reads_stages": [
      "check_worktree",
-     "record_change"
+     "record_change",
+     "draft_adr",
+     "mark_accepted"
     ],
     "output": {
      "report": {
@@ -805,7 +822,7 @@
     "stage_id": "confirm_delivery",
     "role": "orchestrator",
     "recommended_tier": "fast",
-    "brief": "Check the results Desktop saved for the push and the pull request: the push's `commit` must be set and its `remote` must not be null (when the push failed and its result is absent, check_remote's remote_head stands for it), and the pull request's `pull_request` must have its `number` and its `url`. Then ask the forge itself: the pull request is open, its head is this repository's branch that was pushed, and its head commit is the local HEAD. This step also runs when opening the pull request failed: then look on the forge for an open pull request from the branch. Report `pr`: open when one is there as described; missing when none is. Change nothing. Reads from `push_branch`: `commit`, `branch`, `remote` (the push's saved result; absent when it failed); from `check_remote`: `remote`, `local_head`, `remote_head`; from `open_pr`: `commit`, `remote`, `pull_request` (the pull request's saved result; absent when it failed). Reply data: `pr` (open | missing): the reported result; always present; `pushed` (object (commit, branch, remote)): the push's result as saved; always present; `pull_request` (object (number, url, head_repo, head_branch, head_sha, state)): the pull request as the forge gives it now; empty object when missing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the forge cannot be read.",
+    "brief": "Check the results Desktop saved for the push and the pull request: the push's `commit` must be set and its `remote` must not be null (when the push failed and its result is absent, check_remote's remote_head stands for it), and the pull request's `pull_request` must have its `number` and its `url`. Then ask the forge itself: the pull request is open, its head is this repository's branch that was pushed, and its head commit is the local HEAD. This step also runs when opening the pull request failed: then look on the forge for an open pull request from the branch. Report `pr`: open when one is there as described; missing when none is. Change nothing. Reads from `push_branch`: `commit`, `branch`, `remote` (the push's saved result; absent when it failed); from `check_remote`: `remote`, `local_head`, `remote_head`; from `open_pr`: `commit`, `remote`, `pull_request` (the pull request's saved result; absent when it failed). Reply data: `pr` (open | missing): the reported result; always present; `pushed` (object (commit, branch, remote)): the push's result as saved; empty object when the push's result is absent; `pull_request` (object (number, url, head_repo, head_branch, head_sha, state)): the pull request as the forge gives it now; empty object when missing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the forge cannot be read.",
     "acceptance_checks": [
      "pr is open only when the forge's head commit is the local HEAD and the pull request is open",
      "pull_request has its number and url when pr is open",
@@ -849,7 +866,7 @@
     "stage_id": "report",
     "role": "tech_writer",
     "recommended_tier": "fast",
-    "brief": "Report the run from the earlier steps' results alone: the record, its status, the records it supersedes or amends, and the pull request's link; or why nothing was written (a record already makes this decision, or the person stopped it). Reads from `state_request`: `question`, `open_questions`; from `find_related_adrs`: `need`, `related`, `unknowns`, `open_questions`; from `mark_accepted`: `status` (absent when the record stays Proposed); from `check_remote`: `remote`, `remote_head` (absent when nothing was pushed); from `confirm_delivery`: `pull_request`, `open_questions` (absent when nothing was delivered). Reply data: `done` (list of string): what the run did, each with its link or commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
+    "brief": "Report the run from the earlier steps' results alone: the record, its status, the records it supersedes or amends, and the pull request's link; or why nothing was written (a record already makes this decision, or the person stopped it). Reads from `state_request`: `question`, `open_questions`; from `find_related_adrs`: `need`, `related`, `unknowns`, `open_questions`; from `draft_adr`: `path`, `supersedes`, `open_questions` (absent when a record already makes the decision); from `check_redraft`: `worktree`, `differences` (absent unless the record came back); from `check_citations`: `claims`, `issues`, `open_questions` (absent when no record was drafted); from `mark_accepted`: `status`, `already_accepted`, `not_edited` (absent when the record stays Proposed); from `check_remote`: `remote`, `remote_head` (absent when nothing was pushed); from `confirm_delivery`: `pull_request`, `open_questions` (absent when nothing was delivered). Reply data: `done` (list of string): what the run did, each with its link or commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
     "acceptance_checks": [
      "The pull request's link is in done when one was opened",
      "Every unknown and open question of the steps it reads is in left or open_questions",
@@ -870,6 +887,9 @@
     "reads_stages": [
      "state_request",
      "find_related_adrs",
+     "draft_adr",
+     "check_redraft",
+     "check_citations",
      "mark_accepted",
      "check_remote",
      "confirm_delivery"
@@ -917,15 +937,14 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "label": "Try again"
      },
      {
       "id": "abort",
       "label": "Stop the run"
      }
     ],
-    "expires": "never"
+    "expires": "after 3600 s"
    }
   },
   "state_request #5": {
@@ -939,8 +958,7 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "label": "Try again"
      },
      {
       "id": "abort",
@@ -1054,7 +1072,7 @@
     "stage_id": "check_redraft",
     "role": "orchestrator",
     "recommended_tier": "fast",
-    "brief": "The record comes back for another draft. Before anything is rewritten, check with git that the branch and HEAD are still check_worktree's start_point, and that `git diff HEAD` and every new file are exactly snapshot_draft's diff and files, apart from Status lines mark_accepted changed: a line listed in its `edits` may read its `after` text instead of its `before` text, and nothing else may differ. Report `worktree`: as_left when that holds; changed otherwise, listing every other difference, which may be the person's own work. Change nothing. Reads from `check_worktree`: `start_point`; from `snapshot_draft`: `diff`, `files`; from `mark_accepted`: `edits` (absent unless the record was marked Accepted). Reply data: `worktree` (as_left | changed): this step's result; always present; `differences` (list of (path, what)): every difference the run did not make; empty when as_left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be read is a difference. Return `failed` when git cannot be read in the worktree.",
+    "brief": "The record comes back for another draft. Before anything is rewritten, check with git that the branch and HEAD are still check_worktree's start_point, and that `git diff HEAD` and every new file are exactly snapshot_draft's diff and files, apart from Status lines mark_accepted changed: a line listed in its `edits` may read its `after` text instead of its `before` text, and nothing else may differ. When mark_accepted's already_accepted is yes, the new record's Status line is as snapshot_draft holds it, so it must not differ either. Report `worktree`: as_left when that holds; changed otherwise, listing every other difference, which may be the person's own work. Change nothing. Reads from `check_worktree`: `start_point`; from `snapshot_draft`: `diff`, `files`; from `mark_accepted`: `already_accepted`, `edits` (absent unless the record was marked Accepted). Reply data: `worktree` (as_left | changed): this step's result; always present; `differences` (list of (path, what)): every difference the run did not make; empty when as_left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be read is a difference. Return `failed` when git cannot be read in the worktree.",
     "acceptance_checks": [
      "worktree is as_left only when differences is empty",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -1095,11 +1113,11 @@
     "stage_id": "draft_adr",
     "role": "architect",
     "recommended_tier": "balanced",
-    "brief": "Write the record at path, in the format of policy_used, with Status Proposed. Context states the forces with their evidence; Options considered gives at least two real options, each with its cost and what it rules out; Decision states the choice and why it wins; Consequences lists what gets easier, what gets harder and what must now be done; References link every related record, issue and file. Every statement about the code or the system cites a file and line, a commit or a link. When the record supersedes or amends another, say so in this record and in `supersedes`; do not edit the other record: its Status changes only once this one is accepted. Do not commit. When the work comes back, every file has already been checked to be as this run left it; first put back each Status line in mark_accepted's `edits` that reads its `after` text, to its `before` text exactly, and change no other line of another record. When a check sends it back, act on its issues and record each in changes_made. Reads from `state_request`: `question`, `choice`, `decider`, `prompted_by`; from `gather_repo_facts`: `facts`, `open_questions` and its files; from `find_related_adrs`: `related`, `next_number`, `path`, `policy_used`, `unknowns`; from `review_adr`: `issues`, `open_questions` (absent on the first pass); from `check_citations`: `issues`, `open_questions` (absent on the first pass); from `mark_accepted`: `edits` (absent unless the record was marked Accepted before). Open the files with read. Reply data: `path` (string): the record written; always present; `options` (list of (name, cost, rules_out)): each option the record weighs; always present; `supersedes` (list of (path, relation: supersedes | amends)): each record this one supersedes or amends; empty when none; `changed_files` (list of string): every file written or edited; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Decision record' with the sections 'Status', 'Context', 'Decision', 'Options considered', 'Consequences', 'References'. Return `blocked` when something only the person can supply is missing. Return `failed` when find_related_adrs gave no path.",
+    "brief": "Write the record at path, in the format of policy_used, with Status Proposed. Context states the forces with their evidence; Options considered gives at least two real options, each with its cost and what it rules out; Decision states the choice and why it wins; Consequences lists what gets easier, what gets harder and what must now be done; References link every related record, issue and file. Every statement about the code or the system cites a file and line, a commit or a link. When the record supersedes or amends another, say so in this record and in `supersedes`; do not edit the other record: its Status changes only once this one is accepted. Do not commit. When the work comes back, every file has already been checked to be as this run left it; first put back each Status line in mark_accepted's `edits` that reads its `after` text, to its `before` text exactly, and change no other line of another record. When mark_accepted's already_accepted is yes, the new record's Status line stays as snapshot_draft holds it. When a check sends it back, act on its issues and record each in changes_made. When the person sends it back, act on the person's notes, and record each in changes_made too. Reads from `state_request`: `question`, `choice`, `decider`, `prompted_by`; from `gather_repo_facts`: `facts`, `open_questions` and its files; from `find_related_adrs`: `related`, `next_number`, `path`, `policy_used`, `unknowns`; from `review_adr`: `issues`, `open_questions` (absent on the first pass); from `check_citations`: `issues`, `open_questions` (absent on the first pass); from `mark_accepted`: `already_accepted`, `edits` (absent unless the record was marked Accepted before); from `snapshot_draft`: `diff`, `files` (absent on the first pass). Open the files with read. Reply data: `path` (string): the record written; always present; `options` (list of (name, cost, rules_out)): each option the record weighs; always present; `supersedes` (list of (path, relation: supersedes | amends)): each record this one supersedes or amends; empty when none; `changed_files` (list of string): every file written or edited; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Decision record' with the sections 'Status', 'Context', 'Decision', 'Options considered', 'Consequences', 'References'. Return `blocked` when something only the person can supply is missing. Return `failed` when find_related_adrs gave no path.",
     "acceptance_checks": [
      "Status is Proposed",
      "options has at least two entries",
-     "changed_files holds path alone",
+     "changed_files holds path alone, apart from Status lines put back",
      "Every issue sent back is answered in changes_made",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
@@ -1124,7 +1142,8 @@
      "state_request",
      "gather_repo_facts",
      "find_related_adrs",
-     "review_adr"
+     "review_adr",
+     "snapshot_draft"
     ]
    }
   },
@@ -1209,11 +1228,11 @@
     "stage_id": "draft_adr",
     "role": "architect",
     "recommended_tier": "balanced",
-    "brief": "Write the record at path, in the format of policy_used, with Status Proposed. Context states the forces with their evidence; Options considered gives at least two real options, each with its cost and what it rules out; Decision states the choice and why it wins; Consequences lists what gets easier, what gets harder and what must now be done; References link every related record, issue and file. Every statement about the code or the system cites a file and line, a commit or a link. When the record supersedes or amends another, say so in this record and in `supersedes`; do not edit the other record: its Status changes only once this one is accepted. Do not commit. When the work comes back, every file has already been checked to be as this run left it; first put back each Status line in mark_accepted's `edits` that reads its `after` text, to its `before` text exactly, and change no other line of another record. When a check sends it back, act on its issues and record each in changes_made. Reads from `state_request`: `question`, `choice`, `decider`, `prompted_by`; from `gather_repo_facts`: `facts`, `open_questions` and its files; from `find_related_adrs`: `related`, `next_number`, `path`, `policy_used`, `unknowns`; from `review_adr`: `issues`, `open_questions` (absent on the first pass); from `check_citations`: `issues`, `open_questions` (absent on the first pass); from `mark_accepted`: `edits` (absent unless the record was marked Accepted before). Open the files with read. Reply data: `path` (string): the record written; always present; `options` (list of (name, cost, rules_out)): each option the record weighs; always present; `supersedes` (list of (path, relation: supersedes | amends)): each record this one supersedes or amends; empty when none; `changed_files` (list of string): every file written or edited; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Decision record' with the sections 'Status', 'Context', 'Decision', 'Options considered', 'Consequences', 'References'. Return `blocked` when something only the person can supply is missing. Return `failed` when find_related_adrs gave no path.",
+    "brief": "Write the record at path, in the format of policy_used, with Status Proposed. Context states the forces with their evidence; Options considered gives at least two real options, each with its cost and what it rules out; Decision states the choice and why it wins; Consequences lists what gets easier, what gets harder and what must now be done; References link every related record, issue and file. Every statement about the code or the system cites a file and line, a commit or a link. When the record supersedes or amends another, say so in this record and in `supersedes`; do not edit the other record: its Status changes only once this one is accepted. Do not commit. When the work comes back, every file has already been checked to be as this run left it; first put back each Status line in mark_accepted's `edits` that reads its `after` text, to its `before` text exactly, and change no other line of another record. When mark_accepted's already_accepted is yes, the new record's Status line stays as snapshot_draft holds it. When a check sends it back, act on its issues and record each in changes_made. When the person sends it back, act on the person's notes, and record each in changes_made too. Reads from `state_request`: `question`, `choice`, `decider`, `prompted_by`; from `gather_repo_facts`: `facts`, `open_questions` and its files; from `find_related_adrs`: `related`, `next_number`, `path`, `policy_used`, `unknowns`; from `review_adr`: `issues`, `open_questions` (absent on the first pass); from `check_citations`: `issues`, `open_questions` (absent on the first pass); from `mark_accepted`: `already_accepted`, `edits` (absent unless the record was marked Accepted before); from `snapshot_draft`: `diff`, `files` (absent on the first pass). Open the files with read. Reply data: `path` (string): the record written; always present; `options` (list of (name, cost, rules_out)): each option the record weighs; always present; `supersedes` (list of (path, relation: supersedes | amends)): each record this one supersedes or amends; empty when none; `changed_files` (list of string): every file written or edited; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Decision record' with the sections 'Status', 'Context', 'Decision', 'Options considered', 'Consequences', 'References'. Return `blocked` when something only the person can supply is missing. Return `failed` when find_related_adrs gave no path.",
     "acceptance_checks": [
      "Status is Proposed",
      "options has at least two entries",
-     "changed_files holds path alone",
+     "changed_files holds path alone, apart from Status lines put back",
      "Every issue sent back is answered in changes_made",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
@@ -1239,7 +1258,8 @@
      "gather_repo_facts",
      "find_related_adrs",
      "review_adr",
-     "check_citations"
+     "check_citations",
+     "snapshot_draft"
     ]
    }
   },
@@ -1254,13 +1274,32 @@
     "options": [
      {
       "id": "resolved_it",
-      "label": "Resolved it",
-      "orchestrator": true
+      "label": "Resolved it"
      },
      {
       "id": "stop",
-      "label": "Stop",
-      "orchestrator": true
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "snapshot_draft #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-snapshot_draft-1",
+    "stage_id": "snapshot_draft",
+    "kind": "escalation",
+    "reason_code": "files_beyond_the_record",
+    "question": "'Record the worktree as the draft left it' needs a decision (files_beyond_the_record). What should happen next?",
+    "options": [
+     {
+      "id": "recheck",
+      "label": "Recheck"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
      }
     ],
     "expires": "never"
@@ -1426,7 +1465,7 @@
     "message": "A person answered at stage 'draft_adr'."
    }
   },
-  "snapshot_draft #2": {
+  "snapshot_draft #3": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-snapshot_draft-1",
@@ -1448,7 +1487,7 @@
     "expires": "never"
    }
   },
-  "snapshot_draft #3": {
+  "snapshot_draft #4": {
    "kind": "escalate",
    "body": {
     "stage_id": "snapshot_draft",
@@ -1922,15 +1961,21 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "label": "Try again"
      },
      {
       "id": "abort",
       "label": "Stop the run"
      }
     ],
-    "expires": "never"
+    "expires": "after 3600 s"
+   }
+  },
+  "halt #1": {
+   "kind": "halt",
+   "body": {
+    "code": "wait_expired",
+    "message": "The wait at stage 'state_request' was not answered in time."
    }
   },
   "state_request #8": {
@@ -1944,8 +1989,7 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "label": "Try again"
      },
      {
       "id": "abort",
@@ -2010,13 +2054,32 @@
     "options": [
      {
       "id": "resolved_it",
-      "label": "Resolved it",
-      "orchestrator": true
+      "label": "Resolved it"
      },
      {
       "id": "stop",
-      "label": "Stop",
-      "orchestrator": true
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "snapshot_draft #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-snapshot_draft-2",
+    "stage_id": "snapshot_draft",
+    "kind": "escalation",
+    "reason_code": "files_beyond_the_record",
+    "question": "'Record the worktree as the draft left it' needs a decision (files_beyond_the_record). What should happen next?",
+    "options": [
+     {
+      "id": "recheck",
+      "label": "Recheck"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
      }
     ],
     "expires": "never"
@@ -2110,7 +2173,7 @@
     "expires": "never"
    }
   },
-  "snapshot_draft #4": {
+  "snapshot_draft #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-snapshot_draft-2",
@@ -2472,6 +2535,9 @@
      "summary": "stub"
     }
    ],
+   "report": {
+    "scope": "only_record"
+   },
    "executed_role": "orchestrator"
   },
   "review_adr succeeded #1": {
@@ -3065,6 +3131,9 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
+   "report": {
+    "scope": "only_record"
+   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -3087,6 +3156,9 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
+   "report": {
+    "scope": "only_record"
+   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -3528,6 +3600,21 @@
    ],
    "report": {
     "worktree": "changed"
+   },
+   "executed_role": "orchestrator"
+  },
+  "snapshot_draft succeeded #2": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "a second file changed"
+    }
+   ],
+   "report": {
+    "scope": "extra_files"
    },
    "executed_role": "orchestrator"
   },
@@ -9101,6 +9188,113 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, routing only: the draft changed another file, and the person stops": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_worktree #1",
+   "  -> check_worktree succeeded #1",
+   "find_related_adrs #1",
+   "  -> find_related_adrs succeeded #1",
+   "draft_adr #1",
+   "  -> draft_adr succeeded #1",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #2",
+   "snapshot_draft #2",
+   "  -> stop",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, routing only: the person accepts it": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_worktree #1",
+   "  -> check_worktree succeeded #1",
+   "find_related_adrs #1",
+   "  -> find_related_adrs succeeded #1",
+   "draft_adr #1",
+   "  -> draft_adr succeeded #1",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #1",
+   "review_adr #1",
+   "  -> review_adr succeeded #1",
+   "verify_citations #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_citations #1",
+   "  -> check_citations succeeded #1",
+   "record_change #1",
+   "  -> record_change succeeded #1",
+   "accept_adr #1",
+   "  -> accept",
+   "mark_accepted #1",
+   "  -> mark_accepted succeeded #1",
+   "check_accepted #1",
+   "  -> check_accepted succeeded #1",
+   "commit_adr #1",
+   "  -> commit_adr succeeded #1",
+   "push_branch #1",
+   "  -> push_branch succeeded #1",
+   "check_remote #1",
+   "  -> check_remote succeeded #1",
+   "open_pr #1",
+   "  -> open_pr succeeded #1",
+   "confirm_delivery #1",
+   "  -> confirm_delivery succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, routing only: a record already makes the decision": [
    "started as v3",
    "state_request #1",
@@ -9404,6 +9598,113 @@
    "  -> check_redraft succeeded #2",
    "check_redraft #2",
    "  -> stop",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the draft changed another file, and the person stops": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_worktree #1",
+   "  -> check_worktree succeeded #1",
+   "find_related_adrs #1",
+   "  -> find_related_adrs succeeded #1",
+   "draft_adr #1",
+   "  -> draft_adr succeeded #1",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #2",
+   "snapshot_draft #2",
+   "  -> stop",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the person accepts it": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_worktree #1",
+   "  -> check_worktree succeeded #1",
+   "find_related_adrs #1",
+   "  -> find_related_adrs succeeded #1",
+   "draft_adr #1",
+   "  -> draft_adr succeeded #1",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #1",
+   "review_adr #1",
+   "  -> review_adr succeeded #1",
+   "verify_citations #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_citations #1",
+   "  -> check_citations succeeded #1",
+   "record_change #1",
+   "  -> record_change succeeded #1",
+   "accept_adr #1",
+   "  -> accept",
+   "mark_accepted #1",
+   "  -> mark_accepted succeeded #1",
+   "check_accepted #1",
+   "  -> check_accepted succeeded #1",
+   "commit_adr #1",
+   "  -> commit_adr succeeded #1",
+   "push_branch #1",
+   "  -> push_branch succeeded #1",
+   "check_remote #1",
+   "  -> check_remote succeeded #1",
+   "open_pr #1",
+   "  -> open_pr succeeded #1",
+   "confirm_delivery #1",
+   "  -> confirm_delivery succeeded #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -9717,6 +10018,113 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, routing only: the draft changed another file, and the person stops, sub-flows": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_worktree #1",
+   "  -> check_worktree succeeded #1",
+   "find_related_adrs #1",
+   "  -> find_related_adrs succeeded #1",
+   "draft_adr #1",
+   "  -> draft_adr succeeded #1",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #2",
+   "snapshot_draft #2",
+   "  -> stop",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, routing only: the person accepts it, sub-flows": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_worktree #1",
+   "  -> check_worktree succeeded #1",
+   "find_related_adrs #1",
+   "  -> find_related_adrs succeeded #1",
+   "draft_adr #1",
+   "  -> draft_adr succeeded #1",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #1",
+   "review_adr #1",
+   "  -> review_adr succeeded #1",
+   "verify_citations #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_citations #1",
+   "  -> check_citations succeeded #1",
+   "record_change #1",
+   "  -> record_change succeeded #1",
+   "accept_adr #1",
+   "  -> accept",
+   "mark_accepted #1",
+   "  -> mark_accepted succeeded #1",
+   "check_accepted #1",
+   "  -> check_accepted succeeded #1",
+   "commit_adr #1",
+   "  -> commit_adr succeeded #1",
+   "push_branch #1",
+   "  -> push_branch succeeded #1",
+   "check_remote #1",
+   "  -> check_remote succeeded #1",
+   "open_pr #1",
+   "  -> open_pr succeeded #1",
+   "confirm_delivery #1",
+   "  -> confirm_delivery succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v1, routing only: a record already makes the decision, sub-flows, docs": [
    "started as v1",
    "state_request #1",
@@ -10020,6 +10428,113 @@
    "  -> check_redraft succeeded #2",
    "check_redraft #2",
    "  -> stop",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, routing only: the draft changed another file, and the person stops, sub-flows, docs": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_worktree #1",
+   "  -> check_worktree succeeded #1",
+   "find_related_adrs #1",
+   "  -> find_related_adrs succeeded #1",
+   "draft_adr #1",
+   "  -> draft_adr succeeded #1",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #2",
+   "snapshot_draft #2",
+   "  -> stop",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, routing only: the person accepts it, sub-flows, docs": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_worktree #1",
+   "  -> check_worktree succeeded #1",
+   "find_related_adrs #1",
+   "  -> find_related_adrs succeeded #1",
+   "draft_adr #1",
+   "  -> draft_adr succeeded #1",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #1",
+   "review_adr #1",
+   "  -> review_adr succeeded #1",
+   "verify_citations #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_citations #1",
+   "  -> check_citations succeeded #1",
+   "record_change #1",
+   "  -> record_change succeeded #1",
+   "accept_adr #1",
+   "  -> accept",
+   "mark_accepted #1",
+   "  -> mark_accepted succeeded #1",
+   "check_accepted #1",
+   "  -> check_accepted succeeded #1",
+   "commit_adr #1",
+   "  -> commit_adr succeeded #1",
+   "push_branch #1",
+   "  -> push_branch succeeded #1",
+   "check_remote #1",
+   "  -> check_remote succeeded #1",
+   "open_pr #1",
+   "  -> open_pr succeeded #1",
+   "confirm_delivery #1",
+   "  -> confirm_delivery succeeded #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -10333,6 +10848,113 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, routing only: the draft changed another file, and the person stops, sub-flows": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_worktree #1",
+   "  -> check_worktree succeeded #1",
+   "find_related_adrs #1",
+   "  -> find_related_adrs succeeded #1",
+   "draft_adr #1",
+   "  -> draft_adr succeeded #1",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #2",
+   "snapshot_draft #2",
+   "  -> stop",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the person accepts it, sub-flows": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_worktree #1",
+   "  -> check_worktree succeeded #1",
+   "find_related_adrs #1",
+   "  -> find_related_adrs succeeded #1",
+   "draft_adr #1",
+   "  -> draft_adr succeeded #1",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #1",
+   "review_adr #1",
+   "  -> review_adr succeeded #1",
+   "verify_citations #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_citations #1",
+   "  -> check_citations succeeded #1",
+   "record_change #1",
+   "  -> record_change succeeded #1",
+   "accept_adr #1",
+   "  -> accept",
+   "mark_accepted #1",
+   "  -> mark_accepted succeeded #1",
+   "check_accepted #1",
+   "  -> check_accepted succeeded #1",
+   "commit_adr #1",
+   "  -> commit_adr succeeded #1",
+   "push_branch #1",
+   "  -> push_branch succeeded #1",
+   "check_remote #1",
+   "  -> check_remote succeeded #1",
+   "open_pr #1",
+   "  -> open_pr succeeded #1",
+   "confirm_delivery #1",
+   "  -> confirm_delivery succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, routing only: a record already makes the decision, sub-flows, docs": [
    "started as v3",
    "state_request #1",
@@ -10641,6 +11263,113 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, routing only: the draft changed another file, and the person stops, sub-flows, docs": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_worktree #1",
+   "  -> check_worktree succeeded #1",
+   "find_related_adrs #1",
+   "  -> find_related_adrs succeeded #1",
+   "draft_adr #1",
+   "  -> draft_adr succeeded #1",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #2",
+   "snapshot_draft #2",
+   "  -> stop",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the person accepts it, sub-flows, docs": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_worktree #1",
+   "  -> check_worktree succeeded #1",
+   "find_related_adrs #1",
+   "  -> find_related_adrs succeeded #1",
+   "draft_adr #1",
+   "  -> draft_adr succeeded #1",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #1",
+   "review_adr #1",
+   "  -> review_adr succeeded #1",
+   "verify_citations #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_citations #1",
+   "  -> check_citations succeeded #1",
+   "record_change #1",
+   "  -> record_change succeeded #1",
+   "accept_adr #1",
+   "  -> accept",
+   "mark_accepted #1",
+   "  -> mark_accepted succeeded #1",
+   "check_accepted #1",
+   "  -> check_accepted succeeded #1",
+   "commit_adr #1",
+   "  -> commit_adr succeeded #1",
+   "push_branch #1",
+   "  -> push_branch succeeded #1",
+   "check_remote #1",
+   "  -> check_remote succeeded #1",
+   "open_pr #1",
+   "  -> open_pr succeeded #1",
+   "confirm_delivery #1",
+   "  -> confirm_delivery succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, state_request fails": [
    "started as v3",
    "state_request #1",
@@ -10937,9 +11666,9 @@
    "  -> snapshot_draft failed #1",
    "snapshot_draft #1",
    "  -> snapshot_draft failed #1",
-   "snapshot_draft #2",
-   "  -> abort",
    "snapshot_draft #3",
+   "  -> abort",
+   "snapshot_draft #4",
    "finished: escalate:aborted_by_person"
   ],
   "v3, review_adr fails": [
@@ -12035,6 +12764,15 @@
    "state_request #3",
    "finished: escalate:aborted_by_person"
   ],
+  "v3, blocked, state_request expired": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request blocked #1",
+   "state_request #4",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
   "v3, denied, state_request answered retry": [
    "started as v3",
    "state_request #1",
@@ -12859,6 +13597,15 @@
    "state_request #3",
    "finished: escalate:aborted_by_person"
   ],
+  "v3, blocked, sub-flows, state_request expired": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request blocked #1",
+   "state_request #4",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
   "v3, denied, sub-flows, state_request answered retry": [
    "started as v3",
    "state_request #1",
@@ -13682,6 +14429,15 @@
    "  -> abort",
    "state_request #3",
    "finished: escalate:aborted_by_person"
+  ],
+  "v3, blocked, sub-flows, docs, state_request expired": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request blocked #1",
+   "state_request #4",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
   ],
   "v3, denied, sub-flows, docs, state_request answered retry": [
    "started as v3",
@@ -15038,6 +15794,264 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, routing only: the draft changed another file, and the person stops, snapshot_draft answered recheck": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_worktree #1",
+   "  -> check_worktree succeeded #1",
+   "find_related_adrs #1",
+   "  -> find_related_adrs succeeded #1",
+   "draft_adr #1",
+   "  -> draft_adr succeeded #1",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #2",
+   "snapshot_draft #2",
+   "  -> recheck",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #2",
+   "snapshot_draft #5",
+   "  -> stop",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the person accepts it, accept_adr answered propose": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_worktree #1",
+   "  -> check_worktree succeeded #1",
+   "find_related_adrs #1",
+   "  -> find_related_adrs succeeded #1",
+   "draft_adr #1",
+   "  -> draft_adr succeeded #1",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #1",
+   "review_adr #1",
+   "  -> review_adr succeeded #1",
+   "verify_citations #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_citations #1",
+   "  -> check_citations succeeded #1",
+   "record_change #1",
+   "  -> record_change succeeded #1",
+   "accept_adr #1",
+   "  -> propose",
+   "check_proposed #1",
+   "  -> check_proposed succeeded #1",
+   "commit_adr #1",
+   "  -> commit_adr succeeded #1",
+   "push_branch #1",
+   "  -> push_branch succeeded #1",
+   "check_remote #1",
+   "  -> check_remote succeeded #1",
+   "open_pr #1",
+   "  -> open_pr succeeded #1",
+   "confirm_delivery #1",
+   "  -> confirm_delivery succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the person accepts it, accept_adr answered change": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_worktree #1",
+   "  -> check_worktree succeeded #1",
+   "find_related_adrs #1",
+   "  -> find_related_adrs succeeded #1",
+   "draft_adr #1",
+   "  -> draft_adr succeeded #1",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #1",
+   "review_adr #1",
+   "  -> review_adr succeeded #1",
+   "verify_citations #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_citations #1",
+   "  -> check_citations succeeded #1",
+   "record_change #1",
+   "  -> record_change succeeded #1",
+   "accept_adr #1",
+   "  -> change",
+   "check_redraft #1",
+   "  -> check_redraft succeeded #1",
+   "draft_adr #3",
+   "  -> draft_adr succeeded #1",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #1",
+   "review_adr #1",
+   "  -> review_adr succeeded #1",
+   "verify_citations #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_citations #1",
+   "  -> check_citations succeeded #1",
+   "record_change #1",
+   "  -> record_change succeeded #1",
+   "accept_adr #2",
+   "  -> accept",
+   "mark_accepted #1",
+   "  -> mark_accepted succeeded #1",
+   "check_accepted #1",
+   "  -> check_accepted succeeded #1",
+   "commit_adr #1",
+   "  -> commit_adr succeeded #1",
+   "push_branch #1",
+   "  -> push_branch succeeded #1",
+   "check_remote #1",
+   "  -> check_remote succeeded #1",
+   "open_pr #1",
+   "  -> open_pr succeeded #1",
+   "confirm_delivery #1",
+   "  -> confirm_delivery succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the person accepts it, accept_adr answered stop": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_worktree #1",
+   "  -> check_worktree succeeded #1",
+   "find_related_adrs #1",
+   "  -> find_related_adrs succeeded #1",
+   "draft_adr #1",
+   "  -> draft_adr succeeded #1",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #1",
+   "review_adr #1",
+   "  -> review_adr succeeded #1",
+   "verify_citations #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_citations #1",
+   "  -> check_citations succeeded #1",
+   "record_change #1",
+   "  -> record_change succeeded #1",
+   "accept_adr #1",
+   "  -> stop",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, routing only: the person keeps it Proposed, sub-flows, accept_adr answered accept": [
    "started as v3",
    "state_request #1",
@@ -15813,6 +16827,264 @@
    "check_redraft #1",
    "  -> check_redraft succeeded #2",
    "check_redraft #3",
+   "  -> stop",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the draft changed another file, and the person stops, sub-flows, snapshot_draft answered recheck": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_worktree #1",
+   "  -> check_worktree succeeded #1",
+   "find_related_adrs #1",
+   "  -> find_related_adrs succeeded #1",
+   "draft_adr #1",
+   "  -> draft_adr succeeded #1",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #2",
+   "snapshot_draft #2",
+   "  -> recheck",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #2",
+   "snapshot_draft #5",
+   "  -> stop",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the person accepts it, sub-flows, accept_adr answered propose": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_worktree #1",
+   "  -> check_worktree succeeded #1",
+   "find_related_adrs #1",
+   "  -> find_related_adrs succeeded #1",
+   "draft_adr #1",
+   "  -> draft_adr succeeded #1",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #1",
+   "review_adr #1",
+   "  -> review_adr succeeded #1",
+   "verify_citations #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_citations #1",
+   "  -> check_citations succeeded #1",
+   "record_change #1",
+   "  -> record_change succeeded #1",
+   "accept_adr #1",
+   "  -> propose",
+   "check_proposed #1",
+   "  -> check_proposed succeeded #1",
+   "commit_adr #1",
+   "  -> commit_adr succeeded #1",
+   "push_branch #1",
+   "  -> push_branch succeeded #1",
+   "check_remote #1",
+   "  -> check_remote succeeded #1",
+   "open_pr #1",
+   "  -> open_pr succeeded #1",
+   "confirm_delivery #1",
+   "  -> confirm_delivery succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the person accepts it, sub-flows, accept_adr answered change": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_worktree #1",
+   "  -> check_worktree succeeded #1",
+   "find_related_adrs #1",
+   "  -> find_related_adrs succeeded #1",
+   "draft_adr #1",
+   "  -> draft_adr succeeded #1",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #1",
+   "review_adr #1",
+   "  -> review_adr succeeded #1",
+   "verify_citations #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_citations #1",
+   "  -> check_citations succeeded #1",
+   "record_change #1",
+   "  -> record_change succeeded #1",
+   "accept_adr #1",
+   "  -> change",
+   "check_redraft #1",
+   "  -> check_redraft succeeded #1",
+   "draft_adr #3",
+   "  -> draft_adr succeeded #1",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #1",
+   "review_adr #1",
+   "  -> review_adr succeeded #1",
+   "verify_citations #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_citations #1",
+   "  -> check_citations succeeded #1",
+   "record_change #1",
+   "  -> record_change succeeded #1",
+   "accept_adr #2",
+   "  -> accept",
+   "mark_accepted #1",
+   "  -> mark_accepted succeeded #1",
+   "check_accepted #1",
+   "  -> check_accepted succeeded #1",
+   "commit_adr #1",
+   "  -> commit_adr succeeded #1",
+   "push_branch #1",
+   "  -> push_branch succeeded #1",
+   "check_remote #1",
+   "  -> check_remote succeeded #1",
+   "open_pr #1",
+   "  -> open_pr succeeded #1",
+   "confirm_delivery #1",
+   "  -> confirm_delivery succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the person accepts it, sub-flows, accept_adr answered stop": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_worktree #1",
+   "  -> check_worktree succeeded #1",
+   "find_related_adrs #1",
+   "  -> find_related_adrs succeeded #1",
+   "draft_adr #1",
+   "  -> draft_adr succeeded #1",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #1",
+   "review_adr #1",
+   "  -> review_adr succeeded #1",
+   "verify_citations #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_citations #1",
+   "  -> check_citations succeeded #1",
+   "record_change #1",
+   "  -> record_change succeeded #1",
+   "accept_adr #1",
    "  -> stop",
    "report #1",
    "  -> report succeeded #1",
@@ -16600,6 +17872,264 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, routing only: the draft changed another file, and the person stops, sub-flows, docs, snapshot_draft answered recheck": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_worktree #1",
+   "  -> check_worktree succeeded #1",
+   "find_related_adrs #1",
+   "  -> find_related_adrs succeeded #1",
+   "draft_adr #1",
+   "  -> draft_adr succeeded #1",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #2",
+   "snapshot_draft #2",
+   "  -> recheck",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #2",
+   "snapshot_draft #5",
+   "  -> stop",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the person accepts it, sub-flows, docs, accept_adr answered propose": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_worktree #1",
+   "  -> check_worktree succeeded #1",
+   "find_related_adrs #1",
+   "  -> find_related_adrs succeeded #1",
+   "draft_adr #1",
+   "  -> draft_adr succeeded #1",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #1",
+   "review_adr #1",
+   "  -> review_adr succeeded #1",
+   "verify_citations #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_citations #1",
+   "  -> check_citations succeeded #1",
+   "record_change #1",
+   "  -> record_change succeeded #1",
+   "accept_adr #1",
+   "  -> propose",
+   "check_proposed #1",
+   "  -> check_proposed succeeded #1",
+   "commit_adr #1",
+   "  -> commit_adr succeeded #1",
+   "push_branch #1",
+   "  -> push_branch succeeded #1",
+   "check_remote #1",
+   "  -> check_remote succeeded #1",
+   "open_pr #1",
+   "  -> open_pr succeeded #1",
+   "confirm_delivery #1",
+   "  -> confirm_delivery succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the person accepts it, sub-flows, docs, accept_adr answered change": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_worktree #1",
+   "  -> check_worktree succeeded #1",
+   "find_related_adrs #1",
+   "  -> find_related_adrs succeeded #1",
+   "draft_adr #1",
+   "  -> draft_adr succeeded #1",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #1",
+   "review_adr #1",
+   "  -> review_adr succeeded #1",
+   "verify_citations #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_citations #1",
+   "  -> check_citations succeeded #1",
+   "record_change #1",
+   "  -> record_change succeeded #1",
+   "accept_adr #1",
+   "  -> change",
+   "check_redraft #1",
+   "  -> check_redraft succeeded #1",
+   "draft_adr #3",
+   "  -> draft_adr succeeded #1",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #1",
+   "review_adr #1",
+   "  -> review_adr succeeded #1",
+   "verify_citations #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_citations #1",
+   "  -> check_citations succeeded #1",
+   "record_change #1",
+   "  -> record_change succeeded #1",
+   "accept_adr #2",
+   "  -> accept",
+   "mark_accepted #1",
+   "  -> mark_accepted succeeded #1",
+   "check_accepted #1",
+   "  -> check_accepted succeeded #1",
+   "commit_adr #1",
+   "  -> commit_adr succeeded #1",
+   "push_branch #1",
+   "  -> push_branch succeeded #1",
+   "check_remote #1",
+   "  -> check_remote succeeded #1",
+   "open_pr #1",
+   "  -> open_pr succeeded #1",
+   "confirm_delivery #1",
+   "  -> confirm_delivery succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the person accepts it, sub-flows, docs, accept_adr answered stop": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_worktree #1",
+   "  -> check_worktree succeeded #1",
+   "find_related_adrs #1",
+   "  -> find_related_adrs succeeded #1",
+   "draft_adr #1",
+   "  -> draft_adr succeeded #1",
+   "snapshot_draft #1",
+   "  -> snapshot_draft succeeded #1",
+   "review_adr #1",
+   "  -> review_adr succeeded #1",
+   "verify_citations #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_citations #1",
+   "  -> check_citations succeeded #1",
+   "record_change #1",
+   "  -> record_change succeeded #1",
+   "accept_adr #1",
+   "  -> stop",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, state_request fails, state_request answered retry": [
    "started as v3",
    "state_request #1",
@@ -17033,7 +18563,7 @@
    "  -> snapshot_draft failed #1",
    "snapshot_draft #1",
    "  -> snapshot_draft failed #1",
-   "snapshot_draft #2",
+   "snapshot_draft #3",
    "  -> retry",
    "snapshot_draft #1",
    "  -> snapshot_draft failed #1",
@@ -17041,9 +18571,9 @@
    "  -> snapshot_draft failed #1",
    "snapshot_draft #1",
    "  -> snapshot_draft failed #1",
-   "snapshot_draft #4",
+   "snapshot_draft #6",
    "  -> abort",
-   "snapshot_draft #3",
+   "snapshot_draft #4",
    "finished: escalate:aborted_by_person"
   ],
   "v3, review_adr fails, review_adr answered retry": [

@@ -6,7 +6,7 @@
     "stage_id": "inventory_branches",
     "role": "orchestrator",
     "recommended_tier": "balanced",
-    "brief": "After a fetch, list every local branch and every worktree. For each branch: its tip commit and its date, its upstream and the commits the upstream lacks, whether the default branch contains its tip, its pull request and whether that was merged with this tip as its head, and whether it is the current, the default or a protected branch. For each worktree: its path, its branch, whether `git status` there shows any change, and whether it is locked. Change nothing. Reply data: `branches` (list of (name, tip, tip_date, upstream, unpushed: integer, merged_by_ancestry: boolean, pr: (number, url, merged_at_tip: boolean), current: boolean, default: boolean, protected: boolean)): every local branch; pr is an empty object when it has none; always present; `worktrees` (list of (path, branch, dirty: boolean, locked: boolean, main: boolean)): every worktree; main marks the main one; always present; `default_branch` (string): the default branch; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the repository cannot be read.",
+    "brief": "This step only reads, and fetches nothing: say when the remote refs were last fetched (`FETCH_HEAD`), as the upstream data is as of then. List every local branch and every worktree. For each branch: its tip commit and its date, its upstream and the commits the upstream lacks, whether the default branch contains its tip, its pull request and whether that was merged with this tip as its head, and whether it is the current, the default or a protected branch. For each worktree: its path, its branch, whether `git status` there shows any change, and whether it is locked. Change nothing. Reply data: `branches` (list of (name, tip, tip_date, upstream, unpushed: integer, merged_by_ancestry: boolean, pr: (number, url, merged_at_tip: boolean), current: boolean, default: boolean, protected: boolean)): every local branch; pr is an empty object when it has none; always present; `worktrees` (list of (path, branch, dirty: boolean, locked: boolean, main: boolean)): every worktree; main marks the main one; always present; `default_branch` (string): the default branch; always present; `fetched_at` (string or null): when the remote refs were last fetched; null when never; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the repository cannot be read.",
     "acceptance_checks": [
      "Every local branch git lists is in branches",
      "Every worktree git lists is in worktrees",
@@ -247,7 +247,7 @@
     "stage_id": "select_candidates",
     "role": "orchestrator",
     "recommended_tier": "balanced",
-    "brief": "Choose the branches and worktrees that may be removed. Default: a local branch is a candidate only when all of these hold: it is merged into the default branch by ancestry, or its pull request was merged with the branch's tip as its head; it is not the current branch, the default branch or a protected one; it has no commit its upstream lacks; and its tip is older than 7 days. A worktree is a candidate only when its branch is a candidate, it has no change, and it is not locked. An unmerged branch is never a candidate, and no remote branch is touched. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Say for every branch why it is or is not a candidate. At most 50 branches in one run: when more qualify, keep the 50 with the oldest tips and list the rest in `next_time`. Report `found`: some when at least one branch or worktree is a candidate, none otherwise. Reads from `inventory_branches`: `branches`, `worktrees`, `default_branch`; from `gather_repo_facts`: `facts`, `open_questions` and its files. Open the files with read. Reply data: `found` (some | none): the reported result; always present; `branches` (list of (branch)): one item per branch to delete, at most 50; empty when none; `worktrees` (list of (path, branch)): each worktree to remove; empty when none; `tips` (list of (branch, tip)): the tip of each branch to delete, to restore it with `git branch <name> <tip>`; empty when none; `kept` (list of (name, reason)): every other branch and why it stays; always present; `next_time` (list of string): candidates left for a later run by the limit; empty when none; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Cleanup plan' with the sections 'Branches to delete', 'Worktrees to remove', 'Kept', 'How to restore'. Return `blocked` when something only the person can supply is missing. Return `failed` when inventory_branches gave no branches.",
+    "brief": "Choose the branches and worktrees that may be removed. Default: a local branch is a candidate only when all of these hold: it is merged into the default branch by ancestry, or its pull request was merged with the branch's tip as its head; it is not the current branch, the default branch or a protected one; it has no commit its upstream lacks (a branch with no upstream has none only when the default branch contains its tip; otherwise it is kept); and its tip is older than 7 days. A worktree is a candidate only when its branch is a candidate, it has no change, and it is not locked. An unmerged branch is never a candidate, and no remote branch is touched. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Say for every branch why it is or is not a candidate. At most 50 branches in one run: when more qualify, keep the 50 with the oldest tips and list the rest in `next_time`. Report `found`: some when at least one branch or worktree is a candidate, none otherwise. Reads from `inventory_branches`: `branches`, `worktrees`, `default_branch`; from `gather_repo_facts`: `facts`, `open_questions` and its files. Open the files with read. Reply data: `found` (some | none): the reported result; always present; `branches` (list of (branch)): one item per branch to delete, at most 50; empty when none; `worktrees` (list of (path, branch)): each worktree to remove; empty when none; `tips` (list of (branch, tip)): the tip of each branch to delete, to restore it with `git branch <name> <tip>`; empty when none; `kept` (list of (name, reason)): every other branch and why it stays; always present; `next_time` (list of string): candidates left for a later run by the limit; empty when none; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Cleanup plan' with the sections 'Branches to delete', 'Worktrees to remove', 'Kept', 'How to restore'. Return `blocked` when something only the person can supply is missing. Return `failed` when inventory_branches gave no branches.",
     "acceptance_checks": [
      "Every branch of inventory_branches is in branches, kept or next_time",
      "No branch with unpushed commits, or not merged by either rule, is in branches",
@@ -470,7 +470,7 @@
     "stage_id": "report",
     "role": "tech_writer",
     "recommended_tier": "fast",
-    "brief": "Report the run from the earlier steps' results alone: the branches deleted with the command to restore each (`git branch <name> <tip>`), the worktrees removed, what was kept and why, and what waits for a later run; or why nothing was removed. Reads from `select_candidates`: `found`, `kept`, `tips`, `next_time`, `open_questions` (absent when the run stopped before); from `remove_worktrees`: `removed`, `skipped` (absent when nothing was removed); from `confirm_cleanup`: `cleanup`, `deleted`, `still_there`, `missing_other`, `open_questions` (absent when nothing was deleted). Reply data: `done` (list of string): what the run removed, each with how to restore it; always present; `not_done` (list of (item, why)): what was kept or left and why; empty when nothing was; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Deleted', 'Removed worktrees', 'Kept', 'How to restore'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
+    "brief": "Report the run from the earlier steps' results alone: the branches deleted with the command to restore each (`git branch <name> <tip>`), the worktrees removed, what was kept and why, and what waits for a later run; or why nothing was removed. When deleting the branches was refused, say that no branch was deleted and list them, with the worktrees already removed. Reads from `select_candidates`: `found`, `kept`, `tips`, `next_time`, `open_questions` (absent when the run stopped before); from `remove_worktrees`: `removed`, `skipped` (absent when nothing was removed); from `recheck_branches`: `branches`, `changed` (absent unless the branches were checked again); from `confirm_cleanup`: `cleanup`, `deleted`, `still_there`, `missing_other`, `open_questions` (absent when nothing was deleted). Reply data: `done` (list of string): what the run removed, each with how to restore it; always present; `not_done` (list of (item, why)): what was kept or left and why; empty when nothing was; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Deleted', 'Removed worktrees', 'Kept', 'How to restore'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
     "acceptance_checks": [
      "Every deleted branch is listed with its restore command",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -490,6 +490,7 @@
     "reads_stages": [
      "select_candidates",
      "remove_worktrees",
+     "recheck_branches",
      "confirm_cleanup"
     ]
    }
@@ -535,15 +536,14 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "label": "Try again"
      },
      {
       "id": "abort",
       "label": "Stop the run"
      }
     ],
-    "expires": "never"
+    "expires": "after 3600 s"
    }
   },
   "inventory_branches #5": {
@@ -557,8 +557,7 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "label": "Try again"
      },
      {
       "id": "abort",
@@ -708,6 +707,31 @@
      {
       "id": "report",
       "label": "Report"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "delete_branches #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-delete_branches-2",
+    "stage_id": "delete_branches",
+    "kind": "escalation",
+    "reason_code": "action_denied",
+    "question": "'Delete the merged local branches' needs a decision (action_denied). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
      },
      {
       "id": "abort",
@@ -1039,15 +1063,21 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "label": "Try again"
      },
      {
       "id": "abort",
       "label": "Stop the run"
      }
     ],
-    "expires": "never"
+    "expires": "after 3600 s"
+   }
+  },
+  "halt #1": {
+   "kind": "halt",
+   "body": {
+    "code": "wait_expired",
+    "message": "The wait at stage 'inventory_branches' was not answered in time."
    }
   },
   "inventory_branches #8": {
@@ -1061,8 +1091,7 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "label": "Try again"
      },
      {
       "id": "abort",
@@ -1092,6 +1121,39 @@
      }
     ],
     "expires": "never"
+   }
+  },
+  "delete_branches #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-delete_branches-3",
+    "stage_id": "delete_branches",
+    "kind": "escalation",
+    "reason_code": "action_denied",
+    "question": "'Delete the merged local branches' needs a decision (action_denied). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "delete_branches #4": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "delete_branches",
+    "reason_code": "aborted_by_person",
+    "message": "A person answered at stage 'delete_branches'."
    }
   },
   "gather_repo_facts #4": {
@@ -1772,6 +1834,14 @@
    },
    "executed_role": "orchestrator"
   },
+  "delete_branches failed #2": {
+   "status": "failed",
+   "documents": [],
+   "action_outcome": "denied",
+   "hashes": {
+    "cleanup": "0000000000000000000000000000000000000000000000000000000000000000"
+   }
+  },
   "remove_worktrees failed #1": {
    "status": "failed",
    "documents": [
@@ -1822,7 +1892,7 @@
    },
    "executed_role": "orchestrator"
   },
-  "delete_branches failed #2": {
+  "delete_branches failed #3": {
    "status": "failed",
    "documents": [],
    "tests_passed": false,
@@ -5056,6 +5126,46 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, routing only: deleting is refused, and the person stops": [
+   "started as v1",
+   "inventory_branches #1",
+   "  -> inventory_branches succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "select_candidates #1",
+   "  -> select_candidates succeeded #1",
+   "approve_cleanup #1",
+   "  -> go",
+   "remove_worktrees #1",
+   "  -> remove_worktrees succeeded #1",
+   "recheck_branches #1",
+   "  -> recheck_branches succeeded #1",
+   "delete_branches #1",
+   "  -> delete_branches failed #2",
+   "delete_branches #2",
+   "  -> stop",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, routing only: nothing to remove": [
    "started as v3",
    "inventory_branches #1",
@@ -5155,6 +5265,46 @@
    "  -> confirm_cleanup succeeded #2",
    "confirm_cleanup #2",
    "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: deleting is refused, and the person stops": [
+   "started as v3",
+   "inventory_branches #1",
+   "  -> inventory_branches succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "select_candidates #1",
+   "  -> select_candidates succeeded #1",
+   "approve_cleanup #1",
+   "  -> go",
+   "remove_worktrees #1",
+   "  -> remove_worktrees succeeded #1",
+   "recheck_branches #1",
+   "  -> recheck_branches succeeded #1",
+   "delete_branches #1",
+   "  -> delete_branches failed #2",
+   "delete_branches #2",
+   "  -> stop",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -5264,6 +5414,46 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, routing only: deleting is refused, and the person stops, sub-flows": [
+   "started as v1",
+   "inventory_branches #1",
+   "  -> inventory_branches succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "select_candidates #1",
+   "  -> select_candidates succeeded #1",
+   "approve_cleanup #1",
+   "  -> go",
+   "remove_worktrees #1",
+   "  -> remove_worktrees succeeded #1",
+   "recheck_branches #1",
+   "  -> recheck_branches succeeded #1",
+   "delete_branches #1",
+   "  -> delete_branches failed #2",
+   "delete_branches #2",
+   "  -> stop",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v1, routing only: nothing to remove, sub-flows, docs": [
    "started as v1",
    "inventory_branches #1",
@@ -5363,6 +5553,46 @@
    "  -> confirm_cleanup succeeded #2",
    "confirm_cleanup #2",
    "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, routing only: deleting is refused, and the person stops, sub-flows, docs": [
+   "started as v1",
+   "inventory_branches #1",
+   "  -> inventory_branches succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "select_candidates #1",
+   "  -> select_candidates succeeded #1",
+   "approve_cleanup #1",
+   "  -> go",
+   "remove_worktrees #1",
+   "  -> remove_worktrees succeeded #1",
+   "recheck_branches #1",
+   "  -> recheck_branches succeeded #1",
+   "delete_branches #1",
+   "  -> delete_branches failed #2",
+   "delete_branches #2",
+   "  -> stop",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -5472,6 +5702,46 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, routing only: deleting is refused, and the person stops, sub-flows": [
+   "started as v3",
+   "inventory_branches #1",
+   "  -> inventory_branches succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "select_candidates #1",
+   "  -> select_candidates succeeded #1",
+   "approve_cleanup #1",
+   "  -> go",
+   "remove_worktrees #1",
+   "  -> remove_worktrees succeeded #1",
+   "recheck_branches #1",
+   "  -> recheck_branches succeeded #1",
+   "delete_branches #1",
+   "  -> delete_branches failed #2",
+   "delete_branches #2",
+   "  -> stop",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, routing only: nothing to remove, sub-flows, docs": [
    "started as v3",
    "inventory_branches #1",
@@ -5571,6 +5841,46 @@
    "  -> confirm_cleanup succeeded #2",
    "confirm_cleanup #2",
    "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: deleting is refused, and the person stops, sub-flows, docs": [
+   "started as v3",
+   "inventory_branches #1",
+   "  -> inventory_branches succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "select_candidates #1",
+   "  -> select_candidates succeeded #1",
+   "approve_cleanup #1",
+   "  -> go",
+   "remove_worktrees #1",
+   "  -> remove_worktrees succeeded #1",
+   "recheck_branches #1",
+   "  -> recheck_branches succeeded #1",
+   "delete_branches #1",
+   "  -> delete_branches failed #2",
+   "delete_branches #2",
+   "  -> stop",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -5869,7 +6179,7 @@
    "recheck_branches #1",
    "  -> recheck_branches succeeded #1",
    "delete_branches #1",
-   "  -> delete_branches failed #2",
+   "  -> delete_branches failed #3",
    "confirm_cleanup #1",
    "  -> confirm_cleanup succeeded #1",
    "report #1",
@@ -6066,6 +6376,15 @@
    "  -> abort",
    "inventory_branches #3",
    "finished: escalate:aborted_by_person"
+  ],
+  "v3, blocked, inventory_branches expired": [
+   "started as v3",
+   "inventory_branches #1",
+   "  -> inventory_branches blocked #1",
+   "inventory_branches #4",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
   ],
   "v3, denied, inventory_branches answered retry": [
    "started as v3",
@@ -6280,6 +6599,15 @@
    "inventory_branches #3",
    "finished: escalate:aborted_by_person"
   ],
+  "v3, blocked, sub-flows, inventory_branches expired": [
+   "started as v3",
+   "inventory_branches #1",
+   "  -> inventory_branches blocked #1",
+   "inventory_branches #4",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
   "v3, denied, sub-flows, inventory_branches answered retry": [
    "started as v3",
    "inventory_branches #1",
@@ -6492,6 +6820,15 @@
    "  -> abort",
    "inventory_branches #3",
    "finished: escalate:aborted_by_person"
+  ],
+  "v3, blocked, sub-flows, docs, inventory_branches expired": [
+   "started as v3",
+   "inventory_branches #1",
+   "  -> inventory_branches blocked #1",
+   "inventory_branches #4",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
   ],
   "v3, denied, sub-flows, docs, inventory_branches answered retry": [
    "started as v3",
@@ -6752,6 +7089,120 @@
    "confirm_cleanup #4",
    "finished: escalate:aborted_by_person"
   ],
+  "v3, routing only: deleting is refused, and the person stops, approve_cleanup answered stop": [
+   "started as v3",
+   "inventory_branches #1",
+   "  -> inventory_branches succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "select_candidates #1",
+   "  -> select_candidates succeeded #1",
+   "approve_cleanup #1",
+   "  -> stop",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: deleting is refused, and the person stops, delete_branches answered retry": [
+   "started as v3",
+   "inventory_branches #1",
+   "  -> inventory_branches succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "select_candidates #1",
+   "  -> select_candidates succeeded #1",
+   "approve_cleanup #1",
+   "  -> go",
+   "remove_worktrees #1",
+   "  -> remove_worktrees succeeded #1",
+   "recheck_branches #1",
+   "  -> recheck_branches succeeded #1",
+   "delete_branches #1",
+   "  -> delete_branches failed #2",
+   "delete_branches #2",
+   "  -> retry",
+   "delete_branches #1",
+   "  -> delete_branches failed #2",
+   "delete_branches #3",
+   "  -> stop",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: deleting is refused, and the person stops, delete_branches answered abort": [
+   "started as v3",
+   "inventory_branches #1",
+   "  -> inventory_branches succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "select_candidates #1",
+   "  -> select_candidates succeeded #1",
+   "approve_cleanup #1",
+   "  -> go",
+   "remove_worktrees #1",
+   "  -> remove_worktrees succeeded #1",
+   "recheck_branches #1",
+   "  -> recheck_branches succeeded #1",
+   "delete_branches #1",
+   "  -> delete_branches failed #2",
+   "delete_branches #2",
+   "  -> abort",
+   "delete_branches #4",
+   "finished: escalate:aborted_by_person"
+  ],
   "v3, routing only: the person stops the cleanup, sub-flows, approve_cleanup answered go": [
    "started as v3",
    "inventory_branches #1",
@@ -6864,6 +7315,120 @@
    "confirm_cleanup #4",
    "finished: escalate:aborted_by_person"
   ],
+  "v3, routing only: deleting is refused, and the person stops, sub-flows, approve_cleanup answered stop": [
+   "started as v3",
+   "inventory_branches #1",
+   "  -> inventory_branches succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "select_candidates #1",
+   "  -> select_candidates succeeded #1",
+   "approve_cleanup #1",
+   "  -> stop",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: deleting is refused, and the person stops, sub-flows, delete_branches answered retry": [
+   "started as v3",
+   "inventory_branches #1",
+   "  -> inventory_branches succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "select_candidates #1",
+   "  -> select_candidates succeeded #1",
+   "approve_cleanup #1",
+   "  -> go",
+   "remove_worktrees #1",
+   "  -> remove_worktrees succeeded #1",
+   "recheck_branches #1",
+   "  -> recheck_branches succeeded #1",
+   "delete_branches #1",
+   "  -> delete_branches failed #2",
+   "delete_branches #2",
+   "  -> retry",
+   "delete_branches #1",
+   "  -> delete_branches failed #2",
+   "delete_branches #3",
+   "  -> stop",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: deleting is refused, and the person stops, sub-flows, delete_branches answered abort": [
+   "started as v3",
+   "inventory_branches #1",
+   "  -> inventory_branches succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "select_candidates #1",
+   "  -> select_candidates succeeded #1",
+   "approve_cleanup #1",
+   "  -> go",
+   "remove_worktrees #1",
+   "  -> remove_worktrees succeeded #1",
+   "recheck_branches #1",
+   "  -> recheck_branches succeeded #1",
+   "delete_branches #1",
+   "  -> delete_branches failed #2",
+   "delete_branches #2",
+   "  -> abort",
+   "delete_branches #4",
+   "finished: escalate:aborted_by_person"
+  ],
   "v3, routing only: the person stops the cleanup, sub-flows, docs, approve_cleanup answered go": [
    "started as v3",
    "inventory_branches #1",
@@ -6974,6 +7539,120 @@
    "confirm_cleanup #2",
    "  -> abort",
    "confirm_cleanup #4",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, routing only: deleting is refused, and the person stops, sub-flows, docs, approve_cleanup answered stop": [
+   "started as v3",
+   "inventory_branches #1",
+   "  -> inventory_branches succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "select_candidates #1",
+   "  -> select_candidates succeeded #1",
+   "approve_cleanup #1",
+   "  -> stop",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: deleting is refused, and the person stops, sub-flows, docs, delete_branches answered retry": [
+   "started as v3",
+   "inventory_branches #1",
+   "  -> inventory_branches succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "select_candidates #1",
+   "  -> select_candidates succeeded #1",
+   "approve_cleanup #1",
+   "  -> go",
+   "remove_worktrees #1",
+   "  -> remove_worktrees succeeded #1",
+   "recheck_branches #1",
+   "  -> recheck_branches succeeded #1",
+   "delete_branches #1",
+   "  -> delete_branches failed #2",
+   "delete_branches #2",
+   "  -> retry",
+   "delete_branches #1",
+   "  -> delete_branches failed #2",
+   "delete_branches #3",
+   "  -> stop",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: deleting is refused, and the person stops, sub-flows, docs, delete_branches answered abort": [
+   "started as v3",
+   "inventory_branches #1",
+   "  -> inventory_branches succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "select_candidates #1",
+   "  -> select_candidates succeeded #1",
+   "approve_cleanup #1",
+   "  -> go",
+   "remove_worktrees #1",
+   "  -> remove_worktrees succeeded #1",
+   "recheck_branches #1",
+   "  -> recheck_branches succeeded #1",
+   "delete_branches #1",
+   "  -> delete_branches failed #2",
+   "delete_branches #2",
+   "  -> abort",
+   "delete_branches #4",
    "finished: escalate:aborted_by_person"
   ],
   "v3, inventory_branches fails, inventory_branches answered retry": [
