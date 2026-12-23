@@ -797,6 +797,44 @@ class OrchestratorChoices(unittest.TestCase):
         self.assertEqual(picks(fail), ["orchestrator: run_checks: the Orchestrator may pick abandon (routes.revise), "
                                        "which goes to abandon_sync and undoes the work; only a person may"])
 
+    def callers_delivery(self, verify, deliver_routes, extra=()):
+        """The tail of revert, dependency-updates and toolchain-upgrade: deliver through the shared sub-flow, fix
+        its checks, verify on the default branch, fix what it lacks, report."""
+        deliver = ai("deliver", routes=deliver_routes, sub_flow={"workflow_id": "deliver-pull-request", "version": "=1.0.0"},
+                     done=False)
+        return (ai("apply", ["read", "edit"]), deliver, ai("fix_checks", ["read", "edit"]),
+                ai(verify, result=["verified", "not_fully_delivered"], routes={"verified": {"goto": "report"}}),
+                ai("fix_delivered", ["read", "edit"]), self.report_(), *extra)
+
+    def test_a_delivery_that_stopped_reported_by_the_orchestrator_is_refused(self):
+        # revert 1.2.0, dependency-updates 1.2.0, toolchain-upgrade 1.1.0 as first written: when the delivery
+        # escalated or was halted, the Orchestrator could pick "report", and the run ended as if done.
+        old = {"ask": {**ORC, "choices": {"report": {"goto": "report"}, "stop": "halt"}}}
+        for verify in ("verify_reverted", "verify_updates", "verify_upgrade"):
+            with self.subTest(flow=verify):
+                stages = self.callers_delivery(verify, {"completed": {"goto": verify}, "checks_failing": "next",
+                                                        "escalated": old, "halted": old})
+                self.assertEqual(picks(brain(*stages)[0]), [
+                    f"orchestrator: deliver: the Orchestrator may pick report (routes.{key}), which goes to report and "
+                    "ends the run; only a person may" for key in ("escalated", "halted")])
+
+    def test_a_delivery_that_stopped_goes_round_or_to_a_person(self):
+        # As they are now: the Orchestrator may only deliver again, a capped number of times; to report the change
+        # as not delivered (an escalate outcome) is a person's choice.
+        nd = {"goto": "report_not_delivered"}
+        person = {"ask": {"timeout": "none", "choices": {"report": nd, "stop": "halt"}}}
+        again = {"ask": {**ORC, "choices": {"redeliver": {"goto": "deliver", "loop": "fix_rounds", "else": person},
+                                            "person": person, "stop": "halt"}}}
+        ending = ai("report_not_delivered", title="Report the change that was not delivered", role="tech_writer",
+                    routes={"pass": {"end": "not_delivered"}})
+        for verify in ("verify_reverted", "verify_updates", "verify_upgrade"):
+            with self.subTest(flow=verify):
+                stages = self.callers_delivery(verify, {"completed": {"goto": verify}, "checks_failing": "next",
+                                                        "not_delivered": nd, "escalated": again, "halted": again},
+                                               extra=(ending,))
+                fail, _ = brain(*stages, loops={"fix_rounds": {"max": 3}}, outcomes={"not_delivered": "escalate"})
+                self.assertEqual(picks(fail), [])
+
     def test_a_persons_choice_and_a_choice_that_goes_on_pass(self):
         person = ai("check", routes={"changed": {"ask": {"timeout": "none", "choices": {"stop": {"goto": "report"}}}}},
                     result=["ok", "changed"])
