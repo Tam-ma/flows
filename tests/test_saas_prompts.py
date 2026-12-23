@@ -1,8 +1,9 @@
 """The stored prompts that take over the SaaS server's last hand-written instructions, held to what tamma's server sends
 and reads (tests/fixtures/saas-prompts.json, taken from tamma's source with file:line for each field and value).
 
-Today's server still sends its own text beside these prompts, so every variable they add is optional: the prompt says
-what an empty block means. Replies of existing prompts only gain fields (tests/test_prompts.py holds the rest)."""
+The fixture's citations are at the tamma commit it names, from before tamma #831 took these instructions from the store:
+there the server still sent its own text beside these prompts, so every variable they add is optional and the prompt
+says what an empty block means. Replies of existing prompts only gain fields (tests/test_prompts.py holds the rest)."""
 import json
 import re
 import sys
@@ -164,7 +165,7 @@ class QuarantineTest(unittest.TestCase):
         self.assertEqual(set(sample["data"]), set(self.want["data"]))
 
     def test_the_rules_it_keeps(self):
-        # CiHealthPlan.cs:203-207: the instructions the server sends today, kept in substance.
+        # CiHealthPlan.cs:203-207 at the fixture's commit: the instructions the server sent then, kept in substance.
         for sentence in (
                 "using the test framework's own skip marker",
                 "links issue #{{issueNumber}}",
@@ -204,7 +205,7 @@ class ImplementHosting(unittest.TestCase):
         self.assertIn(record["environments"][0]["name"], self.want["environments"])
 
     def test_the_rules_it_keeps(self):
-        # HostingFlows.cs:160-167.
+        # HostingFlows.cs:160-167 at the fixture's commit: the instructions the server sent then.
         for sentence in (
                 "Reference every secret by name only; never write a secret value, a key or a token into any file.",
                 "Do not apply anything to a live environment: a person merges this first.",
