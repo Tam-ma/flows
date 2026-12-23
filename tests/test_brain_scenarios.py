@@ -250,14 +250,14 @@ impl ExactCall {
         self.assertEqual(sum("build #" in str(x) for x in runs["v3, build fails"]), 2)
         self.assertIn("v3, build fails, approve answered no", runs)  # every run's own question, not only the first
         self.assertNotIn("v3, pass, approve expired", runs)  # the flow's question has no deadline, so it never expires
+        self.assertIn({"bridge.active": {"runs": [{"state": "done"}]}}, runs["v3, pass"])
 
     def test_only_a_question_with_a_deadline_expires(self):
         self.put(flow(wait=deadline(7200)))
         self.check(record=True)
-        runs = json.loads((self.expected / "alpha/1.0.0.json").read_text())["runs"]
+        runs = json.loads((self.expected / "alpha/1.0.0.json").read_text(encoding="utf-8"))["runs"]
         self.assertEqual(runs["v3, pass, approve expired"][-1], "finished: expired")
         self.assertIn("v3, build fails, approve expired", runs)
-        self.assertIn({"bridge.active": {"runs": [{"state": "done"}]}}, runs["v3, pass"])
 
     def test_every_kind_of_change_is_found(self):
         self.check(record=True)
