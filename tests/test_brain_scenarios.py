@@ -634,7 +634,12 @@ impl ExactCall {
         got = b.with_answer(steps, "ask", 3, {"choice": "file_missing"}, "kid", 0)
         self.assertEqual(got["kid/ask"][0], {"receipt": {"result": "some_missing"}, "choice": "file_missing"})
         self.assertEqual(got["ask"], b.FAILED, "the stage id's own entry is for the other flows")
-        self.assertEqual(b.with_answer({"ask": b.FAILED}, "ask", 1, {"choice": "no"}, "kid", 0)["ask"][1], {**b.FAILED, "choice": "no"})
+        self.assertEqual(b.with_answer({"ask": b.FAILED}, "ask", 1, {"choice": "no"})["ask"][1], {**b.FAILED, "choice": "no"})
+        # The stage id's entry counts only the questions it answers: kid's goes to kid/ask, so the root's is its first.
+        events = [{"type": "bridge.directive", "run_flow_id": by, "decision": {"kind": "await_human", "body": {"stage_id": "ask",
+                   "options": [{"id": "yes"}, {"id": "no"}]}}} for by in ("kid", None)]
+        runs = {name: steps for name, _, steps, _ in b.follow_ups("v3, x", [], {"kid/ask": {"receipt": {}}}, events)}
+        self.assertEqual(runs["v3, x, ask (time 2) answered no"]["ask"][0]["choice"], "no")
 
     def test_a_sub_flow_question_is_answered_as_its_run_is_named(self):
         self.put(flow(asked_by="kid"))
@@ -668,6 +673,10 @@ impl ExactCall {
                          ["kid/ask (question 1) was to be answered file_missing, but the run answered leave"])
         self.assertEqual(b.unanswered({"ask": [{}, {"choice": "again"}]}, events),
                          ["ask (question 2) was to be answered again, but the run answered leave"])
+        hidden = {"kid/ask": {"receipt": {"result": "some_missing"}}, "ask": {"choice": "file_missing"}}
+        self.assertEqual(b.unanswered(hidden, ask("kid", "leave")),
+                         ["ask is answered under its stage id, which the runner does not read where it was asked "
+                          "(kid/ask is named)"])
         self.assertEqual(b.unanswered({"ask": {"expired": True}, "*": {"choice": "x"}}, ask(None, None)),
                          ["ask (question 1) was to be answered expired, but the run answered nothing"])
 

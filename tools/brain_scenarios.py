@@ -153,15 +153,19 @@ def questions(events: list[dict]) -> list[tuple[str, int, dict, str | None, str 
             count[stage] = count.get(stage, -1) + 1
             per[flow, stage] = per.get((flow, stage), -1) + 1
             out.append([stage, count[stage], decision["body"], None, flow, per[flow, stage]])
-        elif e["type"] == "client.reply" and e["kind"] == "answer" and out:
-            out[-1][3] = "expired" if e.get("expired") else e.get("choice")
+        elif e["type"] == "client.reply" and e["kind"] == "answer" and out and e.get("stage_id", out[-1][0]) == out[-1][0]:
+            out[-1][3] = "expired" if e.get("expired") else e.get("choice")  # an answer to a question no line showed is no answer to this one
     return [tuple(q) for q in out]
 
 
 def follow_ups(name: str, args: list[str], steps: dict, events: list[dict]):
     """The same run again for each other answer to each question it met, and for the expiry of a question that has
     a deadline. A question without one never expires, so its expiry is no run of the flow."""
+    bare: dict[str, int] = {}  # the questions of each stage the runner answers by the stage id, as it counts them
     for stage, n, question, given, flow, m in questions(events):
+        if answer_key(steps, stage, flow) == stage:
+            bare[stage] = bare.get(stage, -1) + 1
+            m = bare[stage]
         again = f"{name}, {stage}" + (f" (time {n + 1})" if n else "")
         for option in question.get("options") or []:
             if option["id"] != given:
@@ -191,10 +195,9 @@ def answer_key(steps: dict, stage: str, flow: str | None) -> str:
 
 def with_answer(steps: dict, stage: str, n: int, answer: dict, flow: str | None = None, m: int | None = None) -> dict:
     """The same steps, with `answer` to the question `stage` asks after `n` others: under the key the runner reads for
-    `flow`'s stage, where it is the question after `m` others of that flow's stage."""
+    `flow`'s stage, where it is the question after `m` others that key answers."""
     key = answer_key(steps, stage, flow)
-    if key != stage:
-        n = m if m is not None else n
+    n = m if m is not None else n
     entry = steps.get(key, steps.get("*", {"receipt": {}}))  # a named step no longer gets "*"
     entries = list(entry) if isinstance(entry, list) else [entry] * 50
     entries += [{"receipt": {}}] * (n + 1 - len(entries))
@@ -214,6 +217,11 @@ def unanswered(steps: dict, events: list[dict]) -> list[str]:
         if key == "*" or stage not in stages:
             continue
         mine = [q for q in asked if q[0] == stage and (q[4] == flow if flow else answer_key(steps, stage, q[4]) == stage)]
+        entries = entry if isinstance(entry, list) else [entry]
+        if not flow and not mine and any(isinstance(e, dict) and ("choice" in e or "expired" in e) for e in entries):
+            others = sorted({f"{q[4]}/{stage}" for q in asked if q[0] == stage})
+            wrong.append(f"{stage} is answered under its stage id, which the runner does not read where it was asked "
+                         f"({', '.join(others)} is named)")
         for i, q in enumerate(mine):
             e = (entry[i] if i < len(entry) else None) if isinstance(entry, list) else entry
             want = None if not isinstance(e, dict) else "expired" if e.get("expired") else e.get("choice")
