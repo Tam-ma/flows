@@ -568,6 +568,20 @@ class Procedures(unittest.TestCase):
         fail, _ = brain(*self.steps("secret.rotate", "Rotate the secret"), description="Rotate a secret.")
         self.assertEqual(rule(fail, "promises"), [])
 
+    def test_a_declared_complete_end_that_skips_the_live_check_keeps_no_promise(self):
+        # The procedure step's own success ends the run before the check: as complete only when the spec says so.
+        steps = list(self.steps())
+        steps[2] = {**steps[2], "routes": {"pass": {"end": "done_early"}, "denied": "halt"}}
+        for end, kept in (("complete", False), ("escalate", True)):
+            with self.subTest(end=end):
+                stages, facts = lift(steps)
+                doc = flow(*stages, description="Deploy the release.", outcomes={"done_early": end})
+                fail, _ = s.brain_findings(doc, MATRIX, steps=facts)
+                self.assertEqual(rule(fail, "promises") == [], kept, fail)
+                fail, _ = a.findings("brain", doc, MATRIX, facts)
+                self.assertEqual(any("a successful run can end without passing a step that confirms it" in f for f in fail),
+                                 not kept, fail)
+
     def test_without_a_live_check_that_goes_on_it_keeps_no_promise(self):
         fail, _ = brain(*self.steps(failed={"end": "failed"}), description="Deploy the release.")
         # The step's own wording is tools/approvals.py's to name (an AI turn that starts with "deploy").
@@ -707,6 +721,10 @@ class AcceptanceGate(unittest.TestCase):
                 fail, _ = brain(ai("work"), gate("accept", "doc.accept.plan", routes={key: {"goto": "report"}}), ai("ship"),
                                 ai("report", routes={"pass": "complete"}))
                 self.assertTrue(outcome(fail))
+        # Written the old way, as on_revise_stage, too.
+        fail, _ = brain(ai("work"), gate("accept", "doc.accept.plan", on_revise_stage="report"), ai("ship"),
+                        ai("report", routes={"pass": "complete"}))
+        self.assertTrue(outcome(fail))
 
     def test_two_gates_on_two_branches_each_cover_their_own(self):
         pick = ai("pick", result=["small", "large"], routes={"small": {"goto": "accept_small"}, "large": {"goto": "accept_large"}})
