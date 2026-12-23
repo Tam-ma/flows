@@ -1519,6 +1519,24 @@ class NoLeaks(unittest.TestCase):
         self.assertNotIn("put_back,", json.dumps(fail))
         self.assertEqual(s.failure_route({"on_fail": {"goto": marker}}, ["a"], 0), "its on_fail.goto names no stage")
 
+    def test_a_walker_rule_that_cannot_read_a_shape_says_so_on_its_own(self):
+        self.assertEqual(s.stops_findings([ai("a", allowed_tools=3)], MATRIX), [])
+        for f, v in (("human_approval_action", []), ("routes", ["a"]), ("result", "x"),
+                     ("choices", ["a"]), ("call", "x"), ("after", {"a": 1})):
+            with self.subTest(field=f):
+                stages = [ai("a", ["read", "write"]), {**gate("g", "doc.accept.plan"), f: v}, ai("c", **{f: v})]
+                fail, _ = brain_all(*stages)
+                self.assertFalse([x for x in fail if s.WALKER_UNREADABLE in x], fail)
+        for rule_ in ("stops", "acceptance", "question", "nothing", "unknown", "orchestrator", "merge"):
+            with self.subTest(rule=rule_):
+                self.assertEqual(s.walker_rule(rule_, lambda: [][0]), [f"{rule_}: spec: {s.WALKER_UNREADABLE}"])
+        real = s.merge_findings
+        try:
+            s.merge_findings = lambda stages: None.get("x")
+            self.assertIn(f"merge: spec: {s.WALKER_UNREADABLE}", brain_all(ai("a"))[0])
+        finally:
+            s.merge_findings = real
+
     def test_a_malformed_spec_is_left_to_approvals(self):
         self.assertEqual(s.brain_findings({"customProperties": {"tamma:catalogSpec": "{"}}, MATRIX), ([], []))
         self.assertEqual(s.brain_findings({"customProperties": {"tamma:catalogSpec": {"stages": "x"}}}, MATRIX), ([], []))

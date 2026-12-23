@@ -738,6 +738,12 @@ def procedure_runs(stages: list[dict], m: Matrix, outcomes=None) -> dict[int, se
 AFTER_CALLS = frozenset({"git_action", "tracker_action"})  # an `after` entry that is a call a person may refuse
 
 
+def _action(st: dict, field: str, m: Matrix):
+    """The matrix action a stage's field names, or None when it names none."""
+    v = st.get(field)
+    return m.canon(v) if isinstance(v, str) else None
+
+
 def _after_changes(st: dict) -> bool:
     after = st.get("after") if isinstance(st.get("after"), list) else []
     return any(isinstance(c, dict) and c.get("type") in AFTER_CALLS and routes._call_changes(c) for c in after)
@@ -749,13 +755,14 @@ def stops_findings(stages: list[dict], m: Matrix) -> list[str]:
     person with the run's work undone. Held: a stage with a call, a changing call in its `after` (a commit asks the
     person itself), an action_key, or an action that acts on the world (tools/approvals.py does); and in a flow with
     an acting or asking gate, each procedure step and live check too."""
-    gated = any(st.get("kind") == "gate" and m.canon(st.get("human_approval_action")) in m
-                and (m.acts(m.canon(st["human_approval_action"])) or m.asks(m.canon(st["human_approval_action"])))
+    gated = any(st.get("kind") == "gate" and _action(st, "human_approval_action", m) in m
+                and (m.acts(_action(st, "human_approval_action", m)) or m.asks(_action(st, "human_approval_action", m)))
                 for st in stages)
     out = []
     for st in stages:
         sid = name(st.get("stage_id"))
-        acts = st.get("kind") != "gate" and bool(does(st, m))
+        tools = st.get("allowed_tools")
+        acts = st.get("kind") != "gate" and (tools is None or isinstance(tools, list)) and bool(does(st, m))
         if not (st.get("call") is not None or _after_changes(st) or _field(st, "action_key") or acts
                 or gated and (_field(st, "by_procedure") or _field(st, "confirms"))):
             continue
@@ -841,7 +848,7 @@ def acceptance_findings(stages: list[dict], m: Matrix, outcomes=None) -> list[st
     start = w.first()
     gates, escapes = [], {}
     for g, st in enumerate(w.stages):
-        key = m.canon(st.get("human_approval_action"))
+        key = _action(st, "human_approval_action", m)
         if st.get("kind") != "gate" or st.get("only_on_fail") is True or key not in m or m[key][1] != ACCEPTANCE:
             continue
         rs = st.get("routes") if isinstance(st.get("routes"), dict) else {}
@@ -1361,6 +1368,18 @@ def brain_findings(doc: dict, m: Matrix, steps: dict | None = None) -> tuple[lis
     return out, warn
 
 
+WALKER_UNREADABLE = "its shape is not one this rule can read"
+
+
+def walker_rule(rule_: str, run) -> list[str]:
+    """A walker rule's findings; one problem of its own, never a crash, when the spec's shape is one it cannot read.
+    Named as of no stage ("spec"), so a published version that has it is listed like any other finding."""
+    try:
+        return run()
+    except (AttributeError, TypeError, KeyError, ValueError, IndexError, RecursionError):
+        return [f"{rule_}: spec: {WALKER_UNREADABLE}"]
+
+
 def spec_findings(spec: dict, m: Matrix, steps: dict | None = None) -> tuple[list[str], list[str], set[str]]:
     """(failures, warnings, the actions its success path does) of one catalog spec, with its version's procedure
     facts."""
@@ -1396,10 +1415,15 @@ def spec_findings(spec: dict, m: Matrix, steps: dict | None = None) -> tuple[lis
     more, also = undo_findings(stages, m)
     out, warn = out + route_findings(stages) + more, warn + also
     out += brain_reach_findings(stages)
-    out += stops_findings(stages, m) + acceptance_findings(stages, m, spec.get("outcomes")) + question_findings(spec, stages)
-    out += nothing_findings(stages, m, spec.get("outcomes")) + unknown_findings(stages)
-    out += orchestrator_choice_findings(spec, stages)
-    out += merge_findings(stages)
+    outcomes = spec.get("outcomes")
+    for rule_, run in (("stops", lambda: stops_findings(stages, m)),
+                       ("acceptance", lambda: acceptance_findings(stages, m, outcomes)),
+                       ("question", lambda: question_findings(spec, stages)),
+                       ("nothing", lambda: nothing_findings(stages, m, outcomes)),
+                       ("unknown", lambda: unknown_findings(stages)),
+                       ("orchestrator", lambda: orchestrator_choice_findings(spec, stages)),
+                       ("merge", lambda: merge_findings(stages))):
+        out += walker_rule(rule_, run)
     for i, st in enumerate(stages):
         if st.get("kind") in AI and not calls_only(st):
             out += read_tool_findings(st.get("brief"), st.get("allowed_tools"), at(i), "brief", given=bool(st.get("reads_stages")))

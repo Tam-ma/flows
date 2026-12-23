@@ -540,10 +540,40 @@ check finds each of them in `CatalogStageSpec`.
 
 A fact this repository keeps about a step therefore goes beside the flow. [`procedure-steps.json`](procedure-steps.json)
 says, by flow, version and stage id, which step runs an approved action by the project's recorded procedure
-(`by_procedure`: the action) and which later step confirms its live result (`confirms`: that step's stage id). The
-approval checks read it (`tools/standard.py`); a published version's facts never change; the file is not deployed
-(`tools/procedure_steps.py`). [`procedures.json`](procedures.json) says which actions may be done by a recorded
-procedure at all.
+(`by_procedure`: the action) and which later step confirms its live result (`confirms`: that step's stage id), and
+which step checks something (`held`: its results that say the check held, separated by spaces). The approval checks
+read it (`tools/standard.py`); a published version's facts never change, except that held marks may be added to it;
+the file is not deployed (`tools/procedure_steps.py`). [`procedures.json`](procedures.json) says which actions may be
+done by a recorded procedure at all.
+
+### Route-walker rules
+
+`tools/standard.py` walks where a Brain version's routes can take a run (`tools/walk.py`, read as tamma's `EdgesOf`
+reads them) and holds every version to these rules: `stops` (a stage a person may refuse routes denied, on a way
+that goes on or stops), `acceptance` (no successful end goes round the acceptance gates), `nothing` (a run ends as
+nothing_to_do only after a step that looked and decided, with nothing changed), `unknown` (a check routes an unknown
+result itself), `question` (a filled gate question fits the client's cap), `orchestrator` (the choices only a person
+may make) and `merge` (a merge comes only after a passed wait for the run's own pull request's checks). The newest
+published version of each flow is held to them too: each finding it has is listed in
+[`known-findings.json`](known-findings.json) by flow, version, stage and rule, and an entry that no longer occurs
+fails (`tools/known_findings.py`). A rule that cannot read a spec's shape reports that at the stage `spec`.
+
+They need Desktop's action matrix, so `check.py` runs them only with `--desktop <tamma-desktop clone>` (CI has one);
+without it, it says they were skipped. Only Brain versions are walked: a shared or local flow is a Desktop flow,
+whose stages route by `on` to `complete`, `escalate`, `next` or a step, with no asks, gates, loops, outcomes or
+Orchestrator answers for these rules to read. Lite playbooks have rules of their own.
+
+The rules read structure, not words, with these limits:
+- A step that checks something is a live check (`confirms`) or one marked `held` in `procedure-steps.json`; a step
+  that neither marks is not held to the `unknown` rule, whatever its results are called.
+- An Orchestrator choice forward winds the run up when the stage it goes to decides nothing and either changes
+  nothing and goes straight to the end, or is off the run's own way (only a choice or a failure leads to it) and
+  leads only to the end. A choice forward to a stage on the run's own way that changes something counts as going
+  on, even when that stage then ends the run.
+- `changes` reads a stage as the engine does for calls, `action_key`, approved actions and sub-flows (a read-only
+  call changes nothing), and reads its tools by the matrix: a tool whose action only reads changes nothing.
+- A halt an Orchestrator ask offers is left to the Orchestrator for now; end, complete, escalate and an ask's
+  default abort are a person's.
 
 ## Calling other flows
 

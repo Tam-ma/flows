@@ -1,6 +1,6 @@
 """The route-walker findings that published versions are known to have, by flow, version and stage.
 
-The walker rules (tools/standard.py: stops, acceptance, nothing, question, orchestrator, unknown) came after many
+The walker rules (tools/standard.py: stops, acceptance, nothing, question, orchestrator, unknown, merge) came after many
 versions were published. The newest published version of a flow is checked too: each walker finding it has must be
 listed here, and each entry here must still be one of its findings. A new version or a new flow is never listed: its
 findings fail. When a new version of a listed flow arrives, the old version is no longer the one checked, so its
@@ -8,6 +8,8 @@ entries go in the same change. The list only shrinks:
 
   {"schema": "flows.known-findings.v2",
    "flows": {"<flow>": {"<version>": {"<stage_id>": ["<rule>", ...]}}}}
+
+A finding of a rule that could not read the spec's shape is named at the stage "spec".
 """
 from __future__ import annotations
 
@@ -18,7 +20,7 @@ from layout import Tree
 
 FILE = "known-findings.json"
 SCHEMA = "flows.known-findings.v2"
-RULES = frozenset({"stops", "acceptance", "nothing", "question", "orchestrator", "unknown"})
+RULES = frozenset({"stops", "acceptance", "nothing", "question", "orchestrator", "unknown", "merge"})
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
 VERSION = re.compile(r"\d+\.\d+\.\d+")
 

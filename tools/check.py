@@ -241,6 +241,18 @@ def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple
     return out, notes
 
 
+SKIPPED = ("skipped: the approval and route-walker rules (tools/approvals.py, tools/standard.py, "
+           f"{known_findings.FILE}) need Desktop's action matrix: give --desktop a tamma-desktop clone")
+
+
+def desktop_rules(base: Tree, head: Tree, desktop: str) -> tuple[list[str], list[str]]:
+    """approval_problems with the matrix of the tamma-desktop clone `desktop`; without one, a note that says they
+    did not run, so a run without it never reads as if they passed."""
+    if not desktop:
+        return [], [SKIPPED]
+    return approval_problems(base, head, approvals.load_matrix(Path(desktop)))
+
+
 def step_output_problems(base: Tree, head: Tree, readings: dict) -> tuple[list[str], list[str]]:
     """(failures, notes): each step of a new Brain or Lite version that reads an earlier output a real Desktop would
     not pass it, and how many of the newest published versions have one. They are notes until Desktop forwards
@@ -1025,11 +1037,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"::warning title=Steps that copy a shared sub-flow::{len(copies)} steps copy a shared sub-flow instead of calling it: "
               + "%0A".join(copies), file=sys.stderr)
     desktop = a.desktop or next((tooling[t] for t in DESKTOP if t in tooling and (Path(tooling[t]) / approvals.MATRIX).exists()), "")
-    if desktop:
-        failed, notes = approval_problems(base, head, approvals.load_matrix(Path(desktop)))
-        found += failed
-        for n in notes:
-            print(f"note  {n}", file=sys.stderr)
+    failed, notes = desktop_rules(base, head, desktop)
+    found += failed
+    for n in notes:
+        print(f"note  {n}", file=sys.stderr)
     found += route_problems(base, head)
     failed, step_notes = step_output_problems(base, head, step_outputs.load_readings())
     found += failed

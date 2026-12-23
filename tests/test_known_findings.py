@@ -94,6 +94,22 @@ class KnownFindings(unittest.TestCase):
         self.assertEqual(kf.key(PATH, "unknown: verify: checks something"), (PATH, "verify", "unknown"))
         self.assertIsNone(kf.key(PATH, "verify: a finding of another rule"))
 
+    def test_a_published_merge_finding_must_be_listed_too(self):
+        merge = {"stage_id": "merge", "title": "Merge", "role": "developer", "kind": "bookkeeping",
+                 "call": {"type": "git_action", "key": "merge_pull_request"}, "routes": {"denied": "halt"}}
+        doc = json.dumps(flow(ai("work"), merge, ai("report"), fid="made-up", version="1.1.0")).encode()
+        out, _ = check.approval_problems({PATH: doc}, {PATH: doc}, MATRIX)
+        self.assertTrue(any(o.startswith(f"{PATH} (published): merge: merge:") and kf.FILE in o for o in out), out)
+        listed = known({("made-up", "1.1.0", "merge"): ["merge"]})
+        out, notes = check.approval_problems({PATH: doc}, {PATH: doc, kf.FILE: listed}, MATRIX)
+        self.assertFalse([o for o in out if "merge:" in o], out)
+        self.assertTrue(any(n.startswith(f"{PATH} (published, known): merge: merge:") for n in notes), notes)
+
+    def test_without_a_desktop_clone_the_rules_say_they_were_skipped(self):
+        out, notes = check.desktop_rules({}, {PATH: round_the_gate()}, "")
+        self.assertEqual((out, notes), ([], [check.SKIPPED]))
+        self.assertIn("skipped", check.SKIPPED)
+
     def test_the_repository_file_reads(self):
         here = kf.read({kf.FILE: (Path(__file__).resolve().parent.parent / kf.FILE).read_bytes()})
         self.assertIn(("brain/refactor/1.1.0.json", "approve_plan", "acceptance"), here)
