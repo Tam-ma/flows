@@ -438,6 +438,12 @@ def check_brain(clone: Path, base: Tree, head: Tree, released: bool, record: boo
             print(f"brain: {w}", file=sys.stderr)
         if wrong:
             raise subprocess.CalledProcessError(1, "routes")
+        reader = clone / prompts.PUBLISHED_PROMPT
+        dropped = prompts.reader_problems(head, reader.read_text(encoding="utf-8") if reader.is_file() else None)
+        for d in dropped:
+            print(f"brain: {d}", file=sys.stderr)
+        if dropped:
+            raise subprocess.CalledProcessError(1, "prompts")
     definitions = clone / "apps/tamma-elsa/flows/brain/definitions"
     shutil.rmtree(definitions, ignore_errors=True)
     place(head, "brain", definitions)

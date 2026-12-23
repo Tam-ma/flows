@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import re
@@ -702,6 +703,27 @@ class BrainShards(unittest.TestCase):
             (Path(tmp) / "runners" / ("c" * 40) / "Tamma.FlowRunner.dll").write_text("old", encoding="utf-8")
             cr.build_runner(clone)
             run.assert_called_once()
+
+
+class BrainReadsRequired(unittest.TestCase):
+    def test_a_brain_check_fails_when_its_tamma_would_drop_a_prompt(self):
+        head = {"prompts/security/_system.md": b"---\nversion: 1\n---\nYou are it.\n",
+                "prompts/security/x.md": b"---\nversion: 1\nvariables: a\nrequired: a\n---\n[a]\n{{a}}\n[/a]\n"}
+        for source, fails in (('    _ => false,', True), ('    "required" => true,\n    _ => false,', False)):
+            with self.subTest(reads_required=not fails), tempfile.TemporaryDirectory() as tmp, \
+                    unittest.mock.patch.object(cr, "run", lambda cmd, cwd, **env: None), \
+                    unittest.mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                clone = Path(tmp)
+                (clone / "apps/tamma-elsa/flows/brain").mkdir(parents=True)
+                reader = clone / cr.prompts.PUBLISHED_PROMPT
+                reader.parent.mkdir(parents=True)
+                reader.write_text(source, encoding="utf-8")
+                if fails:
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        cr.check_brain(clone, {}, head, released=True)
+                    self.assertIn("prompts/security/x.md: lists required", err.getvalue())
+                else:
+                    cr.check_brain(clone, {}, head, released=True)
 
 
 class DotnetPin(unittest.TestCase):

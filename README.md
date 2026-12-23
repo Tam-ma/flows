@@ -186,7 +186,10 @@ failed. `check.py --json` has the same field.
 
 `prompts/<role>/_system.md` is a role's system text, and `prompts/<role>/<action>.md` one of its actions. A role is
 lowercase words joined by `_`, an action lowercase words joined by `-`. Each file starts with front matter: `version`,
-and optionally `variables`, `enableTools` and `maxTokens`. The texts came from tamma's
+and optionally `variables`, `required`, `enableTools` and `maxTokens`. `required` lists the variables without
+which the prompt makes no sense: tamma's SaaS server (from #827) stops a step that leaves one blank before calling the
+model, and Desktop and Lite ignore the line. A prompt lists one only when every tamma step that uses it sends it, with
+the call sites in `tests/fixtures/required-variables.json`. The texts came from tamma's
 `apps/tamma-elsa/src/Tamma.Api/Prompts`; this is now where they live, and CI publishes them to every store with the
 flows ([docs/STORE.md](docs/STORE.md#prompts)).
 

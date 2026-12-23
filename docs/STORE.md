@@ -122,6 +122,10 @@ In the index, `prompts` maps `"<role>/<action>"`, or `"<role>/_system"` for the 
 - `version`, the file's front matter `version`.
 - `variables`, the front matter's list, left out when it is empty.
 
+The front matter may also list `required`, a part of `variables` that a caller must fill. It stays in the file, not
+the index: a reader that knows it (tamma's SaaS server) refuses a step that leaves one blank, and any other reader
+ignores it.
+
 An entry always names the current text. When a prompt changes, the deploy writes exactly one new object and new
 indexes; the earlier text stays in the store under its own hash, and no index lists it any more. **Nothing ever
 deletes an object that any published index has listed**, because a paused run may need it.
