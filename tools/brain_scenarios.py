@@ -556,7 +556,8 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
           readings: dict | None = None, memo: tuple[Path, str] | None = None, calls: set[str] | None = None,
           held: set[str] = frozenset(), excused: dict[str, set[str]] | None = None,
           waiting: dict[str, list[str]] | None = None, whole: bool = True,
-          coded: set[str] | frozenset = frozenset()) -> tuple[list[str], list[str], list[str]]:
+          coded: set[str] | frozenset = frozenset(),
+          elsewhere: set[str] | frozenset = frozenset()) -> tuple[list[str], list[str], list[str]]:
     """(what is wrong, what differs from the expected results or has none yet, notes), as text to show. The new
     results go to `actual`; with `record` the expected ones are rewritten instead. `only` is the versions to run, as
     id@version; without it, every one. The list of pools and the files of expected/ are checked either way. The notes
@@ -566,7 +567,9 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
     lack for it) keeps inactive, or for a call type `excused` names for its flow. With `whole` false this is one part
     of a check split by version (check.SHARDS), and another part checks what belongs to no one version: the flows the
     bridge starts, pools.json, and the files of expected/ that belong to no version. `coded` is tamma's coded flows
-    (RootWorkflows and ChildWorkflows, action_keys.coded_in_tamma) at the commit the runner is built from."""
+    (RootWorkflows and ChildWorkflows, action_keys.coded_in_tamma) at the commit the runner is built from. `elsewhere`
+    are versions (id@version) not placed here because another run checks them (check.py's run at Brain's next): their
+    files of expected/ belong to a version all the same."""
     if not os.environ.get("CI") and shutil.which("nice"):
         runner = ["nice", "-n", "15", *runner]
     r = subprocess.run([*runner, "manifest", "--flows", str(definitions)], env=clean_env(), capture_output=True, timeout=300)
@@ -591,7 +594,8 @@ def check(runner: list[str], definitions: Path, expected: Path, actual: Path, re
     versions = [(flow, version) for flow in sorted((set(roots) | catalog_children) & set(pools)) for version in pools[flow]
                 if not only_for_flows(flow, version)]
     runs = set(versions)
-    known = {"pools.json"} | {f"{flow}/{version}.json" for flow, version in versions}
+    known = ({"pools.json"} | {f"{flow}/{version}.json" for flow, version in versions}
+             | {"/".join(v.partition("@")[::2]) + ".json" for v in elsewhere})
     if only is not None:
         only = sorted(set(only))
         versions = [v for v in versions if "@".join(v) in only]
