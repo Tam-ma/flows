@@ -1128,6 +1128,17 @@ class TheReadOnlyTrackerRead(unittest.TestCase):
             with self.subTest(stages=stages):
                 self.assertNotIn("read-only-tracker-read", ft.used("brain", json.loads(brain(stages=stages)), REAL))
 
+    def test_read_only_must_be_the_json_true(self):
+        # tamma reads read_only as a bool: the text "true" is no read_only step, so nothing is held for it.
+        stages = [stage("a"), {**stage("look"), "read_only": "true", "allowed_tools": ["read", "tracker_read"]}]
+        self.assertNotIn("read-only-tracker-read", ft.used("brain", json.loads(brain(stages=stages)), REAL))
+
+    def test_only_a_brain_version_is_looked_at(self):
+        doc = json.loads(brain(stages=self.look()))
+        for tier in ("desktop", "lite"):
+            with self.subTest(tier=tier):
+                self.assertNotIn("read-only-tracker-read", ft.used(tier, doc, REAL))
+
     def test_a_version_with_such_a_step_must_declare_it(self):
         head = {ft.REGISTRY: REAL_BYTES, "brain/alpha/1.0.0.json": brain(stages=self.look(), needs=[])}
         self.assertIn(f"brain/alpha/1.0.0.json: uses read-only-tracker-read ({self.USES}) but does not declare it in "
