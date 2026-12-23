@@ -651,7 +651,7 @@ class BrainShards(unittest.TestCase):
                 unittest.mock.patch.object(cr, "build_runner", lambda clone: ran.append(("build",))), \
                 unittest.mock.patch.object(cr, "dry_run", lambda clone, definitions, old, new: dry.append((old, new))), \
                 unittest.mock.patch.object(cr, "check_brain_results",
-                                           lambda clone, definitions, record, chosen, whole=True:
+                                           lambda clone, definitions, record, chosen, whole=True, elsewhere=frozenset():
                                            scenarios.append((None if chosen is None else sorted(chosen), whole))):
             clone = Path(tmp)
             (clone / "apps/tamma-elsa/tools/Tamma.FlowRunner").mkdir(parents=True)
