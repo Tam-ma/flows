@@ -548,6 +548,17 @@ approval checks read it (`tools/standard.py`); a published version's facts never
 (`tools/procedure_steps.py`). [`procedures.json`](procedures.json) says which actions may be done by a recorded
 procedure at all.
 
+`infra.apply`, `infra.apply.production` and `dns.apply` can delete or replace what is live. A step that runs one by
+procedure is reachable only through an earlier plan step that saves the tool's plan with its hash, reads it in
+machine-readable form (`terraform show -json`, or the provider's change set) and declares the result `removes` when
+anything would be deleted or replaced, or when the plan cannot be read in full. Its `removes` route is a question
+only a person answers (no `answers`), listing what would be removed, and none of its choices, nor the plan step's
+failures, leads on to the apply: while `infra.destroy` is off, a yes ends the run with the plan handed over. The plan
+step always runs (no `when`, `for_each`, `sub_flow` or `finally`). The run does not come back to the apply, or go on
+from such an apply to one of another action, without passing a plan step again, and an undo or finally step never runs one. The apply step checks the saved plan's hash and
+applies exactly that plan. The structure check holds the route rules (`removal_gap` in `tools/standard.py`); the
+plan's reading and the hash are in the step briefs, and review reads them.
+
 ## Calling other flows
 
 A flow names the flows it starts in `requires.flows`, by id and version range. An id means a flow of the
