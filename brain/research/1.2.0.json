@@ -20,13 +20,15 @@
         "review_brief_rounds": {
           "max": 2
         },
-        "person": {}
+        "person": {},
+        "orchestrator_retries": {
+          "max": 3
+        }
       },
       "outcomes": {
         "done": "complete",
-        "declined": "complete",
         "needs_person": "escalate",
-        "action_denied": "escalate"
+        "stopped_by_person": "escalate"
       },
       "stages": [
         {
@@ -44,7 +46,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Before researching anything, read the request (and its tracker issue, if it has one) and the repository. Write the 'Research scope' with these sections. 'Question': the question in one sentence, then 1-6 sub-questions that together answer it, each one sentence with an id (Q1, Q2, ...). 'Repository': languages and frameworks with the exact versions pinned in the manifests and lockfiles (file:line of each pin), the build and test commands (file:line where they are defined), and the full HEAD commit SHA. 'Project notes': every README, CONTRIBUTING, docs folder, ADR, agent instruction file and knowledge-base page in the repository, by path. 'Earlier work in the repository': research notes or ADRs that already answer part of the question, by path (issues and pull requests are found by a later step). 'Out of scope': what this run will not research. A profile fact that cannot be found (no lockfile, no build script) is written as 'unknown: <reason>' and does not fail the step. Do not answer the question here. When it fails: if the request and its issue do not say what is to be researched, or leave a choice that changes the answer (which system, which version, which behaviour), do not guess. Write the same document with a 'Missing' section listing each open point as a question the person can answer, and report the step failed. Once its retries are used up, the run stops and escalates to the person; the escalation says only that this step failed, and the questions are in this step's output. Your final answer is this step's output: Desktop keeps it on the person's computer with the run's step outputs, under this step's id, whether the step passes or fails, and gives it to the later steps that read it. Keep it under 60 KB; a longer output is cut.",
+          "brief": "Before researching anything, read the request (and its tracker issue, if it has one) and the repository. Write the 'Research scope' with these sections. 'Question': the question in one sentence, then 1-6 sub-questions that together answer it, each one sentence with an id (Q1, Q2, ...). 'Repository': languages and frameworks with the exact versions pinned in the manifests and lockfiles (file:line of each pin), the build and test commands (file:line where they are defined), and the full HEAD commit SHA. 'Project notes': every README, CONTRIBUTING, docs folder, ADR, agent instruction file and knowledge-base page in the repository, by path. 'Earlier work in the repository': research notes or ADRs that already answer part of the question, by path (issues and pull requests are found by a later step). 'Out of scope': what this run will not research. A profile fact that cannot be found (no lockfile, no build script) is written as 'unknown: <reason>' and does not fail the step. Do not answer the question here. When it fails: if the request and its issue do not say what is to be researched, or leave a choice that changes the answer (which system, which version, which behaviour), do not guess. Write the same document with a 'Missing' section listing each open point as a question the person can answer, and report the step failed. Once its retries are used up, the person is asked to retry or stop; the questions are in this step's output. Your final answer is this step's output: The app keeps it on the person's computer with the run's step outputs, under this step's id, whether the step passes or fails, and gives it to the later steps that read it. Keep it under 60 KB; a longer output is cut.",
           "acceptance_checks": [
             "The question is one sentence, and each sub-question is one sentence with an id, answerable from code, history or docs",
             "No choice that would change the answer is left open",
@@ -56,23 +58,22 @@
             "failed": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
+                "reason": "step_failed",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
               }
             },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "abort": "escalate"
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
                 }
               }
             }
@@ -94,7 +95,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Input: the 'Research scope'. This step stays inside the repository; issues, pull requests and anything outside the repository are for the next step. Read the project notes and earlier work the scope lists first, then the source code, schemas and config that bear on each sub-question. Write 'Code findings' with these sections. 'Sources read': every file opened, in the order read, each marked 'note' or 'code', so it shows the notes came first. 'Findings': by sub-question id, each finding one claim with an id (C1, C2, ...) and the file:line it rests on; a claim taken from a note and not yet confirmed in the code is marked 'from notes'. 'Contradictions': where notes and code disagree, both cited. 'Dependencies relied on': each library or service a finding depends on, by name. 'Not found': each sub-question, or part of one, the repository does not answer, with the searches tried. Read only; change no file. A sub-question with no evidence goes to 'Not found', never to a guess. If the scope it reads is missing, fail the step. Your final answer is this step's output: Desktop keeps it on the person's computer with the run's step outputs, under this step's id, whether the step passes or fails, and gives it to the later steps that read it. Keep it under 60 KB; a longer output is cut.",
+          "brief": "Input: the 'Research scope'. This step stays inside the repository; issues, pull requests and anything outside the repository are for the next step. Read the project notes and earlier work the scope lists first, then the source code, schemas and config that bear on each sub-question. Write 'Code findings' with these sections. 'Sources read': every file opened, in the order read, each marked 'note' or 'code', so it shows the notes came first. 'Findings': by sub-question id, each finding one claim with an id (C1, C2, ...) and the file:line it rests on; a claim taken from a note and not yet confirmed in the code is marked 'from notes'. 'Contradictions': where notes and code disagree, both cited. 'Dependencies relied on': each library or service a finding depends on, by name. 'Not found': each sub-question, or part of one, the repository does not answer, with the searches tried. Read only; change no file. A sub-question with no evidence goes to 'Not found', never to a guess. If the scope it reads is missing, fail the step. Your final answer is this step's output: The app keeps it on the person's computer with the run's step outputs, under this step's id, whether the step passes or fails, and gives it to the later steps that read it. Keep it under 60 KB; a longer output is cut.",
           "acceptance_checks": [
             "'Sources read' lists every file opened in order, marked note or code, with the notes before the code",
             "Every claim has an id and cites an exact file:line that exists in the repository",
@@ -106,23 +107,57 @@
             "failed": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
+                "answers": "orchestrator",
+                "choices": {
+                  "retry": {
+                    "goto": "scan_notes_and_code",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "scan_notes_and_code",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "scan_notes_and_code",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "abort": "escalate"
+                      }
+                    }
+                  }
+                },
+                "reason": "step_failed"
               }
             },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "abort": "escalate"
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
                 }
               }
             }
@@ -150,7 +185,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Inputs: the 'Research scope' and the 'Code findings'. Write 'History and docs' with these sections, giving each claim an id that continues the numbering (H1, H2, ...). 'History': the commits that changed the files the findings cite, as far as they bear on the question (short SHA, date, one line each). 'Related work': pull requests, issues and knowledge-base pages on the code host or tracker that discuss the question (link and state). 'Owners': from CODEOWNERS (file:line) or the commit authors of those files (SHA). 'Pins': for each dependency in 'Dependencies relied on', the exact version pinned in the lockfile or manifest, with file:line; a dependency with no exact pin is listed under 'Unresolved versions' with what was found instead (a range, or nothing). 'External docs': for each pinned dependency, the official documentation page for that exact version, with its URL; when no page for that version exists, the nearest one, saying which version it covers. Official vendor or project sites only. 'Not reached': each source that could not be read (no code host or tracker access, a page that does not load), with the reason; the step still passes. Fail only if an input it reads is missing. Your final answer is this step's output: Desktop keeps it on the person's computer with the run's step outputs, under this step's id, whether the step passes or fails, and gives it to the later steps that read it. Keep it under 60 KB; a longer output is cut.",
+          "brief": "Inputs: the 'Research scope' and the 'Code findings'. Write 'History and docs' with these sections, giving each claim an id that continues the numbering (H1, H2, ...). 'History': the commits that changed the files the findings cite, as far as they bear on the question (short SHA, date, one line each). 'Related work': pull requests, issues and knowledge-base pages on the code host or tracker that discuss the question (link and state). 'Owners': from CODEOWNERS (file:line) or the commit authors of those files (SHA). 'Pins': for each dependency in 'Dependencies relied on', the exact version pinned in the lockfile or manifest, with file:line; a dependency with no exact pin is listed under 'Unresolved versions' with what was found instead (a range, or nothing). 'External docs': for each pinned dependency, the official documentation page for that exact version, with its URL; when no page for that version exists, the nearest one, saying which version it covers. Official vendor or project sites only. 'Not reached': each source that could not be read (no code host or tracker access, a page that does not load), with the reason; the step still passes. Fail only if an input it reads is missing. Your final answer is this step's output: The app keeps it on the person's computer with the run's step outputs, under this step's id, whether the step passes or fails, and gives it to the later steps that read it. Keep it under 60 KB; a longer output is cut.",
           "acceptance_checks": [
             "Every commit is cited by SHA and every pull request, issue or page by link",
             "Every dependency relied on has a pin with its lockfile or manifest file:line, or is listed under 'Unresolved versions'",
@@ -162,23 +197,57 @@
             "failed": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
+                "answers": "orchestrator",
+                "choices": {
+                  "retry": {
+                    "goto": "history_owners_and_docs",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "history_owners_and_docs",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "history_owners_and_docs",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "abort": "escalate"
+                      }
+                    }
+                  }
+                },
+                "reason": "step_failed"
               }
             },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "abort": "escalate"
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
                 }
               }
             }
@@ -206,7 +275,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Inputs: the 'Research scope', 'Code findings' and 'History and docs'. Record the full HEAD commit SHA you check at as 'Verified at', and whether it differs from the scope's SHA; when the scope's SHA is unknown, write 'comparison unknown: <reason>' instead. Open every cited file:line at that commit, and every cited commit, link, pull request, issue and page. Write 'Verified findings' with these sections. 'Claims': every claim from the two documents, once each, written out in full so it stands on its own: its id, its sub-question id, the claim text, its original citation, its class, and for a moved claim the new file:line. The class is one of: 'confirmed' (the source says it at that commit); 'moved' (it is true at a new file:line); 'dropped' (the source no longer says it, with why); 'unverified' (the source could not be reached, with why, or the claim rests only on notes). Only confirmed and moved claims may be used as facts. 'Counts': total claims, confirmed, moved, dropped, unverified, and retained (confirmed plus moved). 'Unknowns': one list of everything not established, each with its source step and reason: every dropped and unverified claim, every 'Not found', 'Not reached' and 'Unresolved versions' entry, and every sub-question with no retained claim. When it fails: if 3 x dropped is greater than total, the evidence is stale. Write the same document, say so, and report the step failed: once its retries are used up, the run stops and escalates to the person, and this output holds the counts and the dropped claims. With no claims at all (total 0) the step passes, and every sub-question goes to 'Unknowns'. Your final answer is this step's output: Desktop keeps it on the person's computer with the run's step outputs, under this step's id, whether the step passes or fails, and gives it to the later steps that read it. Keep it under 60 KB; a longer output is cut.",
+          "brief": "Inputs: the 'Research scope', 'Code findings' and 'History and docs'. Record the full HEAD commit SHA you check at as 'Verified at', and whether it differs from the scope's SHA; when the scope's SHA is unknown, write 'comparison unknown: <reason>' instead. Open every cited file:line at that commit, and every cited commit, link, pull request, issue and page. Write 'Verified findings' with these sections. 'Claims': every claim from the two documents, once each, written out in full so it stands on its own: its id, its sub-question id, the claim text, its original citation, its class, and for a moved claim the new file:line. The class is one of: 'confirmed' (the source says it at that commit); 'moved' (it is true at a new file:line); 'dropped' (the source no longer says it, with why); 'unverified' (the source could not be reached, with why, or the claim rests only on notes). Only confirmed and moved claims may be used as facts. 'Counts': total claims, confirmed, moved, dropped, unverified, and retained (confirmed plus moved). 'Unknowns': one list of everything not established, each with its source step and reason: every dropped and unverified claim, every 'Not found', 'Not reached' and 'Unresolved versions' entry, and every sub-question with no retained claim. When it fails: if 3 x dropped is greater than total, the evidence is stale. Write the same document, say so, and report the step failed: once its retries are used up, the run is sent back to gather the evidence again or this check is retried, and this output holds the counts and the dropped claims. With no claims at all (total 0) the step passes, and every sub-question goes to 'Unknowns'. Your final answer is this step's output: The app keeps it on the person's computer with the run's step outputs, under this step's id, whether the step passes or fails, and gives it to the later steps that read it. Keep it under 60 KB; a longer output is cut.",
           "acceptance_checks": [
             "'Verified at' gives the full commit SHA checked, and says whether it differs from the scope's, or 'comparison unknown: <reason>' when the scope's SHA is unknown",
             "Every claim from both earlier documents appears once, with its id, sub-question id, claim text, original citation and class",
@@ -220,23 +289,98 @@
             "failed": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
+                "answers": "orchestrator",
+                "reason": "claims_not_verified",
+                "choices": {
+                  "retry": {
+                    "goto": "verify_at_head",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "claims_not_verified",
+                        "choices": {
+                          "retry": {
+                            "goto": "verify_at_head",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "rework": {
+                            "goto": "scan_notes_and_code",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  },
+                  "rework": {
+                    "goto": "scan_notes_and_code",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "claims_not_verified",
+                        "choices": {
+                          "retry": {
+                            "goto": "verify_at_head",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "rework": {
+                            "goto": "scan_notes_and_code",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "claims_not_verified",
+                      "choices": {
+                        "retry": {
+                          "goto": "verify_at_head",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "rework": {
+                          "goto": "scan_notes_and_code",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "abort": "escalate"
+                      }
+                    }
+                  }
+                }
               }
             },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "abort": "escalate"
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
                 }
               }
             }
@@ -258,7 +402,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Inputs: the 'Research scope' and 'Verified findings', and on a later pass the review, whose issues list each required change. Write the 'Research brief' from confirmed and moved claims only, with these sections. 'Answer': a direct answer to the question in at most five sentences; when the retained claims do not settle it, start with 'Inconclusive' and say what is missing. 'By sub-question': each sub-question id with its answer and claim citations, or 'not established' and the matching unknown. 'Unknowns': every entry of the verified 'Unknowns', with its reason; none may be left out. 'Next steps': concrete actions, each tied to an unknown or a finding. 'Covered': the 'Verified at' SHA, the counts, and what was and was not researched (the scope's 'Out of scope' included). On a later pass, add 'Changes made': each review issue and what was changed for it. When the review found that a claim's source does not say it, the claim cannot be fixed by rewording: take it out of the answer and the sub-question answers, add it to 'Unknowns' with the reason 'failed the review's citation check', and rewrite any answer that rested on it (as 'Inconclusive' if nothing else settles it). State no claim as a fact unless it is confirmed or moved, and cite a moved claim by both its original citation and its new file:line. Your final answer is this step's output: Desktop keeps it on the person's computer with the run's step outputs, under this step's id, whether the step passes or fails, and gives it to the later steps that read it. Keep it under 60 KB; a longer output is cut.",
+          "brief": "Inputs: the 'Research scope' and 'Verified findings', and on a later pass the review, whose issues list each required change. Write the 'Research brief' from confirmed and moved claims only, with these sections. 'Answer': a direct answer to the question in at most five sentences; when the retained claims do not settle it, start with 'Inconclusive' and say what is missing. 'By sub-question': each sub-question id with its answer and claim citations, or 'not established' and the matching unknown. 'Unknowns': every entry of the verified 'Unknowns', with its reason; none may be left out. 'Next steps': concrete actions, each tied to an unknown or a finding. 'Covered': the 'Verified at' SHA, the counts, and what was and was not researched (the scope's 'Out of scope' included). On a later pass, add 'Changes made': each review issue and what was changed for it. When the review found that a claim's source does not say it, the claim cannot be fixed by rewording: take it out of the answer and the sub-question answers, add it to 'Unknowns' with the reason 'failed the review's citation check', and rewrite any answer that rested on it (as 'Inconclusive' if nothing else settles it). State no claim as a fact unless it is confirmed or moved, and cite a moved claim by both its original citation and its new file:line. Your final answer is this step's output: The app keeps it on the person's computer with the run's step outputs, under this step's id, whether the step passes or fails, and gives it to the later steps that read it. Keep it under 60 KB; a longer output is cut.",
           "acceptance_checks": [
             "The answer addresses the question directly, or starts with 'Inconclusive' and says what is missing",
             "Every claim the brief states as a fact is taken from a confirmed or moved entry of 'Verified findings' that gives its id, sub-question id, claim text and citation, and cites that id and citation; a moved claim cites both its original citation and its new file:line",
@@ -271,23 +415,57 @@
             "failed": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
+                "answers": "orchestrator",
+                "choices": {
+                  "retry": {
+                    "goto": "write_brief",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "write_brief",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "write_brief",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "abort": "escalate"
+                      }
+                    }
+                  }
+                },
+                "reason": "step_failed"
               }
             },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "abort": "escalate"
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
                 }
               }
             }
@@ -317,7 +495,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "review_approved",
           "max_retries": 2,
-          "brief": "Inputs: the 'Research scope', 'Code findings', 'History and docs', 'Verified findings' and the 'Research brief'. Check against the 'Verified at' SHA. First compare HEAD now with it; if HEAD moved, list the cited files that changed between the two. Then open the sources of at least five claims the brief states as facts (all of them if fewer), from different sub-questions, at the 'Verified at' SHA or their link; sample only claims the brief uses as facts, never entries under 'Unknowns'. Write the review with: 'Commit': the SHA checked, HEAD now, and the changed cited files or 'none'; 'Sampled citations': each claim id and source opened, with its outcome (holds, wrong, or could not open, and why). Approve only if: the answer addresses the question, or says 'Inconclusive' with what is missing; every sub-question is answered or under 'Unknowns'; every sampled citation holds; no dropped or unverified claim is stated as fact; every 'Not found', 'Not reached', 'Unresolved versions', dropped and unverified entry from the earlier documents is under 'Unknowns'; next steps and what was not covered are present; and, if a cited file changed since 'Verified at', the brief says so under 'Unknowns'. Otherwise ask for a revision: give one issue per required change, naming the section or claim id, what is wrong and what to change. For a sampled claim whose source does not say it, the issue says so and asks the writer to move that claim to 'Unknowns'; the writer cannot re-check sources. After two revisions the run stops and escalates. The writer reads your review and nothing else of this check. Your final answer is this step's output: Desktop keeps it on the person's computer with the run's step outputs, under this step's id, whether the step passes or fails, and gives it to the later steps that read it. Keep it under 60 KB; a longer output is cut.",
+          "brief": "Inputs: the 'Research scope', 'Code findings', 'History and docs', 'Verified findings' and the 'Research brief'. Check against the 'Verified at' SHA. First compare HEAD now with it; if HEAD moved, list the cited files that changed between the two. Then open the sources of at least five claims the brief states as facts (all of them if fewer), from different sub-questions, at the 'Verified at' SHA or their link; sample only claims the brief uses as facts, never entries under 'Unknowns'. Write the review with: 'Commit': the SHA checked, HEAD now, and the changed cited files or 'none'; 'Sampled citations': each claim id and source opened, with its outcome (holds, wrong, or could not open, and why). Approve only if: the answer addresses the question, or says 'Inconclusive' with what is missing; every sub-question is answered or under 'Unknowns'; every sampled citation holds; no dropped or unverified claim is stated as fact; every 'Not found', 'Not reached', 'Unresolved versions', dropped and unverified entry from the earlier documents is under 'Unknowns'; next steps and what was not covered are present; and, if a cited file changed since 'Verified at', the brief says so under 'Unknowns'. Otherwise ask for a revision: give one issue per required change, naming the section or claim id, what is wrong and what to change. For a sampled claim whose source does not say it, the issue says so and asks the writer to move that claim to 'Unknowns'; the writer cannot re-check sources. After two revisions the brief goes back for one more round, or the person stops the run. The writer reads your review and nothing else of this check. Your final answer is this step's output: The app keeps it on the person's computer with the run's step outputs, under this step's id, whether the step passes or fails, and gives it to the later steps that read it. Keep it under 60 KB; a longer output is cut.",
           "acceptance_checks": [
             "The review names the SHA checked and HEAD now, and lists the cited files changed between them or says 'none'",
             "At least five claims the brief states as facts, or all of them if fewer, are listed with the source opened and the outcome; no entry under 'Unknowns' is sampled",
@@ -327,23 +505,57 @@
             "failed": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
+                "answers": "orchestrator",
+                "choices": {
+                  "retry": {
+                    "goto": "review_brief",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "review_brief",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "review_brief",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "abort": "escalate"
+                      }
+                    }
+                  }
+                },
+                "reason": "step_failed"
               }
             },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "abort": "escalate"
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
                 }
               }
             },
@@ -353,7 +565,6 @@
               "else": {
                 "ask": {
                   "timeout": "none",
-                  "answers": "orchestrator",
                   "reason": "review_rounds_spent",
                   "choices": {
                     "retry": {

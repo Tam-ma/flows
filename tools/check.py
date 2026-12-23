@@ -79,10 +79,14 @@ import brain_tools  # noqa: E402
 import bump  # noqa: E402
 import step_outputs  # noqa: E402
 import brain_scenarios  # noqa: E402
+import cases  # noqa: E402
 import standard  # noqa: E402
 import deploy  # noqa: E402
 import features  # noqa: E402
 import steps  # noqa: E402
+import procedure_steps  # noqa: E402
+import known_findings  # noqa: E402
+import stage_fields  # noqa: E402
 import enabled  # noqa: E402
 import subflows  # noqa: E402
 import prompts  # noqa: E402
@@ -181,13 +185,33 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
             out.append(f"{path}: bad requires: each one is \">=N\"")
     return (out + features.problems(base, head, parts) + prompts.problems(base, head)
             + reply_fields.problems(head) + bump.problems(base, head) + action_keys.problems(base, head)
-            + steps.problems(head) + brain_tools.problems(base, head))
+            + steps.problems(head) + brain_tools.problems(base, head) + stage_fields.problems(base, head)
+            + procedure_steps.problems(base, head) + cases.problems(head))
 
 
 def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple[list[str], list[str]]:
     """(failures of new versions, notes): the notes are warnings of new versions, and what the newest published
-    version of each flow that has no new one breaks."""
+    version of each flow that has no new one breaks. Of the latter, each route-walker finding must be listed in
+    known-findings.json, and each entry there must still be one (tools/known_findings.py)."""
     out, notes, newest = [], [], {}
+    try:
+        known = known_findings.read(head)
+    except known_findings.Invalid as e:
+        known = set()
+        out.append(str(e))
+    seen: set = set()  # the walker findings of the published versions checked
+    checked: set = set()  # the published versions checked
+
+    def registry(tree):
+        try:
+            return features.registry(tree)
+        except ValueError:
+            return features.EMPTY  # the structure check says so
+    reg = registry(head)
+    # A feature of CALL_FEATURES released in this change: a published version that declares it now runs its calls,
+    # so what it breaks fails here, as for a new version.
+    released = {f for f in features.CALL_FEATURES.values()
+                if f in features.supported(reg, "brain") and f not in features.supported(registry(base), "brain")}
     for path in head:
         p = parts(path)
         if p and ((p[0], p[1]) not in newest or p[2] > parts(newest[p[0], p[1]])[2]):
@@ -197,20 +221,55 @@ def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple
             continue  # a new version of it is checked instead
         try:
             doc = json.loads(head[path])
-            fail, warn = approvals.findings(parts(path)[0], doc, matrix)
-            more, also = standard.findings(parts(path)[0], doc, matrix)
+            facts = procedure_steps.of(head, *FLOW_PATH.fullmatch(path).group(2, 3))
+            held = features.held_calls(doc, reg) if parts(path)[0] == "brain" else {}
+            fail, warn = approvals.findings(parts(path)[0], doc, matrix, facts, held)
+            subs = standard.sub_flow_changes(head, path, matrix) if parts(path)[0] == "brain" else None
+            more, also = standard.findings(parts(path)[0], doc, matrix, facts, subs)
             fail, warn = fail + more, warn + also
         except ValueError:
             continue  # not JSON: problems() says so
         except (AttributeError, TypeError, KeyError):
             fail, warn = ["its shape is not one this check can read"], []
         if path in base:
-            notes += [f"{path} (published): {f}" for f in fail]
+            checked.add(path)
+            # A version that declares a feature released in this change now runs its calls: what it breaks fails,
+            # listed or not, as for a new version.
+            now_runs = bool(released & set(features.declared("brain", "", "", doc, {})))
+            for f in fail:
+                k = known_findings.key(path, f)
+                if k:
+                    seen.add(k)
+                if now_runs:
+                    out.append(f"{path} (published): {f}")
+                elif k and k not in known:
+                    out.append(f"{path} (published): {f}: list it in {known_findings.FILE}, or fix it in a new version")
+                else:
+                    notes.append(f"{path} (published{', known' if k else ''}): {f}")
             notes += [f"{path} (published): warning: {w}" for w in warn]
         else:
             out += [f"{path}: {f}" for f in fail]
             notes += [f"{path}: warning: {w}" for w in warn]
+    for path, stage, rule in sorted(known - seen):
+        if path not in base:
+            out.append(f"{known_findings.FILE}: {path} is not published: a new version or flow is never listed")
+        elif path not in checked:
+            out.append(f"{known_findings.FILE}: {path} is no longer the version checked (a new one is): take out its entries")
+        else:
+            out.append(f"{known_findings.FILE}: {path} has no {rule} finding at {stage} any more: take it out")
     return out, notes
+
+
+SKIPPED = ("skipped: the approval and route-walker rules (tools/approvals.py, tools/standard.py, "
+           f"{known_findings.FILE}) need Desktop's action matrix: give --desktop a tamma-desktop clone")
+
+
+def desktop_rules(base: Tree, head: Tree, desktop: str) -> tuple[list[str], list[str]]:
+    """approval_problems with the matrix of the tamma-desktop clone `desktop`; without one, a note that says they
+    did not run, so a run without it never reads as if they passed."""
+    if not desktop:
+        return [], [SKIPPED]
+    return approval_problems(base, head, approvals.load_matrix(Path(desktop)))
 
 
 def step_output_problems(base: Tree, head: Tree, readings: dict) -> tuple[list[str], list[str]]:
@@ -264,12 +323,61 @@ def beyond_a_publish(branch: str, base: Tree, head: Tree, modes: dict[str, str])
     changed = {p for p in base.keys() | head.keys() if base.get(p) != head.get(p)} | modes.keys()
     # The one other file: enabled.json, to add its own new flow ids as false (tools/review_status.py, rule 2).
     own_off = enabled.FILE in changed and review_status.adds_own_flag_off(branch, base, head)
+    # And the bookkeeping the checks ask for in the same change: known-findings.json may lose the entries of versions
+    # its new ones replace, and procedure-steps.json may gain entries for its own new versions, nothing else.
+    # Both files are kept by Brain flow, so only a Brain version gives a say over them.
+    added = {m.group(2, 3) for p in head.keys() - base.keys() if (m := FLOW_PATH.fullmatch(p)) and m.group(1) == "brain"}
+    own_books = {known_findings.FILE: lambda: _only_drops_replaced(base, head, {f for f, _ in added}),
+                 procedure_steps.FILE: lambda: _only_adds_own(base, head, added)}
     publish = (FLOW_PATH.fullmatch, results.fullmatch, subflows.SOURCE.fullmatch, subflows.LOCK.__eq__, features.NEEDS.__eq__)
     return [f"{p}: a flow/* branch changes only flow versions, their sub-flow sources and pins, their expected results "
             f"and own cases, and {features.NEEDS}, as plain files"
             for p in sorted(changed)
-            if not (any(f(p) for f in publish) or (p == enabled.FILE and own_off))
+            if not (any(f(p) for f in publish) or (p == enabled.FILE and own_off) or (p in own_books and own_books[p]()))
             or modes.get(p, "100644") not in ("100644", "000000")]
+
+
+def _books(tree: Tree, path: str) -> dict | None:
+    """The `flows` of a bookkeeping file ({flow: {version: entry}}), or None when it is missing or not that shape."""
+    try:
+        doc = json.loads(tree[path])
+    except (KeyError, ValueError, TypeError):
+        return None
+    flows = doc.get("flows") if isinstance(doc, dict) else None
+    if not isinstance(flows, dict) or set(doc) != {"schema", "flows"} or not all(isinstance(v, dict) for v in flows.values()):
+        return None
+    return flows
+
+
+def _only_drops_replaced(base: Tree, head: Tree, ids: set[str]) -> bool:
+    """known-findings.json only loses whole version entries, each of a flow the branch adds a version of."""
+    was, now = _books(base, known_findings.FILE), _books(head, known_findings.FILE)
+    if was is None or now is None or json.loads(base[known_findings.FILE])["schema"] != json.loads(head[known_findings.FILE])["schema"]:
+        return False
+    if not now.keys() <= was.keys():
+        return False
+    for flow, versions in was.items():
+        kept = now.get(flow, {})
+        if any(v not in versions or versions[v] != e for v, e in kept.items()):
+            return False
+        if kept.keys() != versions.keys() and flow not in ids:
+            return False
+    return True
+
+
+def _only_adds_own(base: Tree, head: Tree, added: set[tuple[str, str]]) -> bool:
+    """procedure-steps.json only gains entries, each for a version the branch adds, and keeps no empty flow key."""
+    was, now = _books(base, procedure_steps.FILE), _books(head, procedure_steps.FILE)
+    if was is None or now is None or json.loads(base[procedure_steps.FILE])["schema"] != json.loads(head[procedure_steps.FILE])["schema"]:
+        return False
+    for flow in was.keys() | now.keys():
+        old, new = was.get(flow, {}), now.get(flow, {})
+        if flow in now and not new:
+            return False
+        for v in old.keys() | new.keys():
+            if old.get(v) != new.get(v) and (v in old or (flow, v) not in added):
+                return False
+    return True
 
 
 def changed_modes(root: Path, base: str) -> dict[str, str]:
@@ -284,12 +392,14 @@ DESKTOP = ("shared", "local")
 
 # What the product checks are made of: the pins, the flags, and the code that runs them. A change to one runs them
 # all. Other tooling, the tests, docs and review pages run no product check. tests/test_check.py keeps this list whole.
-CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tools/check.py", "tools/brain_scenarios.py",
+CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tools/check.py", "tools/brain_scenarios.py", "tools/cases.py",
            "tools/step_outputs.py", "tools/features.py", "tools/routes.py", "tools/enabled.py", enabled.FILE, "tools/layout.py",
-           "tools/approvals.py", "tools/standard.py", "tools/subflows.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json",
+           "tools/approvals.py", "tools/standard.py", "procedures.json", "tools/subflows.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json",
            "review/step-reads.json", features.REQUIRED, "tools/review_status.py", "tools/prompts.py", "tools/reply_fields.py",
            "tools/bump.py", "tools/action_keys.py", action_keys.FILE, action_keys.COPY, "tools/steps.py",
-           "tools/brain_tools.py", brain_tools.FILE, brain_tools.COPY)
+           "tools/brain_tools.py", brain_tools.FILE, brain_tools.COPY, "tools/stage_fields.py", stage_fields.FILE,
+           "tools/procedure_steps.py", procedure_steps.FILE, "tools/walk.py",
+           "tools/known_findings.py", known_findings.FILE)
 
 
 def changed(base: Tree, head: Tree) -> set[str]:
@@ -718,6 +828,12 @@ def tamma(clone: Path) -> list[str]:
 def check_desktop(clone: Path, base: Tree, head: Tree, released: bool) -> None:
     """tamma flow check: the app's own rules on shared/ and local/, and its version rules against what is published.
     Its output names ids, versions, hashes, codes and pointers, never a value, so it can go in a log."""
+    if released:  # deploy.store_problems follows this commit's store reader
+        wrong = deploy.reader_pin_problems(clone)
+        for w in wrong:
+            print(f"FAIL  {w}", file=sys.stderr)
+        if wrong:
+            raise subprocess.CalledProcessError(1, "deploy.reader_pin_problems")
     work = clone / "flows-check"
     for side, tree in (("published", base), ("new", head)):
         for tier in DESKTOP:
@@ -837,6 +953,10 @@ def engine_checks(tier: str, clone: Path, commit: str, base: Tree, head: Tree) -
             wrong += features.pin_problems(tier, features.registry(head), offer_of(tier, clone))
         if tier == "brain":
             wrong += action_keys.coded_problems(head, clone)
+            wrong += stage_fields.tamma_problems(head, clone)
+            wrong += features.table_call_problems(catalog, features.registry(head))
+    elif not wrong and tier == "brain":
+        wrong += stage_fields.later_problems(head, clone)
     for w in wrong:
         print(w, file=sys.stderr)
     if wrong:
@@ -991,11 +1111,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"::warning title=Steps that copy a shared sub-flow::{len(copies)} steps copy a shared sub-flow instead of calling it: "
               + "%0A".join(copies), file=sys.stderr)
     desktop = a.desktop or next((tooling[t] for t in DESKTOP if t in tooling and (Path(tooling[t]) / approvals.MATRIX).exists()), "")
-    if desktop:
-        failed, notes = approval_problems(base, head, approvals.load_matrix(Path(desktop)))
-        found += failed
-        for n in notes:
-            print(f"note  {n}", file=sys.stderr)
+    failed, notes = desktop_rules(base, head, desktop)
+    found += failed
+    # What each product's own reader would refuse of the index this change deploys (tools/deploy.py store_problems).
+    # That those rules are still the pinned Desktop's is checked at the released commit (check_desktop): --desktop
+    # here is a few files of Desktop's main.
+    found += deploy.built_index_problems(head)
+    for n in notes:
+        print(f"note  {n}", file=sys.stderr)
     found += route_problems(base, head)
     failed, step_notes = step_output_problems(base, head, step_outputs.load_readings())
     found += failed
