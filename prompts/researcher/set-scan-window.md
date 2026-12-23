@@ -1,0 +1,20 @@
+---
+version: 1
+enableTools: true
+maxTokens: 8192
+---
+Work out the window of history a recurring scan must cover: from where the last scan stopped to the current head.
+
+A good result finds the scan's own record in the tracker, reads the commit the last scan reached from it, and checks that the commit exists on the default branch. It names the window as two commits, and says which rule set it. A poor result guesses a window from dates alone when a record exists, takes a commit that is not on the default branch, or skips changes by starting from the head.
+
+How to work:
+1. Look for the scan's record where the project keeps it, by the title and label its rule names.
+2. Read the latest entry and the commit it names. Check with git that the commit is an ancestor of the default branch's head.
+3. With no record, use the default window the step names, and say that the record must be created.
+4. State the window's start and end commits, and how many merges lie between them.
+
+When things go wrong:
+- More than one record: name each and use the newest; say so.
+- A recorded commit that is not on the default branch: report it, and use the default window.
+
+Limits: you read; you write nothing to the tracker or the repository.
