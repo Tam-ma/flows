@@ -1198,14 +1198,33 @@ class TrackerDraft(unittest.TestCase):
                       {"goto": "report", "loop": "rounds"}, {"goto": "report", "else": "halt"}, "next"):
             with self.subTest(route=route):
                 self.assertEqual(s.draft_findings([ai("write"), post(blocked=route), ai("report")]), [plain])
+        self.assertEqual(s.draft_findings([ai("write"), post(blocked={"goto": 3}), ai("report")]),
+                         [self.head() + "has a route this rule cannot read"])
 
     def test_it_goes_forward_to_a_stage_that_neither_reads_back_nor_posts(self):
         self.assertEqual(s.draft_findings([ai("write"), post(blocked={"goto": "write"}), ai("report")]),
                          [self.head() + "must go to a later stage, the report"])
+        may = "which may post, read back or run a sub-flow; it goes to the report"
         self.assertEqual(s.draft_findings([post(blocked={"goto": "verify"}), ai("verify", ["read", "tracker_read"]), ai("report")]),
-                         [self.head() + "goes to verify, which posts or reads back; it goes to the report"])
+                         [self.head() + f"goes to verify {may}"])
         two = [post(blocked={"goto": "again"}), post("again", blocked={"goto": "report"}), ai("report")]
-        self.assertEqual(s.draft_findings(two), [self.head() + "goes to again, which posts or reads back; it goes to the report"])
+        self.assertEqual(s.draft_findings(two), [self.head() + f"goes to again {may}"])
+
+    def test_nothing_after_the_report_posts_or_reads_back_either(self):
+        may = "which may post, read back or run a sub-flow; it goes to the report"
+        # backlog-refinement 1.1.0's shape: a gate with no call of its own, then another post and a read-back.
+        gate_ = {"stage_id": "approve", "title": "Approve", "role": "orchestrator", "kind": "gate"}
+        stages = [post(blocked={"goto": "approve"}), gate_, post("post_more", blocked={"goto": "report"}), ai("report")]
+        self.assertEqual(s.draft_findings(stages)[0], self.head() + f"goes to approve, from which a way reaches post_more, {may}")
+        later = [post(blocked={"goto": "report"}), ai("report"), ai("check", ["read", "forge_read"])]
+        self.assertEqual(s.draft_findings(later), [self.head() + f"goes to report, from which a way reaches check, {may}"])
+        for target in ({"stage_id": "report", "sub_flow": {"flow": "file-tracker-issues"}},
+                       ai("report", after=[{"type": "tracker_action", "key": "tracker.issue.comment"}]),
+                       {"stage_id": "report", "kind": "bookkeeping", "action_key": "forge.pr.comment"},
+                       ai("report", ["read", "tracker_doc_publish"])):
+            with self.subTest(target=target):
+                self.assertEqual(s.draft_findings([post(blocked={"goto": "report"}), target]), [self.head() + f"goes to report {may}"])
+        self.assertEqual(s.draft_findings([post(blocked={"goto": "report"}), ai("report", ["read", "git_read"])]), [])
 
     def test_no_way_from_the_report_leads_back_to_the_post(self):
         report = ai("report", routes={"pass": {"ask": {"choices": {"repost": {"goto": "post"}, "stop": "halt"}}}})
@@ -1214,7 +1233,7 @@ class TrackerDraft(unittest.TestCase):
 
     def test_which_calls_it_covers(self):
         for key in ("tracker.issue.create", "tracker.issue.label", "tracker.doc.publish", "tracker.iteration.create",
-                    "forge.pr.comment", "forge.pr.review.comment"):
+                    "forge.pr.comment", "forge.pr.review.comment", "labels.write", "triage.mark", "split.create"):
             with self.subTest(key=key):
                 self.assertEqual(len(s.draft_findings([post(key=key), ai("report")])), 1)
         for key in ("file_issue", "forge.pr.checks.wait", "git.release.publish"):

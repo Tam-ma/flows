@@ -914,7 +914,8 @@ def procedure_runs(stages: list[dict], m: Matrix, outcomes=None) -> dict[int, se
 # A step a tool refusal stops (denied: a tool the run may not use) and that does not route it retries once and then
 # escalates (the engine's default). In a flow with an approved action, each step that does or confirms it, and each
 # call stage, says itself where denied goes. An unrouted blocked (a sign-in, a missing tool) waits for the person, and
-# an unrouted needs_approval waits for the approval: both are fine.
+# an unrouted needs_approval waits for the approval: both are fine. A post Desktop cannot make yet is the exception:
+# its blocked result goes to the report as a draft (draft_findings).
 AFTER_CALLS = frozenset({"git_action", "tracker_action"})  # an `after` entry that is a call a person may refuse
 
 
@@ -1521,24 +1522,49 @@ def merge_findings(stages: list[dict]) -> list[str]:
 
 
 # What Desktop cannot post yet (0.1.70: tracker_action runs only `file_issue`; any other key ends
-# blocked "tracker_action.unsupported"): every tracker key and the two forge comments sent as tracker_action.
+# blocked "tracker_action.unsupported"): a tracker_action key that is or stands for (TRACKER_ACTIONS) a tracker key,
+# and the two forge comments sent as tracker_action.
 UNSUPPORTED_POSTS = ("forge.pr.comment", "forge.pr.review.comment")
 READ_BACK_TOOLS = {"tracker_read", "forge_read"}
 
 
+def _unsupported(key) -> bool:
+    if not isinstance(key, str) or key == "file_issue":
+        return False
+    return key in UNSUPPORTED_POSTS or any(a.startswith("tracker.") for a in TRACKER_ACTIONS.get(key, (key,)))
+
+
 def _posts(st: dict) -> str | None:
-    """The key of the post this stage's own call makes that Desktop cannot do yet, or None."""
+    """The key of the post this stage's own call makes that Desktop cannot do yet, or None. Only a `call` stage is
+    held to the rule; its routes are the call's."""
     call = st.get("call")
-    if not isinstance(call, dict) or call.get("type") != "tracker_action" or not isinstance(call.get("key"), str):
-        return None
-    key = call["key"]
-    return key if key != "file_issue" and (key.startswith("tracker.") or key in UNSUPPORTED_POSTS) else None
+    if isinstance(call, dict) and call.get("type") == "tracker_action" and _unsupported(call.get("key")):
+        return call["key"]
+    return None
+
+
+def _may_post(st: dict) -> bool:
+    """The stage may post or read the tracker or forge back: a tracker_action call (its own or in `after`) or an
+    `action_key` Desktop sends as one, a tool that writes to or reads the tracker or forge, or a sub-flow, whose steps
+    this rule does not see."""
+    if st.get("sub_flow") is not None:
+        return True
+    after = st.get("after") if isinstance(st.get("after"), list) else []
+    for c in [st.get("call"), *after]:
+        if isinstance(c, dict) and c.get("type") == "tracker_action" and _unsupported(c.get("key")):
+            return True
+    if st.get("kind") != "gate" and _unsupported(st.get("action_key")):
+        return True
+    tools = st.get("allowed_tools") if isinstance(st.get("allowed_tools"), list) else []
+    return any(isinstance(x, str) and (x in READ_BACK_TOOLS or (x.startswith(("tracker", "forge")) and not x.endswith("_read")))
+               for x in tools)
 
 
 def draft_findings(stages: list[dict]) -> list[str]:
-    """A post Desktop cannot make yet ends honestly: its blocked result goes straight on, by a plain goto, to a later
-    stage (the report, which keeps the exact text as a draft and says it was not posted) that neither posts nor reads
-    the tracker or forge back, and from which no way leads to the post again. No ask, retry or loop on it."""
+    """A post Desktop cannot make yet ends honestly: on a call stage that makes one, the blocked result goes by a plain
+    goto to a later stage (the report, which keeps the exact text as a draft and says it was not posted) from which
+    no way, by any route or a person's choice, reaches the post again or any stage that may post, read the tracker or
+    forge back, or run a sub-flow. No ask, retry or loop on it."""
     w = walk.Walk(stages)
     out: list[str] = []
     for n, st in enumerate(w.stages):
@@ -1551,24 +1577,32 @@ def draft_findings(stages: list[dict]) -> list[str]:
         if "blocked" not in rs:
             out.append(head + "has no route: route it to the report, which keeps the text as a draft")
             continue
-        try:
-            r = routes.parse(rs["blocked"])
-        except (ValueError, TypeError, RecursionError):
+        r = routes.parse(rs["blocked"])
+        if r.kind == "invalid":
             out.append(head + "has a route this rule cannot read")
             continue
-        if r.kind != "goto" or r.loop is not None or r.other is not None or r.ask is not None:
+        if r.kind != "goto" or r.loop is not None or r.other is not None:
             out.append(head + "must go straight to the report by a plain goto, with no ask, retry or loop")
             continue
         if r.target not in w.ids or w.ids.index(r.target) <= n:
             out.append(head + "must go to a later stage, the report")
             continue
         t = w.ids.index(r.target)
-        to = w.stages[t]
-        tools = set(x for x in to.get("allowed_tools") or [] if isinstance(x, str)) if isinstance(to.get("allowed_tools"), list) else set()
-        if _posts(to) or tools & READ_BACK_TOOLS:
-            out.append(head + f"goes to {name(r.target)}, which posts or reads back; it goes to the report")
-        elif w.reaches({t}, n, mode="all"):
+        seen, todo = {t}, [t]
+        while todo:
+            x = todo.pop()
+            for k, raw in w.raws(x, "all"):
+                for y in w.targets(x, raw, k):
+                    if isinstance(y, int) and y not in seen:
+                        seen.add(y)
+                        todo.append(y)
+        if n in seen:
             out.append(head + f"goes to {name(r.target)}, from which a way leads back to the post")
+            continue
+        bad = next((x for x in sorted(seen) if _may_post(w.stages[x])), None)
+        if bad is not None:
+            what = name(r.target) if bad == t else f"{name(r.target)}, from which a way reaches {name(w.ids[bad])},"
+            out.append(head + f"goes to {what} which may post, read back or run a sub-flow; it goes to the report")
     return out
 
 
