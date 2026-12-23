@@ -190,14 +190,16 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
 
 def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple[list[str], list[str]]:
     """(failures of new versions, notes): the notes are warnings of new versions, and what the newest published
-    version of each flow that has no new one breaks."""
+    version of each flow that has no new one breaks. Of the latter, each route-walker finding must be listed in
+    known-findings.json, and each entry there must still be one (tools/known_findings.py)."""
     out, notes, newest = [], [], {}
     try:
         known = known_findings.read(head)
     except known_findings.Invalid as e:
-        known = {}
+        known = set()
         out.append(str(e))
-    found: dict[str, set] = {}
+    seen: set = set()  # the walker findings of the published versions checked
+    checked: set = set()  # the published versions checked
     for path in head:
         p = parts(path)
         if p and ((p[0], p[1]) not in newest or p[2] > parts(newest[p[0], p[1]])[2]):
@@ -215,19 +217,27 @@ def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple
             continue  # not JSON: problems() says so
         except (AttributeError, TypeError, KeyError):
             fail, warn = ["its shape is not one this check can read"], []
-        found[path] = {known_findings.rule(f) for f in fail}
         if path in base:
-            notes += [f"{path} (published): {f}" for f in fail]
+            checked.add(path)
+            for f in fail:
+                k = known_findings.key(path, f)
+                if k:
+                    seen.add(k)
+                if k and k not in known:
+                    out.append(f"{path} (published): {f}: list it in {known_findings.FILE}, or fix it in a new version")
+                else:
+                    notes.append(f"{path} (published{', known' if k else ''}): {f}")
             notes += [f"{path} (published): warning: {w}" for w in warn]
         else:
-            excused = known.get(path, frozenset())
-            out += [f"{path}: {f}" for f in fail if known_findings.rule(f) not in excused]
-            notes += [f"{path}: known ({known_findings.FILE}): {f}" for f in fail if known_findings.rule(f) in excused]
+            out += [f"{path}: {f}" for f in fail]
             notes += [f"{path}: warning: {w}" for w in warn]
-    for path, rules in sorted(known.items()):
-        if path in found:
-            for r in sorted(rules - found[path]):
-                out.append(f"{known_findings.FILE}: {path} has no {r} finding any more: take it out")
+    for path, stage, rule in sorted(known - seen):
+        if path not in base:
+            out.append(f"{known_findings.FILE}: {path} is not published: a new version or flow is never listed")
+        elif path not in checked:
+            out.append(f"{known_findings.FILE}: {path} is no longer the version checked (a new one is): take out its entries")
+        else:
+            out.append(f"{known_findings.FILE}: {path} has no {rule} finding at {stage} any more: take it out")
     return out, notes
 
 
