@@ -1,0 +1,1243 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "branch-sync",
+  "name": "Branch sync and conflict resolution",
+  "description": "Branch sync: inspects the branch and its base, gathers the project's branch rules and checks, keeps a backup branch, brings the base's commits in with a merge commit (never a rebase or a force-push), resolves the conflicts that are not the person's, runs the checks, reviews that the result keeps both sides, commits and pushes it, confirms the push, and reports; an abandoned sync puts the branch back at its backup.",
+  "version": 2,
+  "requires": {
+    "engine": ">=15",
+    "flows": {
+      "gather-repo-facts": "1.0.0"
+    }
+  },
+  "customProperties": {
+    "tamma:flowVersion": "1.1.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "branch-sync",
+      "max_steps": 500,
+      "loops": {
+        "merge_rounds": {
+          "max": 3
+        },
+        "person": {}
+      },
+      "stages": [
+        {
+          "stage_id": "inspect_branch",
+          "title": "Inspect the branch and its base",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read",
+            "forge_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read the branch the request names, or the run's branch: its upstream, its base (the pull request's base when it has one, else the default branch), how many commits it is behind and ahead of the base after a fetch, whether it has commits not yet pushed, whether it is protected, and every file `git status` shows changed. Change nothing. Report `state`: behind when the base has commits the branch lacks; up_to_date when it has none; dirty when the worktree has any change, so a merge would mix it in; cannot_push when the branch is protected or lives where this account may not push. Reply data: `branch` (object (name, upstream, head_sha, unpushed: integer)): the branch as git gives it; always present; `base` (object (name, head_sha, from: pull_request | default)): the base and where it comes from; always present; `behind` (integer): commits the base has that the branch lacks; always present; `ahead` (integer): commits the branch has that the base lacks; always present; `changed` (list of (path, status)): every file git shows changed; empty when clean; `state` (behind | up_to_date | dirty | cannot_push): the reported result; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the request names no branch and the run has none. Return `failed` when the repository or the base cannot be read.",
+          "acceptance_checks": [
+            "branch.head_sha and base.head_sha are the commits git gives after the fetch",
+            "state is behind only when behind is above 0 and changed is empty",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "result": [
+            "behind",
+            "up_to_date",
+            "dirty",
+            "cannot_push"
+          ],
+          "output": {
+            "report": {
+              "state": {
+                "enum": [
+                  "behind",
+                  "up_to_date",
+                  "dirty",
+                  "cannot_push"
+                ]
+              }
+            },
+            "result_from": "state"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "behind": "next",
+            "up_to_date": {
+              "goto": "report"
+            },
+            "dirty": {
+              "goto": "report"
+            },
+            "cannot_push": {
+              "goto": "report"
+            }
+          }
+        },
+        {
+          "stage_id": "gather_repo_facts",
+          "title": "Gather the repository facts for the merge",
+          "role": "researcher",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "gather-repo-facts",
+            "version": "1.0.0",
+            "inputs": {
+              "focus": "the branch and merge rules the project records (merge or rebase, protected branches, required checks), the build, test and lint commands, and the files that are generated or locked"
+            },
+            "reads_stages": [
+              "inspect_branch"
+            ]
+          },
+          "routes": {
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "child_not_completed",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "halted": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "child_not_completed",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "sync_base",
+          "title": "Bring the base's commits into the branch",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 0,
+          "brief": "First keep a backup of the branch as it is: create the local branch tamma-backup/<branch>-<UTC time> at branch.head_sha, and never delete it in this run. Then merge the base into the branch with `git merge --no-ff --no-commit` of the fetched base: never rebase, never reset, never force-push, and never touch another branch. Check first that the checked-out branch (`git symbolic-ref HEAD`) is refs/heads/<branch.name>, that HEAD is still branch.head_sha, that no merge, rebase or cherry-pick is in progress, and that the worktree has no change; otherwise return `failed` and change nothing. Report `merge`: clean when the merge has no conflict (it is left staged, for the flow to commit); conflicts when git stops on conflicts, listing each file with its kind. Reads from `inspect_branch`: `branch`, `base`, `behind`; from `gather_repo_facts`: `facts`, `open_questions` and its files. Open the files with read. Reply data: `backup` (object (name, commit)): the backup branch and the commit it holds; always present; `merged` (object (base_commit, from_commit)): the base commit merged and the branch commit it was merged into; always present; `merge` (clean | conflicts): the reported result; always present; `conflicts` (list of (path, kind: content | add_add | modify_delete | rename | binary)): every file git left in conflict; empty when clean; `commands` (list of (command, exit_code)): every git command run; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when another branch is checked out, HEAD moved, an operation is in progress, the worktree has changes, or the backup branch cannot be created.",
+          "acceptance_checks": [
+            "backup.commit is inspect_branch's branch.head_sha",
+            "No command rebases, resets or force-pushes",
+            "conflicts lists every file git shows unmerged",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "inspect_branch",
+            "gather_repo_facts"
+          ],
+          "result": [
+            "clean",
+            "conflicts"
+          ],
+          "output": {
+            "report": {
+              "merge": {
+                "enum": [
+                  "clean",
+                  "conflicts"
+                ]
+              }
+            },
+            "result_from": "merge"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "clean": "next",
+            "conflicts": "next"
+          }
+        },
+        {
+          "stage_id": "resolve_merge",
+          "title": "Resolve the conflicts and what the merge broke",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "edit",
+            "write",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 1,
+          "brief": "Resolve every conflict sync_base found, keeping what each side meant, and fix what the merged code breaks when the checks or the review send it back. With a clean merge and nothing sent back, there is nothing to do: report resolved. Default: a conflict in a database migration, a CI or deployment workflow, a lock file whose two sides pin different major versions, or a file whose two sides change the same behaviour in opposite ways is for the person; every other conflict is resolved by keeping what each side meant. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Change nothing outside the conflicted files and what the checks name, and do not commit. When the checks sent the work back, run the build, test and lint commands gather_repo_facts records to see what fails, and fix only that; list each in check_fixes. Report `outcome`: resolved when every conflict is resolved and staged; needs_person when one is for the person, naming it. When work comes back, act on its issues and record each in changes_made. Reads from `inspect_branch`: `branch`, `base`; from `gather_repo_facts`: `facts`, `open_questions` and its files; from `sync_base`: `merge`, `conflicts`, `merged`; from `review_sync`: `issues`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `outcome` (resolved | needs_person): the reported result; always present; `resolved` (list of (path, how)): each conflict resolved and how; empty when there was none; `for_person` (list of (path, why)): each conflict left for the person; empty when resolved; `check_fixes` (list of (command, failure, paths: list of string)): each failing check fixed and the files changed for it; empty unless the checks sent the work back; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the merge is not in progress and sync_base reported conflicts.",
+          "acceptance_checks": [
+            "Every conflict of sync_base is in resolved or for_person",
+            "No file is left with conflict markers",
+            "policy_used names the rule for what is the person's",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "inspect_branch",
+            "gather_repo_facts",
+            "sync_base",
+            "review_sync"
+          ],
+          "result": [
+            "resolved",
+            "needs_person"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "resolved",
+                  "needs_person"
+                ]
+              }
+            },
+            "result_from": "outcome"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "resolved": "next",
+            "needs_person": {
+              "ask": {
+                "timeout": "none",
+                "reason": "conflict_for_person",
+                "choices": {
+                  "resolved_it": {
+                    "goto": "resolve_merge",
+                    "loop": "person"
+                  },
+                  "abandon": {
+                    "goto": "abandon_sync"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "run_checks",
+          "title": "Run the build, tests and lint on the merge",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "call": {
+            "type": "verify_gate",
+            "checks": [
+              "build",
+              "tests",
+              "lint"
+            ]
+          },
+          "routes": {
+            "pass": "next",
+            "revise": {
+              "goto": "resolve_merge",
+              "loop": "merge_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "answers": "orchestrator",
+                  "reason": "loop_limit",
+                  "choices": {
+                    "retry": {
+                      "goto": "resolve_merge",
+                      "loop": "person",
+                      "reset": [
+                        "merge_rounds"
+                      ]
+                    },
+                    "abandon": {
+                      "goto": "abandon_sync"
+                    },
+                    "abort": "escalate"
+                  }
+                }
+              }
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "review_sync",
+          "title": "Check the merge keeps both sides",
+          "role": "reviewer",
+          "kind": "review_vote",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "review_approved",
+          "max_retries": 2,
+          "brief": "Compare the staged merge with both parents. What the base brings in, in files git merged on its own, is expected. Beyond that, the only edits allowed are the resolution of each conflicted file and the fixes in check_fixes. Approve only when every resolution keeps what each side meant, no other edit is staged, no file has conflict markers, and the backup branch still points at the branch's old head. Each issue's owner is `resolve_merge`. Reads from `inspect_branch`: `branch`, `base`; from `sync_base`: `backup`, `merged`, `conflicts`; from `resolve_merge`: `resolved`, `check_fixes`, `changes_made`, `open_questions`. Reply data: `approved` (true, false or null): true only when every rule above holds; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change; owner is resolve_merge; empty when approved is true; `checked` (list of (path, verdict: keeps_both | loses_a_side | unrelated)): one per conflicted file and per file of check_fixes; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be checked is an issue. Return `failed` when the merge cannot be read; that is an execution failure, never the verdict.",
+          "acceptance_checks": [
+            "checked covers every resolved file",
+            "approved is true only when every entry is keeps_both",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "inspect_branch",
+            "sync_base",
+            "resolve_merge"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "pass": "next",
+            "revise": {
+              "goto": "resolve_merge",
+              "loop": "merge_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "answers": "orchestrator",
+                  "reason": "loop_limit",
+                  "choices": {
+                    "retry": {
+                      "goto": "resolve_merge",
+                      "loop": "person",
+                      "reset": [
+                        "merge_rounds"
+                      ]
+                    },
+                    "abandon": {
+                      "goto": "abandon_sync"
+                    },
+                    "abort": "escalate"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "commit_merge",
+          "title": "Commit the merge",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "call": {
+            "type": "git_action",
+            "key": "commit"
+          },
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "push_branch",
+          "title": "Push the merged branch",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "call": {
+            "type": "git_action",
+            "key": "push"
+          },
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "goto": "report_not_delivered"
+            }
+          }
+        },
+        {
+          "stage_id": "confirm_push",
+          "title": "Confirm the merge is on the remote branch",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Check the result Desktop saved for the push. `commit` must be set, `branch` must be the branch synced, and `remote` must not be null; when `remote` is null, the merge was not pushed: say so and return `failed`. Change nothing. Reads from `inspect_branch`: `branch`; from `push_branch`: `commit`, `branch`, `remote` (the push's saved result). Reply data: `pushed` (object (commit, branch, remote)): the push's result as saved; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when commit is not set, remote is null, or branch is another one.",
+          "acceptance_checks": [
+            "pushed.commit is set and pushed.remote is not null",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "inspect_branch",
+            "push_branch"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "report",
+          "title": "Report the sync",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report the run from the earlier steps' results alone: the base merged, the conflicts and how each was resolved, the checks, the pushed commit and the backup branch to go back to; or why nothing was merged (already up to date, changes in the worktree, or a branch this account may not push to). Reads from `inspect_branch`: `state`, `branch`, `base`, `changed`, `open_questions`; from `sync_base`: `backup`, `merged`, `conflicts` (absent when nothing was merged); from `resolve_merge`: `resolved`, `for_person`, `open_questions` (absent when nothing was merged); from `confirm_push`: `pushed`, `open_questions` (absent when nothing was pushed). Reply data: `done` (list of string): what the run did, each with its commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `backup` (string): the backup branch, kept for the person to delete; empty when nothing was merged; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Conflicts', 'Backup', 'Not done'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
+          "acceptance_checks": [
+            "backup is sync_base's backup name whenever a merge started",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "inspect_branch",
+            "sync_base",
+            "resolve_merge",
+            "confirm_push"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "pass": "complete"
+          }
+        },
+        {
+          "stage_id": "abandon_sync",
+          "title": "Undo the merge and keep the branch as it was",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read",
+            "bash"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 0,
+          "brief": "The merge is abandoned before it was committed. Check that the checked-out branch is still sync_base's branch and HEAD is still the backup's commit; when either is not, return `failed` and change nothing, for the person to look at. Otherwise run `git merge --abort`, which puts the branch's files back as they were. Never reset, never delete the backup branch, and push nothing. Confirm that HEAD is the backup's commit, no merge is in progress and no file is in conflict. Reads from `inspect_branch`: `branch`; from `sync_base`: `backup`, `merged`; from `resolve_merge`: `for_person` (absent when the merge was abandoned before it). Reply data: `restored` (object (branch, commit)): the branch and the commit it is back at; always present; `backup` (string): the backup branch, kept; always present; `commands` (list of (command, exit_code)): every git command run; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Sync abandoned' with the sections 'Back at', 'Backup', 'Left for the person'. Return `blocked` when something only the person can supply is missing. Return `failed` when another branch is checked out, HEAD is not the backup's commit, or the merge cannot be aborted.",
+          "acceptance_checks": [
+            "restored.commit is the backup's commit",
+            "No command reset the branch or deleted one",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "inspect_branch",
+            "sync_base",
+            "resolve_merge"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "pass": "complete"
+          }
+        },
+        {
+          "stage_id": "report_not_delivered",
+          "title": "Report that the merge was not pushed",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "The push was refused, so the merge is committed on the local branch only. Say which base commit was merged, the backup branch, and that nothing reached the remote. Reads from `sync_base`: `backup`, `merged`; from `resolve_merge`: `resolved`. Reply data: `committed` (object (base_commit, branch)): the merge left on the local branch; always present; `backup` (string): the backup branch; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Not delivered' with the sections 'Committed locally', 'Backup', 'Not done'. Return `failed` when no earlier step gave a result.",
+          "acceptance_checks": [
+            "backup is sync_base's backup name",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "sync_base",
+            "resolve_merge"
+          ],
+          "only_on_fail": true
+        }
+      ]
+    },
+    "tamma:needsEngine": [
+      "calls-and-fill",
+      "delivery-result",
+      "on-fail-route",
+      "orchestrator-asks",
+      "routes",
+      "step-outputs",
+      "step-report",
+      "subflow-call"
+    ]
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}
