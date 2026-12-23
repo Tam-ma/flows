@@ -187,21 +187,6 @@ class Flows(unittest.TestCase):
                          "a stage it reads but never fills from is not passed")
         self.assertEqual(so.fills({"fill": "pass {input.pass}"}), (), "an input is no stage")
 
-    def test_a_call_gets_the_list_its_items_come_from(self):
-        """Engine 14: `"items": {"from": "draft.issues"}` is read by the client from that stage's reply, as a fill is."""
-        doc = {"customProperties": {"tamma:catalogSpec": {"stages": [
-            {"stage_id": "draft", "role": "product_owner", "kind": "work", "brief": "Draft."},
-            {"stage_id": "rank", "role": "product_owner", "kind": "work", "brief": "Rank."},
-            {"stage_id": "create", "role": "orchestrator", "kind": "bookkeeping", "brief": "Create.", "reads_stages": ["draft"],
-             "call": {"type": "tracker_action", "key": "tracker.issue.create", "params": {"items": {"from": "draft.issues"}}}}]}}}
-        self.assertEqual(so.findings("brain", doc), [])
-        self.assertEqual(so.fills({"items": {"from": "draft.v2.issues"}}, ("draft", "draft.v2")), ("draft.v2",))
-        doc["customProperties"]["tamma:catalogSpec"]["stages"][2]["reads_stages"] = ["draft", "rank"]
-        self.assertEqual(so.findings("brain", doc),
-                         ["step create (orchestrator) reads the output of rank; a real Desktop passes it draft"],
-                         "a stage it declares but takes no items from is not passed")
-        self.assertEqual(so.fills({"items": {"from": "draft"}}), (), "no field, no list")
-
     def test_a_fill_names_any_stage_id_the_flow_can_have(self):
         """Stage ids are letters, digits and . _ : - (features.STAGE_ID); a dotted id is the longest one known."""
         for sid in ("Scan", "1scan", "scan:one", "scan_two-3"):

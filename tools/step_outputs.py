@@ -101,9 +101,8 @@ def load_readings(path: Path = READINGS) -> dict[str, dict[str, list[str]]]:
 
 
 def fills(value, ids: Iterable[str] = ()) -> tuple[str, ...]:
-    """The stages the `fill` texts anywhere in `value` (a stage, or part of one) name, and the stage a call's
-    `"items": {"from": "<stage>.<field>"}` reads (engine 14). A placeholder names the longest of the flow's stage `ids`
-    it starts with; without one, what comes before its first dot."""
+    """The stages the `fill` texts anywhere in `value` (a stage, or part of one) name. A placeholder names the
+    longest of the flow's stage `ids` it starts with; without one, what comes before its first dot."""
     ids = tuple(ids)
     found: list[str] = []
 
@@ -116,8 +115,6 @@ def fills(value, ids: Iterable[str] = ()) -> tuple[str, ...]:
             for k, x in v.items():
                 if k == "fill" and isinstance(x, str):
                     found.extend(source(m.group(0)[1:-1]) for m in re.finditer(r"\{[A-Za-z0-9._:-]+\.[A-Za-z0-9_]+\}", x))
-                elif k == "items" and isinstance(x, dict) and isinstance(x.get("from"), str) and "." in x["from"]:
-                    found.append(source(x["from"]))  # engine 14: the client reads the list at data.<field> of that stage
                 else:
                     walk(x)
         elif isinstance(v, list):
