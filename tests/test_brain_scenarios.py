@@ -659,9 +659,17 @@ impl ExactCall {
             return {**steps, stage: [{"receipt": {}}] * n + [answer]}
         with unittest.mock.patch.object(b, "with_answer", lost):
             out = self.check(record=True)
-        self.assertIn("v3, kid is told, approve answered no: kid/approve (question 1) was to be answered no, but the run "
-                      "answered yes", out)
+        self.assertIn("v3, kid is told, approve answered no: approve is answered under its stage id, which the runner "
+                      "does not read where it was asked (kid/approve is named)", out)
         self.assertFalse((self.expected / "alpha/1.0.0.json").exists(), "a wrong run is never recorded")
+
+    def test_a_follow_up_is_held_to_the_answer_its_name_gives(self):
+        events = [{"type": "bridge.directive", "run_flow_id": "kid", "decision": {"kind": "await_human", "body": {"stage_id": "ask"}}},
+                  {"type": "client.reply", "kind": "answer", "choice": "leave"}]
+        self.assertIsNone(b.not_as_named(events, "ask", 0, "leave"))
+        self.assertEqual(b.not_as_named(events, "ask", 0, "file_missing"),
+                         "kid/ask (question 1) was to be answered file_missing, but the run answered leave")
+        self.assertEqual(b.not_as_named(events, "ask", 1, "leave"), "ask (question 2) was to be answered leave, but the run did not ask it")
 
     def test_a_case_answer_the_run_did_not_give_is_named(self):
         def ask(by, choice):
