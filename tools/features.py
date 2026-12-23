@@ -229,13 +229,15 @@ RELEASE = "a stage's call or after sends git.release.publish"
 RELEASE_FIELD = f"tracker_action {RELEASE_KEY}"
 
 
-def release_table_problems(catalog) -> list[str]:
-    """At the released Brain pin, tamma's engine table must still name the release call: catalog_problems is then the
-    only check of a version that sends it, and a table that renamed or grouped the entry would let it pass at any engine."""
-    if RELEASE_FIELD in (catalog_table("brain", catalog) or {}):
-        return []
-    return [f"brain: tamma's engine table names no {RELEASE_FIELD}, so a version that sends it is checked against no "
-            "engine; update tools/features.py"]
+def table_call_problems(catalog, reg: dict) -> list[str]:
+    """At the released Brain pin, tamma's engine table must still name each call a pin brings (TABLE_CALLS):
+    catalog_problems is then the only check of a version that sends it, and it checks only new versions, so a table
+    that renamed or grouped the entry, or one that named the key only after a version sending it merged, would let
+    that version pass at any engine."""
+    table = catalog_table("brain", catalog) or {}
+    return [f"brain: tamma's engine table names no {field}, so a version that sends it is checked against no "
+            "engine; update tools/features.py"
+            for feature, field, brought in TABLE_CALLS if brought(reg) and field not in table]
 
 
 def stage_calls(stage: dict) -> list[dict]:
@@ -255,6 +257,42 @@ def sends_call(spec: dict, kind: str, key: str) -> bool:
 def sends_release(spec: dict) -> bool:
     """A stage of `spec` sends the tracker_action call that publishes a release (release-publish)."""
     return sends_call(spec, "tracker_action", RELEASE_KEY)
+
+
+TEARDOWN_KEY = "preview.teardown"
+TEARDOWN = "a stage's call or after sends preview.teardown"
+
+
+def sends_teardown(spec: dict) -> bool:
+    """A stage of `spec` sends the tracker_action call that removes a preview environment (preview-teardown)."""
+    return sends_call(spec, "tracker_action", TEARDOWN_KEY)
+
+
+TRACKER_READ = "a read_only stage's allowed_tools include tracker_read"
+
+
+def reads_tracker_read_only(spec: dict) -> bool:
+    """A read_only stage of `spec` may use tracker_read (read-only-tracker-read): Desktop 0.1.71 holds a read_only
+    step to reading, but its tracker_read reaches only GitHub issues there; the local tracker comes in 0.1.72."""
+    return any(isinstance(st, dict) and st.get("read_only") is True and isinstance(st.get("allowed_tools"), list)
+               and "tracker_read" in st["allowed_tools"]
+               for st in (spec.get("stages") if isinstance(spec.get("stages"), list) else []))
+
+
+TEARDOWN_FIELD = f"tracker_action {TEARDOWN_KEY}"
+TEARDOWN_ENGINE = 18
+
+
+def teardown_brought(reg: dict) -> bool:
+    """A pin brings preview.teardown: a Desktop release has it, or the pinned tamma is at its engine or later."""
+    e = reg["features"].get("preview-teardown") or {}
+    engine = (reg["targets"].get("brain") or {}).get("engine")
+    return e.get("desktop") is not None or (str(engine).isdigit() and int(engine) >= TEARDOWN_ENGINE)
+
+
+# (feature, the engine table's field, whether a pin brings it): release-publish is in every pinned table already.
+TABLE_CALLS = [("release-publish", RELEASE_FIELD, lambda reg: True),
+               ("preview-teardown", TEARDOWN_FIELD, teardown_brought)]
 
 
 def seen(shape: list[str], doc: dict) -> bool:
@@ -285,6 +323,10 @@ def used(tier: str, doc: dict, reg: dict, shared_ids=frozenset()) -> dict[str, s
         out["delivery-result"] = DELIVERY
     if tier == "brain" and "release-publish" in reg["features"] and any(sends_release(spec) for spec in catalog_specs(doc)):
         out["release-publish"] = RELEASE
+    if tier == "brain" and "preview-teardown" in reg["features"] and any(sends_teardown(spec) for spec in catalog_specs(doc)):
+        out["preview-teardown"] = TEARDOWN
+    if tier == "brain" and "read-only-tracker-read" in reg["features"] and any(reads_tracker_read_only(spec) for spec in catalog_specs(doc)):
+        out["read-only-tracker-read"] = TRACKER_READ
     if tier == "brain" and "subflow-call" in reg["features"]:
         named = (doc.get("requires") or {}).get("flows") or {}
         if isinstance(named, dict) and set(named) & set(shared_ids):
