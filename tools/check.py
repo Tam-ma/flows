@@ -82,6 +82,7 @@ import brain_tools  # noqa: E402
 import bump  # noqa: E402
 import step_outputs  # noqa: E402
 import brain_scenarios  # noqa: E402
+import cases  # noqa: E402
 import standard  # noqa: E402
 import deploy  # noqa: E402
 import features  # noqa: E402
@@ -188,7 +189,7 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
     return (out + features.problems(base, head, parts) + prompts.problems(base, head)
             + reply_fields.problems(head) + bump.problems(base, head) + action_keys.problems(base, head)
             + steps.problems(head) + brain_tools.problems(base, head) + stage_fields.problems(base, head)
-            + procedure_steps.problems(base, head))
+            + procedure_steps.problems(base, head) + cases.problems(head))
 
 
 def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple[list[str], list[str]]:
@@ -394,7 +395,7 @@ DESKTOP = ("shared", "local")
 
 # What the product checks are made of: the pins, the flags, and the code that runs them. A change to one runs them
 # all. Other tooling, the tests, docs and review pages run no product check. tests/test_check.py keeps this list whole.
-CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tools/check.py", "tools/brain_scenarios.py",
+CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tools/check.py", "tools/brain_scenarios.py", "tools/cases.py",
            "tools/step_outputs.py", "tools/features.py", "tools/routes.py", "tools/enabled.py", enabled.FILE, "tools/layout.py",
            "tools/approvals.py", "tools/standard.py", "procedures.json", "tools/subflows.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json",
            "review/step-reads.json", features.REQUIRED, "tools/review_status.py", "tools/prompts.py", "tools/reply_fields.py",
