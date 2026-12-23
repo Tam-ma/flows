@@ -70,7 +70,7 @@ from __future__ import annotations
 
 import re
 
-from approvals import DIAL, Matrix, called, does, name, said
+from approvals import DIAL, GIT_ACTIONS, TRACKER_ACTIONS, Matrix, called, does, name, said
 from features import catalog_specs
 
 OUTSIDE_GROUPS = {"deploy-control", "secrets"}
@@ -486,6 +486,73 @@ def undo_routes(stages: list[dict], i: int) -> list[dict]:
     return [{"goto": to} for key in FAILURE_KEYS for to in _gotos(_route(stages, i, key)) if to in undo]
 
 
+# A recorded procedure (the owner's ruling): deploy.production, secret.rotate and the like are no action key a
+# bookkeeping step does. An AI step behind the gate runs the project's recorded procedure, and a separate later step
+# checks the live result. Such a step does the action when
+#   (a) it runs the procedure: it has a tool that runs a command (RUN_TOOLS), and its brief says so in one fixed
+#       sentence: "This step runs <key> by the recorded procedure" (RUN_SENTENCE);
+#   (b) that sentence names the approved action, an action Desktop's matrix knows that acts on the world, and that no
+#       catalog call does (a procedure never stands in for a call: CALLED);
+#   (c) a later AI step reads it (`reads_stages`) to check the live result, and that step's failed route goes on: a
+#       goto, "next", or an ask with a choice that is not halt, never an ending. An undo stage has no route of its own
+#       (#792), so an undo procedure is checked by a later stage of its own undo.
+# A step that only mentions the action, and a procedure step without such a check, do nothing.
+RUN_TOOLS = {"bash"}
+RUN_SENTENCE = re.compile(r"\bthis step runs `?([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)`? by the (?:project's )?recorded procedure\b")
+KEYISH = re.compile(r"(?<![\w.])`?([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)`?(?![\w])")
+# git.release.publish is the call key the release flows send (tracker_action, Desktop 0.1.71).
+CALLED = {k for keys in (*GIT_ACTIONS.values(), *TRACKER_ACTIONS.values()) for k in keys} | {"git.release.publish"}
+
+
+def procedure_names(stage: dict, m: Matrix) -> set[str]:
+    """The actions an AI stage's brief names, of those that act on the world: candidates for a procedure."""
+    if stage.get("kind") not in AI or not isinstance(stage.get("brief"), str):
+        return set()
+    return {m.canon(k) for k in KEYISH.findall(stage["brief"].lower()) if m.canon(k) in m and m.acts(m.canon(k))}
+
+
+def _goes_on(r) -> bool:
+    """A failed route that does not end the run."""
+    if r == "next" or _gotos(r):
+        return True
+    if isinstance(r, dict) and isinstance(r.get("ask"), dict):
+        choices = r["ask"].get("choices")
+        return isinstance(choices, dict) and any(c != "halt" and not (isinstance(c, dict) and "end" in c)
+                                                 for c in choices.values())
+    return False
+
+
+def procedure_gap(stages: list[dict], i: int, key: str, m: Matrix) -> str | None:
+    """Why stage i, which names `key`, does not do it by the recorded procedure; None when it does."""
+    st = stages[i]
+    if m.canon(key) in CALLED:
+        return "a catalog call does that action, never a procedure"
+    if not RUN_TOOLS & set(st.get("allowed_tools") or []):
+        return "has no tool that runs a command"
+    if m.canon(key) not in {m.canon(k) for k in RUN_SENTENCE.findall(st.get("brief", "").lower())}:
+        return "does not say it runs it by the recorded procedure"
+    sid, undo = st.get("stage_id"), st.get("only_on_fail") is True
+    checks = [j for j in range(i + 1, len(stages)) if stages[j].get("kind") in AI
+              and (stages[j].get("only_on_fail") is True) == undo
+              and (not undo or undo_block(stages, j) == undo_block(stages, i))
+              and isinstance(stages[j].get("reads_stages"), list) and sid in stages[j]["reads_stages"]]
+    if not checks:
+        return "no later step reads it to check the live result"
+    if not undo and not any(_goes_on(_route(stages, j, "failed") or stages[j].get("on_fail")) for j in checks):
+        return "every later step that checks it ends the run when the check fails"
+    return None
+
+
+def procedure_runs(stages: list[dict], m: Matrix) -> dict[int, set[str]]:
+    """The actions each stage does by the recorded procedure, by its index."""
+    out = {}
+    for i, st in enumerate(stages):
+        keys = {k for k in procedure_names(st, m) if procedure_gap(stages, i, k, m) is None}
+        if keys:
+            out[i] = keys
+    return out
+
+
 def brain_route(stages: list[dict], i: int) -> str | None:
     """A stage's own Full on_fail, as #792 reads it: None when good, "none" when there is none, else why it is wrong.
     A routed version's failure route to an undo stage counts as its on_fail (fail_route)."""
@@ -602,6 +669,7 @@ def spec_findings(spec: dict, m: Matrix) -> tuple[list[str], list[str], set[str]
     ids = [s.get("stage_id") for s in stages]
     out, warn = [], []
     normal = [s.get("only_on_fail") is not True for s in stages]  # an undo stage never runs in a run that went well
+    runs = procedure_runs(stages, m)
     for i, st in enumerate(stages):
         sid, kind = name(st.get("stage_id")), st.get("kind")
         before = [s for j, s in enumerate(stages[:i]) if normal[j]]
@@ -622,8 +690,9 @@ def spec_findings(spec: dict, m: Matrix) -> tuple[list[str], list[str], set[str]
         if kind in AI and not calls_only(st):
             out += check_findings(st, sid)
         if kind in AI:
-            out += step_promises(st, sid, acts,
-                                 approvals_named=bool(said(st)) and not st.get("human_approval_action") and not does(st, m))
+            out += step_promises(st, sid, acts | runs.get(i, set()),
+                                 approvals_named=bool(said(st)) and not st.get("human_approval_action") and not does(st, m)
+                                 and not runs.get(i))
     more, also = undo_findings(stages, m)
     out, warn = out + route_findings(stages) + more, warn + also
     out += brain_reach_findings(stages)
@@ -632,7 +701,8 @@ def spec_findings(spec: dict, m: Matrix) -> tuple[list[str], list[str], set[str]
             out += read_tool_findings(st.get("brief"), st.get("allowed_tools"), at(i), "brief", given=bool(st.get("reads_stages")))
     out += handed_findings(stages)
     # Only the success path keeps a promise: an undo stage runs only after something failed.
-    done = set().union(set(), *(all_actions(s, m) | called(s, m) for j, s in enumerate(stages) if normal[j]))
+    done = set().union(set(), *(all_actions(s, m) | called(s, m) | runs.get(j, set())
+                                for j, s in enumerate(stages) if normal[j]))
     return out, warn, done
 
 

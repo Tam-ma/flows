@@ -13,6 +13,7 @@ import standard as s  # noqa: E402
 MATRIX = a.Matrix({
     "dns.apply": (101, "deploy-control"),
     "deploy.production": (101, "deploy-control"),
+    "deploy.rollback.production": (101, "deploy-control"),
     "deploy.dev": (70, "deploy-control"),
     "secret.rotate": (101, "secrets"),
     "db.migrate.production": (101, "command-execution"),
@@ -522,6 +523,33 @@ class Promises(unittest.TestCase):
                    "exact_calls": [{"type": "git_action", "action_key": "open_pull_request"}]}
         self.assertEqual(lite(lstage("fix", title="Fix it", exact_calls=turn), deliver, title="Fix it, then open a pull request"),
                          ([], []))
+
+
+class Procedures(unittest.TestCase):
+    """A step behind the gate that runs the recorded procedure, with a later live check, does the action it names."""
+
+    @staticmethod
+    def steps(key="deploy.production", title="Deploy the release", failed={"goto": "back"}):
+        brief = f"This step runs {key} by the recorded procedure, exactly as approved."
+        return (ai("read_live", ["read", "bash"]), gate("approve", key),
+                ai("go", ["read", "bash"], title=title, brief=brief, proof_kind="action_done"),
+                ai("check", ["read", "bash"], title="Check the live result", reads_stages=["go"],
+                   routes={"failed": failed}),
+                undo("back", ["read", "bash"], title="Roll back the deploy",
+                     brief="This step runs deploy.rollback.production by the recorded procedure."),
+                undo("checked", ["read", "bash"], title="Check the live result", reads_stages=["back"]))
+
+    def test_it_keeps_the_flows_promise_and_its_own(self):
+        fail, _ = brain(*self.steps(), description="Deploy the release, and watch it.")
+        self.assertEqual(rule(fail, "promises"), [])
+        fail, _ = brain(*self.steps("secret.rotate", "Rotate the secret"), description="Rotate a secret.")
+        self.assertEqual(rule(fail, "promises"), [])
+
+    def test_without_a_live_check_that_goes_on_it_keeps_no_promise(self):
+        fail, _ = brain(*self.steps(failed={"end": "failed"}), description="Deploy the release.")
+        # The step's own wording is tools/approvals.py's to name (an AI turn that starts with "deploy").
+        self.assertEqual(rule(fail, "promises"),
+                         ["promises: the flow's name or description promises to deploy, and no step does it"])
 
 
 class Reach(unittest.TestCase):
