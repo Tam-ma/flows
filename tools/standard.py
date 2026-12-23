@@ -572,6 +572,9 @@ def undo_routes(stages: list[dict], i: int) -> list[dict]:
 #       no route of its own (#792), so an undo procedure is checked by a later stage of its own undo.
 # A step that only mentions the action, and a procedure step without such a check, do nothing.
 RUN_TOOLS = {"bash"}
+# A step that confirms a procedure's live result has to be able to look at it: run a command (bash) or fetch it
+# (web_fetch). Tools that only write or read the repository cannot see a deploy, a DNS record or infrastructure.
+LIVE_TOOLS = RUN_TOOLS | {"web_fetch"}
 KEYISH = re.compile(r"(?<![\w.])`?([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)`?(?![\w])")
 # git.release.publish is the call key the release flows send (tracker_action, engine 16).
 CALLED = {k for keys in (*GIT_ACTIONS.values(), *TRACKER_ACTIONS.values()) for k in keys} | {"git.release.publish"}
@@ -765,7 +768,7 @@ def procedure_gap(stages: list[dict], i: int, key: str, m: Matrix) -> str | None
               and (not undo or undo_block(stages, j) == undo_block(stages, i))
               and sid is not None and _field(stages[j], "confirms") == sid
               and not _field(stages[j], "by_procedure")
-              and set(stages[j].get("allowed_tools") or []) - READ_ONLY_TOOLS
+              and set(stages[j].get("allowed_tools") or []) & LIVE_TOOLS
               and sources & set(_reads(stages[j]))]
     if not checks:
         return "no later step reads it, or the plan it runs, and confirms it (confirms)"
