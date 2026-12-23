@@ -300,8 +300,11 @@ def pr_delivery_brought(reg: dict) -> bool:
 def pr_delivery_engine_problem(doc: dict) -> str | None:
     """A version that sends a pr-delivery call needs engine 18, which brought both, whatever the pinned engine table
     says: catalog_problems checks against the table only once it names the calls."""
-    need = (doc.get("requires") or {}).get("engine")
-    if not isinstance(need, str) or minimum(need) >= (PR_DELIVERY_ENGINE,):
+    r = doc.get("requires")
+    need = r.get("engine") if isinstance(r, dict) else None
+    if not isinstance(need, str):
+        need = ">=1"  # no requirement, or one that is not text, takes engine 1
+    if minimum(need) >= (PR_DELIVERY_ENGINE,):
         return None
     return f"uses pr-delivery ({PR_DELIVERY}), from engine {PR_DELIVERY_ENGINE}; its requires.engine is lower"
 

@@ -979,6 +979,21 @@ class ThePrDelivery(unittest.TestCase):
                                 "requires.engine is lower"] if bad else []
                         self.assertEqual(got, want)
 
+    def test_a_version_with_no_engine_requirement_is_engine_1(self):
+        """No requires.engine, or one that is not text, takes engine 1: a version that sends either call then needs one."""
+        for requires in ({}, {"engine": 18}, None):
+            with self.subTest(requires=requires):
+                doc = json.loads(brain(stages=[stage("a"), {**stage("deliver", "bookkeeping"), "call": self.MERGE}],
+                                       needs=["pr-delivery"]))
+                if requires is None:
+                    del doc["requires"]
+                else:
+                    doc["requires"] = requires
+                head = {ft.REGISTRY: REAL_BYTES, "brain/alpha/1.0.0.json": json.dumps(doc).encode()}
+                got = [p for p in problems({}, head) if "pr-delivery" in p]
+                self.assertEqual(got, [f"brain/alpha/1.0.0.json: uses pr-delivery ({self.WHAT}), from engine 18; its "
+                                       "requires.engine is lower"])
+
     def test_the_pinned_table_must_name_both_calls_once_a_pin_brings_them(self):
         fields = ["git_action merge_pull_request", "tracker_action forge.pr.checks.wait"]
         base = [{"engine": 1, "spec_fields_added": ["tracker_action git.release.publish"]}]
