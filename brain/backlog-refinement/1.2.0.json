@@ -428,7 +428,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Write the run's planned updates: one comment per refined or to-split item with its refined story, criteria, estimate and readiness, and one label change per ready item that adds the ready label. A comment body is at most 20,000 characters: when one is longer, keep the outcome, the criteria and the estimate, shorten the rest, and end with a line saying what was left out. On the first pass, post all of them. On a pass after verify_updates, the plan stays the same and only what it lists as missing is posted again. Nothing is posted here. Reads from `verify_updates`: `missing`, `open_questions` (absent on the first pass); from `select_items`: `rules`, `open_questions`; from `refine_items`: `refined`, `to_split`, `open_questions`; from `estimate_items`: `estimates`, `open_questions`; from `check_ready`: `verdicts`, `open_questions`. The app locks this step's saved reply as `updates` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `updates_result` (string): with_labels when comments and labels both hold items; comments_only when comments hold items and labels is empty; labels_only when labels hold items and comments is empty; nothing_to_post when both are empty; always present; `planned` (object (comments: list of (issue, body), labels: list of (issue, add, remove))): every comment and label change of this run, the same on every pass; always present; `comments` (list of (issue, body)): tracker.issue.comment's item fields, the comments to post on this pass; empty when none is to be posted; `labels` (list of (issue, add, remove)): tracker.issue.label's item fields, the label changes to make on this pass, add holding the ready label; empty when none is; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Refinement updates' with the sections 'Comments', 'Ready labels'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Write the run's planned updates: one comment per refined or to-split item with its refined story, criteria, estimate and readiness, and one label change per ready item that adds the ready label. A comment body is at most 20,000 characters: when one is longer, keep the outcome, the criteria and the estimate, shorten the rest, and end with a line saying what was left out. On the first pass, comments and labels hold the whole plan. On a pass after verify_updates, the plan stays the same and comments and labels hold only what it lists as missing. This step writes the text only; the calls after the approval make the changes. Reads from `verify_updates`: `missing`, `open_questions` (absent on the first pass); from `select_items`: `rules`, `open_questions`; from `refine_items`: `refined`, `to_split`, `open_questions`; from `estimate_items`: `estimates`, `open_questions`; from `check_ready`: `verdicts`, `open_questions`. The app locks this step's saved reply as `updates` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `updates_result` (string): with_labels when comments and labels both hold items; comments_only when comments hold items and labels is empty; labels_only when labels hold items and comments is empty; nothing_to_post when both are empty; always present; `planned` (object (comments: list of (issue, body), labels: list of (issue, add, remove))): every comment and label change of this run, the same on every pass; always present; `comments` (list of (issue, body)): tracker.issue.comment's item fields, the comments to post on this pass; empty when none is to be posted; `labels` (list of (issue, add, remove)): tracker.issue.label's item fields, the label changes to make on this pass, add holding the ready label; empty when none is; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Refinement updates' with the sections 'Comments', 'Ready labels'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "planned has one comment per refined or to-split item, and a label change only for an item check_ready found ready",
             "comments and labels hold only items of planned, and on a pass after verify_updates only its missing ones",
@@ -470,13 +470,13 @@
                 }
               }
             },
-            "with_labels": "next",
+            "with_labels": {
+              "goto": "approve_updates"
+            },
             "comments_only": {
               "goto": "approve_comments"
             },
-            "labels_only": {
-              "goto": "approve_labels"
-            },
+            "labels_only": "next",
             "nothing_to_post": {
               "goto": "report"
             }
@@ -501,6 +501,95 @@
           },
           "hash": {
             "lock": "updates"
+          }
+        },
+        {
+          "stage_id": "approve_labels",
+          "title": "Approve the ready labels",
+          "role": "product_owner",
+          "kind": "gate",
+          "human_approval_action": "tracker.issue.label",
+          "human_approval_question": {
+            "fill": "Add these ready labels? Every comment of this run is already posted, so no comment is posted on this pass.\n{write_updates.for_approval}\nThe full list is in the result of write_updates."
+          },
+          "max_retries": 0,
+          "choices": {
+            "add": "Add them",
+            "change": "Change the refinement",
+            "none": "Add nothing"
+          },
+          "routes": {
+            "add": "next",
+            "change": {
+              "goto": "refine_items",
+              "loop": "edits"
+            },
+            "none": {
+              "goto": "report"
+            }
+          },
+          "timeout": "none",
+          "brief": "",
+          "binds": "updates",
+          "reads_stages": [
+            "write_updates"
+          ]
+        },
+        {
+          "stage_id": "label_ready_only",
+          "title": "Add the ready labels",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "proof_kind": "action_done",
+          "max_retries": 0,
+          "reads_stages": [
+            "write_updates"
+          ],
+          "call": {
+            "type": "tracker_action",
+            "key": "tracker.issue.label",
+            "params": {
+              "items": {
+                "from": "write_updates.labels"
+              }
+            }
+          },
+          "brief": "Run tracker.issue.label once for each item of `write_updates`.labels; nothing else.",
+          "routes": {
+            "pass": {
+              "goto": "verify_updates"
+            },
+            "failed": {
+              "goto": "verify_updates"
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "needs_approval": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "approve": "retry",
+                  "deny": {
+                    "goto": "verify_updates"
+                  }
+                }
+              }
+            },
+            "denied": {
+              "goto": "verify_updates"
+            }
+          },
+          "hash": {
+            "match": "updates"
           }
         },
         {
@@ -730,93 +819,6 @@
             },
             "denied": {
               "goto": "report"
-            }
-          },
-          "hash": {
-            "match": "updates"
-          }
-        },
-        {
-          "stage_id": "approve_labels",
-          "title": "Approve the ready labels",
-          "role": "product_owner",
-          "kind": "gate",
-          "human_approval_action": "tracker.issue.label",
-          "human_approval_question": {
-            "fill": "Add these ready labels? Every comment of this run is already posted, so no comment is posted on this pass.\n{write_updates.for_approval}\nThe full list is in the result of write_updates."
-          },
-          "max_retries": 0,
-          "choices": {
-            "add": "Add them",
-            "change": "Change the refinement",
-            "none": "Add nothing"
-          },
-          "routes": {
-            "add": "next",
-            "change": {
-              "goto": "refine_items",
-              "loop": "edits"
-            },
-            "none": {
-              "goto": "report"
-            }
-          },
-          "timeout": "none",
-          "brief": "",
-          "binds": "updates",
-          "reads_stages": [
-            "write_updates"
-          ]
-        },
-        {
-          "stage_id": "label_ready_only",
-          "title": "Add the ready labels",
-          "role": "orchestrator",
-          "kind": "bookkeeping",
-          "recommended_tier": "fast",
-          "proof_kind": "action_done",
-          "max_retries": 0,
-          "reads_stages": [
-            "write_updates"
-          ],
-          "call": {
-            "type": "tracker_action",
-            "key": "tracker.issue.label",
-            "params": {
-              "items": {
-                "from": "write_updates.labels"
-              }
-            }
-          },
-          "brief": "Run tracker.issue.label once for each item of `write_updates`.labels; nothing else.",
-          "routes": {
-            "pass": "next",
-            "failed": {
-              "goto": "verify_updates"
-            },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "needs_approval": {
-              "ask": {
-                "timeout": "none",
-                "choices": {
-                  "approve": "retry",
-                  "deny": {
-                    "goto": "verify_updates"
-                  }
-                }
-              }
-            },
-            "denied": {
-              "goto": "verify_updates"
             }
           },
           "hash": {

@@ -393,7 +393,7 @@
     "stage_id": "write_updates",
     "role": "orchestrator",
     "recommended_tier": "balanced",
-    "brief": "Write the run's planned updates: one comment per refined or to-split item with its refined story, criteria, estimate and readiness, and one label change per ready item that adds the ready label. A comment body is at most 20,000 characters: when one is longer, keep the outcome, the criteria and the estimate, shorten the rest, and end with a line saying what was left out. On the first pass, post all of them. On a pass after verify_updates, the plan stays the same and only what it lists as missing is posted again. Nothing is posted here. Reads from `verify_updates`: `missing`, `open_questions` (absent on the first pass); from `select_items`: `rules`, `open_questions`; from `refine_items`: `refined`, `to_split`, `open_questions`; from `estimate_items`: `estimates`, `open_questions`; from `check_ready`: `verdicts`, `open_questions`. The app locks this step's saved reply as `updates` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `updates_result` (string): with_labels when comments and labels both hold items; comments_only when comments hold items and labels is empty; labels_only when labels hold items and comments is empty; nothing_to_post when both are empty; always present; `planned` (object (comments: list of (issue, body), labels: list of (issue, add, remove))): every comment and label change of this run, the same on every pass; always present; `comments` (list of (issue, body)): tracker.issue.comment's item fields, the comments to post on this pass; empty when none is to be posted; `labels` (list of (issue, add, remove)): tracker.issue.label's item fields, the label changes to make on this pass, add holding the ready label; empty when none is; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Refinement updates' with the sections 'Comments', 'Ready labels'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Write the run's planned updates: one comment per refined or to-split item with its refined story, criteria, estimate and readiness, and one label change per ready item that adds the ready label. A comment body is at most 20,000 characters: when one is longer, keep the outcome, the criteria and the estimate, shorten the rest, and end with a line saying what was left out. On the first pass, comments and labels hold the whole plan. On a pass after verify_updates, the plan stays the same and comments and labels hold only what it lists as missing. This step writes the text only; the calls after the approval make the changes. Reads from `verify_updates`: `missing`, `open_questions` (absent on the first pass); from `select_items`: `rules`, `open_questions`; from `refine_items`: `refined`, `to_split`, `open_questions`; from `estimate_items`: `estimates`, `open_questions`; from `check_ready`: `verdicts`, `open_questions`. The app locks this step's saved reply as `updates` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `updates_result` (string): with_labels when comments and labels both hold items; comments_only when comments hold items and labels is empty; labels_only when labels hold items and comments is empty; nothing_to_post when both are empty; always present; `planned` (object (comments: list of (issue, body), labels: list of (issue, add, remove))): every comment and label change of this run, the same on every pass; always present; `comments` (list of (issue, body)): tracker.issue.comment's item fields, the comments to post on this pass; empty when none is to be posted; `labels` (list of (issue, add, remove)): tracker.issue.label's item fields, the label changes to make on this pass, add holding the ready label; empty when none is; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Refinement updates' with the sections 'Comments', 'Ready labels'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "planned has one comment per refined or to-split item, and a label change only for an item check_ready found ready",
      "comments and labels hold only items of planned, and on a pass after verify_updates only its missing ones",
@@ -441,24 +441,24 @@
     }
    }
   },
-  "approve_updates #1": {
+  "approve_labels #1": {
    "kind": "await_human",
    "body": {
-    "wait_id": "approve-approve_updates-1",
-    "stage_id": "approve_updates",
+    "wait_id": "approve-approve_labels-1",
+    "stage_id": "approve_labels",
     "kind": "action_approval",
     "reason_code": "human_approval_required",
-    "question": "Approve the comments and ready labels: what should happen next?",
+    "question": "Approve the ready labels: what should happen next?",
     "question_fill": {
-     "fill": "Post these comments and add these ready labels?\n{write_updates.for_approval}\nThe full list is in the result of write_updates."
+     "fill": "Add these ready labels? Every comment of this run is already posted, so no comment is posted on this pass.\n{write_updates.for_approval}\nThe full list is in the result of write_updates."
     },
     "reads_stages": [
      "write_updates"
     ],
     "options": [
      {
-      "id": "post",
-      "label": "Post them"
+      "id": "add",
+      "label": "Add them"
      },
      {
       "id": "change",
@@ -466,10 +466,10 @@
      },
      {
       "id": "none",
-      "label": "Post nothing"
+      "label": "Add nothing"
      }
     ],
-    "action_key": "tracker.issue.comment",
+    "action_key": "tracker.issue.label",
     "expires": "never",
     "binds": {
      "name": "updates",
@@ -477,39 +477,10 @@
     }
    }
   },
-  "post_comments #1": {
+  "label_ready_only #1": {
    "kind": "execute",
    "body": {
-    "stage_id": "post_comments",
-    "role": "orchestrator",
-    "recommended_tier": "fast",
-    "brief": "Run tracker.issue.comment once for each item of `write_updates`.comments; nothing else.",
-    "acceptance_checks": [],
-    "exact_calls": [
-     {
-      "type": "tracker_action",
-      "action": "tracker.issue.comment",
-      "params": {
-       "items": {
-        "from": "write_updates.comments"
-       }
-      }
-     }
-    ],
-    "max_retries": 0,
-    "reads_stages": [
-     "write_updates"
-    ],
-    "hash": {
-     "match": "updates",
-     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
-    }
-   }
-  },
-  "label_ready #1": {
-   "kind": "execute",
-   "body": {
-    "stage_id": "label_ready",
+    "stage_id": "label_ready_only",
     "role": "orchestrator",
     "recommended_tier": "fast",
     "brief": "Run tracker.issue.label once for each item of `write_updates`.labels; nothing else.",
@@ -1293,24 +1264,24 @@
     "expires": "never"
    }
   },
-  "approve_updates #2": {
+  "approve_labels #2": {
    "kind": "await_human",
    "body": {
-    "wait_id": "approve-approve_updates-2",
-    "stage_id": "approve_updates",
+    "wait_id": "approve-approve_labels-2",
+    "stage_id": "approve_labels",
     "kind": "action_approval",
     "reason_code": "human_approval_required",
-    "question": "Approve the comments and ready labels: what should happen next?",
+    "question": "Approve the ready labels: what should happen next?",
     "question_fill": {
-     "fill": "Post these comments and add these ready labels?\n{write_updates.for_approval}\nThe full list is in the result of write_updates."
+     "fill": "Add these ready labels? Every comment of this run is already posted, so no comment is posted on this pass.\n{write_updates.for_approval}\nThe full list is in the result of write_updates."
     },
     "reads_stages": [
      "write_updates"
     ],
     "options": [
      {
-      "id": "post",
-      "label": "Post them"
+      "id": "add",
+      "label": "Add them"
      },
      {
       "id": "change",
@@ -1318,10 +1289,10 @@
      },
      {
       "id": "none",
-      "label": "Post nothing"
+      "label": "Add nothing"
      }
     ],
-    "action_key": "tracker.issue.comment",
+    "action_key": "tracker.issue.label",
     "expires": "never",
     "binds": {
      "name": "updates",
@@ -1760,22 +1731,14 @@
     }
    ],
    "report": {
-    "updates_result": "with_labels"
+    "updates_result": "labels_only"
    },
    "hashes": {
     "updates": "0000000000000000000000000000000000000000000000000000000000000000"
    },
    "executed_role": "orchestrator"
   },
-  "post_comments succeeded #1": {
-   "status": "succeeded",
-   "documents": [],
-   "action_outcome": "done",
-   "hashes": {
-    "updates": "0000000000000000000000000000000000000000000000000000000000000000"
-   }
-  },
-  "label_ready succeeded #1": {
+  "label_ready_only succeeded #1": {
    "status": "succeeded",
    "documents": [],
    "action_outcome": "done",
@@ -2294,7 +2257,7 @@
    "review_approved": false,
    "changed": false,
    "report": {
-    "updates_result": "with_labels"
+    "updates_result": "labels_only"
    },
    "hashes": {
     "updates": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -2322,7 +2285,7 @@
    "review_approved": false,
    "changed": false,
    "report": {
-    "updates_result": "with_labels"
+    "updates_result": "labels_only"
    },
    "hashes": {
     "updates": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -2335,7 +2298,7 @@
    },
    "executed_role": "orchestrator"
   },
-  "post_comments needs_revision #1": {
+  "label_ready_only needs_revision #1": {
    "status": "needs_revision",
    "documents": [],
    "tests_passed": false,
@@ -2475,7 +2438,7 @@
    ],
    "result": "comments_only",
    "report": {
-    "updates_result": "with_labels"
+    "updates_result": "labels_only"
    },
    "hashes": {
     "updates": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -2543,25 +2506,7 @@
    "review_approved": false,
    "executed_role": "reviewer"
   },
-  "post_comments failed #1": {
-   "status": "failed",
-   "documents": [],
-   "tests_passed": false,
-   "lint_passed": false,
-   "review_approved": false,
-   "action_outcome": "done",
-   "changed": false,
-   "hashes": {
-    "updates": "0000000000000000000000000000000000000000000000000000000000000000"
-   },
-   "acceptance": {
-    "criteria": 2,
-    "met": 1,
-    "unmet": 1,
-    "untested": 0
-   }
-  },
-  "label_ready failed #1": {
+  "label_ready_only failed #1": {
    "status": "failed",
    "documents": [],
    "tests_passed": false,
@@ -2603,7 +2548,7 @@
    ],
    "result": "labels_only",
    "report": {
-    "updates_result": "with_labels"
+    "updates_result": "labels_only"
    },
    "hashes": {
     "updates": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -2622,7 +2567,7 @@
    ],
    "result": "comments_only",
    "report": {
-    "updates_result": "with_labels"
+    "updates_result": "labels_only"
    },
    "hashes": {
     "updates": "0000000000000000000000000000000000000000000000000000000000000000"
@@ -3074,7 +3019,7 @@
     }
    },
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -3084,10 +3029,10 @@
        "flow_version": "1.2.0",
        "elsa_instance_id": "<id 1>",
        "workflow_id": "backlog-refinement",
-       "stage_id": "approve_updates",
+       "stage_id": "approve_labels",
        "stage_label": "Waiting for you",
        "waiting_for": "human",
-       "decision": "approve_updates #1",
+       "decision": "approve_labels #1",
        "round": 0,
        "run_context": {
         "device_id": "runner-device",
@@ -3098,8 +3043,8 @@
      ]
     }
    },
-   "  -> post",
-   "post_comments #1",
+   "  -> add",
+   "label_ready_only #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -3109,10 +3054,10 @@
        "flow_version": "1.2.0",
        "elsa_instance_id": "<id 1>",
        "workflow_id": "backlog-refinement",
-       "stage_id": "post_comments",
-       "stage_label": "post_comments",
+       "stage_id": "label_ready_only",
+       "stage_label": "label_ready_only",
        "waiting_for": "step",
-       "decision": "post_comments #1",
+       "decision": "label_ready_only #1",
        "round": 0,
        "run_context": {
         "device_id": "runner-device",
@@ -3123,32 +3068,7 @@
      ]
     }
    },
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "backlog-refinement",
-       "flow_version": "1.2.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "backlog-refinement",
-       "stage_id": "label_ready",
-       "stage_label": "label_ready",
-       "waiting_for": "step",
-       "decision": "label_ready #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> label_ready succeeded #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    {
     "bridge.active": {
@@ -3283,55 +3203,40 @@
        "flow_id": "backlog-refinement",
        "flow_version": "1.2.0",
        "kind": "stage.changed",
-       "stage_id": "approve_updates",
+       "stage_id": "approve_labels",
        "from_stage": "write_updates",
-       "to_stage": "approve_updates"
+       "to_stage": "approve_labels"
       },
       {
        "flow_id": "backlog-refinement",
        "flow_version": "1.2.0",
        "kind": "run.awaiting_human",
-       "stage_id": "approve_updates",
-       "action_key": "tracker.issue.comment",
-       "wait_id": "approve-approve_updates-1"
+       "stage_id": "approve_labels",
+       "action_key": "tracker.issue.label",
+       "wait_id": "approve-approve_labels-1"
       },
       {
        "flow_id": "backlog-refinement",
        "flow_version": "1.2.0",
        "kind": "run.resumed",
-       "stage_id": "approve_updates",
-       "wait_id": "approve-approve_updates-1",
-       "choice": "post",
+       "stage_id": "approve_labels",
+       "wait_id": "approve-approve_labels-1",
+       "choice": "add",
        "answered_by": "user"
       },
       {
        "flow_id": "backlog-refinement",
        "flow_version": "1.2.0",
        "kind": "stage.changed",
-       "stage_id": "post_comments",
-       "from_stage": "approve_updates",
-       "to_stage": "post_comments"
+       "stage_id": "label_ready_only",
+       "from_stage": "approve_labels",
+       "to_stage": "label_ready_only"
       },
       {
        "flow_id": "backlog-refinement",
        "flow_version": "1.2.0",
        "kind": "action.outcome",
-       "stage_id": "post_comments",
-       "action_outcome": "done"
-      },
-      {
-       "flow_id": "backlog-refinement",
-       "flow_version": "1.2.0",
-       "kind": "stage.changed",
-       "stage_id": "label_ready",
-       "from_stage": "post_comments",
-       "to_stage": "label_ready"
-      },
-      {
-       "flow_id": "backlog-refinement",
-       "flow_version": "1.2.0",
-       "kind": "action.outcome",
-       "stage_id": "label_ready",
+       "stage_id": "label_ready_only",
        "action_outcome": "done"
       },
       {
@@ -3339,7 +3244,7 @@
        "flow_version": "1.2.0",
        "kind": "stage.changed",
        "stage_id": "verify_updates",
-       "from_stage": "label_ready",
+       "from_stage": "label_ready_only",
        "to_stage": "verify_updates"
       },
       {
@@ -3483,10 +3388,10 @@
    "  -> write_updates failed #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments needs_revision #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only needs_revision #1",
    "verify_updates #1",
    "  -> verify_updates needs_revision #1",
    "verify_updates #1",
@@ -3945,7 +3850,7 @@
     }
    },
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -3955,10 +3860,10 @@
        "flow_version": "1.2.0",
        "elsa_instance_id": "<id 1>",
        "workflow_id": "backlog-refinement",
-       "stage_id": "approve_updates",
+       "stage_id": "approve_labels",
        "stage_label": "Waiting for you",
        "waiting_for": "human",
-       "decision": "approve_updates #1",
+       "decision": "approve_labels #1",
        "round": 0,
        "run_context": {
         "device_id": "runner-device",
@@ -3969,8 +3874,8 @@
      ]
     }
    },
-   "  -> post",
-   "post_comments #1",
+   "  -> add",
+   "label_ready_only #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -3980,10 +3885,10 @@
        "flow_version": "1.2.0",
        "elsa_instance_id": "<id 1>",
        "workflow_id": "backlog-refinement",
-       "stage_id": "post_comments",
-       "stage_label": "post_comments",
+       "stage_id": "label_ready_only",
+       "stage_label": "label_ready_only",
        "waiting_for": "step",
-       "decision": "post_comments #1",
+       "decision": "label_ready_only #1",
        "round": 0,
        "run_context": {
         "device_id": "runner-device",
@@ -3994,32 +3899,7 @@
      ]
     }
    },
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "backlog-refinement",
-       "flow_version": "1.2.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "backlog-refinement",
-       "stage_id": "label_ready",
-       "stage_label": "label_ready",
-       "waiting_for": "step",
-       "decision": "label_ready #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> label_ready succeeded #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    {
     "bridge.active": {
@@ -4154,55 +4034,40 @@
        "flow_id": "backlog-refinement",
        "flow_version": "1.2.0",
        "kind": "stage.changed",
-       "stage_id": "approve_updates",
+       "stage_id": "approve_labels",
        "from_stage": "write_updates",
-       "to_stage": "approve_updates"
+       "to_stage": "approve_labels"
       },
       {
        "flow_id": "backlog-refinement",
        "flow_version": "1.2.0",
        "kind": "run.awaiting_human",
-       "stage_id": "approve_updates",
-       "action_key": "tracker.issue.comment",
-       "wait_id": "approve-approve_updates-1"
+       "stage_id": "approve_labels",
+       "action_key": "tracker.issue.label",
+       "wait_id": "approve-approve_labels-1"
       },
       {
        "flow_id": "backlog-refinement",
        "flow_version": "1.2.0",
        "kind": "run.resumed",
-       "stage_id": "approve_updates",
-       "wait_id": "approve-approve_updates-1",
-       "choice": "post",
+       "stage_id": "approve_labels",
+       "wait_id": "approve-approve_labels-1",
+       "choice": "add",
        "answered_by": "user"
       },
       {
        "flow_id": "backlog-refinement",
        "flow_version": "1.2.0",
        "kind": "stage.changed",
-       "stage_id": "post_comments",
-       "from_stage": "approve_updates",
-       "to_stage": "post_comments"
+       "stage_id": "label_ready_only",
+       "from_stage": "approve_labels",
+       "to_stage": "label_ready_only"
       },
       {
        "flow_id": "backlog-refinement",
        "flow_version": "1.2.0",
        "kind": "action.outcome",
-       "stage_id": "post_comments",
-       "action_outcome": "done"
-      },
-      {
-       "flow_id": "backlog-refinement",
-       "flow_version": "1.2.0",
-       "kind": "stage.changed",
-       "stage_id": "label_ready",
-       "from_stage": "post_comments",
-       "to_stage": "label_ready"
-      },
-      {
-       "flow_id": "backlog-refinement",
-       "flow_version": "1.2.0",
-       "kind": "action.outcome",
-       "stage_id": "label_ready",
+       "stage_id": "label_ready_only",
        "action_outcome": "done"
       },
       {
@@ -4210,7 +4075,7 @@
        "flow_version": "1.2.0",
        "kind": "stage.changed",
        "stage_id": "verify_updates",
-       "from_stage": "label_ready",
+       "from_stage": "label_ready_only",
        "to_stage": "verify_updates"
       },
       {
@@ -4354,10 +4219,10 @@
    "  -> write_updates failed #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments needs_revision #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only needs_revision #1",
    "verify_updates #1",
    "  -> verify_updates needs_revision #1",
    "verify_updates #1",
@@ -4816,7 +4681,7 @@
     }
    },
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -4826,10 +4691,10 @@
        "flow_version": "1.2.0",
        "elsa_instance_id": "<id 1>",
        "workflow_id": "backlog-refinement",
-       "stage_id": "approve_updates",
+       "stage_id": "approve_labels",
        "stage_label": "Waiting for you",
        "waiting_for": "human",
-       "decision": "approve_updates #1",
+       "decision": "approve_labels #1",
        "round": 0,
        "run_context": {
         "device_id": "runner-device",
@@ -4840,8 +4705,8 @@
      ]
     }
    },
-   "  -> post",
-   "post_comments #1",
+   "  -> add",
+   "label_ready_only #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -4851,10 +4716,10 @@
        "flow_version": "1.2.0",
        "elsa_instance_id": "<id 1>",
        "workflow_id": "backlog-refinement",
-       "stage_id": "post_comments",
-       "stage_label": "post_comments",
+       "stage_id": "label_ready_only",
+       "stage_label": "label_ready_only",
        "waiting_for": "step",
-       "decision": "post_comments #1",
+       "decision": "label_ready_only #1",
        "round": 0,
        "run_context": {
         "device_id": "runner-device",
@@ -4865,32 +4730,7 @@
      ]
     }
    },
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "backlog-refinement",
-       "flow_version": "1.2.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "backlog-refinement",
-       "stage_id": "label_ready",
-       "stage_label": "label_ready",
-       "waiting_for": "step",
-       "decision": "label_ready #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> label_ready succeeded #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    {
     "bridge.active": {
@@ -5025,55 +4865,40 @@
        "flow_id": "backlog-refinement",
        "flow_version": "1.2.0",
        "kind": "stage.changed",
-       "stage_id": "approve_updates",
+       "stage_id": "approve_labels",
        "from_stage": "write_updates",
-       "to_stage": "approve_updates"
+       "to_stage": "approve_labels"
       },
       {
        "flow_id": "backlog-refinement",
        "flow_version": "1.2.0",
        "kind": "run.awaiting_human",
-       "stage_id": "approve_updates",
-       "action_key": "tracker.issue.comment",
-       "wait_id": "approve-approve_updates-1"
+       "stage_id": "approve_labels",
+       "action_key": "tracker.issue.label",
+       "wait_id": "approve-approve_labels-1"
       },
       {
        "flow_id": "backlog-refinement",
        "flow_version": "1.2.0",
        "kind": "run.resumed",
-       "stage_id": "approve_updates",
-       "wait_id": "approve-approve_updates-1",
-       "choice": "post",
+       "stage_id": "approve_labels",
+       "wait_id": "approve-approve_labels-1",
+       "choice": "add",
        "answered_by": "user"
       },
       {
        "flow_id": "backlog-refinement",
        "flow_version": "1.2.0",
        "kind": "stage.changed",
-       "stage_id": "post_comments",
-       "from_stage": "approve_updates",
-       "to_stage": "post_comments"
+       "stage_id": "label_ready_only",
+       "from_stage": "approve_labels",
+       "to_stage": "label_ready_only"
       },
       {
        "flow_id": "backlog-refinement",
        "flow_version": "1.2.0",
        "kind": "action.outcome",
-       "stage_id": "post_comments",
-       "action_outcome": "done"
-      },
-      {
-       "flow_id": "backlog-refinement",
-       "flow_version": "1.2.0",
-       "kind": "stage.changed",
-       "stage_id": "label_ready",
-       "from_stage": "post_comments",
-       "to_stage": "label_ready"
-      },
-      {
-       "flow_id": "backlog-refinement",
-       "flow_version": "1.2.0",
-       "kind": "action.outcome",
-       "stage_id": "label_ready",
+       "stage_id": "label_ready_only",
        "action_outcome": "done"
       },
       {
@@ -5081,7 +4906,7 @@
        "flow_version": "1.2.0",
        "kind": "stage.changed",
        "stage_id": "verify_updates",
-       "from_stage": "label_ready",
+       "from_stage": "label_ready_only",
        "to_stage": "verify_updates"
       },
       {
@@ -5225,10 +5050,10 @@
    "  -> write_updates failed #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments needs_revision #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only needs_revision #1",
    "verify_updates #1",
    "  -> verify_updates needs_revision #1",
    "verify_updates #1",
@@ -5687,7 +5512,7 @@
     }
    },
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -5697,10 +5522,10 @@
        "flow_version": "1.2.0",
        "elsa_instance_id": "<id 1>",
        "workflow_id": "backlog-refinement",
-       "stage_id": "approve_updates",
+       "stage_id": "approve_labels",
        "stage_label": "Waiting for you",
        "waiting_for": "human",
-       "decision": "approve_updates #1",
+       "decision": "approve_labels #1",
        "round": 0,
        "run_context": {
         "device_id": "runner-device",
@@ -5711,8 +5536,8 @@
      ]
     }
    },
-   "  -> post",
-   "post_comments #1",
+   "  -> add",
+   "label_ready_only #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -5722,10 +5547,10 @@
        "flow_version": "1.2.0",
        "elsa_instance_id": "<id 1>",
        "workflow_id": "backlog-refinement",
-       "stage_id": "post_comments",
-       "stage_label": "post_comments",
+       "stage_id": "label_ready_only",
+       "stage_label": "label_ready_only",
        "waiting_for": "step",
-       "decision": "post_comments #1",
+       "decision": "label_ready_only #1",
        "round": 0,
        "run_context": {
         "device_id": "runner-device",
@@ -5736,32 +5561,7 @@
      ]
     }
    },
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "backlog-refinement",
-       "flow_version": "1.2.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "backlog-refinement",
-       "stage_id": "label_ready",
-       "stage_label": "label_ready",
-       "waiting_for": "step",
-       "decision": "label_ready #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> label_ready succeeded #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    {
     "bridge.active": {
@@ -5896,55 +5696,40 @@
        "flow_id": "backlog-refinement",
        "flow_version": "1.2.0",
        "kind": "stage.changed",
-       "stage_id": "approve_updates",
+       "stage_id": "approve_labels",
        "from_stage": "write_updates",
-       "to_stage": "approve_updates"
+       "to_stage": "approve_labels"
       },
       {
        "flow_id": "backlog-refinement",
        "flow_version": "1.2.0",
        "kind": "run.awaiting_human",
-       "stage_id": "approve_updates",
-       "action_key": "tracker.issue.comment",
-       "wait_id": "approve-approve_updates-1"
+       "stage_id": "approve_labels",
+       "action_key": "tracker.issue.label",
+       "wait_id": "approve-approve_labels-1"
       },
       {
        "flow_id": "backlog-refinement",
        "flow_version": "1.2.0",
        "kind": "run.resumed",
-       "stage_id": "approve_updates",
-       "wait_id": "approve-approve_updates-1",
-       "choice": "post",
+       "stage_id": "approve_labels",
+       "wait_id": "approve-approve_labels-1",
+       "choice": "add",
        "answered_by": "user"
       },
       {
        "flow_id": "backlog-refinement",
        "flow_version": "1.2.0",
        "kind": "stage.changed",
-       "stage_id": "post_comments",
-       "from_stage": "approve_updates",
-       "to_stage": "post_comments"
+       "stage_id": "label_ready_only",
+       "from_stage": "approve_labels",
+       "to_stage": "label_ready_only"
       },
       {
        "flow_id": "backlog-refinement",
        "flow_version": "1.2.0",
        "kind": "action.outcome",
-       "stage_id": "post_comments",
-       "action_outcome": "done"
-      },
-      {
-       "flow_id": "backlog-refinement",
-       "flow_version": "1.2.0",
-       "kind": "stage.changed",
-       "stage_id": "label_ready",
-       "from_stage": "post_comments",
-       "to_stage": "label_ready"
-      },
-      {
-       "flow_id": "backlog-refinement",
-       "flow_version": "1.2.0",
-       "kind": "action.outcome",
-       "stage_id": "label_ready",
+       "stage_id": "label_ready_only",
        "action_outcome": "done"
       },
       {
@@ -5952,7 +5737,7 @@
        "flow_version": "1.2.0",
        "kind": "stage.changed",
        "stage_id": "verify_updates",
-       "from_stage": "label_ready",
+       "from_stage": "label_ready_only",
        "to_stage": "verify_updates"
       },
       {
@@ -6096,10 +5881,10 @@
    "  -> write_updates failed #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments needs_revision #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only needs_revision #1",
    "verify_updates #1",
    "  -> verify_updates needs_revision #1",
    "verify_updates #1",
@@ -6148,12 +5933,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
    "report #1",
@@ -6277,10 +6060,10 @@
    "  -> write_updates failed #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments needs_revision #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only needs_revision #1",
    "verify_updates #1",
    "  -> verify_updates needs_revision #1",
    "verify_updates #1",
@@ -6384,12 +6167,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #2",
    "verify_updates #1",
@@ -6432,12 +6213,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #4",
    "verify_updates #1",
@@ -6488,12 +6267,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
    "report #1",
@@ -6589,12 +6366,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #2",
    "verify_updates #1",
@@ -6637,12 +6412,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #4",
    "verify_updates #1",
@@ -6693,12 +6466,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
    "report #1",
@@ -6794,12 +6565,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #2",
    "verify_updates #1",
@@ -6842,12 +6611,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #4",
    "verify_updates #1",
@@ -6898,12 +6665,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
    "report #1",
@@ -6999,12 +6764,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #2",
    "verify_updates #1",
@@ -7047,12 +6810,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #4",
    "verify_updates #1",
@@ -7103,12 +6864,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
    "report #1",
@@ -7204,12 +6963,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #2",
    "verify_updates #1",
@@ -7252,12 +7009,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #4",
    "verify_updates #1",
@@ -7308,12 +7063,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
    "report #1",
@@ -7409,12 +7162,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #2",
    "verify_updates #1",
@@ -7457,12 +7208,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #4",
    "verify_updates #1",
@@ -7513,12 +7262,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
    "report #1",
@@ -7869,7 +7616,7 @@
    "halt #2",
    "finished: halt:cancelled"
   ],
-  "v3, post_comments fails": [
+  "v3, label_ready_only fails": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -7902,56 +7649,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments failed #1",
-   "verify_updates #1",
-   "  -> verify_updates succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, label_ready fails": [
-   "started as v3",
-   "select_items #1",
-   "  -> select_items succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "refine_items #1",
-   "  -> refine_items succeeded #1",
-   "estimate_items #1",
-   "  -> estimate_items succeeded #1",
-   "check_ready #1",
-   "  -> check_ready succeeded #1",
-   "review_refinement #1",
-   "  -> review_refinement succeeded #1",
-   "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready failed #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only failed #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
    "report #1",
@@ -7992,12 +7693,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates failed #1",
    "verify_updates #1",
@@ -8042,12 +7741,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
    "report #1",
@@ -8147,7 +7844,7 @@
    "halt #7",
    "finished: halt:cancelled"
   ],
-  "v3, pass, approve_updates answered change": [
+  "v3, pass, approve_labels answered change": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -8180,7 +7877,7 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> change",
    "refine_items #2",
    "  -> refine_items succeeded #1",
@@ -8192,12 +7889,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #2",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #2",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
    "report #1",
@@ -8205,7 +7900,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, pass, approve_updates answered none": [
+  "v3, pass, approve_labels answered none": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -8238,7 +7933,7 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> none",
    "report #1",
    "  -> report succeeded #1",
@@ -8292,7 +7987,7 @@
    "halt #1",
    "finished: halt:cancelled"
   ],
-  "v3, recover, approve_updates answered change": [
+  "v3, recover, approve_labels answered change": [
    "started as v3",
    "select_items #1",
    "  -> select_items needs_revision #1",
@@ -8377,7 +8072,7 @@
    "  -> write_updates failed #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> change",
    "refine_items #2",
    "  -> refine_items succeeded #1",
@@ -8389,10 +8084,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #2",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments needs_revision #1",
+   "approve_labels #2",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only needs_revision #1",
    "verify_updates #1",
    "  -> verify_updates needs_revision #1",
    "verify_updates #1",
@@ -8408,7 +8103,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, recover, approve_updates answered none": [
+  "v3, recover, approve_labels answered none": [
    "started as v3",
    "select_items #1",
    "  -> select_items needs_revision #1",
@@ -8493,7 +8188,7 @@
    "  -> write_updates failed #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> none",
    "report #1",
    "  -> report needs_revision #1",
@@ -8504,7 +8199,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, pass, sub-flows, approve_updates answered change": [
+  "v3, pass, sub-flows, approve_labels answered change": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -8537,7 +8232,7 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> change",
    "refine_items #2",
    "  -> refine_items succeeded #1",
@@ -8549,12 +8244,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #2",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #2",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
    "report #1",
@@ -8562,7 +8255,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, pass, sub-flows, approve_updates answered none": [
+  "v3, pass, sub-flows, approve_labels answered none": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -8595,7 +8288,7 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> none",
    "report #1",
    "  -> report succeeded #1",
@@ -8649,7 +8342,7 @@
    "halt #1",
    "finished: halt:cancelled"
   ],
-  "v3, recover, sub-flows, approve_updates answered change": [
+  "v3, recover, sub-flows, approve_labels answered change": [
    "started as v3",
    "select_items #1",
    "  -> select_items needs_revision #1",
@@ -8734,7 +8427,7 @@
    "  -> write_updates failed #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> change",
    "refine_items #2",
    "  -> refine_items succeeded #1",
@@ -8746,10 +8439,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #2",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments needs_revision #1",
+   "approve_labels #2",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only needs_revision #1",
    "verify_updates #1",
    "  -> verify_updates needs_revision #1",
    "verify_updates #1",
@@ -8765,7 +8458,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, recover, sub-flows, approve_updates answered none": [
+  "v3, recover, sub-flows, approve_labels answered none": [
    "started as v3",
    "select_items #1",
    "  -> select_items needs_revision #1",
@@ -8850,7 +8543,7 @@
    "  -> write_updates failed #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> none",
    "report #1",
    "  -> report needs_revision #1",
@@ -8861,7 +8554,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, pass, sub-flows, docs, approve_updates answered change": [
+  "v3, pass, sub-flows, docs, approve_labels answered change": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -8894,7 +8587,7 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> change",
    "refine_items #2",
    "  -> refine_items succeeded #1",
@@ -8906,12 +8599,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #2",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #2",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
    "report #1",
@@ -8919,7 +8610,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, pass, sub-flows, docs, approve_updates answered none": [
+  "v3, pass, sub-flows, docs, approve_labels answered none": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -8952,7 +8643,7 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> none",
    "report #1",
    "  -> report succeeded #1",
@@ -9006,7 +8697,7 @@
    "halt #1",
    "finished: halt:cancelled"
   ],
-  "v3, recover, sub-flows, docs, approve_updates answered change": [
+  "v3, recover, sub-flows, docs, approve_labels answered change": [
    "started as v3",
    "select_items #1",
    "  -> select_items needs_revision #1",
@@ -9091,7 +8782,7 @@
    "  -> write_updates failed #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> change",
    "refine_items #2",
    "  -> refine_items succeeded #1",
@@ -9103,10 +8794,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #2",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments needs_revision #1",
+   "approve_labels #2",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only needs_revision #1",
    "verify_updates #1",
    "  -> verify_updates needs_revision #1",
    "verify_updates #1",
@@ -9122,7 +8813,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, recover, sub-flows, docs, approve_updates answered none": [
+  "v3, recover, sub-flows, docs, approve_labels answered none": [
    "started as v3",
    "select_items #1",
    "  -> select_items needs_revision #1",
@@ -9207,7 +8898,7 @@
    "  -> write_updates failed #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> none",
    "report #1",
    "  -> report needs_revision #1",
@@ -9289,7 +8980,7 @@
    "halt #2",
    "finished: halt:cancelled"
   ],
-  "v3, a ready label is missing after posting, so only labels are posted again, approve_updates answered change": [
+  "v3, a ready label is missing after posting, so only labels are posted again, approve_labels answered change": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -9322,7 +9013,7 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> change",
    "refine_items #2",
    "  -> refine_items succeeded #1",
@@ -9334,14 +9025,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #3",
-   "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_updates #2",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #2",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #2",
    "verify_updates #1",
@@ -9351,7 +9038,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, a ready label is missing after posting, so only labels are posted again, approve_updates answered none": [
+  "v3, a ready label is missing after posting, so only labels are posted again, approve_labels answered none": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -9384,14 +9071,14 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> none",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
-  "v3, a comment is missing after posting, so only comments are posted again, approve_updates answered change": [
+  "v3, a comment is missing after posting, so only comments are posted again, approve_labels answered change": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -9424,7 +9111,7 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> change",
    "refine_items #2",
    "  -> refine_items succeeded #1",
@@ -9438,12 +9125,10 @@
    "  -> write_updates succeeded #4",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #2",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #2",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #4",
    "verify_updates #1",
@@ -9453,7 +9138,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, a comment is missing after posting, so only comments are posted again, approve_updates answered none": [
+  "v3, a comment is missing after posting, so only comments are posted again, approve_labels answered none": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -9486,14 +9171,14 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> none",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
-  "v3, routing only: the refinement review asks for changes once, approve_updates answered change": [
+  "v3, routing only: the refinement review asks for changes once, approve_labels answered change": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -9534,7 +9219,7 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> change",
    "refine_items #2",
    "  -> refine_items succeeded #1",
@@ -9546,12 +9231,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #2",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #2",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
    "report #1",
@@ -9559,7 +9242,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, routing only: the refinement review asks for changes once, approve_updates answered none": [
+  "v3, routing only: the refinement review asks for changes once, approve_labels answered none": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -9600,7 +9283,7 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> none",
    "report #1",
    "  -> report succeeded #1",
@@ -9678,7 +9361,7 @@
    "halt #2",
    "finished: halt:cancelled"
   ],
-  "v3, a ready label is missing after posting, so only labels are posted again, sub-flows, approve_updates answered change": [
+  "v3, a ready label is missing after posting, so only labels are posted again, sub-flows, approve_labels answered change": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -9711,7 +9394,7 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> change",
    "refine_items #2",
    "  -> refine_items succeeded #1",
@@ -9723,14 +9406,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #3",
-   "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_updates #2",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #2",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #2",
    "verify_updates #1",
@@ -9740,7 +9419,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, a ready label is missing after posting, so only labels are posted again, sub-flows, approve_updates answered none": [
+  "v3, a ready label is missing after posting, so only labels are posted again, sub-flows, approve_labels answered none": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -9773,14 +9452,14 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> none",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
-  "v3, a comment is missing after posting, so only comments are posted again, sub-flows, approve_updates answered change": [
+  "v3, a comment is missing after posting, so only comments are posted again, sub-flows, approve_labels answered change": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -9813,7 +9492,7 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> change",
    "refine_items #2",
    "  -> refine_items succeeded #1",
@@ -9827,12 +9506,10 @@
    "  -> write_updates succeeded #4",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #2",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #2",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #4",
    "verify_updates #1",
@@ -9842,7 +9519,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, a comment is missing after posting, so only comments are posted again, sub-flows, approve_updates answered none": [
+  "v3, a comment is missing after posting, so only comments are posted again, sub-flows, approve_labels answered none": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -9875,14 +9552,14 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> none",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
-  "v3, routing only: the refinement review asks for changes once, sub-flows, approve_updates answered change": [
+  "v3, routing only: the refinement review asks for changes once, sub-flows, approve_labels answered change": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -9923,7 +9600,7 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> change",
    "refine_items #2",
    "  -> refine_items succeeded #1",
@@ -9935,12 +9612,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #2",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #2",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
    "report #1",
@@ -9948,7 +9623,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, routing only: the refinement review asks for changes once, sub-flows, approve_updates answered none": [
+  "v3, routing only: the refinement review asks for changes once, sub-flows, approve_labels answered none": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -9989,7 +9664,7 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> none",
    "report #1",
    "  -> report succeeded #1",
@@ -10067,7 +9742,7 @@
    "halt #2",
    "finished: halt:cancelled"
   ],
-  "v3, a ready label is missing after posting, so only labels are posted again, sub-flows, docs, approve_updates answered change": [
+  "v3, a ready label is missing after posting, so only labels are posted again, sub-flows, docs, approve_labels answered change": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -10100,7 +9775,7 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> change",
    "refine_items #2",
    "  -> refine_items succeeded #1",
@@ -10112,14 +9787,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #3",
-   "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_updates #2",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #2",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #2",
    "verify_updates #1",
@@ -10129,7 +9800,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, a ready label is missing after posting, so only labels are posted again, sub-flows, docs, approve_updates answered none": [
+  "v3, a ready label is missing after posting, so only labels are posted again, sub-flows, docs, approve_labels answered none": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -10162,14 +9833,14 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> none",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
-  "v3, a comment is missing after posting, so only comments are posted again, sub-flows, docs, approve_updates answered change": [
+  "v3, a comment is missing after posting, so only comments are posted again, sub-flows, docs, approve_labels answered change": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -10202,7 +9873,7 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> change",
    "refine_items #2",
    "  -> refine_items succeeded #1",
@@ -10216,12 +9887,10 @@
    "  -> write_updates succeeded #4",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #2",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #2",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #4",
    "verify_updates #1",
@@ -10231,7 +9900,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, a comment is missing after posting, so only comments are posted again, sub-flows, docs, approve_updates answered none": [
+  "v3, a comment is missing after posting, so only comments are posted again, sub-flows, docs, approve_labels answered none": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -10264,14 +9933,14 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> none",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
-  "v3, routing only: the refinement review asks for changes once, sub-flows, docs, approve_updates answered change": [
+  "v3, routing only: the refinement review asks for changes once, sub-flows, docs, approve_labels answered change": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -10312,7 +9981,7 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> change",
    "refine_items #2",
    "  -> refine_items succeeded #1",
@@ -10324,12 +9993,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #2",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #2",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
    "report #1",
@@ -10337,7 +10004,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, routing only: the refinement review asks for changes once, sub-flows, docs, approve_updates answered none": [
+  "v3, routing only: the refinement review asks for changes once, sub-flows, docs, approve_labels answered none": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -10378,7 +10045,7 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> none",
    "report #1",
    "  -> report succeeded #1",
@@ -10881,7 +10548,7 @@
    "halt #2",
    "finished: halt:cancelled"
   ],
-  "v3, post_comments fails, approve_updates answered change": [
+  "v3, label_ready_only fails, approve_labels answered change": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -10914,7 +10581,7 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> change",
    "refine_items #2",
    "  -> refine_items succeeded #1",
@@ -10926,10 +10593,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #2",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments failed #1",
+   "approve_labels #2",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only failed #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
    "report #1",
@@ -10937,7 +10604,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, post_comments fails, approve_updates answered none": [
+  "v3, label_ready_only fails, approve_labels answered none": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -10970,14 +10637,14 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> none",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
-  "v3, label_ready fails, approve_updates answered change": [
+  "v3, verify_updates fails, approve_labels answered change": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -11010,7 +10677,7 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> change",
    "refine_items #2",
    "  -> refine_items succeeded #1",
@@ -11022,110 +10689,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #2",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready failed #1",
-   "verify_updates #1",
-   "  -> verify_updates succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, label_ready fails, approve_updates answered none": [
-   "started as v3",
-   "select_items #1",
-   "  -> select_items succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "refine_items #1",
-   "  -> refine_items succeeded #1",
-   "estimate_items #1",
-   "  -> estimate_items succeeded #1",
-   "check_ready #1",
-   "  -> check_ready succeeded #1",
-   "review_refinement #1",
-   "  -> review_refinement succeeded #1",
-   "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> none",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, verify_updates fails, approve_updates answered change": [
-   "started as v3",
-   "select_items #1",
-   "  -> select_items succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "refine_items #1",
-   "  -> refine_items succeeded #1",
-   "estimate_items #1",
-   "  -> estimate_items succeeded #1",
-   "check_ready #1",
-   "  -> check_ready succeeded #1",
-   "review_refinement #1",
-   "  -> review_refinement succeeded #1",
-   "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> change",
-   "refine_items #2",
-   "  -> refine_items succeeded #1",
-   "estimate_items #2",
-   "  -> estimate_items succeeded #1",
-   "check_ready #2",
-   "  -> check_ready succeeded #1",
-   "review_refinement #1",
-   "  -> review_refinement succeeded #1",
-   "write_updates #1",
-   "  -> write_updates succeeded #1",
-   "approve_updates #2",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #2",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates failed #1",
    "verify_updates #1",
@@ -11137,7 +10704,7 @@
    "halt #8",
    "finished: halt:cancelled"
   ],
-  "v3, verify_updates fails, approve_updates answered none": [
+  "v3, verify_updates fails, approve_labels answered none": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -11170,7 +10737,7 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> none",
    "report #1",
    "  -> report succeeded #1",
@@ -11210,12 +10777,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates failed #1",
    "verify_updates #1",
@@ -11235,7 +10800,7 @@
    "halt #8",
    "finished: halt:cancelled"
   ],
-  "v3, report fails, approve_updates answered change": [
+  "v3, report fails, approve_labels answered change": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -11268,7 +10833,7 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> change",
    "refine_items #2",
    "  -> refine_items succeeded #1",
@@ -11280,12 +10845,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #2",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #2",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
    "report #1",
@@ -11299,7 +10862,7 @@
    "halt #9",
    "finished: halt:cancelled"
   ],
-  "v3, report fails, approve_updates answered none": [
+  "v3, report fails, approve_labels answered none": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -11332,7 +10895,7 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
+   "approve_labels #1",
    "  -> none",
    "report #1",
    "  -> report failed #1",
@@ -11378,12 +10941,10 @@
    "  -> review_refinement succeeded #1",
    "write_updates #1",
    "  -> write_updates succeeded #1",
-   "approve_updates #1",
-   "  -> post",
-   "post_comments #1",
-   "  -> post_comments succeeded #1",
-   "label_ready #1",
-   "  -> label_ready succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
    "report #1",
