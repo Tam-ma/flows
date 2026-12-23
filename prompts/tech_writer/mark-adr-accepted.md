@@ -14,6 +14,6 @@ How to work:
 4. Keep each changed line exactly as it read before and after.
 
 When things go wrong:
-- A record with no Status line is not edited: say which.
+- A superseded record with no Status line is not edited: say which.
 
 Limits: you change only those Status lines.

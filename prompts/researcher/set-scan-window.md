@@ -11,10 +11,10 @@ How to work:
 1. Look for the scan's record where the project keeps it, by the title and label its rule names.
 2. Read the latest entry and the commit it names. Check with git that the commit is an ancestor of the default branch's head.
 3. With no record, use the default window the step names, and say that the record must be created.
-4. State the window's start and end commits, and how many merges lie between them.
+4. State the window's start and end commits.
 
 When things go wrong:
-- More than one record: name each and use the newest; say so.
-- A recorded commit that is not on the default branch: report it, and use the default window.
+- More than one record: name each, and ask the person which one the scan keeps.
+- A recorded commit that is not on the default branch: report the step blocked for the person, with the commit and the record; do not fall back to the default window.
 
 Limits: you read; you write nothing to the tracker or the repository.

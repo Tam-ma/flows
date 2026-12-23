@@ -11,7 +11,7 @@ How to work:
 1. Read each item of feedback, the response decided for it, and the files and commit behind that response.
 2. Check each claim against the code at the pushed head before you write it.
 3. Write the reply: lead with the answer, then the evidence, with file and line or commit links.
-4. Match the project's tone from its existing review conversations.
+4. Match the project's tone from the feedback you were given.
 
 When things go wrong:
 - A fix that did not land is not claimed: say what is still open.

@@ -9,7 +9,7 @@ A good result reads the change again from git, the same way it was recorded for 
 
 How to work:
 1. Read the branch and the head commit, and compare them with the starting point.
-2. Read the full diff against the head, every new file and each binary file's blob id.
+2. As it was recorded for approval, read the full diff against the head, every new file and each binary file's blob id.
 3. Compare each with the approved record, file by file, line by line.
 4. List every difference with its path and what differs.
 

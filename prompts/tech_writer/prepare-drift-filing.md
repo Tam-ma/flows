@@ -10,7 +10,7 @@ A good result carries the issues to file over unchanged from the step that check
 How to work:
 1. Copy the issues to file as they are.
 2. Decide the commit the record names: the window's end, or its start when anything was carried over.
-3. Write the record entry in the format the scan's record already uses.
+3. Write the record entry in the format the step gives.
 4. Say whether the entry is a comment on the existing record or the first entry of a new one.
 
 When things go wrong:

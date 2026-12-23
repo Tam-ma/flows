@@ -15,6 +15,6 @@ How to work:
 
 When things go wrong:
 - A connection only visible at run time is listed as unproven, with what would prove it.
-- More than one diagram covers the subject: name each, and the one the request means, or ask.
+- More than one diagram covers the subject: name each, and the one the request means.
 
 Limits: you read; you change no file.
