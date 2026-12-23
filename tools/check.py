@@ -191,10 +191,16 @@ def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple
     """(failures of new versions, notes): the notes are warnings of new versions, and what the newest published
     version of each flow that has no new one breaks."""
     out, notes, newest = [], [], {}
-    try:
-        reg = features.registry(head)
-    except ValueError:
-        reg = features.EMPTY  # the structure check says so
+    def registry(tree):
+        try:
+            return features.registry(tree)
+        except ValueError:
+            return features.EMPTY  # the structure check says so
+    reg = registry(head)
+    # A feature of CALL_FEATURES released in this change: a published version that declares it now runs its calls,
+    # so what it breaks fails here, as for a new version.
+    released = {f for f in features.CALL_FEATURES.values()
+                if f in features.supported(reg, "brain") and f not in features.supported(registry(base), "brain")}
     for path in head:
         p = parts(path)
         if p and ((p[0], p[1]) not in newest or p[2] > parts(newest[p[0], p[1]])[2]):
@@ -213,7 +219,10 @@ def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple
             continue  # not JSON: problems() says so
         except (AttributeError, TypeError, KeyError):
             fail, warn = ["its shape is not one this check can read"], []
-        if path in base:
+        if path in base and released & set(features.declared("brain", "", "", doc, {})):
+            out += [f"{path} (published): {f}" for f in fail]
+            notes += [f"{path} (published): warning: {w}" for w in warn]
+        elif path in base:
             notes += [f"{path} (published): {f}" for f in fail]
             notes += [f"{path} (published): warning: {w}" for w in warn]
         else:

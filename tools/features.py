@@ -285,10 +285,14 @@ CALL_FEATURES = {RELEASE_KEY: "release-publish", TEARDOWN_KEY: "preview-teardown
 
 
 def held_calls(doc: dict, reg: dict) -> dict[str, str]:
-    """{call key: feature} for the calls of CALL_FEATURES whose feature a Brain version declares and the pinned
-    Desktop does not have yet. A feature the version does not declare holds nothing: its call still fails."""
+    """{call key: feature} for the calls of CALL_FEATURES a Brain version sends (`call` or `after`) whose feature it
+    declares and the pinned Desktop does not have yet. A feature the version does not declare holds nothing: its
+    call still fails."""
     mine, have = set(declared("brain", "", "", doc, {})), supported(reg, "brain")
-    return {k: f for k, f in CALL_FEATURES.items() if f in mine and f in reg.get("features", {}) and f not in have}
+    sent = {c.get("key") for spec in catalog_specs(doc) if isinstance(spec.get("stages"), list)
+            for s in spec["stages"] if isinstance(s, dict) for c in stage_calls(s) if c.get("type") == "tracker_action"}
+    return {k: f for k, f in CALL_FEATURES.items()
+            if k in sent and f in mine and f in reg.get("features", {}) and f not in have}
 
 
 # (feature, the engine table's field, whether a pin brings it): release-publish is in every pinned table already.
@@ -499,6 +503,10 @@ def problems(base, head, parts) -> list[str]:
         now = {(t, f) for t in ("brain", "desktop") for f in supported(reg, t)}
         out += [f"{REGISTRY}: {f} becomes supported only with a Desktop release: move Desktop's released in flows.json "
                 "in the same change, where the check reads the pins and the schema" for f in sorted({f for _, f in now - before_sup})]
+        # Taking support back would release a held version's calls unchecked when it comes back (tools/check.py
+        # approval_problems checks published versions again only when their feature is released).
+        out += [f"{REGISTRY}: {f} stops being supported only with a Desktop release: move Desktop's released in flows.json "
+                "back in the same change" for f in sorted({f for _, f in before_sup - now})]
 
     def ids_problem(got) -> str | None:
         if not isinstance(got, list) or not got or not all(isinstance(f, str) for f in got) or len(set(got)) != len(got):
