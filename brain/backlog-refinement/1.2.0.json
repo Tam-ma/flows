@@ -1037,18 +1037,23 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Read each item in the tracker and check, on every pass, every comment and label change of write_updates' planned list, not only those of the latest pass: that each comment was posted with the planned body and that every ready item has the ready label. Comments posted on an earlier pass are found again, so their links carry forward into posted. Post nothing here: when something is missing, the person can have only the missing comments and labels posted again, after approving them. Reads from `write_updates`: `planned`, `comments`, `labels`, `open_questions` and its files. Open the files with read. Reply data: `verify_result` (string): all when every planned comment and label was found; some_missing when at least one planned comment or label was not found; unknown when the tracker or the document could not be read, so nothing is confirmed either way; always present; `posted` (list of (issue, link)): each planned comment found; empty when none was; `labelled` (list of string): each planned item found with the ready label; empty when none was; `missing` (list of (issue, what: comment | label)): each planned comment or label not found; empty when all were; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Read each item in the tracker and check, on every pass, every comment and label change of write_updates' planned list, not only those of the latest pass: that each comment was posted with the planned body and that every ready item has the ready label. Comments posted on an earlier pass are found again, so their links carry forward into posted. Post nothing here: when something is missing, the person can have only the missing comments and labels posted again, after approving them. Return not_sent, never a missing result, when every change that is not there belongs to a post, label or publish step that gave no result: that change was not sent, and posting it again would not help. Reads from `write_updates`: `planned`, `comments`, `labels`, `open_questions` and its files; from `post_comments`: its files (absent when it did not run); from `label_ready`: its files (absent when it did not run); from `post_comments_only`: its files (absent when it did not run); from `label_ready_only`: its files (absent when it did not run). Open the files with read. Reply data: `verify_result` (string): all when every planned comment and label was found; some_missing when at least one planned comment or label was not found; not_sent when a post, label or publish step of this run was reached and gave no result, and what it would have made is not there: it was not sent (the tracker action may not be run by this client yet); unknown when the tracker or the document could not be read, so nothing is confirmed either way; always present; `posted` (list of (issue, link)): each planned comment found; empty when none was; `labelled` (list of string): each planned item found with the ready label; empty when none was; `missing` (list of (issue, what: comment | label)): each planned comment or label not found; empty when all were; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "Every comment and label of planned is in posted, labelled or missing",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
-            "write_updates"
+            "write_updates",
+            "post_comments",
+            "label_ready",
+            "post_comments_only",
+            "label_ready_only"
           ],
           "result": [
             "all",
             "some_missing",
+            "not_sent",
             "unknown"
           ],
           "routes": {
@@ -1122,6 +1127,9 @@
                 }
               }
             },
+            "not_sent": {
+              "goto": "report"
+            },
             "unknown": {
               "ask": {
                 "timeout": "none",
@@ -1140,6 +1148,7 @@
                 "enum": [
                   "all",
                   "some_missing",
+                  "not_sent",
                   "unknown"
                 ]
               }
@@ -1158,7 +1167,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report per item: refined or not, its estimate, ready or not with the unmet criteria, and the link of what was posted; each comment or label that verify_updates did not find, for a person to add; and the stale and duplicate items left out. Say what verify_result is. The run reaches verify_updates only after a post or label step, so when it is unknown, or verify_updates was reached and gave no result, each planned comment and label of the pass it did not confirm is unconfirmed: it may be on the issue, so a person checks before posting it again; never say it was not posted. Say nothing was posted only when verify_updates was not reached. A call step that gave no result may have been refused or may have failed part way: when the read-back after it ran and gave a result, go by what it found; otherwise list what the call would have done as unconfirmed (it may exist; check before running it again), never as done and never as not done. Add nothing the steps read do not say. Reads from `select_items`: `items`, `stale`, `duplicates`, `rules`, `policy_used`, `open_questions`; from `refine_items`: `refined`, `to_split`, `open_questions`; from `estimate_items`: `estimates`, `open_questions`; from `check_ready`: `verdicts`, `open_questions`; from `write_updates`: `updates_result`, `planned`, `open_questions`; from `verify_updates`: `verify_result`, `posted`, `labelled`, `missing`, `open_questions`. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `unconfirmed` (list of (issue, what: comment | label)): each planned comment or label a post or label step ran for that verify_updates did not confirm; empty when every one was read back or none was sent; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
+          "brief": "Report per item: refined or not, its estimate, ready or not with the unmet criteria, and the link of what was posted; each comment or label that verify_updates did not find, for a person to add; and the stale and duplicate items left out. Say what verify_result is. The run reaches verify_updates only after a post or label step, so when it is unknown, or verify_updates was reached and gave no result, each planned comment and label of the pass it did not confirm is unconfirmed: it may be on the issue, so a person checks before posting it again; never say it was not posted. Say nothing was posted only when verify_updates was not reached. When the read-back returned not_sent, say plainly that nothing of it was posted, and give the full text of each comment, label change or document for a person to post by hand. A call step that gave no result may have been refused or may have failed part way: when the read-back after it ran and gave a result, go by what it found; otherwise list what the call would have done as unconfirmed (it may exist; check before running it again), never as done and never as not done. Add nothing the steps read do not say. Reads from `select_items`: `items`, `stale`, `duplicates`, `rules`, `policy_used`, `open_questions`; from `refine_items`: `refined`, `to_split`, `open_questions`; from `estimate_items`: `estimates`, `open_questions`; from `check_ready`: `verdicts`, `open_questions`; from `write_updates`: `updates_result`, `planned`, `open_questions`; from `verify_updates`: `verify_result`, `posted`, `labelled`, `missing`, `open_questions`. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `unconfirmed` (list of (issue, what: comment | label)): each planned comment or label a post or label step ran for that verify_updates did not confirm; empty when every one was read back or none was sent; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
           "acceptance_checks": [
             "Every item of not_done says why",
             "Every open question of the steps read is in left or open_questions",
