@@ -760,6 +760,9 @@ def stops_findings(stages: list[dict], m: Matrix) -> list[str]:
 ACCEPTANCE = "review-and-acceptance"
 DECLINED = frozenset({"declined"})  # the outcome a run ends with when its plan or result is turned down
 NOTHING = "nothing_to_do"  # a declared end for a run that looked and found nothing to do (nothing_findings)
+ELSEWHERE = "cause_elsewhere"  # a declared end for a run whose cause lies outside the repository: never a success
+# The ways on of a step that did not look: it failed, could not run, could not read, or is not sure.
+NOT_LOOKED = walk.FAILURES | {"unknown", "unreadable", "not_run", "unsure"}
 WRITES = frozenset({"write", "edit", "multi_edit", "bash"})
 READ_GROUPS = frozenset({"source-control-read", "code-read", "ci-and-test"})
 
@@ -822,13 +825,39 @@ def _ends_as(raw, outcome: str, depth: int = 0) -> bool:
 
 
 def nothing_findings(stages: list[dict], m: Matrix, outcomes=None) -> list[str]:
-    """A run ends as nothing_to_do only when no step on the way there changed anything (the run looked, found
-    nothing to do and did nothing)."""
+    """A run ends as nothing_to_do only when a step really looked and no step on the way there changed anything (the
+    run looked, found nothing to do and did nothing). A step that failed, could not run, could not read or is not
+    sure (NOT_LOOKED) never leads there: only a step that decides (it declares results) takes the run on from it.
+    cause_elsewhere, a cause outside the repository, is its own outcome and never a success."""
     w, out = walk.Walk(stages, outcomes), []
+    if isinstance(outcomes, dict) and ELSEWHERE in outcomes and outcomes[ELSEWHERE] != "escalate":
+        out.append(f"nothing: {ELSEWHERE}: is declared {outcomes[ELSEWHERE]!r}; a cause outside the repository is "
+                   "reported to a person (escalate), never as done")
     start = w.first()
     if start is None:
         return out
     ends = [k for k in range(len(w.stages)) if any(_ends_as(raw, NOTHING) for _, raw in w.raws(k, "all"))]
+    # Only a step that decides (it declares results) takes the run on from a step that did not look.
+    deciders = {n: None for n in range(len(w.stages)) if isinstance(w.stages[n].get("result"), list)}
+    for c in range(len(w.stages)):
+        if not w.reaches([start], c, "all"):
+            continue
+        for key, raw in w.raws(c, "all"):
+            if key not in NOT_LOOKED:
+                continue
+            hit = (c, key, []) if _ends_as(raw, NOTHING) else None
+            for t in sorted(x for x in w.targets(c, raw) if isinstance(x, int)):
+                for k in ends if hit is None else []:
+                    way = [] if t == k else w.way([t], k, "all", covered={**deciders, c: None})
+                    if way is not None:
+                        end_key = next(kk for kk, r in w.raws(k, "all") if _ends_as(r, NOTHING))
+                        hit = (k, end_key, way)
+                        break
+            if hit:
+                k, end_key, way = hit
+                steps = [(c, key)] if k == c else [(c, key), *way, (k, end_key)]
+                shown = " → ".join(f"{w.ids[n]} ({kk})" for n, kk in steps[-4:])
+                out.append(f"nothing: {name(w.ids[k])}: a run can end as {NOTHING} from a step that did not look: {shown}")
     changing = [c for c in range(len(w.stages)) if changes(w.stages[c], m) and w.reaches([start], c, "all")]
     for k in ends:
         for c in changing:
@@ -839,6 +868,44 @@ def nothing_findings(stages: list[dict], m: Matrix, outcomes=None) -> list[str]:
                 out.append(f"nothing: {name(w.ids[k])}: a run can end as {NOTHING} after a step that changed "
                            f"something: {shown}")
                 break
+    return out
+
+
+# A step that checks something: a live check (its confirms names the step it confirms, procedure-steps.json), or an
+# AI step whose declared results give a verdict (VERDICTS, or a not_ result).
+VERDICTS = frozenset({"passed", "verified", "proven", "same", "changed", "healthy", "unhealthy", "recovered",
+                      "reproduced", "published", "missing", "merged", "matches", "differs", "ready", "failing", "all",
+                      "some_missing", "flaky", "deterministic", "clean", "as_left", "landed", "confirmed", "holds",
+                      "broken", "behaviour_changed"})
+# The verdicts that say the check held: an unknown never shares their route.
+HELD = frozenset({"passed", "verified", "proven", "same", "healthy", "recovered", "reproduced", "published", "merged",
+                  "matches", "ready", "all", "clean", "as_left", "landed", "confirmed", "holds"})
+UNKNOWN = re.compile(r"(?:^|_)(?:unknown|unreadable)$")
+
+
+def unknown_findings(stages: list[dict]) -> list[str]:
+    """A step that checks something declares an unknown (or unreadable) result and routes it itself, on another
+    way than a verdict that says the check held: a source it could not read is never same, passed or verified."""
+    out = []
+    for st in stages:
+        sid = name(st.get("stage_id"))
+        if st.get("kind") not in AI or calls_only(st) or "sub_flow" in st:
+            continue
+        results = [x for x in st.get("result") or [] if isinstance(x, str)] if isinstance(st.get("result"), list) else []
+        if not (_field(st, "confirms") or any(x in VERDICTS or x.startswith("not_") for x in results)):
+            continue
+        rs = st.get("routes") if isinstance(st.get("routes"), dict) else {}
+        unknown = [x for x in results if UNKNOWN.search(x)]
+        if not unknown:
+            out.append(f"unknown: {sid}: checks something and declares no unknown (or unreadable) result; a source "
+                       "it could not read is never a verdict")
+            continue
+        held = [rs.get(x, "next") for x in results if x in HELD]
+        for x in unknown:
+            if x not in rs:
+                out.append(f"unknown: {sid}: does not route {x} itself")
+            elif rs[x] in held:
+                out.append(f"unknown: {sid}: routes {x} as it routes a verdict that the check held")
     return out
 
 
@@ -1118,7 +1185,7 @@ def spec_findings(spec: dict, m: Matrix, steps: dict | None = None) -> tuple[lis
     out, warn = out + route_findings(stages) + more, warn + also
     out += brain_reach_findings(stages)
     out += stops_findings(stages, m) + acceptance_findings(stages, m, spec.get("outcomes")) + question_findings(spec, stages)
-    out += nothing_findings(stages, m, spec.get("outcomes"))
+    out += nothing_findings(stages, m, spec.get("outcomes")) + unknown_findings(stages)
     out += orchestrator_choice_findings(spec, stages)
     for i, st in enumerate(stages):
         if st.get("kind") in AI and not calls_only(st):

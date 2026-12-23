@@ -711,6 +711,115 @@ class NothingToDo(unittest.TestCase):
         self.assertTrue(outcome(fail))
 
 
+class NothingLooked(unittest.TestCase):
+    """Only a step that really looked leads to nothing_to_do: a failure, a source it could not read, a step that could
+    not run or is not sure never does. Going back to a step that looks again is no finding."""
+
+    END = {"pass": {"end": "nothing_to_do"}}
+
+    def run_(self, look_routes, result=("found", "none")):
+        look = ai("look", ["read", "git_read"], result=list(result), routes={"found": "next", "none": {"goto": "report_nothing"},
+                                                                       **look_routes})
+        stages = (look, gate("accept", "doc.accept.plan"), ai("ship", ["read", "write"]),
+                  ai("report", routes={"pass": "complete"}), ai("report_nothing", routes=self.END))
+        return nothing(brain(*stages, outcomes={"nothing_to_do": "complete"})[0])
+
+    def test_a_failure_that_reports_nothing_to_do_is_refused(self):
+        self.assertEqual(self.run_({"failed": {"goto": "report_nothing"}}),
+                         ["nothing: report_nothing: a run can end as nothing_to_do from a step that did not look: "
+                          "look (failed) → report_nothing (pass)"])
+
+    def test_a_choice_after_a_failure_that_reports_nothing_to_do_is_refused(self):
+        found = self.run_({"failed": {"ask": {"timeout": "none", "choices": {"report": {"goto": "report_nothing"},
+                                                                           "stop": "halt"}}}})
+        self.assertEqual(len(found), 1)
+        self.assertIn("look (failed)", found[0])
+
+    def test_an_unknown_result_that_reports_nothing_to_do_is_refused(self):
+        found = self.run_({"unknown": {"goto": "report_nothing"}}, result=("found", "none", "unknown"))
+        self.assertEqual(found, ["nothing: report_nothing: a run can end as nothing_to_do from a step that did not "
+                                 "look: look (unknown) → report_nothing (pass)"])
+
+    def test_a_failure_that_looks_again_passes(self):
+        self.assertEqual(self.run_({"failed": {"ask": {"timeout": "none", "choices": {
+            "again": {"goto": "look", "loop": "person"}, "stop": "halt"}}}}), [])
+
+    def test_cause_elsewhere_is_never_a_success(self):
+        stages = (ai("look", result=["change", "no_local_change"], routes={"no_local_change": {"goto": "report_elsewhere"}}),
+                  gate("accept", "doc.accept.plan"), ai("ship", ["read", "write"]), ai("report", routes={"pass": "complete"}),
+                  ai("report_elsewhere", routes={"pass": {"end": "cause_elsewhere"}}))
+        self.assertEqual(nothing(brain(*stages, outcomes={"cause_elsewhere": "escalate"})[0]), [])
+        self.assertEqual(nothing(brain(*stages, outcomes={"cause_elsewhere": "complete"})[0]),
+                         ["nothing: cause_elsewhere: is declared 'complete'; a cause outside the repository is reported "
+                          "to a person (escalate), never as done"])
+        # Ended as complete, it also goes round the acceptance gate.
+        self.assertTrue(outcome(brain(*stages, outcomes={"cause_elsewhere": "complete"})[0]))
+
+
+class OnMain(unittest.TestCase):
+    """The newest version of each flow on this branch, as the checks read it."""
+
+    FIVE = ["api-migration/1.1.0", "ci-health/1.2.0", "feature-flag/1.1.0", "golden-update/1.1.0", "refactor/1.1.0"]
+
+    def test_the_acceptance_findings_are_the_five_flows_being_rewritten(self):
+        # Each can end well round its acceptance gate: a decline or a "no change" result that reports as done. New
+        # versions of these five are being written; until they land, these are the expected findings.
+        root = Path(__file__).resolve().parent.parent
+        newest = {}
+        for path in root.glob("brain/*/*.json"):
+            v = tuple(int(x) for x in path.stem.split("."))
+            if path.parent.name not in newest or v > newest[path.parent.name][0]:
+                newest[path.parent.name] = (v, path)
+        found = []
+        for fid, (_, path) in sorted(newest.items()):
+            doc = json.loads(path.read_text("utf-8"))
+            if "tamma:catalogSpec" in doc.get("customProperties", {}):
+                if rule(s.brain_findings(doc, MATRIX)[0], "acceptance"):
+                    found.append(f"{fid}/{path.stem}")
+        self.assertEqual(found, self.FIVE)
+
+
+def unknown(fail):
+    return rule(fail, "unknown")
+
+
+class UnknownResult(unittest.TestCase):
+    """A step that checks something declares an unknown (or unreadable) result with its own route: a source it could
+    not read is never changed, passed or verified."""
+
+    def check_(self, result, routes=None, **more):
+        return ai("check", result=list(result), routes=routes or {}, **more)
+
+    def test_a_verdict_without_unknown_is_refused(self):
+        self.assertEqual(unknown(brain(self.check_(["same", "changed"]), ai("go"))[0]),
+                         ["unknown: check: checks something and declares no unknown (or unreadable) result; a source "
+                          "it could not read is never a verdict"])
+        self.assertTrue(unknown(brain(self.check_(["proven", "not_proven"]))[0]))
+
+    def test_an_unknown_routed_on_its_own_way_passes(self):
+        st = self.check_(["same", "changed", "unknown"], {"changed": "halt", "unknown": {"goto": "ask_person"}})
+        self.assertEqual(unknown(brain(st, ai("go"), ai("ask_person"))[0]), [])
+        st = self.check_(["ready", "rollout_unknown"], {"rollout_unknown": "escalate"})
+        self.assertEqual(unknown(brain(st, ai("go"))[0]), [])
+
+    def test_an_unknown_left_unrouted_or_routed_as_held_is_refused(self):
+        self.assertEqual(unknown(brain(self.check_(["passed", "failing", "unreadable"], {"failing": "halt"}), ai("go"))[0]),
+                         ["unknown: check: does not route unreadable itself"])
+        st = self.check_(["passed", "failing", "unknown"], {"passed": "next", "failing": "halt", "unknown": "next"})
+        self.assertEqual(unknown(brain(st, ai("go"))[0]),
+                         ["unknown: check: routes unknown as it routes a verdict that the check held"])
+
+    def test_a_live_check_named_by_confirms_is_a_checking_step(self):
+        fail, _ = brain(*Procedures.steps())
+        self.assertEqual(unknown(fail), [f"unknown: {sid}: checks something and declares no unknown (or unreadable) "
+                                         "result; a source it could not read is never a verdict"
+                                         for sid in ("check", "checked")])
+
+    def test_a_step_whose_results_are_no_verdict_is_not_held_to_it(self):
+        self.assertEqual(unknown(brain(self.check_(["some", "none"]), ai("go"))[0]), [])
+        self.assertEqual(unknown(brain(ai("plan"), ai("go"))[0]), [])
+
+
 def question(fill):
     return {"fill": fill}
 
