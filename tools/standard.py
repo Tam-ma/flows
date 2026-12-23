@@ -493,7 +493,9 @@ def undo_routes(stages: list[dict], i: int) -> list[dict]:
 #       sentence: "This step runs <key> by the recorded procedure" (RUN_SENTENCE);
 #   (b) that sentence names the approved action, an action Desktop's matrix knows that acts on the world, and that no
 #       catalog call does (a procedure never stands in for a call: CALLED);
-#   (c) a later AI step reads it (`reads_stages`) to check the live result, and that step's failed route goes on: a
+#   (c) a separate later AI step checks the live result: it runs no procedure itself, has a tool beyond read, grep
+#       and glob, and reads the procedure step or a stage it reads, such as the approved plan (`reads_stages`; a check
+#       reached after the procedure step failed may not read that step); and that check's failed route goes on: a
 #       goto, "next", or an ask with a choice that is not halt, never an ending. An undo stage has no route of its own
 #       (#792), so an undo procedure is checked by a later stage of its own undo.
 # A step that only mentions the action, and a procedure step without such a check, do nothing.
@@ -502,6 +504,14 @@ RUN_SENTENCE = re.compile(r"\bthis step runs `?([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+
 KEYISH = re.compile(r"(?<![\w.])`?([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)`?(?![\w])")
 # git.release.publish is the call key the release flows send (tracker_action, Desktop 0.1.71).
 CALLED = {k for keys in (*GIT_ACTIONS.values(), *TRACKER_ACTIONS.values()) for k in keys} | {"git.release.publish"}
+
+
+READ_ONLY_TOOLS = {"read", "grep", "glob"}
+
+
+def _reads(stage: dict) -> list:
+    r = stage.get("reads_stages")
+    return [x for x in r if isinstance(x, str)] if isinstance(r, list) else []
 
 
 def procedure_names(stage: dict, m: Matrix) -> set[str]:
@@ -532,12 +542,15 @@ def procedure_gap(stages: list[dict], i: int, key: str, m: Matrix) -> str | None
     if m.canon(key) not in {m.canon(k) for k in RUN_SENTENCE.findall(st.get("brief", "").lower())}:
         return "does not say it runs it by the recorded procedure"
     sid, undo = st.get("stage_id"), st.get("only_on_fail") is True
+    sources = {sid} | set(_reads(st))
     checks = [j for j in range(i + 1, len(stages)) if stages[j].get("kind") in AI
               and (stages[j].get("only_on_fail") is True) == undo
               and (not undo or undo_block(stages, j) == undo_block(stages, i))
-              and isinstance(stages[j].get("reads_stages"), list) and sid in stages[j]["reads_stages"]]
+              and not RUN_SENTENCE.search(str(stages[j].get("brief", "")).lower())
+              and set(stages[j].get("allowed_tools") or []) - READ_ONLY_TOOLS
+              and sources & set(_reads(stages[j]))]
     if not checks:
-        return "no later step reads it to check the live result"
+        return "no later step reads it, or the plan it runs, to check the live result"
     if not undo and not any(_goes_on(_route(stages, j, "failed") or stages[j].get("on_fail")) for j in checks):
         return "every later step that checks it ends the run when the check fails"
     return None

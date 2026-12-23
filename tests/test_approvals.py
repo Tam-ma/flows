@@ -397,8 +397,8 @@ class Procedures(unittest.TestCase):
             self.assertIn(f"approve: approves deploy.production, and no later step does it: stage 2 names it but {why}", fail)
 
     def test_a_procedure_step_needs_a_later_live_check_that_goes_on_when_it_fails(self):
-        for after, why in (((), "no later step reads it to check the live result"),
-                           ((check_live("health", ["other"]),), "no later step reads it to check the live result"),
+        for after, why in (((), "no later step reads it, or the plan it runs, to check the live result"),
+                           ((check_live("health", ["other"]),), "no later step reads it, or the plan it runs, to check the live result"),
                            ((check_live("health", ["deploy"], {"end": "failed"}),),
                             "every later step that checks it ends the run when the check fails"),
                            ((check_live("health", ["deploy"], None),),
@@ -406,6 +406,19 @@ class Procedures(unittest.TestCase):
             fail, _ = brain(gate("approve", "deploy.production"), run("deploy"), *after)
             self.assertIn(f"approve: approves deploy.production, and no later step does it: stage 2 names it but {why}",
                           fail, after)
+
+    def test_a_live_check_may_read_the_plan_the_procedure_runs(self):
+        plan = ai("plan", ("read",))
+        got = brain(plan, gate("approve", "deploy.production"), run("deploy", reads_stages=["plan"]),
+                    check_live("health", ["plan"]), back("undo"))
+        self.assertEqual(got, ([], []))
+        # A read-only step, or another procedure step, is no live check.
+        for other in ({**check_live("health", ["plan"]), "allowed_tools": ["read"]},
+                      {**check_live("health", ["plan"]), "brief": RUN}):
+            fail, _ = brain(plan, gate("approve", "deploy.production"), run("deploy", reads_stages=["plan"]), other,
+                            back("undo"))
+            self.assertIn("approve: approves deploy.production, and no later step does it: stage 3 names it but no later "
+                          "step reads it, or the plan it runs, to check the live result", fail)
 
     def test_an_undo_procedure_is_checked_by_a_later_step_of_its_own_undo(self):
         got = brain(gate("approve", "deploy.production"), ai("build"), {**run("roll"), "only_on_fail": True},
