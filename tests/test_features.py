@@ -938,7 +938,7 @@ class TheReleasePublish(unittest.TestCase):
         r = json.loads(reg(desktop="9.9.9"))
         call = {"type": "tracker_action", "key": "git.release.publish", "params": {"items": {"from": "a.items"}}}
         doc = json.loads(brain(stages=[stage("a"), {**stage("publish", "bookkeeping"), "call": call}], needs=["release-publish"]))
-        self.assertEqual(ft.used("brain", doc, r).get("release-publish"), "stages.call sends git.release.publish")
+        self.assertEqual(ft.used("brain", doc, r).get("release-publish"), "a stage's call or after sends git.release.publish")
         self.assertEqual(ft.held("brain", "brain", "alpha", "1.0.0", doc, r, {}), {"waiting_for": ["release-publish"], "requires": {}})
         for other in ({"type": "tracker_action", "key": "tracker.doc.publish"}, {"type": "git_action", "key": "git.release.publish"}, None):
             with self.subTest(call=other):
@@ -955,13 +955,13 @@ class TheReleasePublish(unittest.TestCase):
 
     def test_a_call_sent_after_a_step_uses_it_too(self):
         doc = json.loads(brain(stages=self.sends("after"), needs=["release-publish"]))
-        self.assertEqual(ft.used("brain", doc, REAL).get("release-publish"), "stages.call sends git.release.publish")
+        self.assertEqual(ft.used("brain", doc, REAL).get("release-publish"), "a stage's call or after sends git.release.publish")
 
     def test_a_version_that_sends_it_must_declare_it(self):
         for where in ("call", "after"):
             with self.subTest(where=where):
                 head = {ft.REGISTRY: REAL_BYTES, "brain/alpha/1.0.0.json": brain(stages=self.sends(where), needs=[])}
-                self.assertIn("brain/alpha/1.0.0.json: uses release-publish (stages.call sends git.release.publish) but does "
+                self.assertIn("brain/alpha/1.0.0.json: uses release-publish (a stage's call or after sends git.release.publish) but does "
                               "not declare it in customProperties.tamma:needsEngine", problems({}, head))
                 head["brain/alpha/1.0.0.json"] = brain(stages=self.sends(where), needs=["release-publish"])
                 self.assertFalse([p for p in problems({}, head) if "release-publish" in p])
@@ -983,6 +983,33 @@ class TheReleasePublish(unittest.TestCase):
                 self.assertEqual(ft.catalog_problems("brain", catalog, {"p": brain(stages=self.sends(where), engine=16)}), [])
         other = [stage("a"), {**stage("publish", "bookkeeping"), "call": {**self.PUBLISH, "key": "tracker.doc.publish"}}]
         self.assertEqual(ft.catalog_problems("brain", catalog, {"p": brain(stages=other, engine=15)}), [])
+
+    def test_other_call_entries_of_the_engine_table(self):
+        """The real table also names file_issue (engine 12) by its key, and data_calls, a group of calls, by no key."""
+        catalog = {"engine_version": 16, "engines": [{"engine": 1, "spec_fields_added": []},
+                                                     {"engine": 12, "spec_fields_added": ["tracker_action file_issue"]},
+                                                     {"engine": 14, "spec_fields_added": ["tracker_action data_calls"]},
+                                                     {"engine": 15, "spec_fields_added": ["git_action git-commit-push.push"]}]}
+        files = [stage("a"), {**stage("file", "bookkeeping"), "call": {"type": "tracker_action", "key": "file_issue"}}]
+        self.assertEqual(ft.catalog_problems("brain", catalog, {"p": brain(stages=files, engine=11)}),
+                         ["p: uses the catalog spec field tracker_action file_issue, from engine 12; its requires.engine is lower"])
+        self.assertEqual(ft.catalog_problems("brain", catalog, {"p": brain(stages=files, engine=12)}), [])
+        self.assertEqual(ft.catalog_problems("brain", catalog, {"p": brain(stages=files, engine=13)}), [],
+                         "no call's key is data_calls: that entry names a group, so a version at engine 13 is not reported")
+        push = [stage("a"), {**stage("p", "bookkeeping"), "call": {"type": "git_action", "key": "git-commit-push.push"}}]
+        self.assertEqual(ft.catalog_problems("brain", catalog, {"p": brain(stages=push, engine=14)}),
+                         ["p: uses the catalog spec field git_action git-commit-push.push, from engine 15; its requires.engine is lower"])
+
+    def test_a_new_version_that_sends_it_needs_engine_16_whatever_the_pinned_table_says(self):
+        """The released Brain pin's table (engine 15) has no entry for the call yet, so the engine floor is a fixed fact."""
+        for where in ("call", "after"):
+            with self.subTest(where=where):
+                head = {ft.REGISTRY: REAL_BYTES,
+                        "brain/alpha/1.0.0.json": brain(stages=self.sends(where), needs=["release-publish"], engine=15)}
+                self.assertIn("brain/alpha/1.0.0.json: sends git.release.publish, which needs engine 16; its requires.engine "
+                              "is lower", problems({}, head))
+                head["brain/alpha/1.0.0.json"] = brain(stages=self.sends(where), needs=["release-publish"], engine=16)
+                self.assertFalse([p for p in problems({}, head) if "engine 16" in p])
 
 
 if __name__ == "__main__":

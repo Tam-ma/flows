@@ -223,7 +223,8 @@ def reads_delivery(spec: dict) -> bool:
 
 
 RELEASE_KEY = "git.release.publish"
-RELEASE = "stages.call sends git.release.publish"
+RELEASE = "a stage's call or after sends git.release.publish"
+RELEASE_ENGINE = 16  # tamma BrainEngine.SpecReleasePublish; the released Brain pin's table may not list it yet
 
 
 def stage_calls(stage: dict) -> list[dict]:
@@ -515,6 +516,9 @@ def problems(base, head, parts) -> list[str]:
                         out.append(f"{path}: customProperties.{BRAIN_KEY}: {why}")
                 for spec in catalog_specs(doc):
                     out += [f"{path}: {w}" for w in reads_stages_problems(spec)]
+                if any(sends_release(spec) for spec in catalog_specs(doc)) and \
+                        minimum((doc.get("requires") or {}).get("engine") or ">=1") < (RELEASE_ENGINE,):
+                    out.append(f"{path}: sends {RELEASE_KEY}, which needs engine {RELEASE_ENGINE}; its requires.engine is lower")
             have = set(declared(tier, flow, version, doc, needs))
             where = f"customProperties.{BRAIN_KEY}" if tier == "brain" else f"{NEEDS} under {tier}/{flow}@{version}"
             for f, shown in sorted(used(tier, doc, reg, shared_ids).items()):
@@ -589,7 +593,7 @@ def spec_uses(node, path: list[str]) -> bool:
     return isinstance(node, dict) and path[0] in node and spec_uses(node[path[0]], path[1:])
 
 
-CALL_FIELD = re.compile(r"(tracker_action|git_action) ([a-z0-9_.]+)")
+CALL_FIELD = re.compile(r"([a-z_]+) (\S+)")
 
 
 def spec_field_used(spec: dict, field: str) -> bool:
