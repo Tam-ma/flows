@@ -29,7 +29,7 @@
       "outputs": [
         {
           "name": "result",
-          "meaning": "The final step's result: data.created, data.mismatched, data.duplicates, data.not_filed and the 'Filed issues' document"
+          "meaning": "The final step's result: data.created, data.mismatched, data.unconfirmed, data.duplicates, data.not_filed and the 'Filed issues' document"
         },
         {
           "name": "status",
@@ -53,6 +53,8 @@
       },
       "outcomes": {
         "nothing_filed": "complete",
+        "unconfirmed": "escalate",
+        "not_received": "escalate",
         "stopped_by_person": "escalate"
       },
       "hashes": [
@@ -70,7 +72,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Copy what the caller handed over into from_caller, then take the drafts: the `drafts` field of the caller step that has one, each (ref, title, body, labels, assignees, parent, blocked_by, source), and the caller's `filing_notes` (what the person should know when approving, such as criteria no draft covers or a ranking cutoff) when a step has them. Check each draft: a unique ref, a title of 1 to 200 characters, a body of 1 to 19,000 (room is kept for the line that finds it again), and parent and blocked_by naming only refs of this list or existing issues. One filing takes at most 50 issues: past that, the drafts after the 50th in the order received are left out as over_limit, for another run. Change no draft's meaning; a draft that fails a check is left out and listed. Each draft's source names what it came from: the own id of the meeting, document, issue or report, plus the item, never a flow's name. The same item gives the same source on every run, so a rerun finds the issues it filed before, and an item of another meeting or document never matches. The caller makes it so; a draft with an empty source, or with the same source and ref as another draft, is left out as invalid. Reply data: `drafts_result` (string): some when at least one draft passes the checks; none when no draft passes them; always present; `from_caller` (object (inputs, steps: list of (step, summary, data, files))): what the caller handed to this flow, copied as received: this flow's inputs (purpose, duplicate_rule) and each caller step result it received. Later steps of this flow read only this copy; always present; `drafts` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): the drafts that pass the checks, as received; empty when none does; `invalid` (list of (ref, problem)): each draft left out and why (problem over_limit past the 50th); empty when all pass; `filing_notes` (list of string): as the caller gave them; empty when it gave none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when no caller step handed over a `drafts` field (name the steps received in open_questions).",
+          "brief": "Copy what the caller handed over into from_caller, then take the drafts: the `drafts` field of the caller step that has one, each (ref, title, body, labels, assignees, parent, blocked_by, source), and the caller's `filing_notes` (what the person should know when approving, such as criteria no draft covers or a ranking cutoff) when a step has them. Check each draft: a unique ref, a title of 1 to 200 characters, a body of 1 to 19,000 (room is kept for the line that finds it again), and parent and blocked_by naming only refs of this list or existing issues. One filing takes at most 50 issues: past that, the drafts after the 50th in the order received are left out as over_limit, for another run. Change no draft's meaning; a draft that fails a check is left out and listed. Each draft's source names what it came from: the own id of the meeting, document, issue or report, plus the item, never a flow's name. The same item gives the same source on every run, so a rerun finds the issues it filed before, and an item of another meeting or document never matches. The caller makes it so; a draft with an empty source is left out as invalid, and of drafts that share a source and ref, the first received stays and each later one is left out as invalid. Reply data: `drafts_result` (string): some when at least one draft passes the checks; none when no draft passes them; always present; `from_caller` (object (inputs, steps: list of (step, summary, data, files))): what the caller handed to this flow, copied as received: this flow's inputs (purpose, duplicate_rule) and each caller step result it received. Later steps of this flow read only this copy; always present; `drafts` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): the drafts that pass the checks, as received; empty when none does; `invalid` (list of (ref, problem)): each draft left out and why (problem over_limit past the 50th); empty when all pass; `filing_notes` (list of string): as the caller gave them; empty when it gave none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when no caller step handed over a `drafts` field (name the steps received in open_questions).",
           "acceptance_checks": [
             "Every draft received is in drafts or in invalid, none in both",
             "No two drafts share a source and ref",
@@ -265,7 +267,7 @@
           "kind": "gate",
           "human_approval_action": "tracker.issue.create",
           "human_approval_question": {
-            "fill": "Create exactly these issues, with the titles, bodies, labels, assignees and links of 'Issues to create'?\n{find_duplicates.for_approval}\nThe full list is in the result of find_duplicates."
+            "fill": "Create exactly these issues? Each line shows an issue's title, labels, assignees, links and the first line of its body; the full bodies are in 'Issues to create'.\n{find_duplicates.for_approval}\nThe full list is in the result of find_duplicates."
           },
           "max_retries": 0,
           "choices": {
@@ -459,20 +461,23 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Return what was filed to the caller, one line per draft: the issue it became, the issue it became with fields that differ from the approved list (mismatched, in its own section with each field that differs, for a person to fix; never counted as filed), the issue it duplicates, or why it was not filed. A step that gave no result had its action refused: say which, and that nothing of it was done. Add nothing the steps read do not say. Reads from `receive_drafts`: `drafts`, `invalid`, `open_questions`; from `find_duplicates`: `issues`, `duplicates`, `link_changes`, `already_filed`, `unknowns`, `policy_used`, `open_questions`; from `verify_issues`: `created`, `missing`, `mismatched`, `open_questions`. Reply data: `filing_result` (string): filed when at least one issue was created as approved; a mismatched issue is not counted; nothing_filed when no issue was created as approved; always present; `created` (list of (ref, issue, link, title)): as verify_issues gave them; empty when nothing was created; `mismatched` (list of (ref, issue, link, field, expected, found)): as verify_issues gave them; these issues exist; empty when there are none; `duplicates` (list of (ref, issue, link, why)): as find_duplicates gave them; empty when there is none; `not_filed` (list of (ref, why)): every other draft (invalid, over_limit, missing, declined or none to create); empty when every draft was filed or is a duplicate; `link_changes` (list): as find_duplicates gave them; empty when it did not run; `policy_used` (list): as find_duplicates gave it; empty when it did not run; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Filed issues' with the sections 'Created', 'Mismatched', 'Duplicates', 'Not filed'. Return `blocked` when something only the person can supply is missing. Return `failed` when receive_drafts gave no result.",
+          "brief": "Return what was filed to the caller, one line per draft: the issue it became, the issue it became with fields that differ from the approved list (mismatched, in its own section with each field that differs, for a person to fix; never counted as filed), the issue it duplicates, the issue create_issues ran for that the read-back did not confirm (unconfirmed: it may exist; never counted as filed or as not filed), or why it was not filed. When create_issues has a saved result, or verify_issues ran, but verify_issues returned unknown or gave no result, every issue of find_duplicates' list it did not confirm is unconfirmed, with what create_issues reported for it. A refused create made nothing. When receive_drafts gave no result, no draft was taken: return not_received. Add nothing the steps read do not say. Reads from `receive_drafts`: `drafts`, `invalid`, `open_questions` (absent on the first pass); from `find_duplicates`: `issues`, `duplicates`, `link_changes`, `already_filed`, `unknowns`, `policy_used`, `open_questions` (absent on the first pass); from `create_issues`:  and its files (absent on the first pass); from `verify_issues`: `verify_result`, `created`, `missing`, `mismatched`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `filing_result` (string): filed when at least one issue was created as approved and none is unconfirmed; a mismatched issue is not counted; unconfirmed when create_issues ran and the read-back did not confirm every issue, so some may exist; nothing_filed when no issue was created as approved, and none is unconfirmed; not_received when receive_drafts gave no result, so no draft was taken; always present; `created` (list of (ref, issue, link, title)): as verify_issues gave them; empty when nothing was created; `mismatched` (list of (ref, issue, link, field, expected, found)): as verify_issues gave them; these issues exist; empty when there are none; `duplicates` (list of (ref, issue, link, why)): as find_duplicates gave them; empty when there is none; `unconfirmed` (list of (ref, title, reported)): each issue create_issues ran for that verify_issues did not confirm, with what create_issues reported; empty when every one was read back; `not_filed` (list of (ref, why)): every other draft (invalid, over_limit, missing, declined, refused or none to create); empty when every draft was filed or is a duplicate; `link_changes` (list): as find_duplicates gave them; empty when it did not run; `policy_used` (list): as find_duplicates gave it; empty when it did not run; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Filed issues' with the sections 'Created', 'Mismatched', 'Unconfirmed', 'Duplicates', 'Not filed'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result it reads can be used.",
           "acceptance_checks": [
-            "Every draft received appears once: created, mismatched, duplicate or not filed",
+            "Every draft received appears once: created, mismatched, unconfirmed, duplicate or not filed",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
             "receive_drafts",
             "find_duplicates",
+            "create_issues",
             "verify_issues"
           ],
           "result": [
             "filed",
-            "nothing_filed"
+            "unconfirmed",
+            "nothing_filed",
+            "not_received"
           ],
           "routes": {
             "failed": {
@@ -518,6 +523,12 @@
             "filed": "complete",
             "nothing_filed": {
               "end": "nothing_filed"
+            },
+            "unconfirmed": {
+              "end": "unconfirmed"
+            },
+            "not_received": {
+              "end": "not_received"
             }
           },
           "output": {
@@ -525,7 +536,9 @@
               "filing_result": {
                 "enum": [
                   "filed",
-                  "nothing_filed"
+                  "unconfirmed",
+                  "nothing_filed",
+                  "not_received"
                 ]
               }
             },
