@@ -697,18 +697,20 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Find the comment on the bug's issue and check its text is the one approved. Reads from `confirm_culprit`: `comments`, `open_questions` and its files. Open the files with read. Reply data: `verify_result` (string): posted when the comment is found and its text is the approved one; missing when it is not found, or its text differs; unknown when the tracker or the document could not be read, so nothing is confirmed either way; always present; `posted` (object (link, matches)): link is empty when not found; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Find the comment on the bug's issue and check its text is the one approved. Return not_sent, never a missing result, when every change that is not there belongs to a post, label or publish step that gave no result: that change was not sent, and posting it again would not help. Reads from `confirm_culprit`: `comments`, `open_questions` and its files; from `post_result`: its files (absent when it did not run). Open the files with read. Reply data: `verify_result` (string): posted when the comment is found and its text is the approved one; missing when it is not found, or its text differs; not_sent when a post, label or publish step of this run was reached and gave no result, and what it would have made is not there: it was not sent (the tracker action may not be run by this client yet); unknown when the tracker or the document could not be read, so nothing is confirmed either way; always present; `posted` (object (link, matches)): link is empty when not found; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "matches is true only when the text read is the approved one",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
-            "confirm_culprit"
+            "confirm_culprit",
+            "post_result"
           ],
           "result": [
             "posted",
             "missing",
+            "not_sent",
             "unknown"
           ],
           "routes": {
@@ -782,6 +784,9 @@
                 }
               }
             },
+            "not_sent": {
+              "goto": "report"
+            },
             "unknown": {
               "ask": {
                 "timeout": "none",
@@ -800,6 +805,7 @@
                 "enum": [
                   "posted",
                   "missing",
+                  "not_sent",
                   "unknown"
                 ]
               }
@@ -818,7 +824,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report what the bisect found. Only when confirm_culprit confirmed a culprit: the culprit with its proof, change summary and confidence, and where the result was posted. Otherwise the investigation is finished without a culprit, and the report says exactly that, never that a culprit was found: a repro that does not flip (with its runs), a bisect that ended among skipped commits (unresolved, with the candidates), or a culprit that did not confirm (unconfirmed, with the failing parent of a merge, for a new bisect). Give the repro to keep. When post_result ran, say whether verify_comment found the comment: one it did not find, or could not check, is unconfirmed, never not posted. A call step that gave no result may have been refused or may have failed part way: when the read-back after it ran and gave a result, go by what it found; otherwise list what the call would have done as unconfirmed (it may exist; check before running it again), never as done and never as not done. Add nothing the steps read do not say. Reads from `state_bug`: `symptom`, `bounds`, `issue`, `policy_used`, `open_questions`; from `prepare_repro`: `repro`, `runs`, `flips`, `open_questions`; from `run_bisect`: `log`, `culprit`, `skipped`, `candidates`, `open_questions`; from `confirm_culprit`: `culprit`, `confirmed`, `merge_parents`, `confidence`, `open_questions` and its files; from `post_result`: its files (absent when it did not run); from `verify_comment`: `verify_result`, `posted`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `culprit` (string): the confirmed SHA; empty when none was confirmed; `ended` (string): culprit_confirmed only when confirm_culprit confirmed one; else no_flip, unresolved (only skipped commits left), unconfirmed, or not_finished (a step failed and a person chose the report, so the bisect did not finish); always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
+          "brief": "Report what the bisect found. Only when confirm_culprit confirmed a culprit: the culprit with its proof, change summary and confidence, and where the result was posted. Otherwise the investigation is finished without a culprit, and the report says exactly that, never that a culprit was found: a repro that does not flip (with its runs), a bisect that ended among skipped commits (unresolved, with the candidates), or a culprit that did not confirm (unconfirmed, with the failing parent of a merge, for a new bisect). Give the repro to keep. When post_result ran, say whether verify_comment found the comment: one it did not find, or could not check, is unconfirmed, never not posted. When the read-back returned not_sent, say plainly that nothing of it was posted, and give the full text of each comment, label change or document for a person to post by hand. A call step that gave no result may have been refused or may have failed part way: when the read-back after it ran and gave a result, go by what it found; otherwise list what the call would have done as unconfirmed (it may exist; check before running it again), never as done and never as not done. Add nothing the steps read do not say. Reads from `state_bug`: `symptom`, `bounds`, `issue`, `policy_used`, `open_questions`; from `prepare_repro`: `repro`, `runs`, `flips`, `open_questions`; from `run_bisect`: `log`, `culprit`, `skipped`, `candidates`, `open_questions`; from `confirm_culprit`: `culprit`, `confirmed`, `merge_parents`, `confidence`, `comments`, `open_questions` and its files; from `post_result`: its files (absent when it did not run); from `verify_comment`: `verify_result`, `posted`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `culprit` (string): the confirmed SHA; empty when none was confirmed; `ended` (string): culprit_confirmed only when confirm_culprit confirmed one; else no_flip, unresolved (only skipped commits left), unconfirmed, or not_finished (a step failed and a person chose the report, so the bisect did not finish); always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
           "acceptance_checks": [
             "ended is culprit_confirmed and culprit is set only when confirm_culprit's confirmed is true",
             "Every item of not_done says why",
