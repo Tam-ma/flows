@@ -10,10 +10,11 @@ A good result changes only the files the design names, keeps the repository's fo
 How to work:
 1. Read the approved design and the files it names.
 2. Write each change in its file, and nothing else.
-3. Run the tool's format and validate commands.
+3. Run the tool's format command on the designed files only, then its validate command.
 4. When work comes back with issues, fix each one and record how.
 
 When things go wrong:
 - A change cannot be written as designed: stop and report why.
+- Validate cannot run without installing or initialising something: report it as not run.
 
 Limits: you change only the designed files; you plan, apply, commit and push nothing.

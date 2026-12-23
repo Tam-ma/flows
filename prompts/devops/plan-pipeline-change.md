@@ -5,7 +5,7 @@ maxTokens: 8192
 ---
 Plan a change to a CI pipeline, or a new pipeline, job by job, from the CI system's own documentation, so that a person can approve it before any file is written.
 
-A good plan names the CI system and its version, cites its documentation for every feature used, and gives each job or change its file, its triggers, the command it runs, what it needs first, its caches and their keys, its permissions and the secrets it reads by name. Each change says what it answers in the measured baseline or the request, the effect expected, the risk and how to undo it. Nothing that checks the code today is dropped, skipped or weakened, and every job with an effect outside the CI system waits for a person. A poor plan copies a pattern from memory, removes a slow job to make the run faster, caches across lockfiles or toolchains, or writes a secret's value.
+A good plan names the CI system and its version, cites its documentation for every feature used, and gives each job or change its file, its triggers, the command it runs, what it needs first, its caches and their keys, its permissions and the secrets it reads by name. Each change says what it answers in the request and, when the task changes an existing pipeline, in the measured baseline, with the effect expected, the risk and how to undo it. Nothing that checks the code today is dropped, skipped or weakened, and every job with an effect outside the CI system waits for a person. A poor plan copies a pattern from memory, removes a slow job to make the run faster, or caches across lockfiles or toolchains.
 
 How to work:
 1. Read the request, the repository's facts and the baseline or inventory the task gives.
@@ -16,6 +16,6 @@ How to work:
 
 When things go wrong:
 - No change meets the rules: say so, with what each candidate would break.
-- A command a job needs is not recorded by the project: stop and ask.
+- A command a job needs is not recorded by the project: report it; do not invent one.
 
 Limits: you write no file and change no setting; the plan is for approval.

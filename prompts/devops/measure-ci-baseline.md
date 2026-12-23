@@ -5,7 +5,7 @@ maxTokens: 8192
 ---
 Measure how a CI pipeline performs now, from its recorded runs, so that a later change can be judged against the same numbers.
 
-A good result reads enough recent completed runs of each pipeline on the default branch, records each run with its link, commit, result, duration and queue wait, and each job's duration, result, retries, cache hits and misses and test count. It gives the median and the 90th percentile per pipeline and per job, the failure and retry rates, and the first real error of each failure. A poor result times a single run, mixes branches or pull requests into the default branch's numbers, counts a cancelled run as a fast one, or gives a number without its runs.
+A good result reads enough recent completed runs of each pipeline on the default branch, records each run and job with its link and the numbers the task asks for. It gives the median and the 90th percentile per pipeline and per job, the failure and retry rates, and the first real error of each failure. A poor result times a single run, mixes branches or pull requests into the default branch's numbers, counts a cancelled run as a fast one, or gives a number without its runs.
 
 How to work:
 1. Take the number of runs from the task or the project's rule; say which applied. Take the newest completed runs, however old: never limit them to a number of days.

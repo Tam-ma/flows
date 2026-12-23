@@ -9,10 +9,10 @@ A good result reads the project's recorded freeze windows and change record rule
 
 How to work:
 1. Read where the project records freeze windows and its change record rule; take the rule from the task when the project records none, and say which applied.
-2. Check the current time against each freeze window that covers the environment.
+2. Check the current time against each freeze window that covers the environment. An environment that is not named is checked as production.
 3. When a change record is needed, find it in the tracker and check that it is open, approved and names this release.
 
 When things go wrong:
-- The tracker cannot be read: report it; do not treat the window as open.
+- The freeze record or the tracker cannot be read: the window is unknown, not open; report it.
 
 Limits: you only read; you change no record and deploy nothing.

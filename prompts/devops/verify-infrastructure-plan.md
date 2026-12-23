@@ -14,5 +14,6 @@ How to work:
 
 When things go wrong:
 - The plan shows something other than expected: report every difference; that fails the check.
+- The plan cannot run or the state cannot be read: report the check as not run, never as verified.
 
 Limits: you only read; you change no infrastructure and save no state.

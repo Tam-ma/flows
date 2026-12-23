@@ -236,18 +236,18 @@ class MethodPart(unittest.TestCase):
                  "prompts/sre/verify-service-health.md", "prompts/support/intake-report.md",
                  "prompts/orchestrator/decide-acceptance.md", "prompts/orchestrator/summarize-conversation.md",
                  "prompts/orchestrator/decide-escalation.md", "prompts/tester/quarantine-test.md",
-                 "prompts/devops/implement-hosting.md",
-                 # The actions of the CI/CD and infrastructure flows, method part only.
-                 "prompts/developer/scope-onboarding.md", "prompts/devops/build-and-scan-image.md",
-                 "prompts/devops/edit-ci-config.md", "prompts/devops/inventory-ci.md",
-                 "prompts/devops/measure-ci-baseline.md", "prompts/devops/plan-pipeline-change.md",
-                 "prompts/devops/scope-infrastructure-work.md", "prompts/devops/write-build-file.md",
-                 "prompts/tech_writer/prepare-issue-filing.md", "prompts/tester/check-run-against-request.md",
-                 "prompts/tester/verify-image.md", "prompts/devops/back-up-state.md",
-                 "prompts/devops/check-deploy-window.md", "prompts/devops/design-infrastructure-change.md",
-                 "prompts/devops/find-preview.md", "prompts/devops/read-infrastructure-state.md",
-                 "prompts/devops/verify-infrastructure-plan.md", "prompts/devops/write-infrastructure-code.md",
-                 "prompts/tech_writer/write-preview-comment.md"]
+                 "prompts/devops/implement-hosting.md"]
+        # The actions of the CI/CD and infrastructure flows, method part only.
+        infrastructure_flows = ["prompts/developer/scope-onboarding.md", "prompts/devops/build-and-scan-image.md",
+                                "prompts/devops/edit-ci-config.md", "prompts/devops/inventory-ci.md",
+                                "prompts/devops/measure-ci-baseline.md", "prompts/devops/plan-pipeline-change.md",
+                                "prompts/devops/scope-infrastructure-work.md", "prompts/devops/write-build-file.md",
+                                "prompts/tech_writer/prepare-issue-filing.md", "prompts/tester/check-run-against-request.md",
+                                "prompts/tester/verify-image.md", "prompts/devops/back-up-state.md",
+                                "prompts/devops/check-deploy-window.md", "prompts/devops/design-infrastructure-change.md",
+                                "prompts/devops/find-preview.md", "prompts/devops/read-infrastructure-state.md",
+                                "prompts/devops/verify-infrastructure-plan.md", "prompts/devops/write-infrastructure-code.md",
+                                "prompts/tech_writer/write-preview-comment.md"]
         # The actions of the pull request, docs and repository flows, method part only.
         repository_flows = ["prompts/architect/find-related-adrs.md", "prompts/architect/locate-diagram.md",
                             "prompts/developer/abandon-sync.md", "prompts/developer/draft-review-replies.md",
@@ -258,7 +258,7 @@ class MethodPart(unittest.TestCase):
                             "prompts/reviewer/verify-merge.md", "prompts/tech_writer/mark-adr-accepted.md",
                             "prompts/tech_writer/prepare-drift-filing.md", "prompts/tech_writer/scope-docs.md",
                             "prompts/tester/verify-docs-build.md"]
-        must = [p for p in files if p.endswith("/_system.md")] + split + repository_flows
+        must = [p for p in files if p.endswith("/_system.md")] + split + infrastructure_flows + repository_flows
         self.assertEqual([p for p in must if p not in passing], [])
         self.assertNotIn("prompts/developer/implement-tdd.md", passing, "its final summary is a reply format")
 
