@@ -2,7 +2,7 @@
   "$schema": "../../schema/brain-flow.schema.json",
   "definitionId": "perf-investigation",
   "name": "Performance investigation",
-  "description": "Performance investigation. States the problem and the metric kind, gathers the repository facts, sets the metric and the budget, measures before with repeated runs, profiles and names hotspots with file and line, plans one change and asks the person to accept the budget and the change, makes it, measures after the same way and counts a gain only beyond the noise, has the change reviewed and reports before and after.",
+  "description": "Performance investigation. States the problem and the metric kind, gathers the repository facts, sets the metric and the budget, measures before with repeated runs, profiles and names hotspots with file and line, plans one change and asks the person to accept the budget and the change, makes it, measures after the same way and counts a gain only beyond the noise, has the change reviewed and reports before and after. When no hotspot explains the metric, the run ends with the profile as a cause elsewhere, for a person; a declined plan ends it with nothing changed in the code.",
   "version": 2,
   "requires": {
     "engine": ">=15",
@@ -20,12 +20,17 @@
       "workflow_id": "perf-investigation",
       "max_steps": 500,
       "loops": {
-        "extra": {
+        "retries": {
           "max": 2
         },
         "rounds": {
           "max": 2
         }
+      },
+      "outcomes": {
+        "declined": "complete",
+        "cause_elsewhere": "escalate",
+        "stopped_by_person": "escalate"
       },
       "hashes": [
         "plan"
@@ -61,29 +66,49 @@
                 "answers": "orchestrator",
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
+                  "retry": {
+                    "goto": "state_request",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "state_request",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
             "denied": {
               "ask": {
-                "answers": "orchestrator",
                 "timeout": "none",
-                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "stop": "halt"
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
                 }
               }
             }
@@ -111,8 +136,38 @@
                 "answers": "orchestrator",
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
+                  "retry": {
+                    "goto": "gather_repo_facts",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "gather_repo_facts",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
@@ -121,8 +176,38 @@
                 "answers": "orchestrator",
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
+                  "retry": {
+                    "goto": "gather_repo_facts",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "gather_repo_facts",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
@@ -131,12 +216,51 @@
                 "answers": "orchestrator",
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
+                  "retry": {
+                    "goto": "gather_repo_facts",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "gather_repo_facts",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
-            "depth_limit": "halt"
+            "depth_limit": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            }
           }
         },
         {
@@ -170,29 +294,49 @@
                 "answers": "orchestrator",
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
+                  "retry": {
+                    "goto": "set_budget",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "set_budget",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
             "denied": {
               "ask": {
-                "answers": "orchestrator",
                 "timeout": "none",
-                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "stop": "halt"
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
                 }
               }
             }
@@ -230,29 +374,49 @@
                 "answers": "orchestrator",
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
+                  "retry": {
+                    "goto": "measure_before",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "measure_before",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
             "denied": {
               "ask": {
-                "answers": "orchestrator",
                 "timeout": "none",
-                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "stop": "halt"
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
                 }
               }
             }
@@ -274,7 +438,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Profile the same workload with the project's profiler, or the platform's own, with the reason, and save its output under 'perf/profile' in the run's folder. Name each hotspot with file:line and its share of the metric, from the profile. Change no tracked file. Report found when a hotspot explains at least a fifth of the metric, none otherwise. Reads from `set_budget`: `metric`, `open_questions`; from `measure_before`: `before`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `profile_result` (string): found when a hotspot explains at least a fifth of the metric; none when no hotspot does; always present; `profiler` (object (name, version, command, reason, output)): always present; `hotspots` (list of (id, path, line, symbol, share_pct, evidence)): ids H1, H2, ...; empty when none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Profile the same workload with the project's profiler, or the platform's own, with the reason, and save its output under 'perf/profile' in the run's folder. Name each hotspot with file:line and its share of the metric, from the profile. Change no tracked file. Report found when a hotspot explains at least a fifth of the metric, none otherwise. Reads from `set_budget`: `metric`, `open_questions`; from `measure_before`: `before`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `profile_result` (string): found when a hotspot explains at least a fifth of the metric; none when no hotspot in the code profiled does, so the cause lies elsewhere; always present; `profiler` (object (name, version, command, reason, output)): always present; `hotspots` (list of (id, path, line, symbol, share_pct, evidence)): ids H1, H2, ...; empty when none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
@@ -294,35 +458,55 @@
                 "answers": "orchestrator",
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
+                  "retry": {
+                    "goto": "profile",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "profile",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
             "denied": {
               "ask": {
-                "answers": "orchestrator",
                 "timeout": "none",
-                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "stop": "halt"
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
                 }
               }
             },
             "found": "next",
             "none": {
-              "goto": "report"
+              "end": "cause_elsewhere"
             }
           },
           "output": {
@@ -371,29 +555,49 @@
                 "answers": "orchestrator",
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
+                  "retry": {
+                    "goto": "plan_change",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "plan_change",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
             "denied": {
               "ask": {
-                "answers": "orchestrator",
                 "timeout": "none",
-                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "stop": "halt"
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
                 }
               }
             }
@@ -426,7 +630,7 @@
           "routes": {
             "accept": "next",
             "decline": {
-              "goto": "report"
+              "end": "declined"
             }
           },
           "timeout": "none",
@@ -471,29 +675,55 @@
                 "answers": "orchestrator",
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
+                  "retry": {
+                    "goto": "optimize",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "optimize",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "report"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
             "denied": {
               "ask": {
-                "answers": "orchestrator",
                 "timeout": "none",
-                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "stop": "halt"
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
                 }
               }
             },
@@ -521,7 +751,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 0,
-          "brief": "Measure again with the same command, workload, environment and run count as measure_before, save the raw runs under 'perf/after', and compare with the rule in set_budget's policy_used. Then run the checks the repository facts name. Report gain only when the comparison shows a gain and the checks pass; no_gain otherwise. This step is not retried: a measured result stands. Reads from `set_budget`: `metric`, `budget`, `policy_used`, `open_questions`; from `measure_before`: `before`, `open_questions`; from `optimize`: `files_changed`, `open_questions`; from `state_request`: `commit`, `worktree_before`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `gain_result` (string): gain when the comparison shows a gain and the checks pass; no_gain when it does not, or a check fails; always present; `after` (object (command, workload, unit, warmups, runs: list of number, mean, stdev, environment)): always present; `comparison` (object (delta, delta_pct, combined_se, gain, meets_budget)): always present; `suite` (list of (check, command, passed, counts, failing_tests)): each check the repository facts name for this code (tests, lint, type check, build), run once; always present; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from state_request.commit, untracked files included; made_by is before_run for a file of state_request.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Measure again with the same command, workload, environment and run count as measure_before, save the raw runs under 'perf/after', and compare with the rule in set_budget's policy_used. Then run the checks the repository facts name. Report gain only when the comparison shows a gain and the checks pass; no_gain otherwise. This step is not retried: a measured result stands. Reads from `set_budget`: `metric`, `budget`, `policy_used`, `open_questions`; from `measure_before`: `before`, `open_questions`; from `optimize`: `files_changed`, `open_questions`; from `state_request`: `commit`, `worktree_before`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `gain_result` (string): gain when the comparison shows a gain and the checks pass; no_gain when it does not, or a check fails; unknown when a source could not be read or a check could not run, so nothing is confirmed either way; always present; `after` (object (command, workload, unit, warmups, runs: list of number, mean, stdev, environment)): always present; `comparison` (object (delta, delta_pct, combined_se, gain, meets_budget)): always present; `suite` (list of (check, command, passed, counts, failing_tests)): each check the repository facts name for this code (tests, lint, type check, build), run once; always present; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from state_request.commit, untracked files included; made_by is before_run for a file of state_request.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
@@ -535,7 +765,8 @@
           ],
           "result": [
             "gain",
-            "no_gain"
+            "no_gain",
+            "unknown"
           ],
           "routes": {
             "failed": {
@@ -543,29 +774,55 @@
                 "answers": "orchestrator",
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
+                  "retry": {
+                    "goto": "measure_after",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "measure_after",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "report"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
             "denied": {
               "ask": {
-                "answers": "orchestrator",
                 "timeout": "none",
-                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "stop": "halt"
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
                 }
               }
             },
@@ -575,14 +832,32 @@
               "loop": "rounds",
               "else": {
                 "ask": {
-                  "answers": "orchestrator",
                   "timeout": "none",
                   "choices": {
-                    "rework": {
+                    "retry": {
                       "goto": "plan_change",
-                      "loop": "extra"
+                      "loop": "rounds",
+                      "reset": [
+                        "rounds"
+                      ]
                     },
-                    "stop": "halt"
+                    "report": {
+                      "goto": "report"
+                    },
+                    "abort": {
+                      "end": "stopped_by_person"
+                    }
+                  }
+                }
+              }
+            },
+            "unknown": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "check_again": "retry",
+                  "leave": {
+                    "goto": "report"
                   }
                 }
               }
@@ -593,7 +868,8 @@
               "gain_result": {
                 "enum": [
                   "gain",
-                  "no_gain"
+                  "no_gain",
+                  "unknown"
                 ]
               }
             },
@@ -635,14 +911,21 @@
               "loop": "rounds",
               "else": {
                 "ask": {
-                  "answers": "orchestrator",
                   "timeout": "none",
                   "choices": {
-                    "rework": {
+                    "retry": {
                       "goto": "optimize",
-                      "loop": "extra"
+                      "loop": "rounds",
+                      "reset": [
+                        "rounds"
+                      ]
                     },
-                    "stop": "halt"
+                    "report": {
+                      "goto": "report"
+                    },
+                    "abort": {
+                      "end": "stopped_by_person"
+                    }
                   }
                 }
               }
@@ -652,29 +935,55 @@
                 "answers": "orchestrator",
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
+                  "retry": {
+                    "goto": "review_change",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "review_change",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "report"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
             "denied": {
               "ask": {
-                "answers": "orchestrator",
                 "timeout": "none",
-                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "stop": "halt"
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
                 }
               }
             }
@@ -691,7 +1000,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report the run. The change stays in the worktree: nothing was committed and the remote is untouched. Give the metric, the budget, the before and after as mean plus or minus standard deviation, the hotspot, the change, and whether it meets the budget. When no hotspot was found or the plan was declined, say so with the measurements. A step the run did not reach gives nothing: say so in not_done. Add nothing the steps read do not say. Reads from `set_budget`: `metric`, `budget`, `open_questions`; from `measure_before`: `before`, `open_questions`; from `profile`: `hotspots`, `open_questions`; from `plan_change`: `chosen`, `open_questions`; from `measure_after`: `after`, `comparison`, `manifest`, `open_questions`; from `review_change`: `approved`, `issues`, `open_questions`. Reply data: `done` (list of string): what changed or was found, one line each, with the files or evidence; always present; `not_done` (list of (item, why)): what was out of scope, failed, was skipped or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `files` (list of (path, status, made_by)): the latest manifest it reads, as it is; empty when no step it reads gives one, or nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left', 'Files'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave anything it can use.",
+          "brief": "Report the run. The change stays in the worktree: nothing was committed and the remote is untouched. Give the metric, the budget, the before and after as mean plus or minus standard deviation, the hotspot, the change, and whether it meets the budget. A step the run did not reach gives nothing: say so in not_done. Add nothing the steps read do not say. Reads from `set_budget`: `metric`, `budget`, `open_questions`; from `measure_before`: `before`, `open_questions`; from `profile`: `hotspots`, `open_questions`; from `plan_change`: `chosen`, `open_questions`; from `measure_after`: `after`, `comparison`, `manifest`, `open_questions`; from `review_change`: `approved`, `issues`, `open_questions`. Reply data: `done` (list of string): what changed or was found, one line each, with the files or evidence; always present; `not_done` (list of (item, why)): what was out of scope, failed, was skipped or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `files` (list of (path, status, made_by)): the latest manifest it reads, as it is; empty when no step it reads gives one, or nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left', 'Files'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave anything it can use.",
           "acceptance_checks": [
             "files is the latest manifest it reads, with files made before the run marked so",
             "Every unknown and open question of the run is in left",
@@ -714,18 +1023,38 @@
                 "answers": "orchestrator",
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
+                  "retry": {
+                    "goto": "report",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "report",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             }

@@ -360,7 +360,7 @@
     "stage_id": "prove_gate",
     "role": "tester",
     "recommended_tier": "balanced",
-    "brief": "Run the job's commands here exactly as the CI file writes them: once as they are, which must pass, and once with a slowdown of twice the threshold seeded in one benchmarked function, which must fail with the benchmark named. Restore the seeded file to its exact bytes and show its git blob id matches the one before. Check the CI file with the CI system's own validator when the project has one. Report proven only when both runs behave so and the file is restored. This step is not retried: a measured result stands. Reads from `configure_gate`: `job`, `files_changed`, `open_questions`; from `measure_noise`: `thresholds`, `open_questions`; from `state_request`: `commit`, `worktree_before`, `open_questions`. Reply data: `gate_proof` (string): proven when the unchanged run passes, the run with the seeded slowdown fails naming the benchmark, and the seeded file is restored; not_proven when either run behaves otherwise, or the file is not restored; always present; `runs` (list of (case: unchanged | slowdown, command, passed, message)): always present; `restored` (bool): always present; `validated` (object (command, passed)): empty when there is no validator; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from state_request.commit, untracked files included; made_by is before_run for a file of state_request.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the seeded file cannot be restored to its exact bytes.",
+    "brief": "Run the job's commands here exactly as the CI file writes them: once as they are, which must pass, and once with a slowdown of twice the threshold seeded in one benchmarked function, which must fail with the benchmark named. Restore the seeded file to its exact bytes and show its git blob id matches the one before. Check the CI file with the CI system's own validator when the project has one. Report proven only when both runs behave so and the file is restored. This step is not retried: a measured result stands. Reads from `configure_gate`: `job`, `files_changed`, `open_questions`; from `measure_noise`: `thresholds`, `open_questions`; from `state_request`: `commit`, `worktree_before`, `open_questions`. Reply data: `gate_proof` (string): proven when the unchanged run passes, the run with the seeded slowdown fails naming the benchmark, and the seeded file is restored; not_proven when either run behaves otherwise, or the file is not restored; unknown when a source could not be read or a check could not run, so nothing is confirmed either way; always present; `runs` (list of (case: unchanged | slowdown, command, passed, message)): always present; `restored` (bool): always present; `validated` (object (command, passed)): empty when there is no validator; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from state_request.commit, untracked files included; made_by is before_run for a file of state_request.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the seeded file cannot be restored to its exact bytes.",
     "acceptance_checks": [
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
@@ -392,7 +392,8 @@
       "gate_proof": {
        "enum": [
         "proven",
-        "not_proven"
+        "not_proven",
+        "unknown"
        ]
       }
      },
@@ -486,33 +487,30 @@
       "orchestrator": true
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
      }
     ],
     "expires": "never"
    }
   },
-  "halt #1": {
-   "kind": "halt",
-   "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'state_request'."
-   }
-  },
   "state_request #3": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-state_request-1",
+    "wait_id": "ask-state_request-2",
     "stage_id": "state_request",
     "kind": "escalation",
-    "reason_code": "blocked",
-    "question": "'State the request' needs a decision (blocked). What should happen next?",
+    "reason_code": "asked_by_flow",
+    "question": "'State the request' needs a decision (asked_by_flow). What should happen next?",
     "options": [
      {
       "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
      },
      {
       "id": "stop",
@@ -523,18 +521,54 @@
    }
   },
   "state_request #4": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "state_request",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
+   }
+  },
+  "state_request #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-state_request-1",
     "stage_id": "state_request",
     "kind": "escalation",
-    "reason_code": "action_denied",
-    "question": "'State the request' needs a decision (action_denied). What should happen next?",
+    "reason_code": "blocked",
+    "question": "'State the request' needs a decision (blocked). What should happen next?",
     "options": [
      {
       "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "label": "Try again"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "after 3600 s"
+   }
+  },
+  "state_request #6": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "state_request",
+    "reason_code": "aborted_by_person",
+    "message": "A person answered at stage 'state_request'."
+   }
+  },
+  "state_request #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-state_request-1",
+    "stage_id": "state_request",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'State the request' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
      },
      {
       "id": "stop",
@@ -657,6 +691,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "prove_gate #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-prove_gate-2",
+    "stage_id": "prove_gate",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Prove the gate fails on a slowdown' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -664,11 +724,12 @@
     "expires": "never"
    }
   },
-  "halt #2": {
-   "kind": "halt",
+  "prove_gate #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'prove_gate'."
+    "stage_id": "prove_gate",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "find_benchmarks #2": {
@@ -686,6 +747,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "find_benchmarks #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-find_benchmarks-2",
+    "stage_id": "find_benchmarks",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Find the CI job and the benchmarks' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -693,14 +780,15 @@
     "expires": "never"
    }
   },
-  "halt #3": {
-   "kind": "halt",
+  "find_benchmarks #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'find_benchmarks'."
+    "stage_id": "find_benchmarks",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
-  "prove_gate #3": {
+  "prove_gate #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-prove_gate-1",
@@ -715,8 +803,9 @@
       "orchestrator": true
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
      }
     ],
     "expires": "never"
@@ -780,6 +869,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "gather_repo_facts #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-gather_repo_facts-2",
+    "stage_id": "gather_repo_facts",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Gather the repository facts' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -787,11 +902,12 @@
     "expires": "never"
    }
   },
-  "halt #4": {
-   "kind": "halt",
+  "gather_repo_facts #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'gather_repo_facts'."
+    "stage_id": "gather_repo_facts",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "read_notes_and_docs #2": {
@@ -826,7 +942,7 @@
     "message": "Stage 'return_repo_facts' failed."
    }
   },
-  "find_benchmarks #3": {
+  "find_benchmarks #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-find_benchmarks-1",
@@ -841,8 +957,9 @@
       "orchestrator": true
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
      }
     ],
     "expires": "never"
@@ -863,6 +980,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "measure_noise #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-measure_noise-2",
+    "stage_id": "measure_noise",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Measure the noise and set thresholds' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -870,11 +1013,12 @@
     "expires": "never"
    }
   },
-  "halt #5": {
-   "kind": "halt",
+  "measure_noise #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'measure_noise'."
+    "stage_id": "measure_noise",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "configure_gate #3": {
@@ -892,6 +1036,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "configure_gate #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-configure_gate-2",
+    "stage_id": "configure_gate",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Write the CI gate' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -899,14 +1069,15 @@
     "expires": "never"
    }
   },
-  "halt #6": {
-   "kind": "halt",
+  "configure_gate #5": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'configure_gate'."
+    "stage_id": "configure_gate",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
-  "prove_gate #4": {
+  "prove_gate #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-prove_gate-1",
@@ -921,8 +1092,9 @@
       "orchestrator": true
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
      }
     ],
     "expires": "never"
@@ -943,6 +1115,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "review_gate #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-review_gate-2",
+    "stage_id": "review_gate",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Review the gate' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -950,11 +1148,12 @@
     "expires": "never"
    }
   },
-  "halt #7": {
-   "kind": "halt",
+  "review_gate #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'review_gate'."
+    "stage_id": "review_gate",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "report #2": {
@@ -972,6 +1171,28 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-2",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Report what was done and what is left' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -979,11 +1200,12 @@
     "expires": "never"
    }
   },
-  "halt #8": {
-   "kind": "halt",
+  "report #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'report'."
+    "stage_id": "report",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "compile_repo_facts #4": {
@@ -1063,7 +1285,7 @@
     "message": "Stage 'review_repo_facts' exceeded max revise rounds (2)."
    }
   },
-  "review_gate #3": {
+  "review_gate #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-review_gate-1",
@@ -1073,18 +1295,22 @@
     "question": "'Review the gate' needs a decision (needs_revision). What should happen next?",
     "options": [
      {
-      "id": "rework",
-      "label": "Rework"
+      "id": "retry",
+      "label": "Try again"
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
      }
     ],
     "expires": "never"
    }
   },
-  "state_request #5": {
+  "state_request #8": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-state_request-2",
@@ -1099,6 +1325,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "state_request #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-state_request-3",
+    "stage_id": "state_request",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'State the request' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1106,7 +1358,99 @@
     "expires": "never"
    }
   },
-  "state_request #6": {
+  "state_request #10": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-state_request-3",
+    "stage_id": "state_request",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'State the request' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "state_request #11": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-state_request-4",
+    "stage_id": "state_request",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'State the request' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-3",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Report what was done and what is left' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-4",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Report what was done and what is left' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "state_request #12": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-state_request-2",
@@ -1117,30 +1461,35 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "label": "Try again"
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "abort",
+      "label": "Stop the run"
      }
     ],
-    "expires": "never"
+    "expires": "after 3600 s"
    }
   },
-  "state_request #7": {
+  "halt #1": {
+   "kind": "halt",
+   "body": {
+    "code": "wait_expired",
+    "message": "The wait at stage 'state_request' was not answered in time."
+   }
+  },
+  "state_request #13": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-state_request-2",
     "stage_id": "state_request",
     "kind": "escalation",
-    "reason_code": "action_denied",
-    "question": "'State the request' needs a decision (action_denied). What should happen next?",
+    "reason_code": "blocked",
+    "question": "'State the request' needs a decision (blocked). What should happen next?",
     "options": [
      {
       "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "label": "Try again"
      },
      {
       "id": "stop",
@@ -1150,7 +1499,7 @@
     "expires": "never"
    }
   },
-  "prove_gate #5": {
+  "prove_gate #7": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-prove_gate-2",
@@ -1165,6 +1514,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "prove_gate #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-prove_gate-3",
+    "stage_id": "prove_gate",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Prove the gate fails on a slowdown' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1172,7 +1547,55 @@
     "expires": "never"
    }
   },
-  "find_benchmarks #4": {
+  "prove_gate #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-prove_gate-3",
+    "stage_id": "prove_gate",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Prove the gate fails on a slowdown' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "prove_gate #10": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-prove_gate-4",
+    "stage_id": "prove_gate",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Prove the gate fails on a slowdown' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "find_benchmarks #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-find_benchmarks-2",
@@ -1187,6 +1610,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "find_benchmarks #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-find_benchmarks-3",
+    "stage_id": "find_benchmarks",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Find the CI job and the benchmarks' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1194,7 +1643,101 @@
     "expires": "never"
    }
   },
-  "gather_repo_facts #3": {
+  "find_benchmarks #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-find_benchmarks-3",
+    "stage_id": "find_benchmarks",
+    "kind": "escalation",
+    "reason_code": "output_invalid",
+    "question": "'Find the CI job and the benchmarks' needs a decision (output_invalid). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "find_benchmarks #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-find_benchmarks-4",
+    "stage_id": "find_benchmarks",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Find the CI job and the benchmarks' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "prove_gate #11": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-prove_gate-2",
+    "stage_id": "prove_gate",
+    "kind": "escalation",
+    "reason_code": "output_invalid",
+    "question": "'Prove the gate fails on a slowdown' needs a decision (output_invalid). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "prove_gate #12": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-prove_gate-3",
+    "stage_id": "prove_gate",
+    "kind": "escalation",
+    "reason_code": "output_invalid",
+    "question": "'Prove the gate fails on a slowdown' needs a decision (output_invalid). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "gather_repo_facts #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-gather_repo_facts-2",
@@ -1209,6 +1752,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "gather_repo_facts #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-gather_repo_facts-3",
+    "stage_id": "gather_repo_facts",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Gather the repository facts' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1216,7 +1785,55 @@
     "expires": "never"
    }
   },
-  "find_benchmarks #5": {
+  "gather_repo_facts #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-gather_repo_facts-3",
+    "stage_id": "gather_repo_facts",
+    "kind": "escalation",
+    "reason_code": "child_escalated",
+    "question": "'Gather the repository facts' needs a decision (child_escalated). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "gather_repo_facts #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-gather_repo_facts-4",
+    "stage_id": "gather_repo_facts",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Gather the repository facts' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "find_benchmarks #10": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-find_benchmarks-2",
@@ -1231,14 +1848,38 @@
       "orchestrator": true
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
      }
     ],
     "expires": "never"
    }
   },
-  "measure_noise #3": {
+  "find_benchmarks #11": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-find_benchmarks-3",
+    "stage_id": "find_benchmarks",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Find the CI job and the benchmarks' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "measure_noise #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-measure_noise-2",
@@ -1253,6 +1894,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "measure_noise #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-measure_noise-3",
+    "stage_id": "measure_noise",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Measure the noise and set thresholds' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1260,7 +1927,55 @@
     "expires": "never"
    }
   },
-  "configure_gate #4": {
+  "measure_noise #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-measure_noise-3",
+    "stage_id": "measure_noise",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Measure the noise and set thresholds' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "measure_noise #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-measure_noise-4",
+    "stage_id": "measure_noise",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Measure the noise and set thresholds' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "configure_gate #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-configure_gate-2",
@@ -1275,6 +1990,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "configure_gate #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-configure_gate-3",
+    "stage_id": "configure_gate",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Write the CI gate' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1282,7 +2023,55 @@
     "expires": "never"
    }
   },
-  "review_gate #4": {
+  "configure_gate #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-configure_gate-3",
+    "stage_id": "configure_gate",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Write the CI gate' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "configure_gate #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-configure_gate-4",
+    "stage_id": "configure_gate",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Write the CI gate' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "review_gate #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-review_gate-2",
@@ -1297,6 +2086,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "review_gate #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-review_gate-3",
+    "stage_id": "review_gate",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Review the gate' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1304,7 +2119,55 @@
     "expires": "never"
    }
   },
-  "report #3": {
+  "review_gate #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-review_gate-3",
+    "stage_id": "review_gate",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Review the gate' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "review_gate #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-review_gate-4",
+    "stage_id": "review_gate",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Review the gate' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #7": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-2",
@@ -1319,6 +2182,28 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-3",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Report what was done and what is left' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1326,7 +2211,7 @@
     "expires": "never"
    }
   },
-  "review_gate #5": {
+  "review_gate #10": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-review_gate-2",
@@ -1336,12 +2221,16 @@
     "question": "'Review the gate' needs a decision (needs_revision). What should happen next?",
     "options": [
      {
-      "id": "rework",
-      "label": "Rework"
+      "id": "retry",
+      "label": "Try again"
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
      }
     ],
     "expires": "never"
@@ -1977,6 +2866,22 @@
    },
    "executed_role": "tester"
   },
+  "prove_gate succeeded #3": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "the check could not run"
+    }
+   ],
+   "result": "unknown",
+   "report": {
+    "gate_proof": "proven"
+   },
+   "executed_role": "tester"
+  },
   "review_gate succeeded #2": {
    "status": "succeeded",
    "documents": [
@@ -2063,6 +2968,28 @@
    "documents": [],
    "review_approved": false,
    "executed_role": "reviewer"
+  },
+  "report needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tech_writer"
   }
  },
  "runs": {
@@ -2648,27 +3575,29 @@
    "state_request #1",
    "  -> state_request failed #1",
    "state_request #2",
+   "  -> ask_person",
+   "state_request #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, blocked": [
    "started as v1",
    "state_request #1",
    "  -> state_request blocked #1",
-   "state_request #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #5",
+   "  -> abort",
+   "state_request #6",
+   "finished: escalate:aborted_by_person"
   ],
   "v1, denied": [
    "started as v1",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
+   "state_request #7",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, recover": [
    "started as v1",
@@ -2740,9 +3669,11 @@
    "prove_gate #1",
    "  -> prove_gate needs_revision #1",
    "prove_gate #2",
+   "  -> ask_person",
+   "prove_gate #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v2, pass": [
    "started as v2",
@@ -3326,27 +4257,29 @@
    "state_request #1",
    "  -> state_request failed #1",
    "state_request #2",
+   "  -> ask_person",
+   "state_request #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v2, blocked": [
    "started as v2",
    "state_request #1",
    "  -> state_request blocked #1",
-   "state_request #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #5",
+   "  -> abort",
+   "state_request #6",
+   "finished: escalate:aborted_by_person"
   ],
   "v2, denied": [
    "started as v2",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
+   "state_request #7",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v2, recover": [
    "started as v2",
@@ -3418,9 +4351,11 @@
    "prove_gate #1",
    "  -> prove_gate needs_revision #1",
    "prove_gate #2",
+   "  -> ask_person",
+   "prove_gate #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, pass": [
    "started as v3",
@@ -4004,27 +4939,29 @@
    "state_request #1",
    "  -> state_request failed #1",
    "state_request #2",
+   "  -> ask_person",
+   "state_request #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, blocked": [
    "started as v3",
    "state_request #1",
    "  -> state_request blocked #1",
-   "state_request #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #5",
+   "  -> abort",
+   "state_request #6",
+   "finished: escalate:aborted_by_person"
   ],
   "v3, denied": [
    "started as v3",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
+   "state_request #7",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, recover": [
    "started as v3",
@@ -4096,9 +5033,11 @@
    "prove_gate #1",
    "  -> prove_gate needs_revision #1",
    "prove_gate #2",
+   "  -> ask_person",
+   "prove_gate #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, pass, sub-flows": [
    "started as v3",
@@ -4682,27 +5621,29 @@
    "state_request #1",
    "  -> state_request failed #1",
    "state_request #2",
+   "  -> ask_person",
+   "state_request #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, blocked, sub-flows": [
    "started as v3",
    "state_request #1",
    "  -> state_request blocked #1",
-   "state_request #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #5",
+   "  -> abort",
+   "state_request #6",
+   "finished: escalate:aborted_by_person"
   ],
   "v3, denied, sub-flows": [
    "started as v3",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
+   "state_request #7",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, recover, sub-flows": [
    "started as v3",
@@ -4774,9 +5715,11 @@
    "prove_gate #1",
    "  -> prove_gate needs_revision #1",
    "prove_gate #2",
+   "  -> ask_person",
+   "prove_gate #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, pass, sub-flows, docs": [
    "started as v3",
@@ -4825,27 +5768,29 @@
    "state_request #1",
    "  -> state_request failed #1",
    "state_request #2",
+   "  -> ask_person",
+   "state_request #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, blocked, sub-flows, docs": [
    "started as v3",
    "state_request #1",
    "  -> state_request blocked #1",
-   "state_request #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #5",
+   "  -> abort",
+   "state_request #6",
+   "finished: escalate:aborted_by_person"
   ],
   "v3, denied, sub-flows, docs": [
    "started as v3",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
+   "state_request #7",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, recover, sub-flows, docs": [
    "started as v3",
@@ -4917,9 +5862,11 @@
    "prove_gate #1",
    "  -> prove_gate needs_revision #1",
    "prove_gate #2",
+   "  -> ask_person",
+   "prove_gate #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, the code has no benchmark": [
    "started as v1",
@@ -4951,9 +5898,11 @@
    "find_benchmarks #1",
    "  -> find_benchmarks succeeded #2",
    "find_benchmarks #2",
+   "  -> ask_person",
+   "find_benchmarks #3",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "find_benchmarks #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, the gate does not fail on the slowdown once": [
    "started as v1",
@@ -4986,10 +5935,50 @@
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate succeeded #2",
+   "prove_gate #5",
+   "  -> ask_person",
    "prove_gate #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v1, the gate cannot be run here": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #3",
+   "prove_gate #5",
+   "  -> ask_person",
+   "prove_gate #3",
+   "  -> stop",
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, routing only: the gate review asks for changes once": [
    "started as v1",
@@ -5065,9 +6054,11 @@
    "find_benchmarks #1",
    "  -> find_benchmarks succeeded #2",
    "find_benchmarks #2",
+   "  -> ask_person",
+   "find_benchmarks #3",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "find_benchmarks #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, the gate does not fail on the slowdown once": [
    "started as v3",
@@ -5100,10 +6091,50 @@
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate succeeded #2",
+   "prove_gate #5",
+   "  -> ask_person",
    "prove_gate #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the gate cannot be run here": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #3",
+   "prove_gate #5",
+   "  -> ask_person",
+   "prove_gate #3",
+   "  -> stop",
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, routing only: the gate review asks for changes once": [
    "started as v3",
@@ -5179,9 +6210,11 @@
    "find_benchmarks #1",
    "  -> find_benchmarks succeeded #2",
    "find_benchmarks #2",
+   "  -> ask_person",
+   "find_benchmarks #3",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "find_benchmarks #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, the gate does not fail on the slowdown once, sub-flows": [
    "started as v1",
@@ -5214,10 +6247,50 @@
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate succeeded #2",
+   "prove_gate #5",
+   "  -> ask_person",
    "prove_gate #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v1, the gate cannot be run here, sub-flows": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #3",
+   "prove_gate #5",
+   "  -> ask_person",
+   "prove_gate #3",
+   "  -> stop",
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, routing only: the gate review asks for changes once, sub-flows": [
    "started as v1",
@@ -5293,9 +6366,11 @@
    "find_benchmarks #1",
    "  -> find_benchmarks succeeded #2",
    "find_benchmarks #2",
+   "  -> ask_person",
+   "find_benchmarks #3",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "find_benchmarks #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, the gate does not fail on the slowdown once, sub-flows, docs": [
    "started as v1",
@@ -5328,10 +6403,50 @@
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate succeeded #2",
+   "prove_gate #5",
+   "  -> ask_person",
    "prove_gate #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v1, the gate cannot be run here, sub-flows, docs": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #3",
+   "prove_gate #5",
+   "  -> ask_person",
+   "prove_gate #3",
+   "  -> stop",
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, routing only: the gate review asks for changes once, sub-flows, docs": [
    "started as v1",
@@ -5407,9 +6522,11 @@
    "find_benchmarks #1",
    "  -> find_benchmarks succeeded #2",
    "find_benchmarks #2",
+   "  -> ask_person",
+   "find_benchmarks #3",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "find_benchmarks #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, the gate does not fail on the slowdown once, sub-flows": [
    "started as v3",
@@ -5442,10 +6559,50 @@
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate succeeded #2",
+   "prove_gate #5",
+   "  -> ask_person",
    "prove_gate #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the gate cannot be run here, sub-flows": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #3",
+   "prove_gate #5",
+   "  -> ask_person",
+   "prove_gate #3",
+   "  -> stop",
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, routing only: the gate review asks for changes once, sub-flows": [
    "started as v3",
@@ -5521,9 +6678,11 @@
    "find_benchmarks #1",
    "  -> find_benchmarks succeeded #2",
    "find_benchmarks #2",
+   "  -> ask_person",
+   "find_benchmarks #3",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "find_benchmarks #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, the gate does not fail on the slowdown once, sub-flows, docs": [
    "started as v3",
@@ -5556,10 +6715,50 @@
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate succeeded #2",
+   "prove_gate #5",
+   "  -> ask_person",
    "prove_gate #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the gate cannot be run here, sub-flows, docs": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #3",
+   "prove_gate #5",
+   "  -> ask_person",
+   "prove_gate #3",
+   "  -> stop",
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, routing only: the gate review asks for changes once, sub-flows, docs": [
    "started as v3",
@@ -5614,9 +6813,11 @@
    "state_request #1",
    "  -> state_request failed #1",
    "state_request #2",
+   "  -> ask_person",
+   "state_request #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, inventory_repository fails": [
    "started as v3",
@@ -5638,9 +6839,11 @@
     ]
    },
    "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
    "  -> stop",
-   "halt #4",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, read_notes_and_docs fails": [
    "started as v3",
@@ -5664,9 +6867,11 @@
     ]
    },
    "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
    "  -> stop",
-   "halt #4",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, compile_repo_facts fails": [
    "started as v3",
@@ -5692,9 +6897,11 @@
     ]
    },
    "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
    "  -> stop",
-   "halt #4",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, review_repo_facts fails": [
    "started as v3",
@@ -5722,9 +6929,11 @@
     ]
    },
    "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
    "  -> stop",
-   "halt #4",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, return_repo_facts fails": [
    "started as v3",
@@ -5754,9 +6963,11 @@
     ]
    },
    "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
    "  -> stop",
-   "halt #4",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, find_benchmarks fails": [
    "started as v3",
@@ -5787,10 +6998,12 @@
    "  -> find_benchmarks failed #1",
    "find_benchmarks #1",
    "  -> find_benchmarks failed #1",
+   "find_benchmarks #5",
+   "  -> ask_person",
    "find_benchmarks #3",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "find_benchmarks #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, measure_noise fails": [
    "started as v3",
@@ -5824,9 +7037,11 @@
    "measure_noise #1",
    "  -> measure_noise failed #1",
    "measure_noise #2",
+   "  -> ask_person",
+   "measure_noise #3",
    "  -> stop",
-   "halt #5",
-   "finished: halt:cancelled"
+   "measure_noise #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, configure_gate fails": [
    "started as v3",
@@ -5862,9 +7077,11 @@
    "configure_gate #1",
    "  -> configure_gate failed #1",
    "configure_gate #3",
+   "  -> ask_person",
+   "configure_gate #4",
    "  -> stop",
-   "halt #6",
-   "finished: halt:cancelled"
+   "configure_gate #5",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, prove_gate fails": [
    "started as v3",
@@ -5897,10 +7114,12 @@
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate failed #1",
-   "prove_gate #4",
+   "prove_gate #6",
+   "  -> ask_person",
+   "prove_gate #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, review_gate fails": [
    "started as v3",
@@ -5940,9 +7159,11 @@
    "review_gate #1",
    "  -> review_gate failed #1",
    "review_gate #2",
+   "  -> ask_person",
+   "review_gate #3",
    "  -> stop",
-   "halt #7",
-   "finished: halt:cancelled"
+   "review_gate #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, report fails": [
    "started as v3",
@@ -5984,9 +7205,11 @@
    "report #1",
    "  -> report failed #1",
    "report #2",
+   "  -> ask_person",
+   "report #3",
    "  -> stop",
-   "halt #8",
-   "finished: halt:cancelled"
+   "report #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, review_repo_facts rejects": [
    "started as v3",
@@ -6018,9 +7241,11 @@
     ]
    },
    "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
    "  -> stop",
-   "halt #4",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, review_gate rejects": [
    "started as v3",
@@ -6067,10 +7292,10 @@
    "  -> prove_gate succeeded #1",
    "review_gate #1",
    "  -> review_gate succeeded #3",
-   "review_gate #3",
-   "  -> stop",
-   "halt #7",
-   "finished: halt:cancelled"
+   "review_gate #5",
+   "  -> abort",
+   "review_gate #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, fail, state_request answered retry": [
    "started as v3",
@@ -6084,40 +7309,97 @@
    "  -> retry",
    "state_request #1",
    "  -> state_request failed #1",
-   "state_request #1",
-   "  -> state_request failed #1",
-   "state_request #1",
-   "  -> state_request failed #1",
-   "state_request #5",
+   "state_request #8",
+   "  -> ask_person",
+   "state_request #9",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, fail, state_request (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #2",
+   "  -> ask_person",
+   "state_request #3",
+   "  -> retry",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #10",
+   "  -> ask_person",
+   "state_request #11",
+   "  -> stop",
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, fail, state_request (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #2",
+   "  -> ask_person",
+   "state_request #3",
+   "  -> report",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #5",
+   "  -> ask_person",
+   "report #6",
+   "  -> stop",
+   "report #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, blocked, state_request answered retry": [
    "started as v3",
    "state_request #1",
    "  -> state_request blocked #1",
-   "state_request #3",
+   "state_request #5",
    "  -> retry",
    "state_request #1",
    "  -> state_request blocked #1",
+   "state_request #12",
+   "  -> abort",
    "state_request #6",
-   "  -> stop",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, blocked, state_request expired": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request blocked #1",
+   "state_request #5",
+   "  -> expired",
    "halt #1",
-   "finished: halt:cancelled"
+   "finished: halt:wait_expired"
   ],
   "v3, denied, state_request answered retry": [
    "started as v3",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
+   "state_request #7",
    "  -> retry",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #7",
+   "state_request #13",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, recover, prove_gate answered retry": [
    "started as v3",
@@ -6192,10 +7474,176 @@
    "  -> retry",
    "prove_gate #1",
    "  -> prove_gate failed #1",
-   "prove_gate #5",
+   "prove_gate #7",
+   "  -> ask_person",
+   "prove_gate #8",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, recover, prove_gate (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request needs_revision #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository needs_revision #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs needs_revision #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts needs_revision #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts needs_revision #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #2",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #2",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #2",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #2",
+   "  -> return_repo_facts needs_revision #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #2",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #2",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks needs_revision #1",
+   "find_benchmarks #1",
+   "  -> find_benchmarks failed #1",
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise needs_revision #1",
+   "measure_noise #1",
+   "  -> measure_noise failed #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate needs_revision #1",
+   "configure_gate #1",
+   "  -> configure_gate failed #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate needs_revision #1",
+   "prove_gate #2",
+   "  -> ask_person",
+   "prove_gate #3",
+   "  -> retry",
+   "prove_gate #1",
+   "  -> prove_gate failed #1",
+   "prove_gate #9",
+   "  -> ask_person",
+   "prove_gate #10",
+   "  -> stop",
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, recover, prove_gate (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request needs_revision #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository needs_revision #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs needs_revision #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts needs_revision #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts needs_revision #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #2",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #2",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #2",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #2",
+   "  -> return_repo_facts needs_revision #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #2",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #2",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks needs_revision #1",
+   "find_benchmarks #1",
+   "  -> find_benchmarks failed #1",
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise needs_revision #1",
+   "measure_noise #1",
+   "  -> measure_noise failed #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate needs_revision #1",
+   "configure_gate #1",
+   "  -> configure_gate failed #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate needs_revision #1",
+   "prove_gate #2",
+   "  -> ask_person",
+   "prove_gate #3",
+   "  -> report",
+   "report #1",
+   "  -> report needs_revision #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, fail, sub-flows, state_request answered retry": [
    "started as v3",
@@ -6209,40 +7657,97 @@
    "  -> retry",
    "state_request #1",
    "  -> state_request failed #1",
-   "state_request #1",
-   "  -> state_request failed #1",
-   "state_request #1",
-   "  -> state_request failed #1",
-   "state_request #5",
+   "state_request #8",
+   "  -> ask_person",
+   "state_request #9",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, fail, sub-flows, state_request (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #2",
+   "  -> ask_person",
+   "state_request #3",
+   "  -> retry",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #10",
+   "  -> ask_person",
+   "state_request #11",
+   "  -> stop",
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, fail, sub-flows, state_request (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #2",
+   "  -> ask_person",
+   "state_request #3",
+   "  -> report",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #5",
+   "  -> ask_person",
+   "report #6",
+   "  -> stop",
+   "report #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, blocked, sub-flows, state_request answered retry": [
    "started as v3",
    "state_request #1",
    "  -> state_request blocked #1",
-   "state_request #3",
+   "state_request #5",
    "  -> retry",
    "state_request #1",
    "  -> state_request blocked #1",
+   "state_request #12",
+   "  -> abort",
    "state_request #6",
-   "  -> stop",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, blocked, sub-flows, state_request expired": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request blocked #1",
+   "state_request #5",
+   "  -> expired",
    "halt #1",
-   "finished: halt:cancelled"
+   "finished: halt:wait_expired"
   ],
   "v3, denied, sub-flows, state_request answered retry": [
    "started as v3",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
+   "state_request #7",
    "  -> retry",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #7",
+   "state_request #13",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, recover, sub-flows, prove_gate answered retry": [
    "started as v3",
@@ -6317,10 +7822,176 @@
    "  -> retry",
    "prove_gate #1",
    "  -> prove_gate failed #1",
-   "prove_gate #5",
+   "prove_gate #7",
+   "  -> ask_person",
+   "prove_gate #8",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, recover, sub-flows, prove_gate (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request needs_revision #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository needs_revision #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs needs_revision #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts needs_revision #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts needs_revision #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #2",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #2",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #2",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #2",
+   "  -> return_repo_facts needs_revision #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #2",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #2",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks needs_revision #1",
+   "find_benchmarks #1",
+   "  -> find_benchmarks failed #1",
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise needs_revision #1",
+   "measure_noise #1",
+   "  -> measure_noise failed #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate needs_revision #1",
+   "configure_gate #1",
+   "  -> configure_gate failed #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate needs_revision #1",
+   "prove_gate #2",
+   "  -> ask_person",
+   "prove_gate #3",
+   "  -> retry",
+   "prove_gate #1",
+   "  -> prove_gate failed #1",
+   "prove_gate #9",
+   "  -> ask_person",
+   "prove_gate #10",
+   "  -> stop",
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, recover, sub-flows, prove_gate (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request needs_revision #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository needs_revision #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs needs_revision #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts needs_revision #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts needs_revision #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #2",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #2",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #2",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #2",
+   "  -> return_repo_facts needs_revision #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #2",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #2",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks needs_revision #1",
+   "find_benchmarks #1",
+   "  -> find_benchmarks failed #1",
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise needs_revision #1",
+   "measure_noise #1",
+   "  -> measure_noise failed #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate needs_revision #1",
+   "configure_gate #1",
+   "  -> configure_gate failed #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate needs_revision #1",
+   "prove_gate #2",
+   "  -> ask_person",
+   "prove_gate #3",
+   "  -> report",
+   "report #1",
+   "  -> report needs_revision #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, fail, sub-flows, docs, state_request answered retry": [
    "started as v3",
@@ -6334,40 +8005,97 @@
    "  -> retry",
    "state_request #1",
    "  -> state_request failed #1",
-   "state_request #1",
-   "  -> state_request failed #1",
-   "state_request #1",
-   "  -> state_request failed #1",
-   "state_request #5",
+   "state_request #8",
+   "  -> ask_person",
+   "state_request #9",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, fail, sub-flows, docs, state_request (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #2",
+   "  -> ask_person",
+   "state_request #3",
+   "  -> retry",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #10",
+   "  -> ask_person",
+   "state_request #11",
+   "  -> stop",
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, fail, sub-flows, docs, state_request (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #2",
+   "  -> ask_person",
+   "state_request #3",
+   "  -> report",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #5",
+   "  -> ask_person",
+   "report #6",
+   "  -> stop",
+   "report #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, blocked, sub-flows, docs, state_request answered retry": [
    "started as v3",
    "state_request #1",
    "  -> state_request blocked #1",
-   "state_request #3",
+   "state_request #5",
    "  -> retry",
    "state_request #1",
    "  -> state_request blocked #1",
+   "state_request #12",
+   "  -> abort",
    "state_request #6",
-   "  -> stop",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, blocked, sub-flows, docs, state_request expired": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request blocked #1",
+   "state_request #5",
+   "  -> expired",
    "halt #1",
-   "finished: halt:cancelled"
+   "finished: halt:wait_expired"
   ],
   "v3, denied, sub-flows, docs, state_request answered retry": [
    "started as v3",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
+   "state_request #7",
    "  -> retry",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #7",
+   "state_request #13",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, recover, sub-flows, docs, prove_gate answered retry": [
    "started as v3",
@@ -6442,10 +8170,176 @@
    "  -> retry",
    "prove_gate #1",
    "  -> prove_gate failed #1",
-   "prove_gate #5",
+   "prove_gate #7",
+   "  -> ask_person",
+   "prove_gate #8",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, recover, sub-flows, docs, prove_gate (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request needs_revision #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository needs_revision #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs needs_revision #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts needs_revision #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts needs_revision #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #2",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #2",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #2",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #2",
+   "  -> return_repo_facts needs_revision #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #2",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #2",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks needs_revision #1",
+   "find_benchmarks #1",
+   "  -> find_benchmarks failed #1",
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise needs_revision #1",
+   "measure_noise #1",
+   "  -> measure_noise failed #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate needs_revision #1",
+   "configure_gate #1",
+   "  -> configure_gate failed #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate needs_revision #1",
+   "prove_gate #2",
+   "  -> ask_person",
+   "prove_gate #3",
+   "  -> retry",
+   "prove_gate #1",
+   "  -> prove_gate failed #1",
+   "prove_gate #9",
+   "  -> ask_person",
+   "prove_gate #10",
+   "  -> stop",
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, recover, sub-flows, docs, prove_gate (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request needs_revision #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository needs_revision #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs needs_revision #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts needs_revision #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts needs_revision #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #2",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #2",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #2",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #2",
+   "  -> return_repo_facts needs_revision #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #2",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #2",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks needs_revision #1",
+   "find_benchmarks #1",
+   "  -> find_benchmarks failed #1",
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise needs_revision #1",
+   "measure_noise #1",
+   "  -> measure_noise failed #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate needs_revision #1",
+   "configure_gate #1",
+   "  -> configure_gate failed #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate needs_revision #1",
+   "prove_gate #2",
+   "  -> ask_person",
+   "prove_gate #3",
+   "  -> report",
+   "report #1",
+   "  -> report needs_revision #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the code has no benchmark, find_benchmarks answered retry": [
    "started as v3",
@@ -6480,14 +8374,96 @@
    "  -> retry",
    "find_benchmarks #1",
    "  -> find_benchmarks succeeded #2",
-   "find_benchmarks #1",
-   "  -> find_benchmarks succeeded #2",
-   "find_benchmarks #1",
-   "  -> find_benchmarks succeeded #2",
-   "find_benchmarks #4",
+   "find_benchmarks #6",
+   "  -> ask_person",
+   "find_benchmarks #7",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "find_benchmarks #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the code has no benchmark, find_benchmarks (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #2",
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #2",
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #2",
+   "find_benchmarks #2",
+   "  -> ask_person",
+   "find_benchmarks #3",
+   "  -> retry",
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #2",
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #2",
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #2",
+   "find_benchmarks #8",
+   "  -> ask_person",
+   "find_benchmarks #9",
+   "  -> stop",
+   "find_benchmarks #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the code has no benchmark, find_benchmarks (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #2",
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #2",
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #2",
+   "find_benchmarks #2",
+   "  -> ask_person",
+   "find_benchmarks #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the gate does not fail on the slowdown once, prove_gate answered retry": [
    "started as v3",
@@ -6520,12 +8496,222 @@
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate succeeded #2",
+   "prove_gate #5",
+   "  -> retry",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #1",
+   "review_gate #1",
+   "  -> review_gate succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the gate does not fail on the slowdown once, prove_gate (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #2",
+   "prove_gate #5",
+   "  -> ask_person",
    "prove_gate #3",
    "  -> retry",
    "prove_gate #1",
    "  -> prove_gate succeeded #1",
    "review_gate #1",
    "  -> review_gate succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the gate does not fail on the slowdown once, prove_gate (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #2",
+   "prove_gate #5",
+   "  -> ask_person",
+   "prove_gate #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the gate cannot be run here, prove_gate answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #3",
+   "prove_gate #5",
+   "  -> retry",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #3",
+   "prove_gate #11",
+   "  -> ask_person",
+   "prove_gate #8",
+   "  -> stop",
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the gate cannot be run here, prove_gate (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #3",
+   "prove_gate #5",
+   "  -> ask_person",
+   "prove_gate #3",
+   "  -> retry",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #3",
+   "prove_gate #12",
+   "  -> ask_person",
+   "prove_gate #10",
+   "  -> stop",
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the gate cannot be run here, prove_gate (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #3",
+   "prove_gate #5",
+   "  -> ask_person",
+   "prove_gate #3",
+   "  -> report",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -6564,14 +8750,96 @@
    "  -> retry",
    "find_benchmarks #1",
    "  -> find_benchmarks succeeded #2",
-   "find_benchmarks #1",
-   "  -> find_benchmarks succeeded #2",
-   "find_benchmarks #1",
-   "  -> find_benchmarks succeeded #2",
-   "find_benchmarks #4",
+   "find_benchmarks #6",
+   "  -> ask_person",
+   "find_benchmarks #7",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "find_benchmarks #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the code has no benchmark, sub-flows, find_benchmarks (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #2",
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #2",
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #2",
+   "find_benchmarks #2",
+   "  -> ask_person",
+   "find_benchmarks #3",
+   "  -> retry",
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #2",
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #2",
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #2",
+   "find_benchmarks #8",
+   "  -> ask_person",
+   "find_benchmarks #9",
+   "  -> stop",
+   "find_benchmarks #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the code has no benchmark, sub-flows, find_benchmarks (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #2",
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #2",
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #2",
+   "find_benchmarks #2",
+   "  -> ask_person",
+   "find_benchmarks #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the gate does not fail on the slowdown once, sub-flows, prove_gate answered retry": [
    "started as v3",
@@ -6604,12 +8872,222 @@
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate succeeded #2",
+   "prove_gate #5",
+   "  -> retry",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #1",
+   "review_gate #1",
+   "  -> review_gate succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the gate does not fail on the slowdown once, sub-flows, prove_gate (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #2",
+   "prove_gate #5",
+   "  -> ask_person",
    "prove_gate #3",
    "  -> retry",
    "prove_gate #1",
    "  -> prove_gate succeeded #1",
    "review_gate #1",
    "  -> review_gate succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the gate does not fail on the slowdown once, sub-flows, prove_gate (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #2",
+   "prove_gate #5",
+   "  -> ask_person",
+   "prove_gate #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the gate cannot be run here, sub-flows, prove_gate answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #3",
+   "prove_gate #5",
+   "  -> retry",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #3",
+   "prove_gate #11",
+   "  -> ask_person",
+   "prove_gate #8",
+   "  -> stop",
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the gate cannot be run here, sub-flows, prove_gate (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #3",
+   "prove_gate #5",
+   "  -> ask_person",
+   "prove_gate #3",
+   "  -> retry",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #3",
+   "prove_gate #12",
+   "  -> ask_person",
+   "prove_gate #10",
+   "  -> stop",
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the gate cannot be run here, sub-flows, prove_gate (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #3",
+   "prove_gate #5",
+   "  -> ask_person",
+   "prove_gate #3",
+   "  -> report",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -6648,14 +9126,96 @@
    "  -> retry",
    "find_benchmarks #1",
    "  -> find_benchmarks succeeded #2",
-   "find_benchmarks #1",
-   "  -> find_benchmarks succeeded #2",
-   "find_benchmarks #1",
-   "  -> find_benchmarks succeeded #2",
-   "find_benchmarks #4",
+   "find_benchmarks #6",
+   "  -> ask_person",
+   "find_benchmarks #7",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "find_benchmarks #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the code has no benchmark, sub-flows, docs, find_benchmarks (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #2",
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #2",
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #2",
+   "find_benchmarks #2",
+   "  -> ask_person",
+   "find_benchmarks #3",
+   "  -> retry",
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #2",
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #2",
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #2",
+   "find_benchmarks #8",
+   "  -> ask_person",
+   "find_benchmarks #9",
+   "  -> stop",
+   "find_benchmarks #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the code has no benchmark, sub-flows, docs, find_benchmarks (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #2",
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #2",
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #2",
+   "find_benchmarks #2",
+   "  -> ask_person",
+   "find_benchmarks #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the gate does not fail on the slowdown once, sub-flows, docs, prove_gate answered retry": [
    "started as v3",
@@ -6688,12 +9248,222 @@
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate succeeded #2",
+   "prove_gate #5",
+   "  -> retry",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #1",
+   "review_gate #1",
+   "  -> review_gate succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the gate does not fail on the slowdown once, sub-flows, docs, prove_gate (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #2",
+   "prove_gate #5",
+   "  -> ask_person",
    "prove_gate #3",
    "  -> retry",
    "prove_gate #1",
    "  -> prove_gate succeeded #1",
    "review_gate #1",
    "  -> review_gate succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the gate does not fail on the slowdown once, sub-flows, docs, prove_gate (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #2",
+   "prove_gate #5",
+   "  -> ask_person",
+   "prove_gate #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the gate cannot be run here, sub-flows, docs, prove_gate answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #3",
+   "prove_gate #5",
+   "  -> retry",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #3",
+   "prove_gate #11",
+   "  -> ask_person",
+   "prove_gate #8",
+   "  -> stop",
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the gate cannot be run here, sub-flows, docs, prove_gate (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #3",
+   "prove_gate #5",
+   "  -> ask_person",
+   "prove_gate #3",
+   "  -> retry",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #3",
+   "prove_gate #12",
+   "  -> ask_person",
+   "prove_gate #10",
+   "  -> stop",
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the gate cannot be run here, sub-flows, docs, prove_gate (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #3",
+   "prove_gate #5",
+   "  -> ask_person",
+   "prove_gate #3",
+   "  -> report",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -6711,14 +9481,54 @@
    "  -> retry",
    "state_request #1",
    "  -> state_request failed #1",
-   "state_request #1",
-   "  -> state_request failed #1",
-   "state_request #1",
-   "  -> state_request failed #1",
-   "state_request #5",
+   "state_request #8",
+   "  -> ask_person",
+   "state_request #9",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, state_request fails, state_request (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #2",
+   "  -> ask_person",
+   "state_request #3",
+   "  -> retry",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #10",
+   "  -> ask_person",
+   "state_request #11",
+   "  -> stop",
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, state_request fails, state_request (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #2",
+   "  -> ask_person",
+   "state_request #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, inventory_repository fails, gather_repo_facts answered retry": [
    "started as v3",
@@ -6756,10 +9566,85 @@
      }
     ]
    },
-   "gather_repo_facts #3",
+   "gather_repo_facts #5",
+   "  -> ask_person",
+   "gather_repo_facts #6",
    "  -> stop",
-   "halt #4",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, inventory_repository fails, gather_repo_facts (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> retry",
+   "gather_repo_facts #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #7",
+   "  -> ask_person",
+   "gather_repo_facts #8",
+   "  -> stop",
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, inventory_repository fails, gather_repo_facts (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, read_notes_and_docs fails, gather_repo_facts answered retry": [
    "started as v3",
@@ -6801,10 +9686,91 @@
      }
     ]
    },
-   "gather_repo_facts #3",
+   "gather_repo_facts #5",
+   "  -> ask_person",
+   "gather_repo_facts #6",
    "  -> stop",
-   "halt #4",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, read_notes_and_docs fails, gather_repo_facts (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> retry",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #7",
+   "  -> ask_person",
+   "gather_repo_facts #8",
+   "  -> stop",
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, read_notes_and_docs fails, gather_repo_facts (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, compile_repo_facts fails, gather_repo_facts answered retry": [
    "started as v3",
@@ -6850,10 +9816,97 @@
      }
     ]
    },
-   "gather_repo_facts #3",
+   "gather_repo_facts #5",
+   "  -> ask_person",
+   "gather_repo_facts #6",
    "  -> stop",
-   "halt #4",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, compile_repo_facts fails, gather_repo_facts (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> retry",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #7",
+   "  -> ask_person",
+   "gather_repo_facts #8",
+   "  -> stop",
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, compile_repo_facts fails, gather_repo_facts (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, review_repo_facts fails, gather_repo_facts answered retry": [
    "started as v3",
@@ -6903,10 +9956,103 @@
      }
     ]
    },
-   "gather_repo_facts #3",
+   "gather_repo_facts #5",
+   "  -> ask_person",
+   "gather_repo_facts #6",
    "  -> stop",
-   "halt #4",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, review_repo_facts fails, gather_repo_facts (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> retry",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #7",
+   "  -> ask_person",
+   "gather_repo_facts #8",
+   "  -> stop",
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, review_repo_facts fails, gather_repo_facts (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, return_repo_facts fails, gather_repo_facts answered retry": [
    "started as v3",
@@ -6960,10 +10106,109 @@
      }
     ]
    },
-   "gather_repo_facts #3",
+   "gather_repo_facts #5",
+   "  -> ask_person",
+   "gather_repo_facts #6",
    "  -> stop",
-   "halt #4",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, return_repo_facts fails, gather_repo_facts (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> retry",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #7",
+   "  -> ask_person",
+   "gather_repo_facts #8",
+   "  -> stop",
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, return_repo_facts fails, gather_repo_facts (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, find_benchmarks fails, find_benchmarks answered retry": [
    "started as v3",
@@ -6994,6 +10239,48 @@
    "  -> find_benchmarks failed #1",
    "find_benchmarks #1",
    "  -> find_benchmarks failed #1",
+   "find_benchmarks #5",
+   "  -> retry",
+   "find_benchmarks #1",
+   "  -> find_benchmarks failed #1",
+   "find_benchmarks #10",
+   "  -> ask_person",
+   "find_benchmarks #7",
+   "  -> stop",
+   "find_benchmarks #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, find_benchmarks fails, find_benchmarks (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks failed #1",
+   "find_benchmarks #1",
+   "  -> find_benchmarks failed #1",
+   "find_benchmarks #1",
+   "  -> find_benchmarks failed #1",
+   "find_benchmarks #5",
+   "  -> ask_person",
    "find_benchmarks #3",
    "  -> retry",
    "find_benchmarks #1",
@@ -7002,10 +10289,50 @@
    "  -> find_benchmarks failed #1",
    "find_benchmarks #1",
    "  -> find_benchmarks failed #1",
-   "find_benchmarks #5",
+   "find_benchmarks #11",
+   "  -> ask_person",
+   "find_benchmarks #9",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "find_benchmarks #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, find_benchmarks fails, find_benchmarks (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks failed #1",
+   "find_benchmarks #1",
+   "  -> find_benchmarks failed #1",
+   "find_benchmarks #1",
+   "  -> find_benchmarks failed #1",
+   "find_benchmarks #5",
+   "  -> ask_person",
+   "find_benchmarks #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, measure_noise fails, measure_noise answered retry": [
    "started as v3",
@@ -7042,14 +10369,100 @@
    "  -> retry",
    "measure_noise #1",
    "  -> measure_noise failed #1",
-   "measure_noise #1",
-   "  -> measure_noise failed #1",
-   "measure_noise #1",
-   "  -> measure_noise failed #1",
-   "measure_noise #3",
+   "measure_noise #5",
+   "  -> ask_person",
+   "measure_noise #6",
    "  -> stop",
-   "halt #5",
-   "finished: halt:cancelled"
+   "measure_noise #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, measure_noise fails, measure_noise (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise failed #1",
+   "measure_noise #1",
+   "  -> measure_noise failed #1",
+   "measure_noise #1",
+   "  -> measure_noise failed #1",
+   "measure_noise #2",
+   "  -> ask_person",
+   "measure_noise #3",
+   "  -> retry",
+   "measure_noise #1",
+   "  -> measure_noise failed #1",
+   "measure_noise #1",
+   "  -> measure_noise failed #1",
+   "measure_noise #1",
+   "  -> measure_noise failed #1",
+   "measure_noise #7",
+   "  -> ask_person",
+   "measure_noise #8",
+   "  -> stop",
+   "measure_noise #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, measure_noise fails, measure_noise (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise failed #1",
+   "measure_noise #1",
+   "  -> measure_noise failed #1",
+   "measure_noise #1",
+   "  -> measure_noise failed #1",
+   "measure_noise #2",
+   "  -> ask_person",
+   "measure_noise #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, configure_gate fails, configure_gate answered retry": [
    "started as v3",
@@ -7088,14 +10501,104 @@
    "  -> retry",
    "configure_gate #1",
    "  -> configure_gate failed #1",
-   "configure_gate #1",
-   "  -> configure_gate failed #1",
-   "configure_gate #1",
-   "  -> configure_gate failed #1",
-   "configure_gate #4",
+   "configure_gate #6",
+   "  -> ask_person",
+   "configure_gate #7",
    "  -> stop",
-   "halt #6",
-   "finished: halt:cancelled"
+   "configure_gate #5",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, configure_gate fails, configure_gate (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate failed #1",
+   "configure_gate #1",
+   "  -> configure_gate failed #1",
+   "configure_gate #1",
+   "  -> configure_gate failed #1",
+   "configure_gate #3",
+   "  -> ask_person",
+   "configure_gate #4",
+   "  -> retry",
+   "configure_gate #1",
+   "  -> configure_gate failed #1",
+   "configure_gate #1",
+   "  -> configure_gate failed #1",
+   "configure_gate #1",
+   "  -> configure_gate failed #1",
+   "configure_gate #8",
+   "  -> ask_person",
+   "configure_gate #9",
+   "  -> stop",
+   "configure_gate #5",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, configure_gate fails, configure_gate (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate failed #1",
+   "configure_gate #1",
+   "  -> configure_gate failed #1",
+   "configure_gate #1",
+   "  -> configure_gate failed #1",
+   "configure_gate #3",
+   "  -> ask_person",
+   "configure_gate #4",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, prove_gate fails, prove_gate answered retry": [
    "started as v3",
@@ -7128,14 +10631,100 @@
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate failed #1",
-   "prove_gate #4",
+   "prove_gate #6",
    "  -> retry",
    "prove_gate #1",
    "  -> prove_gate failed #1",
-   "prove_gate #5",
+   "prove_gate #7",
+   "  -> ask_person",
+   "prove_gate #8",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, prove_gate fails, prove_gate (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate failed #1",
+   "prove_gate #6",
+   "  -> ask_person",
+   "prove_gate #3",
+   "  -> retry",
+   "prove_gate #1",
+   "  -> prove_gate failed #1",
+   "prove_gate #9",
+   "  -> ask_person",
+   "prove_gate #10",
+   "  -> stop",
+   "prove_gate #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, prove_gate fails, prove_gate (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate failed #1",
+   "prove_gate #6",
+   "  -> ask_person",
+   "prove_gate #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, review_gate fails, review_gate answered retry": [
    "started as v3",
@@ -7178,14 +10767,112 @@
    "  -> retry",
    "review_gate #1",
    "  -> review_gate failed #1",
-   "review_gate #1",
-   "  -> review_gate failed #1",
-   "review_gate #1",
-   "  -> review_gate failed #1",
-   "review_gate #4",
+   "review_gate #6",
+   "  -> ask_person",
+   "review_gate #7",
    "  -> stop",
-   "halt #7",
-   "finished: halt:cancelled"
+   "review_gate #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, review_gate fails, review_gate (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #1",
+   "review_gate #1",
+   "  -> review_gate failed #1",
+   "review_gate #1",
+   "  -> review_gate failed #1",
+   "review_gate #1",
+   "  -> review_gate failed #1",
+   "review_gate #2",
+   "  -> ask_person",
+   "review_gate #3",
+   "  -> retry",
+   "review_gate #1",
+   "  -> review_gate failed #1",
+   "review_gate #1",
+   "  -> review_gate failed #1",
+   "review_gate #1",
+   "  -> review_gate failed #1",
+   "review_gate #8",
+   "  -> ask_person",
+   "review_gate #9",
+   "  -> stop",
+   "review_gate #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, review_gate fails, review_gate (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #1",
+   "review_gate #1",
+   "  -> review_gate failed #1",
+   "review_gate #1",
+   "  -> review_gate failed #1",
+   "review_gate #1",
+   "  -> review_gate failed #1",
+   "review_gate #2",
+   "  -> ask_person",
+   "review_gate #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, report fails, report answered retry": [
    "started as v3",
@@ -7230,14 +10917,68 @@
    "  -> retry",
    "report #1",
    "  -> report failed #1",
-   "report #1",
-   "  -> report failed #1",
-   "report #1",
-   "  -> report failed #1",
-   "report #3",
+   "report #7",
+   "  -> ask_person",
+   "report #8",
    "  -> stop",
-   "halt #8",
-   "finished: halt:cancelled"
+   "report #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, report fails, report (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #1",
+   "review_gate #1",
+   "  -> review_gate succeeded #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "  -> ask_person",
+   "report #3",
+   "  -> retry",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #5",
+   "  -> ask_person",
+   "report #6",
+   "  -> stop",
+   "report #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, review_repo_facts rejects, gather_repo_facts answered retry": [
    "started as v3",
@@ -7295,12 +11036,117 @@
      }
     ]
    },
-   "gather_repo_facts #3",
+   "gather_repo_facts #5",
+   "  -> ask_person",
+   "gather_repo_facts #6",
    "  -> stop",
-   "halt #4",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
   ],
-  "v3, review_gate rejects, review_gate answered rework": [
+  "v3, review_repo_facts rejects, gather_repo_facts (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #2",
+   "gather-repo-facts@1.0.0: compile_repo_facts #2",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #2",
+   "  -> review_repo_facts succeeded #2",
+   "gather-repo-facts@1.0.0: compile_repo_facts #4",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #4",
+   "  -> review_repo_facts succeeded #2",
+   "gather-repo-facts@1.0.0: review_repo_facts #5",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> retry",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #2",
+   "gather-repo-facts@1.0.0: compile_repo_facts #2",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #2",
+   "  -> review_repo_facts succeeded #2",
+   "gather-repo-facts@1.0.0: compile_repo_facts #4",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #4",
+   "  -> review_repo_facts succeeded #2",
+   "gather-repo-facts@1.0.0: review_repo_facts #5",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #7",
+   "  -> ask_person",
+   "gather_repo_facts #8",
+   "  -> stop",
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, review_repo_facts rejects, gather_repo_facts (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #2",
+   "gather-repo-facts@1.0.0: compile_repo_facts #2",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #2",
+   "  -> review_repo_facts succeeded #2",
+   "gather-repo-facts@1.0.0: compile_repo_facts #4",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #4",
+   "  -> review_repo_facts succeeded #2",
+   "gather-repo-facts@1.0.0: review_repo_facts #5",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, review_gate rejects, review_gate answered retry": [
    "started as v3",
    "state_request #1",
    "  -> state_request succeeded #1",
@@ -7345,8 +11191,64 @@
    "  -> prove_gate succeeded #1",
    "review_gate #1",
    "  -> review_gate succeeded #3",
-   "review_gate #3",
-   "  -> rework",
+   "review_gate #5",
+   "  -> retry",
+   "configure_gate #2",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #1",
+   "review_gate #1",
+   "  -> review_gate succeeded #3",
+   "configure_gate #2",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #1",
+   "review_gate #1",
+   "  -> review_gate succeeded #3",
+   "review_gate #10",
+   "  -> abort",
+   "review_gate #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, review_gate rejects, review_gate answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_benchmarks #1",
+   "  -> find_benchmarks succeeded #1",
+   "measure_noise #1",
+   "  -> measure_noise succeeded #1",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #1",
+   "review_gate #1",
+   "  -> review_gate succeeded #3",
+   "configure_gate #2",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #1",
+   "review_gate #1",
+   "  -> review_gate succeeded #3",
    "configure_gate #2",
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
@@ -7354,9 +11256,11 @@
    "review_gate #1",
    "  -> review_gate succeeded #3",
    "review_gate #5",
-   "  -> stop",
-   "halt #7",
-   "finished: halt:cancelled"
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ]
  }
 }

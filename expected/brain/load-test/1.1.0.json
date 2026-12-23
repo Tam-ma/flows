@@ -621,7 +621,7 @@
     "stage_id": "preflight",
     "role": "sre",
     "recommended_tier": "balanced",
-    "brief": "Read the service's health checks and the monitoring the plan names for the last 15 minutes, and check the time is inside the plan's window. Report healthy only when every health check passes and the error rate and latency are normal for the service; change nothing. Reads from `design_scenario`: `environment`, `limits`, `monitoring`, `open_questions`. Reply data: `preflight_result` (string): healthy when every health check passes and the error rate and latency are within the stated limits; unhealthy when a health check fails or the error rate or latency is past its limit; outside_window when now is outside the approved run window; always present; `health` (list of (check, passed, evidence)): always present; `baseline` (object (p50, p95, p99, error_rate, rps, resources: list of (name, value))): over the last 15 minutes; always present; `in_window` (bool): always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the monitoring the plan names cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Read the service's health checks and the monitoring the plan names for the last 15 minutes, and check the time is inside the plan's window. Report healthy only when every health check passes and the error rate and latency are normal for the service; change nothing. Reads from `design_scenario`: `environment`, `limits`, `monitoring`, `open_questions`. Reply data: `preflight_result` (string): healthy when every health check passes and the error rate and latency are within the stated limits; unhealthy when a health check fails or the error rate or latency is past its limit; outside_window when now is outside the approved run window; unknown when a source could not be read or a check could not run, so nothing is confirmed either way; always present; `health` (list of (check, passed, evidence)): always present; `baseline` (object (p50, p95, p99, error_rate, rps, resources: list of (name, value))): over the last 15 minutes; always present; `in_window` (bool): always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the monitoring the plan names cannot be read. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
@@ -647,7 +647,8 @@
        "enum": [
         "healthy",
         "unhealthy",
-        "outside_window"
+        "outside_window",
+        "unknown"
        ]
       }
      },
@@ -707,7 +708,7 @@
     "stage_id": "check_recovery",
     "role": "sre",
     "recommended_tier": "balanced",
-    "brief": "After the run has stopped, read the health checks and the monitoring until the service is back, or the time the rule allows has passed. Default: recovered when the error rate and p95 latency are back within 20% of the preflight values and every health check passes, within 10 minutes of the run's end. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of state_request. Change nothing. Reads from `state_request`: `constraints`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `preflight`: `baseline`, `open_questions`; from `design_scenario`: `monitoring`, `environment`, `way_back`, `open_questions`; from `run_load`: `run`, `open_questions`. Open the files with read. Reply data: `recovery_result` (string): recovered when the target is back within its baseline after the run; not_recovered when it is not back within its baseline; always present; `after` (object (p95, error_rate, resources, health, minutes_to_recover)): always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "After the run has stopped, read the health checks and the monitoring until the service is back, or the time the rule allows has passed. Default: recovered when the error rate and p95 latency are back within 20% of the preflight values and every health check passes, within 10 minutes of the run's end. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of state_request. Change nothing. Reads from `state_request`: `constraints`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `preflight`: `baseline`, `open_questions`; from `design_scenario`: `monitoring`, `environment`, `way_back`, `open_questions`; from `run_load`: `run`, `open_questions`. Open the files with read. Reply data: `recovery_result` (string): recovered when the target is back within its baseline after the run; not_recovered when it is not back within its baseline; unknown when a source could not be read or a check could not run, so nothing is confirmed either way; always present; `after` (object (p95, error_rate, resources, health, minutes_to_recover)): always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
@@ -736,7 +737,8 @@
       "recovery_result": {
        "enum": [
         "recovered",
-        "not_recovered"
+        "not_recovered",
+        "unknown"
        ]
       }
      },
@@ -825,33 +827,26 @@
       "orchestrator": true
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
      }
     ],
     "expires": "never"
    }
   },
-  "halt #1": {
-   "kind": "halt",
-   "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'state_request'."
-   }
-  },
   "state_request #3": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-state_request-1",
+    "wait_id": "ask-state_request-2",
     "stage_id": "state_request",
     "kind": "escalation",
-    "reason_code": "blocked",
-    "question": "'State the request' needs a decision (blocked). What should happen next?",
+    "reason_code": "asked_by_flow",
+    "question": "'State the request' needs a decision (asked_by_flow). What should happen next?",
     "options": [
      {
       "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "label": "Try again"
      },
      {
       "id": "stop",
@@ -862,18 +857,54 @@
    }
   },
   "state_request #4": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "state_request",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
+   }
+  },
+  "state_request #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-state_request-1",
     "stage_id": "state_request",
     "kind": "escalation",
-    "reason_code": "action_denied",
-    "question": "'State the request' needs a decision (action_denied). What should happen next?",
+    "reason_code": "blocked",
+    "question": "'State the request' needs a decision (blocked). What should happen next?",
     "options": [
      {
       "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "label": "Try again"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "after 3600 s"
+   }
+  },
+  "state_request #6": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "state_request",
+    "reason_code": "aborted_by_person",
+    "message": "A person answered at stage 'state_request'."
+   }
+  },
+  "state_request #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-state_request-1",
+    "stage_id": "state_request",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'State the request' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
      },
      {
       "id": "stop",
@@ -1130,6 +1161,118 @@
     }
    }
   },
+  "preflight #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-preflight-2",
+    "stage_id": "preflight",
+    "kind": "escalation",
+    "reason_code": "output_invalid",
+    "question": "'Check the service before the run' needs a decision (output_invalid). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "preflight #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-preflight-3",
+    "stage_id": "preflight",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Check the service before the run' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "preflight #4": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "preflight",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
+   }
+  },
+  "check_recovery #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-check_recovery-2",
+    "stage_id": "check_recovery",
+    "kind": "escalation",
+    "reason_code": "output_invalid",
+    "question": "'Check the service recovered' needs a decision (output_invalid). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "check_recovery #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-check_recovery-3",
+    "stage_id": "check_recovery",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Check the service recovered' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "check_recovery #4": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "check_recovery",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
+   }
+  },
   "inventory_repository #2": {
    "kind": "escalate",
    "body": {
@@ -1153,6 +1296,28 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "gather_repo_facts #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-gather_repo_facts-2",
+    "stage_id": "gather_repo_facts",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Gather the repository facts' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1160,11 +1325,12 @@
     "expires": "never"
    }
   },
-  "halt #2": {
-   "kind": "halt",
+  "gather_repo_facts #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'gather_repo_facts'."
+    "stage_id": "gather_repo_facts",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "read_notes_and_docs #2": {
@@ -1222,6 +1388,28 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "understand_target #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-understand_target-2",
+    "stage_id": "understand_target",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Identify the environment' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1229,11 +1417,12 @@
     "expires": "never"
    }
   },
-  "halt #3": {
-   "kind": "halt",
+  "understand_target #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'understand_target'."
+    "stage_id": "understand_target",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "identify_targets #2": {
@@ -1291,6 +1480,28 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "design_scenario #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-design_scenario-2",
+    "stage_id": "design_scenario",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Design the scenario and its limits' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1298,11 +1509,12 @@
     "expires": "never"
    }
   },
-  "halt #4": {
-   "kind": "halt",
+  "design_scenario #5": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'design_scenario'."
+    "stage_id": "design_scenario",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "review_plan #2": {
@@ -1320,6 +1532,28 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "review_plan #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-review_plan-2",
+    "stage_id": "review_plan",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Review the load test plan' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1327,14 +1561,15 @@
     "expires": "never"
    }
   },
-  "halt #5": {
-   "kind": "halt",
+  "review_plan #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'review_plan'."
+    "stage_id": "review_plan",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
-  "preflight #2": {
+  "preflight #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-preflight-2",
@@ -1349,21 +1584,15 @@
       "orchestrator": true
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
      }
     ],
     "expires": "never"
    }
   },
-  "halt #6": {
-   "kind": "halt",
-   "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'preflight'."
-   }
-  },
-  "check_recovery #2": {
+  "check_recovery #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-check_recovery-2",
@@ -1378,18 +1607,12 @@
       "orchestrator": true
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
      }
     ],
     "expires": "never"
-   }
-  },
-  "halt #7": {
-   "kind": "halt",
-   "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'check_recovery'."
    }
   },
   "analyze_results #2": {
@@ -1407,6 +1630,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "analyze_results #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-analyze_results-3",
+    "stage_id": "analyze_results",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Analyse the results' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1414,11 +1663,12 @@
     "expires": "never"
    }
   },
-  "halt #8": {
-   "kind": "halt",
+  "analyze_results #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'analyze_results'."
+    "stage_id": "analyze_results",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "report #2": {
@@ -1436,6 +1686,28 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-3",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Report what was done and what is left' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1443,11 +1715,12 @@
     "expires": "never"
    }
   },
-  "halt #9": {
-   "kind": "halt",
+  "report #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'report'."
+    "stage_id": "report",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "compile_repo_facts #4": {
@@ -1607,7 +1880,7 @@
     "message": "Stage 'review_target_profile' exceeded max revise rounds (2)."
    }
   },
-  "review_plan #3": {
+  "review_plan #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-review_plan-1",
@@ -1617,18 +1890,18 @@
     "question": "'Review the load test plan' needs a decision (needs_revision). What should happen next?",
     "options": [
      {
-      "id": "rework",
-      "label": "Rework"
+      "id": "retry",
+      "label": "Try again"
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "abort",
+      "label": "Stop the run"
      }
     ],
     "expires": "never"
    }
   },
-  "state_request #5": {
+  "state_request #8": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-state_request-2",
@@ -1643,6 +1916,28 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "state_request #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-state_request-3",
+    "stage_id": "state_request",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'State the request' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1650,7 +1945,51 @@
     "expires": "never"
    }
   },
-  "state_request #6": {
+  "state_request #10": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-state_request-3",
+    "stage_id": "state_request",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'State the request' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "state_request #11": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-state_request-4",
+    "stage_id": "state_request",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'State the request' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "state_request #12": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-state_request-2",
@@ -1661,8 +2000,35 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "label": "Try again"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "after 3600 s"
+   }
+  },
+  "halt #1": {
+   "kind": "halt",
+   "body": {
+    "code": "wait_expired",
+    "message": "The wait at stage 'state_request' was not answered in time."
+   }
+  },
+  "state_request #13": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-state_request-2",
+    "stage_id": "state_request",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'State the request' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
      },
      {
       "id": "stop",
@@ -1672,14 +2038,14 @@
     "expires": "never"
    }
   },
-  "state_request #7": {
+  "preflight #6": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-state_request-2",
-    "stage_id": "state_request",
+    "wait_id": "ask-preflight-3",
+    "stage_id": "preflight",
     "kind": "escalation",
-    "reason_code": "action_denied",
-    "question": "'State the request' needs a decision (action_denied). What should happen next?",
+    "reason_code": "output_invalid",
+    "question": "'Check the service before the run' needs a decision (output_invalid). What should happen next?",
     "options": [
      {
       "id": "retry",
@@ -1687,6 +2053,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "preflight #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-preflight-4",
+    "stage_id": "preflight",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Check the service before the run' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1694,7 +2086,151 @@
     "expires": "never"
    }
   },
-  "gather_repo_facts #3": {
+  "preflight #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-preflight-4",
+    "stage_id": "preflight",
+    "kind": "escalation",
+    "reason_code": "output_invalid",
+    "question": "'Check the service before the run' needs a decision (output_invalid). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "preflight #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-preflight-5",
+    "stage_id": "preflight",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Check the service before the run' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "check_recovery #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-check_recovery-3",
+    "stage_id": "check_recovery",
+    "kind": "escalation",
+    "reason_code": "output_invalid",
+    "question": "'Check the service recovered' needs a decision (output_invalid). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "check_recovery #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-check_recovery-4",
+    "stage_id": "check_recovery",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Check the service recovered' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "check_recovery #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-check_recovery-4",
+    "stage_id": "check_recovery",
+    "kind": "escalation",
+    "reason_code": "output_invalid",
+    "question": "'Check the service recovered' needs a decision (output_invalid). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "check_recovery #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-check_recovery-5",
+    "stage_id": "check_recovery",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Check the service recovered' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "gather_repo_facts #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-gather_repo_facts-2",
@@ -1709,6 +2245,28 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "gather_repo_facts #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-gather_repo_facts-3",
+    "stage_id": "gather_repo_facts",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Gather the repository facts' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1716,7 +2274,51 @@
     "expires": "never"
    }
   },
-  "understand_target #3": {
+  "gather_repo_facts #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-gather_repo_facts-3",
+    "stage_id": "gather_repo_facts",
+    "kind": "escalation",
+    "reason_code": "child_escalated",
+    "question": "'Gather the repository facts' needs a decision (child_escalated). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "gather_repo_facts #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-gather_repo_facts-4",
+    "stage_id": "gather_repo_facts",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Gather the repository facts' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "understand_target #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-understand_target-2",
@@ -1731,6 +2333,28 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "understand_target #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-understand_target-3",
+    "stage_id": "understand_target",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Identify the environment' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1738,7 +2362,51 @@
     "expires": "never"
    }
   },
-  "design_scenario #4": {
+  "understand_target #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-understand_target-3",
+    "stage_id": "understand_target",
+    "kind": "escalation",
+    "reason_code": "child_escalated",
+    "question": "'Identify the environment' needs a decision (child_escalated). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "understand_target #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-understand_target-4",
+    "stage_id": "understand_target",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Identify the environment' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "design_scenario #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-design_scenario-2",
@@ -1753,6 +2421,28 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "design_scenario #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-design_scenario-3",
+    "stage_id": "design_scenario",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Design the scenario and its limits' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1760,7 +2450,51 @@
     "expires": "never"
    }
   },
-  "review_plan #4": {
+  "design_scenario #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-design_scenario-3",
+    "stage_id": "design_scenario",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Design the scenario and its limits' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "design_scenario #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-design_scenario-4",
+    "stage_id": "design_scenario",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Design the scenario and its limits' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "review_plan #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-review_plan-2",
@@ -1775,6 +2509,28 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "review_plan #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-review_plan-3",
+    "stage_id": "review_plan",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Review the load test plan' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1782,7 +2538,51 @@
     "expires": "never"
    }
   },
-  "preflight #3": {
+  "review_plan #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-review_plan-3",
+    "stage_id": "review_plan",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Review the load test plan' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "review_plan #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-review_plan-4",
+    "stage_id": "review_plan",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Review the load test plan' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "preflight #10": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-preflight-3",
@@ -1797,14 +2597,38 @@
       "orchestrator": true
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
      }
     ],
     "expires": "never"
    }
   },
-  "check_recovery #3": {
+  "preflight #11": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-preflight-4",
+    "stage_id": "preflight",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Check the service before the run' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "check_recovery #10": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-check_recovery-3",
@@ -1819,14 +2643,38 @@
       "orchestrator": true
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
      }
     ],
     "expires": "never"
    }
   },
-  "analyze_results #3": {
+  "check_recovery #11": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-check_recovery-4",
+    "stage_id": "check_recovery",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Check the service recovered' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "analyze_results #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-analyze_results-3",
@@ -1841,6 +2689,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "analyze_results #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-analyze_results-4",
+    "stage_id": "analyze_results",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Analyse the results' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1848,7 +2722,55 @@
     "expires": "never"
    }
   },
-  "report #3": {
+  "analyze_results #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-analyze_results-4",
+    "stage_id": "analyze_results",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Analyse the results' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "analyze_results #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-analyze_results-5",
+    "stage_id": "analyze_results",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Analyse the results' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-3",
@@ -1863,6 +2785,28 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-4",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Report what was done and what is left' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1870,7 +2814,51 @@
     "expires": "never"
    }
   },
-  "review_plan #5": {
+  "report #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-4",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Report what was done and what is left' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-5",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Report what was done and what is left' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "review_plan #10": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-review_plan-2",
@@ -1880,12 +2868,12 @@
     "question": "'Review the load test plan' needs a decision (needs_revision). What should happen next?",
     "options": [
      {
-      "id": "rework",
-      "label": "Rework"
+      "id": "retry",
+      "label": "Try again"
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "abort",
+      "label": "Stop the run"
      }
     ],
     "expires": "never"
@@ -2978,6 +3966,38 @@
    },
    "executed_role": "tester"
   },
+  "preflight succeeded #2": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "the check could not run"
+    }
+   ],
+   "result": "unknown",
+   "report": {
+    "preflight_result": "healthy"
+   },
+   "executed_role": "sre"
+  },
+  "check_recovery succeeded #2": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "the check could not run"
+    }
+   ],
+   "result": "unknown",
+   "report": {
+    "recovery_result": "recovered"
+   },
+   "executed_role": "sre"
+  },
   "review_plan succeeded #2": {
    "status": "succeeded",
    "documents": [
@@ -4054,27 +5074,29 @@
    "state_request #1",
    "  -> state_request failed #1",
    "state_request #2",
+   "  -> ask_person",
+   "state_request #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, blocked": [
    "started as v1",
    "state_request #1",
    "  -> state_request blocked #1",
-   "state_request #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #5",
+   "  -> abort",
+   "state_request #6",
+   "finished: escalate:aborted_by_person"
   ],
   "v1, denied": [
    "started as v1",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
+   "state_request #7",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, recover": [
    "started as v1",
@@ -5232,27 +6254,29 @@
    "state_request #1",
    "  -> state_request failed #1",
    "state_request #2",
+   "  -> ask_person",
+   "state_request #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v2, blocked": [
    "started as v2",
    "state_request #1",
    "  -> state_request blocked #1",
-   "state_request #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #5",
+   "  -> abort",
+   "state_request #6",
+   "finished: escalate:aborted_by_person"
   ],
   "v2, denied": [
    "started as v2",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
+   "state_request #7",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v2, recover": [
    "started as v2",
@@ -6410,27 +7434,29 @@
    "state_request #1",
    "  -> state_request failed #1",
    "state_request #2",
+   "  -> ask_person",
+   "state_request #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, blocked": [
    "started as v3",
    "state_request #1",
    "  -> state_request blocked #1",
-   "state_request #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #5",
+   "  -> abort",
+   "state_request #6",
+   "finished: escalate:aborted_by_person"
   ],
   "v3, denied": [
    "started as v3",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
+   "state_request #7",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, recover": [
    "started as v3",
@@ -7588,27 +8614,29 @@
    "state_request #1",
    "  -> state_request failed #1",
    "state_request #2",
+   "  -> ask_person",
+   "state_request #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, blocked, sub-flows": [
    "started as v3",
    "state_request #1",
    "  -> state_request blocked #1",
-   "state_request #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #5",
+   "  -> abort",
+   "state_request #6",
+   "finished: escalate:aborted_by_person"
   ],
   "v3, denied, sub-flows": [
    "started as v3",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
+   "state_request #7",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, recover, sub-flows": [
    "started as v3",
@@ -7823,27 +8851,29 @@
    "state_request #1",
    "  -> state_request failed #1",
    "state_request #2",
+   "  -> ask_person",
+   "state_request #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, blocked, sub-flows, docs": [
    "started as v3",
    "state_request #1",
    "  -> state_request blocked #1",
-   "state_request #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #5",
+   "  -> abort",
+   "state_request #6",
+   "finished: escalate:aborted_by_person"
   ],
   "v3, denied, sub-flows, docs": [
    "started as v3",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
+   "state_request #7",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, recover, sub-flows, docs": [
    "started as v3",
@@ -8049,6 +9079,136 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, the target's health cannot be read": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #2",
+   "  -> ask_person",
+   "preflight #3",
+   "  -> stop",
+   "preflight #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v1, the recovery cannot be read": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #1",
+   "run_load #1",
+   "  -> run_load succeeded #1",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #2",
+   "  -> ask_person",
+   "check_recovery #3",
+   "  -> stop",
+   "check_recovery #4",
+   "finished: escalate:stopped_by_person"
+  ],
   "v1, routing only: the plan review asks for changes once": [
    "started as v1",
    "state_request #1",
@@ -8178,6 +9338,136 @@
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
+  ],
+  "v3, the target's health cannot be read": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #2",
+   "  -> ask_person",
+   "preflight #3",
+   "  -> stop",
+   "preflight #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the recovery cannot be read": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #1",
+   "run_load #1",
+   "  -> run_load succeeded #1",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #2",
+   "  -> ask_person",
+   "check_recovery #3",
+   "  -> stop",
+   "check_recovery #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, routing only: the plan review asks for changes once": [
    "started as v3",
@@ -8309,6 +9599,136 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, the target's health cannot be read, sub-flows": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #2",
+   "  -> ask_person",
+   "preflight #3",
+   "  -> stop",
+   "preflight #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v1, the recovery cannot be read, sub-flows": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #1",
+   "run_load #1",
+   "  -> run_load succeeded #1",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #2",
+   "  -> ask_person",
+   "check_recovery #3",
+   "  -> stop",
+   "check_recovery #4",
+   "finished: escalate:stopped_by_person"
+  ],
   "v1, routing only: the plan review asks for changes once, sub-flows": [
    "started as v1",
    "state_request #1",
@@ -8438,6 +9858,136 @@
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
+  ],
+  "v1, the target's health cannot be read, sub-flows, docs": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #2",
+   "  -> ask_person",
+   "preflight #3",
+   "  -> stop",
+   "preflight #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v1, the recovery cannot be read, sub-flows, docs": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #1",
+   "run_load #1",
+   "  -> run_load succeeded #1",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #2",
+   "  -> ask_person",
+   "check_recovery #3",
+   "  -> stop",
+   "check_recovery #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, routing only: the plan review asks for changes once, sub-flows, docs": [
    "started as v1",
@@ -8569,6 +10119,136 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the target's health cannot be read, sub-flows": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #2",
+   "  -> ask_person",
+   "preflight #3",
+   "  -> stop",
+   "preflight #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the recovery cannot be read, sub-flows": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #1",
+   "run_load #1",
+   "  -> run_load succeeded #1",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #2",
+   "  -> ask_person",
+   "check_recovery #3",
+   "  -> stop",
+   "check_recovery #4",
+   "finished: escalate:stopped_by_person"
+  ],
   "v3, routing only: the plan review asks for changes once, sub-flows": [
    "started as v3",
    "state_request #1",
@@ -8699,6 +10379,136 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the target's health cannot be read, sub-flows, docs": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #2",
+   "  -> ask_person",
+   "preflight #3",
+   "  -> stop",
+   "preflight #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the recovery cannot be read, sub-flows, docs": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #1",
+   "run_load #1",
+   "  -> run_load succeeded #1",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #2",
+   "  -> ask_person",
+   "check_recovery #3",
+   "  -> stop",
+   "check_recovery #4",
+   "finished: escalate:stopped_by_person"
+  ],
   "v3, routing only: the plan review asks for changes once, sub-flows, docs": [
    "started as v3",
    "state_request #1",
@@ -8775,9 +10585,11 @@
    "state_request #1",
    "  -> state_request failed #1",
    "state_request #2",
+   "  -> ask_person",
+   "state_request #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, inventory_repository fails": [
    "started as v3",
@@ -8799,9 +10611,11 @@
     ]
    },
    "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, read_notes_and_docs fails": [
    "started as v3",
@@ -8825,9 +10639,11 @@
     ]
    },
    "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, compile_repo_facts fails": [
    "started as v3",
@@ -8853,9 +10669,11 @@
     ]
    },
    "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, review_repo_facts fails": [
    "started as v3",
@@ -8883,9 +10701,11 @@
     ]
    },
    "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, return_repo_facts fails": [
    "started as v3",
@@ -8915,9 +10735,11 @@
     ]
    },
    "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, find_targets fails": [
    "started as v3",
@@ -8958,9 +10780,11 @@
     ]
    },
    "understand_target #2",
+   "  -> ask_person",
+   "understand_target #3",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "understand_target #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, identify_targets fails": [
    "started as v3",
@@ -9003,9 +10827,11 @@
     ]
    },
    "understand_target #2",
+   "  -> ask_person",
+   "understand_target #3",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "understand_target #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, read_target_docs fails": [
    "started as v3",
@@ -9050,9 +10876,11 @@
     ]
    },
    "understand_target #2",
+   "  -> ask_person",
+   "understand_target #3",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "understand_target #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, write_target_profile fails": [
    "started as v3",
@@ -9099,9 +10927,11 @@
     ]
    },
    "understand_target #2",
+   "  -> ask_person",
+   "understand_target #3",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "understand_target #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, review_target_profile fails": [
    "started as v3",
@@ -9150,9 +10980,11 @@
     ]
    },
    "understand_target #2",
+   "  -> ask_person",
+   "understand_target #3",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "understand_target #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, return_target_profile fails": [
    "started as v3",
@@ -9203,9 +11035,11 @@
     ]
    },
    "understand_target #2",
+   "  -> ask_person",
+   "understand_target #3",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "understand_target #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, design_scenario fails": [
    "started as v3",
@@ -9258,9 +11092,11 @@
    "design_scenario #1",
    "  -> design_scenario failed #1",
    "design_scenario #3",
+   "  -> ask_person",
+   "design_scenario #4",
    "  -> stop",
-   "halt #4",
-   "finished: halt:cancelled"
+   "design_scenario #5",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, review_plan fails": [
    "started as v3",
@@ -9315,9 +11151,11 @@
    "review_plan #1",
    "  -> review_plan failed #1",
    "review_plan #2",
+   "  -> ask_person",
+   "review_plan #3",
    "  -> stop",
-   "halt #5",
-   "finished: halt:cancelled"
+   "review_plan #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, preflight fails": [
    "started as v3",
@@ -9375,10 +11213,12 @@
    "  -> preflight failed #1",
    "preflight #1",
    "  -> preflight failed #1",
-   "preflight #2",
+   "preflight #5",
+   "  -> ask_person",
+   "preflight #3",
    "  -> stop",
-   "halt #6",
-   "finished: halt:cancelled"
+   "preflight #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, run_load fails": [
    "started as v3",
@@ -9503,10 +11343,12 @@
    "  -> check_recovery failed #1",
    "check_recovery #1",
    "  -> check_recovery failed #1",
-   "check_recovery #2",
+   "check_recovery #5",
+   "  -> ask_person",
+   "check_recovery #3",
    "  -> stop",
-   "halt #7",
-   "finished: halt:cancelled"
+   "check_recovery #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, analyze_results fails": [
    "started as v3",
@@ -9571,9 +11413,11 @@
    "analyze_results #1",
    "  -> analyze_results failed #1",
    "analyze_results #2",
+   "  -> ask_person",
+   "analyze_results #3",
    "  -> stop",
-   "halt #8",
-   "finished: halt:cancelled"
+   "analyze_results #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, report fails": [
    "started as v3",
@@ -9640,9 +11484,11 @@
    "report #1",
    "  -> report failed #1",
    "report #2",
+   "  -> ask_person",
+   "report #3",
    "  -> stop",
-   "halt #9",
-   "finished: halt:cancelled"
+   "report #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, review_repo_facts rejects": [
    "started as v3",
@@ -9674,9 +11520,11 @@
     ]
    },
    "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, review_target_profile rejects": [
    "started as v3",
@@ -9729,9 +11577,11 @@
     ]
    },
    "understand_target #2",
+   "  -> ask_person",
+   "understand_target #3",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "understand_target #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, review_plan rejects": [
    "started as v3",
@@ -9789,10 +11639,10 @@
    "  -> design_scenario succeeded #1",
    "review_plan #1",
    "  -> review_plan succeeded #3",
-   "review_plan #3",
-   "  -> stop",
-   "halt #5",
-   "finished: halt:cancelled"
+   "review_plan #5",
+   "  -> abort",
+   "review_plan #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, pass, approve_run answered hold": [
    "started as v3",
@@ -9861,40 +11711,72 @@
    "  -> retry",
    "state_request #1",
    "  -> state_request failed #1",
-   "state_request #1",
-   "  -> state_request failed #1",
-   "state_request #1",
-   "  -> state_request failed #1",
-   "state_request #5",
+   "state_request #8",
+   "  -> ask_person",
+   "state_request #9",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, fail, state_request (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #2",
+   "  -> ask_person",
+   "state_request #3",
+   "  -> retry",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #10",
+   "  -> ask_person",
+   "state_request #11",
+   "  -> stop",
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, blocked, state_request answered retry": [
    "started as v3",
    "state_request #1",
    "  -> state_request blocked #1",
-   "state_request #3",
+   "state_request #5",
    "  -> retry",
    "state_request #1",
    "  -> state_request blocked #1",
+   "state_request #12",
+   "  -> abort",
    "state_request #6",
-   "  -> stop",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, blocked, state_request expired": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request blocked #1",
+   "state_request #5",
+   "  -> expired",
    "halt #1",
-   "finished: halt:cancelled"
+   "finished: halt:wait_expired"
   ],
   "v3, denied, state_request answered retry": [
    "started as v3",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
+   "state_request #7",
    "  -> retry",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #7",
+   "state_request #13",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, recover, approve_run answered hold": [
    "started as v3",
@@ -10084,40 +11966,72 @@
    "  -> retry",
    "state_request #1",
    "  -> state_request failed #1",
-   "state_request #1",
-   "  -> state_request failed #1",
-   "state_request #1",
-   "  -> state_request failed #1",
-   "state_request #5",
+   "state_request #8",
+   "  -> ask_person",
+   "state_request #9",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, fail, sub-flows, state_request (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #2",
+   "  -> ask_person",
+   "state_request #3",
+   "  -> retry",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #10",
+   "  -> ask_person",
+   "state_request #11",
+   "  -> stop",
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, blocked, sub-flows, state_request answered retry": [
    "started as v3",
    "state_request #1",
    "  -> state_request blocked #1",
-   "state_request #3",
+   "state_request #5",
    "  -> retry",
    "state_request #1",
    "  -> state_request blocked #1",
+   "state_request #12",
+   "  -> abort",
    "state_request #6",
-   "  -> stop",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, blocked, sub-flows, state_request expired": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request blocked #1",
+   "state_request #5",
+   "  -> expired",
    "halt #1",
-   "finished: halt:cancelled"
+   "finished: halt:wait_expired"
   ],
   "v3, denied, sub-flows, state_request answered retry": [
    "started as v3",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
+   "state_request #7",
    "  -> retry",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #7",
+   "state_request #13",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, recover, sub-flows, approve_run answered hold": [
    "started as v3",
@@ -10307,40 +12221,72 @@
    "  -> retry",
    "state_request #1",
    "  -> state_request failed #1",
-   "state_request #1",
-   "  -> state_request failed #1",
-   "state_request #1",
-   "  -> state_request failed #1",
-   "state_request #5",
+   "state_request #8",
+   "  -> ask_person",
+   "state_request #9",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, fail, sub-flows, docs, state_request (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #2",
+   "  -> ask_person",
+   "state_request #3",
+   "  -> retry",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #10",
+   "  -> ask_person",
+   "state_request #11",
+   "  -> stop",
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, blocked, sub-flows, docs, state_request answered retry": [
    "started as v3",
    "state_request #1",
    "  -> state_request blocked #1",
-   "state_request #3",
+   "state_request #5",
    "  -> retry",
    "state_request #1",
    "  -> state_request blocked #1",
+   "state_request #12",
+   "  -> abort",
    "state_request #6",
-   "  -> stop",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, blocked, sub-flows, docs, state_request expired": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request blocked #1",
+   "state_request #5",
+   "  -> expired",
    "halt #1",
-   "finished: halt:cancelled"
+   "finished: halt:wait_expired"
   ],
   "v3, denied, sub-flows, docs, state_request answered retry": [
    "started as v3",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
+   "state_request #7",
    "  -> retry",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #7",
+   "state_request #13",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, recover, sub-flows, docs, approve_run answered hold": [
    "started as v3",
@@ -10518,6 +12464,538 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the target's health cannot be read, approve_run answered hold": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> hold",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the target's health cannot be read, preflight answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #2",
+   "  -> retry",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #6",
+   "  -> ask_person",
+   "preflight #7",
+   "  -> stop",
+   "preflight #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the target's health cannot be read, preflight (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #2",
+   "  -> ask_person",
+   "preflight #3",
+   "  -> retry",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #8",
+   "  -> ask_person",
+   "preflight #9",
+   "  -> stop",
+   "preflight #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the target's health cannot be read, preflight (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #2",
+   "  -> ask_person",
+   "preflight #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the recovery cannot be read, approve_run answered hold": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> hold",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the recovery cannot be read, check_recovery answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #1",
+   "run_load #1",
+   "  -> run_load succeeded #1",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #2",
+   "  -> retry",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #6",
+   "  -> ask_person",
+   "check_recovery #7",
+   "  -> stop",
+   "check_recovery #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the recovery cannot be read, check_recovery (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #1",
+   "run_load #1",
+   "  -> run_load succeeded #1",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #2",
+   "  -> ask_person",
+   "check_recovery #3",
+   "  -> retry",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #8",
+   "  -> ask_person",
+   "check_recovery #9",
+   "  -> stop",
+   "check_recovery #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the recovery cannot be read, check_recovery (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #1",
+   "run_load #1",
+   "  -> run_load succeeded #1",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #2",
+   "  -> ask_person",
+   "check_recovery #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, routing only: the plan review asks for changes once, approve_run answered hold": [
    "started as v3",
    "state_request #1",
@@ -10627,6 +13105,538 @@
    "  -> review_plan succeeded #1",
    "approve_run #1",
    "  -> hold",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the target's health cannot be read, sub-flows, approve_run answered hold": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> hold",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the target's health cannot be read, sub-flows, preflight answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #2",
+   "  -> retry",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #6",
+   "  -> ask_person",
+   "preflight #7",
+   "  -> stop",
+   "preflight #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the target's health cannot be read, sub-flows, preflight (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #2",
+   "  -> ask_person",
+   "preflight #3",
+   "  -> retry",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #8",
+   "  -> ask_person",
+   "preflight #9",
+   "  -> stop",
+   "preflight #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the target's health cannot be read, sub-flows, preflight (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #2",
+   "  -> ask_person",
+   "preflight #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the recovery cannot be read, sub-flows, approve_run answered hold": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> hold",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the recovery cannot be read, sub-flows, check_recovery answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #1",
+   "run_load #1",
+   "  -> run_load succeeded #1",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #2",
+   "  -> retry",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #6",
+   "  -> ask_person",
+   "check_recovery #7",
+   "  -> stop",
+   "check_recovery #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the recovery cannot be read, sub-flows, check_recovery (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #1",
+   "run_load #1",
+   "  -> run_load succeeded #1",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #2",
+   "  -> ask_person",
+   "check_recovery #3",
+   "  -> retry",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #8",
+   "  -> ask_person",
+   "check_recovery #9",
+   "  -> stop",
+   "check_recovery #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the recovery cannot be read, sub-flows, check_recovery (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #1",
+   "run_load #1",
+   "  -> run_load succeeded #1",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #2",
+   "  -> ask_person",
+   "check_recovery #3",
+   "  -> report",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -10746,6 +13756,538 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the target's health cannot be read, sub-flows, docs, approve_run answered hold": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> hold",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the target's health cannot be read, sub-flows, docs, preflight answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #2",
+   "  -> retry",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #6",
+   "  -> ask_person",
+   "preflight #7",
+   "  -> stop",
+   "preflight #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the target's health cannot be read, sub-flows, docs, preflight (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #2",
+   "  -> ask_person",
+   "preflight #3",
+   "  -> retry",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #8",
+   "  -> ask_person",
+   "preflight #9",
+   "  -> stop",
+   "preflight #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the target's health cannot be read, sub-flows, docs, preflight (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #1",
+   "  -> preflight succeeded #2",
+   "preflight #2",
+   "  -> ask_person",
+   "preflight #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the recovery cannot be read, sub-flows, docs, approve_run answered hold": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> hold",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the recovery cannot be read, sub-flows, docs, check_recovery answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #1",
+   "run_load #1",
+   "  -> run_load succeeded #1",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #2",
+   "  -> retry",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #6",
+   "  -> ask_person",
+   "check_recovery #7",
+   "  -> stop",
+   "check_recovery #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the recovery cannot be read, sub-flows, docs, check_recovery (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #1",
+   "run_load #1",
+   "  -> run_load succeeded #1",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #2",
+   "  -> ask_person",
+   "check_recovery #3",
+   "  -> retry",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #8",
+   "  -> ask_person",
+   "check_recovery #9",
+   "  -> stop",
+   "check_recovery #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the recovery cannot be read, sub-flows, docs, check_recovery (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #1",
+   "run_load #1",
+   "  -> run_load succeeded #1",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #2",
+   "check_recovery #2",
+   "  -> ask_person",
+   "check_recovery #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, routing only: the plan review asks for changes once, sub-flows, docs, approve_run answered hold": [
    "started as v3",
    "state_request #1",
@@ -10817,14 +14359,37 @@
    "  -> retry",
    "state_request #1",
    "  -> state_request failed #1",
-   "state_request #1",
-   "  -> state_request failed #1",
-   "state_request #1",
-   "  -> state_request failed #1",
-   "state_request #5",
+   "state_request #8",
+   "  -> ask_person",
+   "state_request #9",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, state_request fails, state_request (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #2",
+   "  -> ask_person",
+   "state_request #3",
+   "  -> retry",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #10",
+   "  -> ask_person",
+   "state_request #11",
+   "  -> stop",
+   "state_request #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, inventory_repository fails, gather_repo_facts answered retry": [
    "started as v3",
@@ -10862,10 +14427,57 @@
      }
     ]
    },
-   "gather_repo_facts #3",
+   "gather_repo_facts #5",
+   "  -> ask_person",
+   "gather_repo_facts #6",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, inventory_repository fails, gather_repo_facts (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> retry",
+   "gather_repo_facts #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #7",
+   "  -> ask_person",
+   "gather_repo_facts #8",
+   "  -> stop",
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, read_notes_and_docs fails, gather_repo_facts answered retry": [
    "started as v3",
@@ -10907,10 +14519,61 @@
      }
     ]
    },
-   "gather_repo_facts #3",
+   "gather_repo_facts #5",
+   "  -> ask_person",
+   "gather_repo_facts #6",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, read_notes_and_docs fails, gather_repo_facts (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> retry",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #7",
+   "  -> ask_person",
+   "gather_repo_facts #8",
+   "  -> stop",
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, compile_repo_facts fails, gather_repo_facts answered retry": [
    "started as v3",
@@ -10956,10 +14619,65 @@
      }
     ]
    },
-   "gather_repo_facts #3",
+   "gather_repo_facts #5",
+   "  -> ask_person",
+   "gather_repo_facts #6",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, compile_repo_facts fails, gather_repo_facts (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> retry",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #7",
+   "  -> ask_person",
+   "gather_repo_facts #8",
+   "  -> stop",
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, review_repo_facts fails, gather_repo_facts answered retry": [
    "started as v3",
@@ -11009,10 +14727,69 @@
      }
     ]
    },
-   "gather_repo_facts #3",
+   "gather_repo_facts #5",
+   "  -> ask_person",
+   "gather_repo_facts #6",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, review_repo_facts fails, gather_repo_facts (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> retry",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #7",
+   "  -> ask_person",
+   "gather_repo_facts #8",
+   "  -> stop",
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, return_repo_facts fails, gather_repo_facts answered retry": [
    "started as v3",
@@ -11066,10 +14843,73 @@
      }
     ]
    },
-   "gather_repo_facts #3",
+   "gather_repo_facts #5",
+   "  -> ask_person",
+   "gather_repo_facts #6",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, return_repo_facts fails, gather_repo_facts (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> retry",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #7",
+   "  -> ask_person",
+   "gather_repo_facts #8",
+   "  -> stop",
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, find_targets fails, understand_target answered retry": [
    "started as v3",
@@ -11126,10 +14966,76 @@
      }
     ]
    },
-   "understand_target #3",
+   "understand_target #5",
+   "  -> ask_person",
+   "understand_target #6",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "understand_target #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, find_targets fails, understand_target (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets failed #1",
+   "understand-target@1.0.0: find_targets #1",
+   "  -> find_targets failed #1",
+   "understand-target@1.0.0: find_targets #1",
+   "  -> find_targets failed #1",
+   "understand-target@1.0.0: find_targets #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "understand_target #2",
+   "  -> ask_person",
+   "understand_target #3",
+   "  -> retry",
+   "understand_target #1",
+   "  -> find_targets failed #1",
+   "understand-target@1.0.0: find_targets #1",
+   "  -> find_targets failed #1",
+   "understand-target@1.0.0: find_targets #1",
+   "  -> find_targets failed #1",
+   "understand-target@1.0.0: find_targets #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "understand_target #7",
+   "  -> ask_person",
+   "understand_target #8",
+   "  -> stop",
+   "understand_target #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, identify_targets fails, understand_target answered retry": [
    "started as v3",
@@ -11190,10 +15096,80 @@
      }
     ]
    },
-   "understand_target #3",
+   "understand_target #5",
+   "  -> ask_person",
+   "understand_target #6",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "understand_target #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, identify_targets fails, understand_target (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets failed #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets failed #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets failed #1",
+   "understand-target@1.0.0: identify_targets #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "understand_target #2",
+   "  -> ask_person",
+   "understand_target #3",
+   "  -> retry",
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets failed #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets failed #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets failed #1",
+   "understand-target@1.0.0: identify_targets #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "understand_target #7",
+   "  -> ask_person",
+   "understand_target #8",
+   "  -> stop",
+   "understand_target #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, read_target_docs fails, understand_target answered retry": [
    "started as v3",
@@ -11258,10 +15234,84 @@
      }
     ]
    },
-   "understand_target #3",
+   "understand_target #5",
+   "  -> ask_person",
+   "understand_target #6",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "understand_target #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, read_target_docs fails, understand_target (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs failed #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs failed #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs failed #1",
+   "understand-target@1.0.0: read_target_docs #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "understand_target #2",
+   "  -> ask_person",
+   "understand_target #3",
+   "  -> retry",
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs failed #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs failed #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs failed #1",
+   "understand-target@1.0.0: read_target_docs #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "understand_target #7",
+   "  -> ask_person",
+   "understand_target #8",
+   "  -> stop",
+   "understand_target #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, write_target_profile fails, understand_target answered retry": [
    "started as v3",
@@ -11330,10 +15380,88 @@
      }
     ]
    },
-   "understand_target #3",
+   "understand_target #5",
+   "  -> ask_person",
+   "understand_target #6",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "understand_target #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, write_target_profile fails, understand_target (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile failed #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile failed #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile failed #1",
+   "understand-target@1.0.0: write_target_profile #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "understand_target #2",
+   "  -> ask_person",
+   "understand_target #3",
+   "  -> retry",
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile failed #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile failed #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile failed #1",
+   "understand-target@1.0.0: write_target_profile #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "understand_target #7",
+   "  -> ask_person",
+   "understand_target #8",
+   "  -> stop",
+   "understand_target #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, review_target_profile fails, understand_target answered retry": [
    "started as v3",
@@ -11406,10 +15534,92 @@
      }
     ]
    },
-   "understand_target #3",
+   "understand_target #5",
+   "  -> ask_person",
+   "understand_target #6",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "understand_target #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, review_target_profile fails, understand_target (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile failed #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile failed #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile failed #1",
+   "understand-target@1.0.0: review_target_profile #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "understand_target #2",
+   "  -> ask_person",
+   "understand_target #3",
+   "  -> retry",
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile failed #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile failed #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile failed #1",
+   "understand-target@1.0.0: review_target_profile #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "understand_target #7",
+   "  -> ask_person",
+   "understand_target #8",
+   "  -> stop",
+   "understand_target #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, return_target_profile fails, understand_target answered retry": [
    "started as v3",
@@ -11486,10 +15696,96 @@
      }
     ]
    },
-   "understand_target #3",
+   "understand_target #5",
+   "  -> ask_person",
+   "understand_target #6",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "understand_target #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, return_target_profile fails, understand_target (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile failed #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile failed #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile failed #1",
+   "understand-target@1.0.0: return_target_profile #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "understand_target #2",
+   "  -> ask_person",
+   "understand_target #3",
+   "  -> retry",
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile failed #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile failed #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile failed #1",
+   "understand-target@1.0.0: return_target_profile #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "understand_target #7",
+   "  -> ask_person",
+   "understand_target #8",
+   "  -> stop",
+   "understand_target #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, design_scenario fails, design_scenario answered retry": [
    "started as v3",
@@ -11545,14 +15841,79 @@
    "  -> retry",
    "design_scenario #1",
    "  -> design_scenario failed #1",
-   "design_scenario #1",
-   "  -> design_scenario failed #1",
-   "design_scenario #1",
-   "  -> design_scenario failed #1",
-   "design_scenario #4",
+   "design_scenario #6",
+   "  -> ask_person",
+   "design_scenario #7",
    "  -> stop",
-   "halt #4",
-   "finished: halt:cancelled"
+   "design_scenario #5",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, design_scenario fails, design_scenario (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario failed #1",
+   "design_scenario #1",
+   "  -> design_scenario failed #1",
+   "design_scenario #1",
+   "  -> design_scenario failed #1",
+   "design_scenario #3",
+   "  -> ask_person",
+   "design_scenario #4",
+   "  -> retry",
+   "design_scenario #1",
+   "  -> design_scenario failed #1",
+   "design_scenario #1",
+   "  -> design_scenario failed #1",
+   "design_scenario #1",
+   "  -> design_scenario failed #1",
+   "design_scenario #8",
+   "  -> ask_person",
+   "design_scenario #9",
+   "  -> stop",
+   "design_scenario #5",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, review_plan fails, review_plan answered retry": [
    "started as v3",
@@ -11610,14 +15971,81 @@
    "  -> retry",
    "review_plan #1",
    "  -> review_plan failed #1",
-   "review_plan #1",
-   "  -> review_plan failed #1",
-   "review_plan #1",
-   "  -> review_plan failed #1",
-   "review_plan #4",
+   "review_plan #6",
+   "  -> ask_person",
+   "review_plan #7",
    "  -> stop",
-   "halt #5",
-   "finished: halt:cancelled"
+   "review_plan #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, review_plan fails, review_plan (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan failed #1",
+   "review_plan #1",
+   "  -> review_plan failed #1",
+   "review_plan #1",
+   "  -> review_plan failed #1",
+   "review_plan #2",
+   "  -> ask_person",
+   "review_plan #3",
+   "  -> retry",
+   "review_plan #1",
+   "  -> review_plan failed #1",
+   "review_plan #1",
+   "  -> review_plan failed #1",
+   "review_plan #1",
+   "  -> review_plan failed #1",
+   "review_plan #8",
+   "  -> ask_person",
+   "review_plan #9",
+   "  -> stop",
+   "review_plan #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, preflight fails, approve_run answered hold": [
    "started as v3",
@@ -11730,7 +16158,76 @@
    "  -> preflight failed #1",
    "preflight #1",
    "  -> preflight failed #1",
-   "preflight #2",
+   "preflight #5",
+   "  -> retry",
+   "preflight #1",
+   "  -> preflight failed #1",
+   "preflight #10",
+   "  -> ask_person",
+   "preflight #7",
+   "  -> stop",
+   "preflight #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, preflight fails, preflight (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight failed #1",
+   "preflight #1",
+   "  -> preflight failed #1",
+   "preflight #1",
+   "  -> preflight failed #1",
+   "preflight #5",
+   "  -> ask_person",
+   "preflight #3",
    "  -> retry",
    "preflight #1",
    "  -> preflight failed #1",
@@ -11738,10 +16235,77 @@
    "  -> preflight failed #1",
    "preflight #1",
    "  -> preflight failed #1",
-   "preflight #3",
+   "preflight #11",
+   "  -> ask_person",
+   "preflight #9",
    "  -> stop",
-   "halt #6",
-   "finished: halt:cancelled"
+   "preflight #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, preflight fails, preflight (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight failed #1",
+   "preflight #1",
+   "  -> preflight failed #1",
+   "preflight #1",
+   "  -> preflight failed #1",
+   "preflight #5",
+   "  -> ask_person",
+   "preflight #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, run_load fails, approve_run answered hold": [
    "started as v3",
@@ -11913,7 +16477,80 @@
    "  -> check_recovery failed #1",
    "check_recovery #1",
    "  -> check_recovery failed #1",
-   "check_recovery #2",
+   "check_recovery #5",
+   "  -> retry",
+   "check_recovery #1",
+   "  -> check_recovery failed #1",
+   "check_recovery #10",
+   "  -> ask_person",
+   "check_recovery #7",
+   "  -> stop",
+   "check_recovery #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, check_recovery fails, check_recovery (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #1",
+   "run_load #1",
+   "  -> run_load succeeded #1",
+   "check_recovery #1",
+   "  -> check_recovery failed #1",
+   "check_recovery #1",
+   "  -> check_recovery failed #1",
+   "check_recovery #1",
+   "  -> check_recovery failed #1",
+   "check_recovery #5",
+   "  -> ask_person",
+   "check_recovery #3",
    "  -> retry",
    "check_recovery #1",
    "  -> check_recovery failed #1",
@@ -11921,10 +16558,81 @@
    "  -> check_recovery failed #1",
    "check_recovery #1",
    "  -> check_recovery failed #1",
-   "check_recovery #3",
+   "check_recovery #11",
+   "  -> ask_person",
+   "check_recovery #9",
    "  -> stop",
-   "halt #7",
-   "finished: halt:cancelled"
+   "check_recovery #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, check_recovery fails, check_recovery (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #1",
+   "run_load #1",
+   "  -> run_load succeeded #1",
+   "check_recovery #1",
+   "  -> check_recovery failed #1",
+   "check_recovery #1",
+   "  -> check_recovery failed #1",
+   "check_recovery #1",
+   "  -> check_recovery failed #1",
+   "check_recovery #5",
+   "  -> ask_person",
+   "check_recovery #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, analyze_results fails, approve_run answered hold": [
    "started as v3",
@@ -12047,14 +16755,162 @@
    "  -> retry",
    "analyze_results #1",
    "  -> analyze_results failed #1",
-   "analyze_results #1",
-   "  -> analyze_results failed #1",
-   "analyze_results #1",
-   "  -> analyze_results failed #1",
-   "analyze_results #3",
+   "analyze_results #5",
+   "  -> ask_person",
+   "analyze_results #6",
    "  -> stop",
-   "halt #8",
-   "finished: halt:cancelled"
+   "analyze_results #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, analyze_results fails, analyze_results (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #1",
+   "run_load #1",
+   "  -> run_load succeeded #1",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #1",
+   "analyze_results #1",
+   "  -> analyze_results failed #1",
+   "analyze_results #1",
+   "  -> analyze_results failed #1",
+   "analyze_results #1",
+   "  -> analyze_results failed #1",
+   "analyze_results #2",
+   "  -> ask_person",
+   "analyze_results #3",
+   "  -> retry",
+   "analyze_results #1",
+   "  -> analyze_results failed #1",
+   "analyze_results #1",
+   "  -> analyze_results failed #1",
+   "analyze_results #1",
+   "  -> analyze_results failed #1",
+   "analyze_results #7",
+   "  -> ask_person",
+   "analyze_results #8",
+   "  -> stop",
+   "analyze_results #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, analyze_results fails, analyze_results (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #1",
+   "run_load #1",
+   "  -> run_load succeeded #1",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #1",
+   "analyze_results #1",
+   "  -> analyze_results failed #1",
+   "analyze_results #1",
+   "  -> analyze_results failed #1",
+   "analyze_results #1",
+   "  -> analyze_results failed #1",
+   "analyze_results #2",
+   "  -> ask_person",
+   "analyze_results #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, report fails, approve_run answered hold": [
    "started as v3",
@@ -12113,9 +16969,11 @@
    "report #1",
    "  -> report failed #1",
    "report #2",
+   "  -> ask_person",
+   "report #3",
    "  -> stop",
-   "halt #9",
-   "finished: halt:cancelled"
+   "report #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, report fails, report answered retry": [
    "started as v3",
@@ -12185,14 +17043,93 @@
    "  -> retry",
    "report #1",
    "  -> report failed #1",
-   "report #1",
-   "  -> report failed #1",
-   "report #1",
-   "  -> report failed #1",
-   "report #3",
+   "report #5",
+   "  -> ask_person",
+   "report #6",
    "  -> stop",
-   "halt #9",
-   "finished: halt:cancelled"
+   "report #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, report fails, report (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #1",
+   "understand-target@1.0.0: return_target_profile #1",
+   "  -> return_target_profile succeeded #1",
+   "understand-target@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "design_scenario #1",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #1",
+   "approve_run #1",
+   "  -> run",
+   "preflight #1",
+   "  -> preflight succeeded #1",
+   "run_load #1",
+   "  -> run_load succeeded #1",
+   "check_recovery #1",
+   "  -> check_recovery succeeded #1",
+   "analyze_results #1",
+   "  -> analyze_results succeeded #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "  -> ask_person",
+   "report #3",
+   "  -> retry",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #7",
+   "  -> ask_person",
+   "report #8",
+   "  -> stop",
+   "report #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, review_repo_facts rejects, gather_repo_facts answered retry": [
    "started as v3",
@@ -12250,10 +17187,77 @@
      }
     ]
    },
-   "gather_repo_facts #3",
+   "gather_repo_facts #5",
+   "  -> ask_person",
+   "gather_repo_facts #6",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, review_repo_facts rejects, gather_repo_facts (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #2",
+   "gather-repo-facts@1.0.0: compile_repo_facts #2",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #2",
+   "  -> review_repo_facts succeeded #2",
+   "gather-repo-facts@1.0.0: compile_repo_facts #4",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #4",
+   "  -> review_repo_facts succeeded #2",
+   "gather-repo-facts@1.0.0: review_repo_facts #5",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> retry",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #2",
+   "gather-repo-facts@1.0.0: compile_repo_facts #2",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #2",
+   "  -> review_repo_facts succeeded #2",
+   "gather-repo-facts@1.0.0: compile_repo_facts #4",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #4",
+   "  -> review_repo_facts succeeded #2",
+   "gather-repo-facts@1.0.0: review_repo_facts #5",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #7",
+   "  -> ask_person",
+   "gather_repo_facts #8",
+   "  -> stop",
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, review_target_profile rejects, understand_target answered retry": [
    "started as v3",
@@ -12334,12 +17338,102 @@
      }
     ]
    },
-   "understand_target #3",
+   "understand_target #5",
+   "  -> ask_person",
+   "understand_target #6",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "understand_target #4",
+   "finished: escalate:stopped_by_person"
   ],
-  "v3, review_plan rejects, review_plan answered rework": [
+  "v3, review_target_profile rejects, understand_target (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #2",
+   "understand-target@1.0.0: write_target_profile #2",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #2",
+   "  -> review_target_profile succeeded #2",
+   "understand-target@1.0.0: write_target_profile #4",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #4",
+   "  -> review_target_profile succeeded #2",
+   "understand-target@1.0.0: review_target_profile #5",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "understand_target #2",
+   "  -> ask_person",
+   "understand_target #3",
+   "  -> retry",
+   "understand_target #1",
+   "  -> find_targets succeeded #1",
+   "understand-target@1.0.0: identify_targets #1",
+   "  -> identify_targets succeeded #1",
+   "understand-target@1.0.0: read_target_docs #1",
+   "  -> read_target_docs succeeded #1",
+   "understand-target@1.0.0: write_target_profile #1",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #1",
+   "  -> review_target_profile succeeded #2",
+   "understand-target@1.0.0: write_target_profile #2",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #2",
+   "  -> review_target_profile succeeded #2",
+   "understand-target@1.0.0: write_target_profile #4",
+   "  -> write_target_profile succeeded #1",
+   "understand-target@1.0.0: review_target_profile #4",
+   "  -> review_target_profile succeeded #2",
+   "understand-target@1.0.0: review_target_profile #5",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "understand_target #7",
+   "  -> ask_person",
+   "understand_target #8",
+   "  -> stop",
+   "understand_target #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, review_plan rejects, review_plan answered retry": [
    "started as v3",
    "state_request #1",
    "  -> state_request succeeded #1",
@@ -12395,16 +17489,20 @@
    "  -> design_scenario succeeded #1",
    "review_plan #1",
    "  -> review_plan succeeded #3",
-   "review_plan #3",
-   "  -> rework",
+   "review_plan #5",
+   "  -> retry",
    "design_scenario #2",
    "  -> design_scenario succeeded #1",
    "review_plan #1",
    "  -> review_plan succeeded #3",
-   "review_plan #5",
-   "  -> stop",
-   "halt #5",
-   "finished: halt:cancelled"
+   "design_scenario #2",
+   "  -> design_scenario succeeded #1",
+   "review_plan #1",
+   "  -> review_plan succeeded #3",
+   "review_plan #10",
+   "  -> abort",
+   "review_plan #4",
+   "finished: escalate:stopped_by_person"
   ]
  }
 }
