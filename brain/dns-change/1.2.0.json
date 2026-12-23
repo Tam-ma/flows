@@ -2,7 +2,7 @@
   "$schema": "../../schema/brain-flow.schema.json",
   "definitionId": "dns-change",
   "name": "Safe DNS record change",
-  "description": "DNS change: states each record to change, identifies the provider and the zone, gathers where the records are defined and the recorded change procedure, reads every authoritative server and checks each new target's health, plans the exact change set, waits and way back from the recorded procedure for approval (a change set that deletes or replaces a record set goes to the person and is handed over), checks nothing changed since, lowers the TTL and waits the old one out, applies the saved change set and confirms it on every server and through the service, sets the final TTL and confirms it, and reports; when a command or check fails it reports the way back for a person to run.",
+  "description": "DNS change: states each record to change, identifies the provider and the zone, gathers where the records are defined and the recorded change procedure, reads every authoritative server and checks each new target's health, plans the exact change set, waits and way back from the recorded procedure for approval (a change set that deletes or replaces a record set goes to the person and is handed over), checks nothing changed since, lowers the TTL and waits the old one out, applies the saved change set and confirms it on every server and through the service, sets the final TTL and confirms it, and reports; the records are saved to a file just before the change, and when a command or check fails it reports the way back, built from that file, for a person to run.",
   "version": 3,
   "requires": {
     "engine": ">=15",
@@ -318,13 +318,14 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Find the project's recorded procedure for changing a record at this provider (a runbook, a script or a pipeline) and read the provider's documentation for it, and cite both. A record that infrastructure code manages is changed in that code, not here: return `blocked` and say so. With no recorded procedure, return `blocked` and say what is missing. Write the exact commands the procedure gives for: lowering the TTL of the record as it is now, the change itself, setting the TTL to its final value, and the way back, which puts back the record exactly as read_current read it. Default: lower the TTL to 300 seconds first when it is higher, and wait the old TTL out before the change; after the change, wait up to twice the lowered TTL for every authoritative server to answer the new values; the final TTL is the one the record had before. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Save the change itself as the provider's own change set, in the form its tool or interface reads (for example a change batch file), in the run's folder, and record the file's path and its SHA-256; a command run here only reads and changes no record. Then read that change set back and list every record set it deletes or replaces with one of another name or type; changing the values or TTL of a record set that keeps answering under the same name and type is not a removal. Report `next_step`: removes when the change set deletes or replaces a record set, or cannot be read back in full; otherwise lower when any record's TTL is above the lowered one, already_low otherwise. Act on the person's notes, or on what changed, when the plan comes back. With no note, keep it as it is and ask in open_questions what to change. Reads from `scope_dns`: `changes`, `done_when`; from `understand_target`: `identities`, `methods` and its files; from `gather_repo_facts`: `facts`, `open_questions` and its files; from `read_current`: `before`, `managed_by_code`, `health`; from `recheck_records`: `now`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `next_step` (removes | lower | already_low): the reported result; always present; `removes` (list of (name, type, action: delete | replace)): each record set the change set deletes or replaces; empty unless removes; `change_set` (object (path, sha256)): the saved change set the change applies; always present; `before` (list of (name, type, values: list of string, ttl)): each record as read_current read it; always present; `after` (list of (name, type, values: list of string, ttl)): each record as it must be afterwards; always present; `commands` (object (lower_ttl, change, final_ttl, way_back)): the exact commands of the recorded procedure; lower_ttl empty when already_low; always present; `procedure` (object (source, doc_citation)): where the procedure is recorded and the documentation it follows; always present; `waits` (object (old_ttl_s, propagation_s)): how long the run waits, and why; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'DNS change plan' with the sections 'Removes', 'Before', 'After', 'Commands', 'Way back', 'Waits'. Return `blocked` when a record is managed by infrastructure code, or the provider has no recorded procedure. Return `failed` when read_current gave no records.",
+          "brief": "Find the project's recorded procedure for changing a record at this provider (a runbook, a script or a pipeline) and read the provider's documentation for it, and cite both. A record that infrastructure code manages is changed in that code, not here: return `blocked` and say so. With no recorded procedure, return `blocked` and say what is missing. Write the exact commands the procedure gives for: lowering the TTL of the record as it is now, the change itself, setting the TTL to its final value, and the way back, which puts back the record exactly as read_current read it. Default: lower the TTL to 300 seconds first when it is higher, and wait the old TTL out before the change; after the change, wait up to twice the lowered TTL for every authoritative server to answer the new values; the final TTL is the one the record had before. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Save the change itself as the provider's own change set, in the form its tool or interface reads (for example a change batch file), in the run's folder, and record the file's path and its SHA-256; a command run here only reads and changes no record. Then read that change set back and list every record set it deletes or replaces with one of another name or type; changing the values or TTL of a record set that keeps answering under the same name and type is not a removal. Report `next_step`: removes when the change set deletes or replaces a record set, or cannot be read back in full; otherwise lower when any record's TTL is above the lowered one, already_low otherwise. In values, list every record the change set touches with its old and new values, and each value it drops from a set, whatever next_step is. Act on the person's notes, or on what changed, when the plan comes back. With no note, keep it as it is and ask in open_questions what to change. Reads from `scope_dns`: `changes`, `done_when`; from `understand_target`: `identities`, `methods` and its files; from `gather_repo_facts`: `facts`, `open_questions` and its files; from `read_current`: `before`, `managed_by_code`, `health`; from `recheck_records`: `now`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `next_step` (removes | lower | already_low): the reported result; always present; `removes` (list of (name, type, action: delete | replace)): each record set the change set deletes or replaces; empty unless removes; `change_set` (object (path, sha256)): the saved change set the change applies; always present; `before` (list of (name, type, values: list of string, ttl)): each record as read_current read it; always present; `after` (list of (name, type, values: list of string, ttl)): each record as it must be afterwards; always present; `values` (list of (name, type, old: list of string, new: list of string, dropped: list of string, old_ttl, new_ttl)): every record the change set touches, with its old and new values and each value dropped from its set; always present; `commands` (object (lower_ttl, change, final_ttl, way_back)): the exact commands of the recorded procedure; lower_ttl empty when already_low; always present; `procedure` (object (source, doc_citation)): where the procedure is recorded and the documentation it follows; always present; `waits` (object (old_ttl_s, propagation_s)): how long the run waits, and why; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'DNS change plan' with the sections 'Removes', 'Old and new values', 'Commands', 'Way back', 'Waits'. Return `blocked` when a record is managed by infrastructure code, or the provider has no recorded procedure. Return `failed` when read_current gave no records.",
           "acceptance_checks": [
             "Every command comes from the recorded procedure",
             "way_back puts back every record of before exactly",
             "No credential is in the plan",
             "next_step is removes whenever removes is not empty or the change set cannot be read back in full",
             "The change command applies change_set and nothing else",
+            "values holds every record of the change set, with each dropped value",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
@@ -359,7 +360,7 @@
             "failed": {
               "ask": {
                 "timeout": "none",
-                "reason": "step_failed",
+                "reason": "plan_failed",
                 "choices": {
                   "retry": "retry",
                   "report": {
@@ -407,7 +408,7 @@
           "role": "orchestrator",
           "kind": "gate",
           "human_approval_action": "dns.apply",
-          "human_approval_question": "Make the DNS change in 'DNS change plan' by applying exactly its saved change set, with the waits it gives? Its Before and After sections show every value and TTL, and it removes no record set. If a command or a check fails, the run stops and reports the way back for a person to run. Stop changes nothing.",
+          "human_approval_question": "Make the DNS change in 'DNS change plan' by applying exactly its saved change set: lower the TTL first, wait the old one out, make the change, then set the final TTL? Its 'Old and new values' section lists the old and the new value of every record it touches, and each value it drops from a set; it removes no record set. The records are saved to a file just before the change; if a command or a check fails, the run stops and reports the way back, built from that file, for a person to run. Stop changes nothing.",
           "timeout": "none",
           "choices": {
             "go": "Make the change",
@@ -437,15 +438,17 @@
           "kind": "work",
           "allowed_tools": [
             "read",
+            "write",
             "bash",
             "web_fetch"
           ],
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Just before the first change, ask every authoritative name server again for each record and compare with the plan's before. A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Report `records`: same when every record still matches; changed when any differs, with what it holds now: the way back would no longer put it back as it is. Reads from `plan_dns`: `before`. Reply data: `records` (same | changed): the reported result; always present; `now` (list of (name, type, values: list of string, ttl, read_at)): each record as the servers answer it now; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when no authoritative server of the zone answers.",
+          "brief": "Just before the first change, ask every authoritative name server again for each record and compare with the plan's before. A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Report `records`: same when every record still matches; changed when any differs, with what it holds now: the way back would no longer put it back as it is. When they match, save the records as the servers answer them now (every value and the TTL of each) to a file in the run's folder before anything is changed, and record its path and SHA-256. Reads from `plan_dns`: `before`. Reply data: `records` (same | changed): the reported result; always present; `now` (list of (name, type, values: list of string, ttl, read_at)): each record as the servers answer it now; always present; `saved_before` (object (path, sha256) or null): the file the old records were saved to; null when changed; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when no authoritative server of the zone answers.",
           "acceptance_checks": [
             "Every record of the plan is in now",
+            "saved_before holds every record of now when same",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
@@ -524,7 +527,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "action_done",
           "max_retries": 0,
-          "brief": "This step runs dns.apply by the recorded procedure. Run exactly the lower_ttl command of `plan_dns`, as approved, and nothing else: no other record, value or zone. Stop at the first error. Record each command run, its exit status, the end of its output and when it ended. Reads from `plan_dns`: `commands`, `before`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `old_ttls` (list of (name, type, ttl)): each record's TTL as the provider gave it just before this step lowered it; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command fails or reports an error.",
+          "brief": "Run exactly the lower_ttl command of `plan_dns`, as approved at approve_dns, and nothing else. It changes the TTL alone: no value, no other record and no zone, and it removes no record set. Stop at the first error. Record each command run, its exit status, the end of its output and when it ended. Reads from `plan_dns`: `commands`, `before`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `old_ttls` (list of (name, type, ttl)): each record's TTL as the provider gave it just before this step lowered it; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command fails or reports an error.",
           "acceptance_checks": [
             "ran holds exactly the approved command",
             "old_ttls holds every record the command lowered",
@@ -569,14 +572,11 @@
                 "timeout": "none",
                 "reason": "action_denied",
                 "choices": {
+                  "retry": "retry",
                   "report": {
                     "goto": "report"
                   },
-                  "abort": "escalate",
-                  "plan_again": {
-                    "goto": "plan_dns",
-                    "loop": "person"
-                  }
+                  "abort": "escalate"
                 }
               }
             }
@@ -749,7 +749,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "action_done",
           "max_retries": 0,
-          "brief": "This step runs dns.apply by the recorded procedure. Run exactly the final_ttl command of `plan_dns`, as approved, and nothing else. Stop at the first error. Record each command run, its exit status, the end of its output and when it ended. Reads from `plan_dns`: `commands`, `after`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command fails or reports an error.",
+          "brief": "Run exactly the final_ttl command of `plan_dns`, as approved at approve_dns, and nothing else. It changes the TTL alone: no value, no other record and no zone, and it removes no record set. Stop at the first error. Record each command run, its exit status, the end of its output and when it ended. Reads from `plan_dns`: `commands`, `after`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command fails or reports an error.",
           "acceptance_checks": [
             "ran holds exactly the approved command",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -794,14 +794,11 @@
                 "timeout": "none",
                 "reason": "action_denied",
                 "choices": {
+                  "retry": "retry",
                   "report": {
                     "goto": "report"
                   },
-                  "abort": "escalate",
-                  "plan_again": {
-                    "goto": "plan_dns",
-                    "loop": "person"
-                  }
+                  "abort": "escalate"
                 }
               }
             }
@@ -997,7 +994,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "action_done",
           "max_retries": 0,
-          "brief": "This step runs dns.apply by the recorded procedure. Run exactly the commands of `record_ttl`, as approved, and nothing else: no value and no other record. Stop at the first error. Record each command run, its exit status, the end of its output and when it ended. Reads from `record_ttl`: `ttls`, `commands`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command fails or reports an error.",
+          "brief": "Run exactly the commands of `record_ttl`, as approved at approve_ttl_back, and nothing else. It changes the TTL alone: no value, no other record and no zone, and it removes no record set. Stop at the first error. Record each command run, its exit status, the end of its output and when it ended. Reads from `record_ttl`: `ttls`, `commands`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command fails or reports an error.",
           "acceptance_checks": [
             "ran holds exactly the approved commands",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -1038,14 +1035,11 @@
                 "timeout": "none",
                 "reason": "action_denied",
                 "choices": {
+                  "retry": "retry",
                   "report": {
                     "goto": "report"
                   },
-                  "abort": "escalate",
-                  "plan_again": {
-                    "goto": "plan_dns",
-                    "loop": "person"
-                  }
+                  "abort": "escalate"
                 }
               }
             }
@@ -1190,14 +1184,16 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report what was changed, which command or check failed and its output, that the records may now be partly changed, the exact way_back command of plan_dns that puts every record back with its values and TTL as before, for a person to run, and what a person must do now, from the steps' evidence only. This flow changes no record after a failure. Reads from `plan_dns`: `before`, `after`, `commands`, `open_questions`; from `lower_ttl`: `ran`, `old_ttls` (absent unless the TTL was lowered); from `apply_record`: `ran`, `change_id` (absent unless the change ran); from `check_propagation`: `readings`, `health` (absent unless that check ran). Reply data: `changed` (boolean): false: the change did not finish cleanly; always present; `left` (list of (item, who)): what a person must do now, the way back first; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'DNS change failed' with the sections 'What failed', 'Records now', 'Way back', 'Left'. Return `failed` when no earlier step gave a result.",
+          "brief": "Report what was changed, which command or check failed and its output, that the records may now be partly changed, and what a person must do now, from the steps' evidence only. Give the exact way back for a person to run: read the file of recheck_records's saved_before, check its SHA-256, and build from it, with the way_back command form of plan_dns's recorded procedure, the commands that put every record back with its old values and TTL. When that file is missing or its SHA-256 does not match, say so and give plan_dns's way_back as it stands. This flow changes no record after a failure. Reads from `plan_dns`: `before`, `after`, `commands`, `procedure`, `open_questions`; from `recheck_records`: `saved_before` (absent unless the records were checked before the change); from `lower_ttl`: `ran`, `old_ttls` (absent unless the TTL was lowered); from `apply_record`: `ran`, `change_id` (absent unless the change ran); from `check_propagation`: `readings`, `health` (absent unless that check ran). Reply data: `changed` (boolean): false: the change did not finish cleanly; always present; `way_back` (object (commands: list of string, from_file: boolean)): the exact commands that put every record back; from_file false when the saved file could not be used; always present; `left` (list of (item, who)): what a person must do now, the way back first; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'DNS change failed' with the sections 'What failed', 'Records now', 'Way back', 'Left'. Return `failed` when no earlier step gave a result.",
           "acceptance_checks": [
             "left starts with the way back",
+            "No credential is in the way back",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
             "plan_dns",
+            "recheck_records",
             "lower_ttl",
             "apply_record",
             "check_propagation"
