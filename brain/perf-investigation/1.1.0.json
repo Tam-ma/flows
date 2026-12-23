@@ -840,10 +840,10 @@
                 }
               }
             },
-            "gain": {
-              "goto": "review_change"
+            "gain": "next",
+            "no_gain": {
+              "goto": "revert_change"
             },
-            "no_gain": "next",
             "unknown": {
               "ask": {
                 "timeout": "none",
@@ -867,6 +867,121 @@
               }
             },
             "result_from": "gain_result"
+          }
+        },
+        {
+          "stage_id": "review_change",
+          "title": "Review the change and its proof",
+          "role": "reviewer",
+          "kind": "review_vote",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "review_approved",
+          "max_retries": 2,
+          "brief": "Check the change is the accepted one, keeps behaviour the same, and that the before and after measurements used the same method and support the gain. Default: open the sources of at least 5 items stated as facts, or all of them when there are fewer. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Each issue's owner is the step that must make the change: `optimize`. Reads from `plan_change`: `chosen`, `open_questions` and its files; from `optimize`: `files_changed`, `tests`, `open_questions`; from `measure_before`: `before`, `open_questions`; from `measure_after`: `after`, `comparison`, `suite`, `manifest`, `open_questions`. Open the files with read. Reply data: `approved` (true, false or null): true only when every required item is present and supported and every sampled outcome is holds; false when any required item is missing, cannot be opened, is unsupported or is contradicted, each with an issue; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change, ids R1, R2, ...; owner is one of the steps named above; an item whose source does not support it is moved to that owner's unknowns; empty when approved is true; `sampled` (list of (item, source_opened, outcome: holds | wrong | could_not_open, reason)): each item opened; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: a source that cannot be opened is a could_not_open outcome and an issue. Return `failed` when a step it reads gave nothing to check, or a tool error stopped the check; that is an execution failure, never the verdict.",
+          "acceptance_checks": [
+            "sampled holds as many items stated as facts as the sample rule in policy_used asks, each with the source opened; no unknown is sampled",
+            "approved is true only when every sampled outcome is holds and no required item is missing",
+            "When approved is false, issues has one entry per required change, each with its owner",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_change",
+            "optimize",
+            "measure_before",
+            "measure_after"
+          ],
+          "routes": {
+            "pass": {
+              "goto": "report"
+            },
+            "revise": {
+              "goto": "optimize",
+              "loop": "rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "choices": {
+                    "retry": {
+                      "goto": "optimize",
+                      "loop": "rounds",
+                      "reset": [
+                        "rounds"
+                      ]
+                    },
+                    "report": {
+                      "goto": "report"
+                    },
+                    "abort": {
+                      "end": "stopped_by_person"
+                    }
+                  }
+                }
+              }
+            },
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "review_change",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "review_change",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "report"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            }
           }
         },
         {
@@ -1016,119 +1131,6 @@
               }
             },
             "result_from": "restore_result"
-          }
-        },
-        {
-          "stage_id": "review_change",
-          "title": "Review the change and its proof",
-          "role": "reviewer",
-          "kind": "review_vote",
-          "allowed_tools": [
-            "read",
-            "grep",
-            "glob",
-            "git_read"
-          ],
-          "recommended_tier": "balanced",
-          "proof_kind": "review_approved",
-          "max_retries": 2,
-          "brief": "Check the change is the accepted one, keeps behaviour the same, and that the before and after measurements used the same method and support the gain. Default: open the sources of at least 5 items stated as facts, or all of them when there are fewer. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Each issue's owner is the step that must make the change: `optimize`. Reads from `plan_change`: `chosen`, `open_questions` and its files; from `optimize`: `files_changed`, `tests`, `open_questions`; from `measure_before`: `before`, `open_questions`; from `measure_after`: `after`, `comparison`, `suite`, `manifest`, `open_questions`. Open the files with read. Reply data: `approved` (true, false or null): true only when every required item is present and supported and every sampled outcome is holds; false when any required item is missing, cannot be opened, is unsupported or is contradicted, each with an issue; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change, ids R1, R2, ...; owner is one of the steps named above; an item whose source does not support it is moved to that owner's unknowns; empty when approved is true; `sampled` (list of (item, source_opened, outcome: holds | wrong | could_not_open, reason)): each item opened; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: a source that cannot be opened is a could_not_open outcome and an issue. Return `failed` when a step it reads gave nothing to check, or a tool error stopped the check; that is an execution failure, never the verdict.",
-          "acceptance_checks": [
-            "sampled holds as many items stated as facts as the sample rule in policy_used asks, each with the source opened; no unknown is sampled",
-            "approved is true only when every sampled outcome is holds and no required item is missing",
-            "When approved is false, issues has one entry per required change, each with its owner",
-            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
-            "Every open question of the steps it reads is in its own open_questions"
-          ],
-          "reads_stages": [
-            "plan_change",
-            "optimize",
-            "measure_before",
-            "measure_after"
-          ],
-          "routes": {
-            "pass": "next",
-            "revise": {
-              "goto": "optimize",
-              "loop": "rounds",
-              "else": {
-                "ask": {
-                  "timeout": "none",
-                  "choices": {
-                    "retry": {
-                      "goto": "optimize",
-                      "loop": "rounds",
-                      "reset": [
-                        "rounds"
-                      ]
-                    },
-                    "report": {
-                      "goto": "report"
-                    },
-                    "abort": {
-                      "end": "stopped_by_person"
-                    }
-                  }
-                }
-              }
-            },
-            "failed": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": {
-                    "goto": "review_change",
-                    "loop": "retries",
-                    "else": {
-                      "ask": {
-                        "timeout": "none",
-                        "choices": {
-                          "retry": {
-                            "goto": "review_change",
-                            "loop": "retries",
-                            "reset": [
-                              "retries"
-                            ]
-                          },
-                          "report": {
-                            "goto": "report"
-                          },
-                          "abort": {
-                            "end": "stopped_by_person"
-                          }
-                        }
-                      }
-                    }
-                  },
-                  "ask_person": {
-                    "ask": {
-                      "timeout": "none",
-                      "choices": {
-                        "retry": "retry",
-                        "report": {
-                          "goto": "report"
-                        },
-                        "stop": {
-                          "end": "stopped_by_person"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            },
-            "denied": {
-              "ask": {
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": {
-                    "end": "stopped_by_person"
-                  }
-                }
-              }
-            }
           }
         },
         {
