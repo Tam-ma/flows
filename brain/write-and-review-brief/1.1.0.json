@@ -2,7 +2,7 @@
   "$schema": "../../schema/brain-flow.schema.json",
   "definitionId": "write-and-review-brief",
   "name": "Write and review a document",
-  "description": "Shared sub-flow. Takes in the caller's request, analysis and verified findings, writes the caller's document from them with the sections the caller names, every decision with its reason and every unknown carried; a reviewer samples its cited facts at the verified commit, checks the caller's own points and returns one issue per change to the writer, at most twice; the approved document is returned.",
+  "description": "Shared sub-flow. Takes in the caller's request, analysis and verified findings, writes the caller's document from them with the sections the caller names, every decision with its reason and every unknown carried; a reviewer samples its cited facts at the verified commit, checks the caller's own points and returns one issue per change to the writer, for up to two rounds before a further round is asked for; the approved document is returned.",
   "version": 2,
   "requires": {
     "engine": ">=15"
@@ -58,7 +58,14 @@
         "review_document_rounds": {
           "max": 2
         },
-        "person": {}
+        "person": {},
+        "orchestrator_retries": {
+          "max": 3
+        }
+      },
+      "outcomes": {
+        "stopped_by_person": "escalate",
+        "needs_rework": "escalate"
       },
       "stages": [
         {
@@ -81,25 +88,17 @@
           ],
           "routes": {
             "failed": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
+              "end": "needs_rework"
             },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "abort": "escalate"
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
                 }
               }
             }
@@ -133,23 +132,61 @@
             "failed": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "write_document",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "write_document",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "stop": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "write_document",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
               }
             },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "abort": "escalate"
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
                 }
               }
             }
@@ -189,23 +226,61 @@
             "failed": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "review_document",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "review_document",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "stop": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "review_document",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
               }
             },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "abort": "escalate"
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
                 }
               }
             },
@@ -215,7 +290,6 @@
               "else": {
                 "ask": {
                   "timeout": "none",
-                  "answers": "orchestrator",
                   "reason": "review_rounds_spent",
                   "choices": {
                     "retry": {
@@ -225,7 +299,9 @@
                         "review_document_rounds"
                       ]
                     },
-                    "escalate": "escalate"
+                    "stop": {
+                      "end": "stopped_by_person"
+                    }
                   }
                 }
               }
@@ -257,23 +333,61 @@
             "failed": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "return_document",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "return_document",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "stop": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "return_document",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
               }
             },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "abort": "escalate"
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
                 }
               }
             },

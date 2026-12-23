@@ -13,6 +13,7 @@ import standard as s  # noqa: E402
 MATRIX = a.Matrix({
     "dns.apply": (101, "deploy-control"),
     "deploy.production": (101, "deploy-control"),
+    "deploy.rollback.production": (101, "deploy-control"),
     "deploy.dev": (70, "deploy-control"),
     "secret.rotate": (101, "secrets"),
     "db.migrate.production": (101, "command-execution"),
@@ -64,14 +65,34 @@ def undo(sid, tools=("read",), **more):
     return ai(sid, tools, only_on_fail=True, **more)
 
 
-def flow(*stages, fid="made-up", version="1.0.0", name="A flow", description="Does a thing."):
+def flow(*stages, fid="made-up", version="1.0.0", name="A flow", description="Does a thing.", **spec):
     return {"definitionId": fid, "name": name, "description": description,
             "customProperties": {"tamma:flowVersion": version,
-                                 "tamma:catalogSpec": {"workflow_id": fid, "stages": list(stages)}}}
+                                 "tamma:catalogSpec": {"workflow_id": fid, "stages": list(stages), **spec}}}
+
+
+def lift(stages):
+    """The stages without the by_procedure and confirms a test writes on them for short, and the procedure facts they
+    make, {stage id: {field: value}}, as procedure-steps.json keeps them beside the flow."""
+    steps, out = {}, []
+    for st in stages:
+        st = dict(st)
+        for f in ("by_procedure", "confirms", "held"):
+            if isinstance(st.get("stage_id"), str) and st.get(f) is not None:
+                steps.setdefault(st["stage_id"], {})[f] = st.pop(f)
+        out.append(st)
+    return out, steps
+
+
+def brain_all(*stages, **kw):
+    stages, steps = lift(stages)
+    return s.brain_findings(flow(*stages, **kw), MATRIX, steps=steps)
 
 
 def brain(*stages, **kw):
-    return s.brain_findings(flow(*stages, **kw), MATRIX)
+    """The findings but the denied rule's, which nearly every acting stage of a short example has: Stops reads it."""
+    fail, warn = brain_all(*stages, **kw)
+    return [f for f in fail if not f.startswith("stops: ")], warn
 
 
 def rule(found, name):
@@ -239,6 +260,66 @@ class Failure(unittest.TestCase):
         fail, warn = brain(ai("write", routes={"pass": "next", "failed": {"goto": "tidy"}}), ai("tidy"), undo("put_back"))
         self.assertEqual(fail, ["failure: put_back: an undo stage no on_fail leads to"])
 
+    def test_a_persons_choice_to_an_undo_stage_reaches_it(self):
+        """tamma lets failed, denied and timed_out, and the choices of an ask under them, go to a later undo stage
+        (ValidateGoto, CatalogFlowPolicy.Routes.cs:731-741), and its graph walk counts an ask's choices as ways on
+        (:996), so the stage is reached (:774); UndoOf (:355) is the run-time twin for failed. A choice to the undo stage
+        reaches it, however deep the ask sits."""
+        person = {"ask": {"timeout": "none", "choices": {"retry": "retry", "restore": {"goto": "put_back"}}}}
+        for key, route in (("failed", person),
+                           ("denied", person),
+                           ("timed_out", person),
+                           ("failed", {"ask": {"answers": "orchestrator", "timeout": "none", "choices": {
+                               "retry": {"goto": "write", "loop": "retries", "else": person}, "ask_person": person}}})):
+            ok = brain(ai("write", routes={"pass": "next", key: route}), undo("put_back"))
+            self.assertEqual(rule(ok[0] + ok[1], "failure"), [], (key, route))
+        # Deeper than any fixed cap: 25 asks inside one another, and a long else chain.
+        deep = {"goto": "put_back"}
+        for _ in range(25):
+            deep = {"ask": {"timeout": "none", "choices": {"retry": "retry", "on": deep}}}
+        ok = brain(ai("write", routes={"pass": "next", "failed": deep}), undo("put_back"))
+        self.assertEqual(rule(ok[0] + ok[1], "failure"), [])
+        chain = {"goto": "put_back"}
+        for _ in range(30):
+            chain = {"goto": "write", "loop": "retries", "else": chain}
+        ok = brain(ai("write", routes={"pass": "next", "failed": chain}), undo("put_back"))
+        self.assertEqual(rule(ok[0] + ok[1], "failure"), [])
+        # A route with both an else and an ask: both are followed, as the engine's walk does.
+        both = {"ask": {"timeout": "none", "choices": {"retry": "retry"}}, "else": {"goto": "put_back"}}
+        ok = brain(ai("write", routes={"pass": "next", "failed": both}), undo("put_back"))
+        self.assertEqual(rule(ok[0] + ok[1], "failure"), [])
+        # A malformed goto reaches nothing and is no error, in a choice or in the route itself: a goto that is not a
+        # stage name, or one with a field a goto does not have.
+        for bad in ({"goto": {"x": 1}}, {"goto": ["put_back"]}, {"goto": 3}, {"goto": None}, {"goto": "put_back", "bogus": 1}):
+            for route in ({"ask": {"timeout": "none", "choices": {"retry": "retry", "restore": bad}}}, bad):
+                fail, _ = brain(ai("write", routes={"pass": "next", "failed": route}), undo("put_back"))
+                self.assertIn("failure: put_back: an undo stage no on_fail leads to", fail, route)
+        # An ask with no choices reaches nothing.
+        fail, _ = brain(ai("write", routes={"pass": "next", "failed": {"ask": {"timeout": "none"}}}), undo("put_back"))
+        self.assertIn("failure: put_back: an undo stage no on_fail leads to", fail)
+        # An undo stage before the stage whose choice names it is not reached by it (the engine: "must come later").
+        fail, _ = brain(ai("first"), undo("put_back"), ai("write", routes={"pass": "next", "failed": person}))
+        self.assertIn("failure: put_back: an undo stage no on_fail leads to", fail)
+        # The routes of an undo stage lead nowhere else (the engine allows only next, escalate or halt there).
+        fail, _ = brain(ai("write", routes={"pass": "next", "failed": {"goto": "put_back"}}),
+                        undo("put_back", routes={"pass": "next", "failed": {"ask": {"timeout": "none", "choices": {
+                            "retry": "retry", "more": {"goto": "tidy_more"}}}}}), ai("between"), undo("tidy_more"))
+        self.assertIn("failure: tidy_more: an undo stage no on_fail leads to", fail)
+        # A choice that goes elsewhere still leaves the undo block unreached.
+        fail, _ = brain(ai("write", routes={"pass": "next", "failed": {"ask": {"timeout": "none", "choices": {
+            "retry": "retry", "on": {"goto": "tidy"}}}}}), ai("tidy"), undo("put_back"))
+        self.assertEqual(fail, ["failure: put_back: an undo stage no on_fail leads to"])
+
+    def test_a_production_change_whose_failed_ask_reaches_undo_keeps_the_warning(self):
+        """The undo stage is reached (undo_routes), but the failed route is an ask, not a goto to it, so the stage has
+        no on_fail of its own (fail_route): the production warning stays."""
+        person = {"ask": {"timeout": "none", "choices": {"retry": "retry", "roll_back": {"goto": "roll_back"}}}}
+        fail, warn = brain(LOOK, gate("ok", "deploy.production"),
+                           ai("deploy", ["deploy_production"], routes={"pass": "next", "failed": person}),
+                           CHECK, undo("roll_back", ["deploy_production"]))
+        self.assertEqual(rule(fail, "failure"), [])
+        self.assertEqual(len(rule(warn, "failure")), 1)
+
     def test_only_a_routed_failed_is_the_on_fail_of_a_production_change(self):
         """tamma's RouteFor aliases only failed to on_fail: a denial routed to an undo stage leaves a failed one that
         retries and escalates, so the production warning stays."""
@@ -304,7 +385,7 @@ class Failure(unittest.TestCase):
         self.assertEqual(fail, ["failure: draft: its on_fail.goto goes back to stage 1; a failure route goes forward"])
         # A gate routed to a normal stage.
         fail, _ = brain(gate("ok", "doc.accept.plan", on_fail={"goto": "write"}), ai("write"))
-        self.assertEqual(fail, ["failure: ok: its on_fail.goto goes to stage 2, which is not an undo stage (only_on_fail)"])
+        self.assertEqual(rule(fail, "failure"), ["failure: ok: its on_fail.goto goes to stage 2, which is not an undo stage (only_on_fail)"])
         # A gate after a change, routed to an undo stage, is fine.
         self.assertEqual(brain(ai("write"), gate("ok", "doc.accept.plan", on_fail={"goto": "put_back"}), undo("put_back")),
                          ([], []))
@@ -524,6 +605,1040 @@ class Promises(unittest.TestCase):
                    "exact_calls": [{"type": "git_action", "action_key": "open_pull_request"}]}
         self.assertEqual(lite(lstage("fix", title="Fix it", exact_calls=turn), deliver, title="Fix it, then open a pull request"),
                          ([], []))
+
+
+class Procedures(unittest.TestCase):
+    """A step behind the gate that runs the recorded procedure, with a later live check, does the action it names."""
+
+    @staticmethod
+    def steps(key="deploy.production", title="Deploy the release", failed={"goto": "back"}):
+        brief = "Run it exactly as approved."
+        return (ai("read_live", ["read", "bash"]), gate("approve", key),
+                ai("go", ["read", "bash"], title=title, brief=brief, proof_kind="action_done", by_procedure=key),
+                ai("check", ["read", "bash", "web_fetch"], title="Check the live result", reads_stages=["go"],
+                   routes={"failed": failed}, confirms="go"),
+                undo("back", ["read", "bash"], title="Roll back the deploy", brief="Roll back as approved.",
+                     by_procedure="deploy.rollback.production"),
+                undo("checked", ["read", "bash", "web_fetch"], title="Check the live result", reads_stages=["back"],
+                     confirms="back"))
+
+    def test_it_keeps_the_flows_promise_and_its_own(self):
+        fail, _ = brain(*self.steps(), description="Deploy the release, and watch it.")
+        self.assertEqual(rule(fail, "promises"), [])
+        fail, _ = brain(*self.steps("secret.rotate", "Rotate the secret"), description="Rotate a secret.")
+        self.assertEqual(rule(fail, "promises"), [])
+
+    def test_a_declared_complete_end_that_skips_the_live_check_keeps_no_promise(self):
+        # The procedure step's own success ends the run before the check: as complete only when the spec says so.
+        steps = list(self.steps())
+        steps[2] = {**steps[2], "routes": {"pass": {"end": "done_early"}, "denied": "halt"}}
+        for end, kept in (("complete", False), ("escalate", True)):
+            with self.subTest(end=end):
+                stages, facts = lift(steps)
+                doc = flow(*stages, description="Deploy the release.", outcomes={"done_early": end})
+                fail, _ = s.brain_findings(doc, MATRIX, steps=facts)
+                self.assertEqual(rule(fail, "promises") == [], kept, fail)
+                fail, _ = a.findings("brain", doc, MATRIX, facts)
+                self.assertEqual(any("a successful run can end without passing a step that confirms it" in f for f in fail),
+                                 not kept, fail)
+
+    def test_without_a_live_check_that_goes_on_it_keeps_no_promise(self):
+        fail, _ = brain(*self.steps(failed={"end": "failed"}), description="Deploy the release.")
+        # The step's own wording is tools/approvals.py's to name (an AI turn that starts with "deploy").
+        self.assertEqual(rule(fail, "promises"),
+                         ["promises: the flow's name or description promises to deploy, and no step does it"])
+
+
+def stops(fail):
+    return rule(fail, "stops")
+
+
+class Stops(unittest.TestCase):
+    """In a flow with an approved action, each procedure step, live check, call stage and step whose `after` makes a
+    call routes denied itself: the engine's default retries a refused step, then escalates. An unrouted blocked
+    waits for the person, and an unrouted needs_approval for the approval."""
+
+    WHY = "routes no denied; in a flow with an approved action it routes a refused tool itself"
+
+    def test_each_procedure_step_live_check_and_call_routes_denied(self):
+        fail, _ = brain_all(*Procedures.steps(), bk("note", "tracker.issue.create", call={"type": "tracker_action", "key": "file_issue"}))
+        self.assertEqual(stops(fail), [f"stops: {sid}: {self.WHY}" for sid in ("go", "check", "back", "checked", "note")])
+
+    def test_blocked_and_needs_approval_may_go_unrouted(self):
+        steps = [dict(st) for st in Procedures.steps()]
+        for st in steps[2:]:
+            st["routes"] = {**(st.get("routes") or {}), "denied": "next" if st.get("only_on_fail") else {"goto": "back"}}
+        self.assertEqual(stops(brain_all(*steps)[0]), [])
+        steps[2] = {**steps[2], "routes": {"blocked": "halt", "needs_approval": "halt"}}
+        self.assertEqual(stops(brain_all(*steps)[0]), [f"stops: go: {self.WHY}"])
+
+    def test_a_step_whose_after_calls_commit_routes_denied(self):
+        after = [{"type": "verify_gate", "checks": ["tests"]}, {"type": "git_action", "key": "commit"}]
+        tests_only = [{"type": "verify_gate", "checks": ["tests"]}]
+        steps = (ai("fix", ["read", "write", "test_run"], after=after),
+                 ai("tidy", ["read", "write", "test_run"], after=tests_only),
+                 gate("approve", "deploy.production"))
+        self.assertEqual(stops(brain_all(*steps)[0]), [f"stops: fix: {self.WHY}"])
+        routed = ({**steps[0], "routes": {"denied": {"goto": "tidy"}}},) + steps[1:]
+        self.assertEqual(stops(brain_all(*routed)[0]), [])
+        # The commit asks the person itself: with no gate in the flow, or only a decision gate, it is still held.
+        self.assertEqual(stops(brain_all(*steps[:2])[0]), [f"stops: fix: {self.WHY}"])
+        self.assertEqual(stops(brain_all(ai("plan"), gate("accept", "doc.accept.plan"), *steps[:2])[0]),
+                         [f"stops: fix: {self.WHY}"])
+
+    def test_a_call_stage_is_held_in_any_flow_and_a_procedure_step_only_with_an_approved_action(self):
+        note = bk("note", "tracker.issue.create", call={"type": "tracker_action", "key": "file_issue"})
+        fail, _ = brain_all(ai("plan"), gate("accept", "doc.accept.plan"), note)
+        self.assertEqual(stops(fail), [f"stops: note: {self.WHY}"])
+        steps = [dict(st) for st in Procedures.steps()]
+        held = {"go", "check", "back", "checked"}
+        # A gate whose action asks, though it does not act, is an approved action too.
+        steps[1] = gate("approve", "env.observe.read")
+        self.assertEqual({f.split(": ")[1] for f in stops(brain_all(*steps)[0])}, held)
+        steps[1] = gate("approve", "doc.accept.plan")
+        self.assertEqual(stops(brain_all(*steps)[0]), [])
+
+    def test_an_action_key_an_acting_tool_or_a_changing_after_call_is_held(self):
+        for st in (bk("push", "git.push"), ai("ship", ["read", "deploy_dev"]),
+                   ai("fix", ["read", "write"], after=[{"type": "tracker_action", "key": "file_issue"}])):
+            with self.subTest(sid=st["stage_id"]):
+                self.assertEqual(stops(brain_all(ai("plan"), st, ai("report"))[0]), [f"stops: {st['stage_id']}: {self.WHY}"])
+        quiet = ai("fix", ["read", "write"], after=[{"type": "git_action", "key": "hygiene-check"}])
+        self.assertEqual(stops(brain_all(ai("plan"), quiet, ai("report"))[0]), [])
+
+    def test_the_denied_route_goes_on_or_stops(self):
+        for raw, want in ((7, "its denied route is not a route the engine reads"),
+                          ("escalate", "its denied route escalates, as an unrouted denied does; a refused action goes "
+                                       "on, to the report or a person's ask, or stops the run")):
+            with self.subTest(raw=raw):
+                st = bk("push", "git.push", routes={"denied": raw})
+                self.assertEqual(stops(brain_all(ai("plan"), st, ai("report"))[0]), [f"stops: push: {want}"])
+        for raw in ({"goto": "report"}, "next", "halt", {"ask": {"timeout": "none"}}):
+            with self.subTest(raw=raw):
+                st = bk("push", "git.push", routes={"denied": raw})
+                self.assertEqual(stops(brain_all(ai("plan"), st, ai("report"))[0]), [])
+
+
+def outcome(fail):
+    return rule(fail, "acceptance")
+
+
+class AcceptanceGate(unittest.TestCase):
+    """In a flow with an acceptance gate, no way to a successful end goes round that gate. A report reached any other
+    way ends as declined, stopped or escalated."""
+
+    REPORT = {"ask": {"choices": {"report": {"goto": "report"}, "stop": "halt"}}}
+
+    def test_a_path_through_the_gate_passes(self):
+        fail, _ = brain(ai("work"), gate("accept", "doc.accept.plan", routes={"revise": {"goto": "work", "loop": "r", "else": "escalate"}}),
+                        ai("report"))
+        self.assertEqual(outcome(fail), [])
+
+    def test_a_report_choice_that_skips_the_gate_is_refused(self):
+        fail, _ = brain(ai("work", routes={"failed": self.REPORT}), gate("accept", "doc.accept.plan"), ai("report"))
+        self.assertEqual(outcome(fail), ["acceptance: accept: a run can end well without passing it: work (failed) → "
+                                         "report (pass) → a successful end"])
+
+    def test_a_gate_turned_down_has_not_passed(self):
+        fail, _ = brain(ai("work"), gate("accept", "doc.accept.plan", routes={"denied": {"goto": "report"}}), ai("ship"),
+                        ai("report"))
+        self.assertTrue(outcome(fail))
+
+    def test_a_report_that_ends_as_escalate_passes(self):
+        report_ = ai("report", routes={"pass": {"end": "unfinished"}})
+        fail, _ = brain(ai("work", routes={"failed": {"ask": {"choices": {"report": {"goto": "report"}, "stop": "halt"}}}}),
+                        gate("accept", "doc.accept.plan", routes={"pass": {"goto": "done"}}), report_, ai("done"),
+                        outcomes={"unfinished": "escalate"})
+        self.assertEqual(outcome(fail), [])
+
+    def test_a_report_that_ends_as_declined_passes(self):
+        report_ = ai("report", routes={"pass": {"end": "declined"}})
+        stages = (ai("work", routes={"failed": self.REPORT}), gate("accept", "doc.accept.plan", routes={"pass": {"goto": "done"}}),
+                  report_, ai("done"))
+        self.assertEqual(outcome(brain(*stages, outcomes={"declined": "complete"})[0]), [])
+        done = {**report_, "routes": {"pass": {"end": "done_early"}}}
+        self.assertTrue(outcome(brain(*stages[:2], done, stages[3], outcomes={"done_early": "complete"})[0]))
+
+    def test_a_gate_of_another_action_is_not_held_to_it(self):
+        fail, _ = brain(ai("work", routes={"failed": self.REPORT}), gate("approve", "deploy.dev"), ai("report"))
+        self.assertEqual(outcome(fail), [])
+
+    def test_a_declined_end_after_a_change_that_skips_the_gate_is_refused(self):
+        # The work changed files, failed, and the run ends as declined: no person declined anything.
+        stages = (ai("work", ["read", "write"], routes={"failed": {"goto": "report_declined"}}),
+                  gate("accept", "doc.accept.plan", routes={"pass": {"goto": "done"}, "denied": {"goto": "report_declined"}}),
+                  ai("done", routes={"pass": "complete"}), ai("report_declined", routes={"pass": {"end": "declined"}}))
+        self.assertEqual(outcome(brain(*stages, outcomes={"declined": "complete"})[0]),
+                         ["acceptance: accept: a run can end as declined without passing it, after a step that changed "
+                          "something: work (failed) → report_declined (pass) → declined"])
+        # Turned down at the gate, it may: a person declined.
+        quiet = ai("work", ["read"], routes={"failed": {"goto": "report_declined"}})
+        self.assertEqual(outcome(brain(quiet, *stages[1:], outcomes={"declined": "complete"})[0]), [])
+
+    def test_failed_and_revise_of_the_gate_have_not_passed_it(self):
+        for key in ("failed", "revise"):
+            with self.subTest(key=key):
+                fail, _ = brain(ai("work"), gate("accept", "doc.accept.plan", routes={key: {"goto": "report"}}), ai("ship"),
+                                ai("report", routes={"pass": "complete"}))
+                self.assertTrue(outcome(fail))
+        # Written the old way, as on_revise_stage, too.
+        fail, _ = brain(ai("work"), gate("accept", "doc.accept.plan", on_revise_stage="report"), ai("ship"),
+                        ai("report", routes={"pass": "complete"}))
+        self.assertTrue(outcome(fail))
+
+    def test_two_gates_on_two_branches_each_cover_their_own(self):
+        pick = ai("pick", result=["small", "large"], routes={"small": {"goto": "accept_small"}, "large": {"goto": "accept_large"}})
+        stages = (pick, gate("accept_small", "doc.accept.plan", routes={"pass": {"goto": "ship"}}),
+                  gate("accept_large", "doc.accept.plan"), ai("ship", ["read", "write"]), ai("report", routes={"pass": "complete"}))
+        self.assertEqual(outcome(brain(*stages)[0]), [])
+        # A third way round both is still found, at each gate.
+        pick3 = {**pick, "result": ["small", "large", "none"], "routes": {**pick["routes"], "none": {"goto": "report"}}}
+        self.assertEqual(len(outcome(brain(pick3, *stages[1:])[0])), 2)
+
+    def test_a_gate_with_when_may_be_skipped(self):
+        fail, _ = brain(ai("work"), gate("accept", "doc.accept.plan", when={"input": "check"}), ai("report"))
+        self.assertTrue(outcome(fail))
+
+    def test_which_choices_pass_a_gate(self):
+        st = [ai("plan"), gate("accept", "doc.accept.plan", choices={"a": "A", "b": "B", "c": "C", "d": "D", "decline": "No"},
+                               routes={"a": "next", "b": {"goto": "ship"}, "c": {"goto": "plan", "loop": "l"},
+                                       "d": {"goto": "accept", "loop": "l"}, "decline": "next"}), ai("ship")]
+        self.assertEqual({k: s._approves(st, 1, k) for k in ("a", "b", "c", "d", "decline", "none")},
+                         {"a": True, "b": True, "c": False, "d": False, "decline": False, "none": False})
+        plain = [ai("plan"), gate("accept", "doc.accept.plan"), ai("ship")]
+        self.assertEqual({k: s._approves(plain, 1, k) for k in ("pass", "denied", "failed")},
+                         {"pass": True, "denied": False, "failed": False})
+        # A shape that is no object approves nothing.
+        odd = [ai("plan"), {**st[1], "routes": ["a"]}, ai("ship")]
+        self.assertFalse(s._approves(odd, 1, "a"))
+
+    CHOICES = {"approve": "Approve and go on", "change": "Change the plan", "decline": "Decline: change nothing"}
+
+    def test_a_choice_that_goes_on_passes_the_gate_and_one_that_goes_back_does_not(self):
+        # As tamma's Approves (CatalogFlowPolicy.Hashes.cs:93): a choice that goes to the next or a later stage.
+        accept = gate("accept", "doc.accept.plan", choices=self.CHOICES,
+                      routes={"approve": "next", "change": {"goto": "plan", "loop": "edits"},
+                              "decline": {"goto": "report_declined"}})
+        stages = (ai("plan"), accept, ai("ship", ["read", "write"]), ai("report", routes={"pass": "complete"}),
+                  ai("report_declined", routes={"pass": {"end": "declined"}}))
+        spec = dict(outcomes={"declined": "complete"}, loops={"edits": {}})
+        self.assertEqual(outcome(brain(*stages, **spec)[0]), [])
+        # Declining has not passed it, though it goes to a later stage: a report that ends well is refused.
+        declined_well = {**accept, "routes": {**accept["routes"], "decline": {"goto": "report"}}}
+        self.assertTrue(outcome(brain(stages[0], declined_well, *stages[2:], **spec)[0]))
+        # Going back to the plan has not passed it: a way from there round the gate still fails.
+        plan = ai("plan", routes={"failed": {"goto": "report"}})
+        self.assertTrue(outcome(brain(plan, *stages[1:], **spec)[0]))
+
+
+def nothing(fail):
+    return rule(fail, "nothing")
+
+
+class NothingToDo(unittest.TestCase):
+    """nothing_to_do ends a run well without its acceptance gate only when no step on the way changed anything."""
+
+    def stages(self, look=("read", "git_read", "web_fetch")):
+        return (ai("look", list(look), result=["found", "none"], routes={"found": "next", "none": {"goto": "report_nothing"}}),
+                gate("accept", "doc.accept.plan"), ai("ship", ["read", "write"]), ai("report", routes={"pass": "complete"}),
+                ai("report_nothing", routes={"pass": {"end": "nothing_to_do"}}))
+
+    def test_a_look_that_changed_nothing_may_end_so(self):
+        fail, _ = brain(*self.stages(), outcomes={"nothing_to_do": "complete"})
+        self.assertEqual(outcome(fail) + nothing(fail), [])
+
+    def test_a_way_that_changed_something_may_not(self):
+        for look in (["read", "write"], ["read", "bash"]):
+            fail, _ = brain(*self.stages(look), outcomes={"nothing_to_do": "complete"})
+            self.assertEqual(outcome(fail), [])
+            self.assertEqual(nothing(fail), ["nothing: report_nothing: a run can end as nothing_to_do after a step that "
+                                             "changed something: look (none) → report_nothing (pass)"])
+        after = [{"type": "verify_gate", "checks": ["tests"]}, {"type": "git_action", "key": "commit"}]
+        st = list(self.stages())
+        st[2] = ai("fix", ["read"], after=after, routes={"pass": {"goto": "report_nothing"}, "denied": {"goto": "report"}})
+        fail, _ = brain(*st, outcomes={"nothing_to_do": "complete"})
+        self.assertEqual(nothing(fail), ["nothing: report_nothing: a run can end as nothing_to_do after a step that "
+                                         "changed something: fix (pass) → report_nothing (pass)"])
+
+    def test_a_read_only_look_with_a_shell_changed_nothing(self):
+        fail, _ = brain(*self.stages(["read", "bash"]), outcomes={"nothing_to_do": "complete"})
+        self.assertTrue(nothing(fail))
+        st = list(self.stages(["read", "bash"]))
+        st[0] = {**st[0], "read_only": True}
+        fail, _ = brain(*st, outcomes={"nothing_to_do": "complete"})
+        self.assertEqual(nothing(fail), [])
+
+    def test_a_read_only_call_changes_nothing_and_a_push_or_a_delivery_does(self):
+        def with_(st):
+            stages = list(self.stages())
+            stages[2] = {**st, "routes": {**(st.get("routes") or {}), "pass": {"goto": "report_nothing"}, "denied": {"goto": "report"}}}
+            return nothing(brain(*stages, outcomes={"nothing_to_do": "complete"})[0])
+        self.assertEqual(with_(ai("fix", ["read"], after=[{"type": "git_action", "key": "hygiene-check"}])), [])
+        self.assertEqual(with_(bk("fix", "git.push")), ["nothing: report_nothing: a run can end as nothing_to_do after a "
+                                                        "step that changed something: fix (pass) → report_nothing (pass)"])
+        own = {"stage_id": "fix", "title": "Commit", "role": "developer", "kind": "bookkeeping",
+               "call": {"type": "git_action", "key": "commit"}}
+        self.assertTrue(with_(own))
+        child = ai("fix", sub_flow={"workflow_id": "deliver-pull-request", "version": "=1.0.0"}, done=False,
+                   routes={"completed": {"goto": "report_nothing"}})
+        stages = list(self.stages())
+        stages[2] = child
+        self.assertTrue(nothing(brain(*stages, outcomes={"nothing_to_do": "complete"})[0]))
+
+    def with_sub(self):
+        st = list(self.stages())
+        st[2] = ai("learn", sub_flow={"workflow_id": "gather-facts", "version": "=1.0.0"}, done=False,
+                   routes={"completed": {"goto": "report_nothing"}})
+        return st
+
+    def test_a_sub_flow_whose_pinned_version_changes_nothing_changed_nothing(self):
+        """The rule is this repository's, not the engine's (which counts every sub-flow as a change): a sub-flow call
+        changed something only when the version subflows/lock.json pins has a stage that changes something."""
+        found = lambda subs: nothing(s.brain_findings(flow(*self.with_sub(), outcomes={"nothing_to_do": "complete"}),
+                                                       MATRIX, steps={}, subs=subs)[0])
+        changed = ["nothing: report_nothing: a run can end as nothing_to_do after a step that changed something: "
+                   "learn (completed) → report_nothing (pass)"]
+        self.assertEqual(found({"gather-facts": False}), [])
+        self.assertEqual(found({"gather-facts": True}), changed)
+        self.assertEqual(found({}), changed, "a sub-flow with no pin read counts as a change, as the engine reads it")
+        self.assertEqual(found(None), changed)
+
+    def test_a_declined_end_after_a_sub_flow_that_changes_nothing_is_not_refused(self):
+        st = [ai("learn", sub_flow={"workflow_id": "gather-facts", "version": "=1.0.0"}, done=False,
+                 routes={"completed": "next"}),
+              gate("accept", "doc.accept.plan", routes={"denied": {"end": "declined"}}),
+              ai("ship", ["read", "write"]), ai("report", routes={"pass": "complete"})]
+        for subs, n in (({"gather-facts": False}, 0), ({"gather-facts": True}, 0)):
+            with self.subTest(subs=subs):
+                fail, _ = s.brain_findings(flow(*st, outcomes={"declined": "complete"}), MATRIX, steps={}, subs=subs)
+                self.assertEqual(len(rule(fail, "acceptance")), n)
+        early = [st[0], ai("skip", routes={"pass": {"end": "declined"}}), *st[1:]]
+        for subs, n in (({"gather-facts": False}, 0), ({"gather-facts": True}, 1)):
+            with self.subTest(early=subs):
+                fail, _ = s.brain_findings(flow(*early, outcomes={"declined": "complete"}), MATRIX, steps={}, subs=subs)
+                self.assertEqual(len([f for f in rule(fail, "acceptance") if "declined" in f]), n)
+
+    def denied_flow(self, push_routes, before=None):
+        """A look, an approved push (a step that changes something) and a report that decides whether there was nothing
+        to do, as published flows have it (iac-drift 1.1.0, docs-drift-scan 1.1.0)."""
+        report = ai("report", result=["done", "nothing_to_do"],
+                    routes={"done": "complete", "nothing_to_do": {"end": "nothing_to_do"}})
+        stages = [ai("look", ["read"], result=["found", "none"], routes={"found": "next", "none": {"goto": "report"}}),
+                  *([before] if before else []), bk("push", "git.push", routes=push_routes),
+                  ai("ship", routes={"pass": "complete"}), report]
+        return nothing(brain(*stages, outcomes={"nothing_to_do": "complete"})[0])
+
+    def test_a_step_whose_denied_route_ends_as_nothing_to_do_changed_nothing(self):
+        """A denied step's action never ran: on its own denied route it changed nothing."""
+        self.assertEqual(self.denied_flow({"pass": "next", "denied": {"goto": "report"}}), [])
+
+    def test_the_same_steps_success_route_to_nothing_to_do_is_still_refused(self):
+        self.assertEqual(self.denied_flow({"pass": {"goto": "report"}, "denied": {"goto": "report"}}),
+                         ["nothing: report: a run can end as nothing_to_do after a step that changed something: "
+                          "push (pass) → report (nothing_to_do)"])
+
+    def test_a_step_that_ends_as_nothing_to_do_itself_on_its_denied_route_changed_nothing(self):
+        stages = [ai("look", ["read"], result=["found", "none"], routes={"found": "next", "none": {"end": "nothing_to_do"}}),
+                  bk("push", "git.push", routes={"denied": {"end": "nothing_to_do"}}), ai("ship", routes={"pass": "complete"})]
+        # It did not look either, which the look rule says; it changed nothing.
+        self.assertEqual([f for f in nothing(brain(*stages, outcomes={"nothing_to_do": "complete"})[0])
+                          if "changed something" in f], [])
+        stages[1] = bk("push", "git.push", routes={"pass": {"end": "nothing_to_do"}, "denied": "halt"})
+        self.assertEqual(nothing(brain(*stages, outcomes={"nothing_to_do": "complete"})[0]),
+                         ["nothing: push: a run can end as nothing_to_do after a step that changed something: "
+                          "push (pass)"])
+
+    def changed(self, *stages, subs=None):
+        """The nothing rule's "changed something" findings."""
+        fail, _ = s.brain_findings(flow(*stages, outcomes={"nothing_to_do": "complete"}), MATRIX, steps={}, subs=subs)
+        return [f for f in nothing(fail) if "changed something" in f]
+
+    def look(self):
+        return ai("look", ["read"], result=["found", "none"], routes={"found": "next", "none": {"goto": "report"}})
+
+    def report(self):
+        return ai("report", result=["done", "nothing_to_do"], routes={"done": "complete", "nothing_to_do": {"end": "nothing_to_do"}})
+
+    def test_a_step_run_again_after_its_change_counts_on_its_denied_route(self):
+        """Only the first way out of a step is exempt: when the run comes back to it after it changed something, by a
+        loop or a retry, its denied route then follows a change."""
+        check = ai("check", ["read"], result=["ok", "again"], routes={"ok": "complete", "again": {"goto": "push", "loop": "again"}})
+        push = bk("push", "git.push", routes={"pass": "next", "denied": {"goto": "report"}})
+        self.assertEqual(self.changed(self.look(), push, check, self.report()),
+                         ["nothing: report: a run can end as nothing_to_do after a step that changed something: "
+                          "push (pass) → check (again) → push (denied) → report (nothing_to_do)"])
+        retry = bk("push", "git.push", routes={"failed": "retry", "denied": {"goto": "report"}})
+        self.assertEqual(self.changed(self.look(), retry, ai("ship", routes={"pass": "complete"}), self.report()),
+                         ["nothing: report: a run can end as nothing_to_do after a step that changed something: "
+                          "push (failed) → push (denied) → report (nothing_to_do)"])
+        ends = bk("push", "git.push", routes={"pass": "next", "denied": {"end": "nothing_to_do"}})
+        self.assertEqual(self.changed(self.look(), ends, check, self.report()),
+                         ["nothing: push: a run can end as nothing_to_do after a step that changed something: "
+                          "push (pass) → check (again) → push (denied)"])
+
+    def test_a_denied_ask_with_choices_is_exempt(self):
+        push = bk("push", "git.push", routes={"pass": "next", "denied": {"ask": {"choices": {"report": {"goto": "report"}, "stop": "halt"}}}})
+        self.assertEqual(self.changed(self.look(), push, ai("ship", routes={"pass": "complete"}), self.report()), [])
+
+    def test_a_failed_route_beside_the_denied_one_still_counts(self):
+        push = bk("push", "git.push", routes={"pass": "next", "failed": {"goto": "report"}, "denied": {"goto": "report"}})
+        self.assertEqual(self.changed(self.look(), push, ai("ship", routes={"pass": "complete"}), self.report()),
+                         ["nothing: report: a run can end as nothing_to_do after a step that changed something: "
+                          "push (failed) → report (nothing_to_do)"])
+
+    def test_only_a_single_action_step_is_exempt(self):
+        """A denial means nothing ran only for a step that is one action: an AI step that writes may be refused after
+        its edits, a for_each stage after earlier items, and a sub-flow after its own stages changed something."""
+        ship = ai("ship", routes={"pass": "complete"})
+        denied = {"pass": "next", "denied": {"goto": "report"}}
+        for st, subs in ((ai("edit", ["read", "write"], routes=denied), None),
+                         (bk("push", "git.push", routes=denied, for_each={"items": "look.found"}), None),
+                         (ai("deliver", sub_flow={"workflow_id": "writer", "version": "=1.0.0"}, done=False,
+                             routes={"completed": "next", "denied": {"goto": "report"}}), {"writer": True})):
+            with self.subTest(stage=st["stage_id"]):
+                got = self.changed(self.look(), st, ship, self.report(), subs=subs)
+                self.assertEqual(len(got), 1, got)
+                self.assertIn(f"{st['stage_id']} (denied) → report (nothing_to_do)", got[0])
+        for st in (bk("push", "git.push", routes=denied),
+                   {"stage_id": "book", "title": "Book", "role": "orchestrator", "kind": "bookkeeping",
+                    "call": {"type": "git_action", "key": "push"}, "routes": denied},
+                   bk("approved", "git.push", routes=denied, human_approval_action="git.push")):
+            with self.subTest(exempt=st["stage_id"]):
+                self.assertEqual(self.changed(self.look(), st, ship, self.report()), [])
+
+    def test_the_finding_names_the_key_that_counts(self):
+        """When a step's pass and denied routes both end as nothing_to_do, the finding names pass."""
+        push = bk("push", "git.push", routes={"pass": {"end": "nothing_to_do"}, "denied": {"end": "nothing_to_do"}})
+        self.assertEqual(self.changed(self.look(), push, self.report()),
+                         ["nothing: push: a run can end as nothing_to_do after a step that changed something: push (pass)"])
+        edit = ai("edit", ["read", "write"], routes={"pass": {"end": "nothing_to_do"}, "denied": {"end": "nothing_to_do"}})
+        self.assertEqual(self.changed(self.look(), edit, self.report()),
+                         ["nothing: edit: a run can end as nothing_to_do after a step that changed something: edit (pass)"])
+
+    def test_an_earlier_change_before_a_denied_step_is_still_refused(self):
+        """Only the denied step itself changed nothing: a step before it on the way that changed something counts."""
+        self.assertEqual(self.denied_flow({"pass": "next", "denied": {"goto": "report"}}, before=ai("edit", ["read", "write"])),
+                         ["nothing: report: a run can end as nothing_to_do after a step that changed something: "
+                          "edit (pass) → push (denied) → report (nothing_to_do)"])
+
+    def test_another_complete_end_round_the_gate_is_still_refused(self):
+        st = list(self.stages())
+        st[4] = ai("report_nothing", routes={"pass": {"end": "done_early"}})
+        fail, _ = brain(*st, outcomes={"done_early": "complete"})
+        self.assertTrue(outcome(fail))
+
+
+class SubFlowChanges(unittest.TestCase):
+    """standard.sub_flow_changes: {sub-flow: whether the version subflows/lock.json pins for a caller has a stage that
+    changes something}, through the sub-flows it calls in turn."""
+
+    def tree(self, **flows):
+        lock = {"schema": "flows.subflows-lock.v1", "calls": {}}
+        out = {}
+        for fid, (stages, calls) in flows.items():
+            path = f"brain/{fid}/1.0.0.json"
+            out[path] = json.dumps(flow(*stages, fid=fid)).encode()
+            if calls:
+                lock["calls"][path] = {c: "1.0.0" for c in calls}
+        out["subflows/lock.json"] = json.dumps(lock).encode()
+        return out
+
+    def test_a_pinned_version_with_only_reading_steps_changes_nothing(self):
+        t = self.tree(caller=([ai("a")], ["reader", "writer"]), reader=([ai("r", ["read", "git_read", "web_fetch"])], []),
+                      writer=([ai("w", ["read", "write"])], []))
+        self.assertEqual(s.sub_flow_changes(t, "brain/caller/1.0.0.json", MATRIX), {"reader": False, "writer": True})
+
+    def test_a_sub_flow_that_calls_a_changing_one_changes_something(self):
+        sub = ai("s", sub_flow={"workflow_id": "writer", "version": "=1.0.0"}, done=False)
+        t = self.tree(caller=([ai("a")], ["middle"]), middle=([ai("m"), sub], ["writer"]),
+                      writer=([ai("w", ["read", "write"])], []))
+        self.assertEqual(s.sub_flow_changes(t, "brain/caller/1.0.0.json", MATRIX), {"middle": True})
+        t = self.tree(caller=([ai("a")], ["middle"]), middle=([ai("m"), sub], ["writer"]), writer=([ai("w")], []))
+        self.assertEqual(s.sub_flow_changes(t, "brain/caller/1.0.0.json", MATRIX), {"middle": False})
+
+    def test_what_cannot_be_read_is_left_out(self):
+        """A pin with no file, a file that is not JSON, a caller the lock does not list, or no lock: left out, so the
+        call counts as a change. A cycle counts as a change too."""
+        t = self.tree(caller=([ai("a")], ["gone", "broken"]))
+        t["brain/broken/1.0.0.json"] = b"{"
+        self.assertEqual(s.sub_flow_changes(t, "brain/caller/1.0.0.json", MATRIX), {})
+        self.assertEqual(s.sub_flow_changes(t, "brain/other/1.0.0.json", MATRIX), {})
+        self.assertEqual(s.sub_flow_changes({}, "brain/caller/1.0.0.json", MATRIX), {})
+        loop = ai("s", sub_flow={"workflow_id": "b", "version": "=1.0.0"}, done=False)
+        back = ai("s", sub_flow={"workflow_id": "a", "version": "=1.0.0"}, done=False)
+        t = self.tree(caller=([ai("c")], ["a"]), a=([loop], ["b"]), b=([back], ["a"]))
+        self.assertEqual(s.sub_flow_changes(t, "brain/caller/1.0.0.json", MATRIX), {"a": True})
+
+
+class NothingLooked(unittest.TestCase):
+    """Only a step that really looked leads to nothing_to_do: a failure, a source it could not read, a step that could
+    not run or is not sure never does. Going back to a step that looks again is no finding."""
+
+    END = {"pass": {"end": "nothing_to_do"}}
+
+    def run_(self, look_routes, result=("found", "none")):
+        look = ai("look", ["read", "git_read"], result=list(result), routes={"found": "next", "none": {"goto": "report_nothing"},
+                                                                       **look_routes})
+        stages = (look, gate("accept", "doc.accept.plan"), ai("ship", ["read", "write"]),
+                  ai("report", routes={"pass": "complete"}), ai("report_nothing", routes=self.END))
+        return nothing(brain(*stages, outcomes={"nothing_to_do": "complete"})[0])
+
+    def test_a_failure_that_reports_nothing_to_do_is_refused(self):
+        self.assertEqual(self.run_({"failed": {"goto": "report_nothing"}}),
+                         ["nothing: report_nothing: a run can end as nothing_to_do from a step that did not look: "
+                          "look (failed) → report_nothing (pass)"])
+
+    def test_a_choice_after_a_failure_that_reports_nothing_to_do_is_refused(self):
+        found = self.run_({"failed": {"ask": {"timeout": "none", "choices": {"report": {"goto": "report_nothing"},
+                                                                           "stop": "halt"}}}})
+        self.assertEqual(len(found), 1)
+        self.assertIn("look (failed)", found[0])
+
+    def test_an_unknown_result_that_reports_nothing_to_do_is_refused(self):
+        found = self.run_({"unknown": {"goto": "report_nothing"}}, result=("found", "none", "unknown"))
+        self.assertEqual(found, ["nothing: report_nothing: a run can end as nothing_to_do from a step that did not "
+                                 "look: look (unknown) → report_nothing (pass)"])
+
+    def test_every_key_that_did_not_look_counts(self):
+        for key in ("source_unreadable", "error", "skipped", "not_checked"):
+            with self.subTest(key=key):
+                found = self.run_({key: {"goto": "report_nothing"}}, result=("found", "none", key))
+                self.assertEqual(found, [f"nothing: report_nothing: a run can end as nothing_to_do from a step that did "
+                                         f"not look: look ({key}) → report_nothing (pass)"])
+
+    def test_a_way_with_no_step_that_decided_is_refused(self):
+        look = ai("look", ["read"], routes={"pass": {"goto": "report_nothing"}})
+        stages = (look, gate("accept", "doc.accept.plan"), ai("ship", ["read", "write"]),
+                  ai("report", routes={"pass": "complete"}), ai("report_nothing", routes=self.END))
+        self.assertEqual(nothing(brain(*stages, outcomes={"nothing_to_do": "complete"})[0]),
+                         ["nothing: report_nothing: a run can end as nothing_to_do with no step on the way that decided "
+                          "it (declared results): look (pass) → report_nothing (pass)"])
+
+    def test_a_failure_that_goes_to_a_step_that_looks_and_decides_passes(self):
+        # The step it goes to looks itself, and decides: it ends as nothing_to_do only by a result of its own.
+        fetch = ai("fetch", ["read"], routes={"failed": {"goto": "look", "loop": "again", "else": "halt"}})
+        look = ai("look", ["read", "git_read"], result=["found", "none"], routes={"found": "next", "none": {"end": "nothing_to_do"}})
+        stages = (fetch, look, gate("accept", "doc.accept.plan"), ai("ship", ["read", "write"]),
+                  ai("report", routes={"pass": "complete"}))
+        self.assertEqual(nothing(brain(*stages, loops={"again": {"max": 2}}, outcomes={"nothing_to_do": "complete"})[0]), [])
+        # Its own failure that looks again is no finding either.
+        look2 = {**look, "routes": {**look["routes"], "failed": {"goto": "look", "loop": "again", "else": "halt"}}}
+        self.assertEqual(nothing(brain(ai("start"), look2, *stages[2:], loops={"again": {"max": 2}},
+                                       outcomes={"nothing_to_do": "complete"})[0]), [])
+
+    def test_a_failure_that_looks_again_passes(self):
+        self.assertEqual(self.run_({"failed": {"ask": {"timeout": "none", "choices": {
+            "again": {"goto": "look", "loop": "person"}, "stop": "halt"}}}}), [])
+
+    def test_a_report_that_retries_itself_passes(self):
+        again = {"ask": {"timeout": "none", "answers": "orchestrator", "choices": {"again": "retry", "stop": "halt"}}}
+        look = ai("look", ["read"], result=["found", "none"], routes={"found": "next", "none": {"goto": "report_nothing"}})
+        stages = (look, gate("accept", "doc.accept.plan"), ai("ship", ["read", "write"]), ai("report", routes={"pass": "complete"}),
+                  ai("report_nothing", routes={**self.END, "failed": again, "blocked": again}))
+        self.assertEqual(nothing(brain(*stages, outcomes={"nothing_to_do": "complete"})[0]), [])
+
+    def test_cause_elsewhere_is_never_a_success(self):
+        stages = (ai("look", result=["change", "no_local_change"], routes={"no_local_change": {"goto": "report_elsewhere"}}),
+                  gate("accept", "doc.accept.plan"), ai("ship", ["read", "write"]), ai("report", routes={"pass": "complete"}),
+                  ai("report_elsewhere", routes={"pass": {"end": "cause_elsewhere"}}))
+        self.assertEqual(nothing(brain(*stages, outcomes={"cause_elsewhere": "escalate"})[0]), [])
+        self.assertEqual(nothing(brain(*stages, outcomes={"cause_elsewhere": "complete"})[0]),
+                         ["nothing: cause_elsewhere: is declared 'complete'; a cause outside the repository is reported "
+                          "to a person (escalate), never as done"])
+        # Ended as complete, it also goes round the acceptance gate.
+        self.assertTrue(outcome(brain(*stages, outcomes={"cause_elsewhere": "complete"})[0]))
+
+
+class OnMain(unittest.TestCase):
+    """The newest version of each flow on this branch, as the checks read it."""
+
+    # container-image 1.1.0, published since, is listed in known-findings.json too.
+    FIVE = ["api-migration/1.1.0", "ci-health/1.2.0", "container-image/1.1.0", "feature-flag/1.1.0", "golden-update/1.1.0",
+            "refactor/1.1.0"]
+
+    def test_the_acceptance_findings_are_the_five_flows_being_rewritten(self):
+        # Each can end well round its acceptance gate: a decline or a "no change" result that reports as done. New
+        # versions of these five are being written; until they land, these are the expected findings.
+        root = Path(__file__).resolve().parent.parent
+        newest = {}
+        for path in root.glob("brain/*/*.json"):
+            v = tuple(int(x) for x in path.stem.split("."))
+            if path.parent.name not in newest or v > newest[path.parent.name][0]:
+                newest[path.parent.name] = (v, path)
+        found = []
+        for fid, (_, path) in sorted(newest.items()):
+            doc = json.loads(path.read_text("utf-8"))
+            if "tamma:catalogSpec" in doc.get("customProperties", {}):
+                if rule(s.brain_findings(doc, MATRIX)[0], "acceptance"):
+                    found.append(f"{fid}/{path.stem}")
+        self.assertEqual(found, self.FIVE)
+
+
+def post(sid="post", key="tracker.issue.comment", **routes):
+    return {"stage_id": sid, "title": "Post the note", "role": "orchestrator", "kind": "bookkeeping",
+            "call": {"type": "tracker_action", "key": key}, "routes": routes}
+
+
+class TrackerDraft(unittest.TestCase):
+    """Desktop 0.1.70 runs only file_issue of tracker_action: a post it cannot make ends at the report, as a draft."""
+
+    def head(self, sid="post", key="tracker.issue.comment"):
+        return f"draft: {sid}: posts {key}, which Desktop cannot do yet, and its blocked result "
+
+    def test_blocked_goes_straight_to_the_report(self):
+        self.assertEqual(s.draft_findings([ai("write"), post(blocked={"goto": "report"}), ai("report")]), [])
+
+    def test_an_unrouted_blocked_post_is_named(self):
+        self.assertEqual(s.draft_findings([ai("write"), post(denied="halt"), ai("report")]),
+                         [self.head() + "has no route: route it to the report, which keeps the text as a draft"])
+
+    def test_no_ask_retry_or_loop_on_it(self):
+        plain = self.head() + "must go straight to the report by a plain goto, with no ask, retry or loop"
+        for route in ("halt", "retry", "ask", {"retry": {"attempts": 1}}, {"ask": {"choices": {"again": {"goto": "post"}}}},
+                      {"goto": "report", "loop": "rounds"}, {"goto": "report", "else": "halt"}, "next"):
+            with self.subTest(route=route):
+                self.assertEqual(s.draft_findings([ai("write"), post(blocked=route), ai("report")]), [plain])
+        self.assertEqual(s.draft_findings([ai("write"), post(blocked={"goto": 3}), ai("report")]),
+                         [self.head() + "has a route this rule cannot read"])
+
+    def test_it_goes_forward_to_a_stage_that_neither_reads_back_nor_posts(self):
+        self.assertEqual(s.draft_findings([ai("write"), post(blocked={"goto": "write"}), ai("report")]),
+                         [self.head() + "must go to a later stage, the report"])
+        may = "which may post, read back or run a sub-flow; it goes to the report"
+        self.assertEqual(s.draft_findings([post(blocked={"goto": "verify"}), ai("verify", ["read", "tracker_read"]), ai("report")]),
+                         [self.head() + f"goes to verify {may}"])
+        two = [post(blocked={"goto": "again"}), post("again", blocked={"goto": "report"}), ai("report")]
+        self.assertEqual(s.draft_findings(two), [self.head() + f"goes to again {may}"])
+
+    def test_nothing_after_the_report_posts_or_reads_back_either(self):
+        may = "which may post, read back or run a sub-flow; it goes to the report"
+        # backlog-refinement 1.1.0's shape: a gate with no call of its own, then another post and a read-back.
+        gate_ = {"stage_id": "approve", "title": "Approve", "role": "orchestrator", "kind": "gate"}
+        stages = [post(blocked={"goto": "approve"}), gate_, post("post_more", blocked={"goto": "report"}), ai("report")]
+        self.assertEqual(s.draft_findings(stages)[0], self.head() + f"goes to approve, from which a way reaches post_more, {may}")
+        later = [post(blocked={"goto": "report"}), ai("report"), ai("check", ["read", "forge_read"])]
+        self.assertEqual(s.draft_findings(later), [self.head() + f"goes to report, from which a way reaches check, {may}"])
+        for target in ({"stage_id": "report", "sub_flow": {"flow": "file-tracker-issues"}},
+                       ai("report", after=[{"type": "tracker_action", "key": "tracker.issue.comment"}]),
+                       {"stage_id": "report", "kind": "bookkeeping", "action_key": "forge.pr.comment"},
+                       ai("report", ["read", "tracker_doc_publish"])):
+            with self.subTest(target=target):
+                self.assertEqual(s.draft_findings([post(blocked={"goto": "report"}), target]), [self.head() + f"goes to report {may}"])
+        self.assertEqual(s.draft_findings([post(blocked={"goto": "report"}), ai("report", ["read", "git_read"])]), [])
+
+    def test_no_way_from_the_report_leads_back_to_the_post(self):
+        report = ai("report", routes={"pass": {"ask": {"choices": {"repost": {"goto": "post"}, "stop": "halt"}}}})
+        self.assertEqual(s.draft_findings([post(blocked={"goto": "report"}), report]),
+                         [self.head() + "goes to report, from which a way leads back to the post"])
+
+    def test_which_calls_it_covers(self):
+        for key in ("tracker.issue.create", "tracker.issue.label", "tracker.doc.publish", "tracker.iteration.create",
+                    "forge.pr.comment", "forge.pr.review.comment", "labels.write", "triage.mark", "split.create"):
+            with self.subTest(key=key):
+                self.assertEqual(len(s.draft_findings([post(key=key), ai("report")])), 1)
+        for key in ("file_issue", "forge.pr.checks.wait", "git.release.publish"):
+            with self.subTest(key=key):
+                self.assertEqual(s.draft_findings([post(key=key), ai("report")]), [])
+        git = {**post(), "call": {"type": "git_action", "key": "tracker.issue.comment"}}
+        self.assertEqual(s.draft_findings([git, ai("report")]), [], "only a tracker_action call is Desktop's tracker")
+
+    def test_it_is_a_walker_rule_of_every_brain_flow(self):
+        fail, _ = brain_all(ai("write"), post(denied="halt"), ai("report"))
+        self.assertIn(self.head() + "has no route: route it to the report, which keeps the text as a draft", fail)
+
+
+def unknown(fail):
+    return rule(fail, "unknown")
+
+
+class UnknownResult(unittest.TestCase):
+    """A step that checks something (a live check, or one procedure-steps.json marks held) declares an unknown (or
+    unreadable) result with its own route: a source it could not read is never changed, passed or verified."""
+
+    NONE = ("unknown: check: checks something and declares no unknown (or unreadable) result; a source it could not "
+            "read is never a verdict")
+
+    def check_(self, result, routes=None, **more):
+        return ai("check", result=list(result), routes=routes or {}, **more)
+
+    def test_a_verdict_without_unknown_is_refused(self):
+        for result, held in ((["same", "changed"], "same"), (["ok", "bad"], "ok"), (["valid", "invalid"], "valid"),
+                             (["fixed", "still_failing"], "fixed"), (["proven", "not_proven"], "proven")):
+            with self.subTest(result=result):
+                self.assertEqual(unknown(brain(self.check_(result, held=held), ai("go"))[0]), [self.NONE])
+
+    def test_an_unknown_routed_on_its_own_way_passes(self):
+        st = self.check_(["same", "changed", "unknown"], {"changed": "halt", "unknown": {"goto": "ask_person"}}, held="same")
+        self.assertEqual(unknown(brain(st, ai("go"), ai("ask_person"))[0]), [])
+        st = self.check_(["ready", "rollout_unknown"], {"rollout_unknown": "escalate"}, held="ready")
+        self.assertEqual(unknown(brain(st, ai("go"))[0]), [])
+        st = self.check_(["ok", "bad", "source_unreadable"], {"bad": "halt", "source_unreadable": "escalate"}, held="ok")
+        self.assertEqual(unknown(brain(st, ai("go"))[0]), [])
+
+    def test_an_unknown_left_unrouted_or_routed_as_held_is_refused(self):
+        self.assertEqual(unknown(brain(self.check_(["passed", "failing", "unreadable"], {"failing": "halt"}, held="passed"),
+                                       ai("go"))[0]),
+                         ["unknown: check: does not route unreadable itself"])
+        st = self.check_(["passed", "failing", "unknown"], {"passed": "next", "failing": "halt", "unknown": "next"}, held="passed")
+        self.assertEqual(unknown(brain(st, ai("go"))[0]),
+                         ["unknown: check: routes unknown as it routes a verdict that the check held"])
+        # Where the routes go counts, not how they are written.
+        st = self.check_(["passed", "failing", "unknown"], {"passed": "next", "failing": "halt", "unknown": {"goto": "go"}},
+                         held="passed")
+        self.assertEqual(unknown(brain(st, ai("go"))[0]),
+                         ["unknown: check: routes unknown as it routes a verdict that the check held"])
+
+    def test_a_live_check_named_by_confirms_is_a_checking_step(self):
+        fail, _ = brain(*Procedures.steps())
+        self.assertEqual(unknown(fail), [self.NONE.replace("check:", f"{sid}:", 1) for sid in ("check", "checked")])
+
+    def test_only_a_marked_step_is_held_to_it(self):
+        # A planner, a picker and a result that starts with not_ are no check unless marked.
+        for result in (["same", "changed"], ["some", "none"], ["small", "large"], ["not_needed", "needed"]):
+            with self.subTest(result=result):
+                self.assertEqual(unknown(brain(self.check_(result), ai("go"))[0]), [])
+        self.assertEqual(unknown(brain(ai("plan"), ai("go"))[0]), [])
+
+
+def question(fill):
+    return {"fill": fill}
+
+
+def source(sid, field="target", cap=80, **more):
+    return ai(sid, output={"local": {field: {"type": "string", "max_chars": cap}}}, **more)
+
+
+def ask(sid="approve", q=None, reads=("plan",), **more):
+    return gate(sid, "deploy.dev", human_approval_question=q if q is not None else question("Deploy {plan.target}?"),
+                reads_stages=list(reads), **more)
+
+
+class Questions(unittest.TestCase):
+    """A filled gate question fits the client's cap (1000 characters) at the caps its fields declare, and fills only
+    top-level fields of a step that has run on every way to it."""
+
+    def found(self, *stages, **spec):
+        return rule(brain(*stages, **spec)[0], "question")
+
+    def test_a_question_within_its_caps_passes(self):
+        self.assertEqual(self.found(source("plan"), ask(), ai("do", ["read", "deploy_dev"])), [])
+
+    def test_the_longest_filled_text_is_at_most_1000(self):
+        long = question("x" * 900 + " {plan.target}")
+        self.assertEqual(self.found(source("plan", cap=150), ask(q=long), ai("do", ["read", "deploy_dev"])),
+                         ["question: approve: filled at its caps it can be 1051 characters; the client shows at most 1000"])
+
+    def test_a_field_with_no_cap_is_refused(self):
+        plan = ai("plan", output={"local": {"target": {"type": "string"}}})
+        self.assertEqual(self.found(plan, ask(), ai("do", ["read", "deploy_dev"])),
+                         ["question: approve: {plan.target} has no cap (max_chars, or an enum in report)"])
+
+    def test_a_report_enum_is_a_cap(self):
+        plan = ai("plan", output={"report": {"target": {"type": "string", "enum": ["staging", "dev"]}}})
+        self.assertEqual(self.found(plan, ask(), ai("do", ["read", "deploy_dev"])), [])
+
+    def test_only_a_top_level_field_fills(self):
+        plan = ai("plan", output={"local": {"sections": ["target"]}})
+        self.assertEqual(self.found(plan, ask(), ai("do", ["read", "deploy_dev"])),
+                         ["question: approve: {plan.target} is no top-level field of plan's output.local or report"])
+
+    def test_the_step_runs_on_every_way_to_the_question(self):
+        start = ai("start", routes={"pass": {"goto": "approve"}, "failed": "halt"})
+        self.assertEqual(self.found(start, source("plan"), ask(), ai("do", ["read", "deploy_dev"])),
+                         ["question: approve: {plan.target} is filled from plan, which a way to the question skips"])
+        later = [source("plan2"), ask(reads=("plan2",), q=question("Deploy {plan2.target}?"))]
+        self.assertEqual(self.found(ai("start"), *later, ai("do", ["read", "deploy_dev"])), [])
+
+    def test_a_plain_question_is_at_most_1000(self):
+        self.assertEqual(self.found(ai("plan"), ask(q="y" * 1001), ai("do", ["read", "deploy_dev"])),
+                         ["question: approve: is 1001 characters; the client shows at most 1000"])
+
+    def test_an_input_needs_a_cap_too(self):
+        q = question("Deploy {input.target}?")
+        self.assertEqual(self.found(ai("plan"), ask(q=q, reads=()), ai("do", ["read", "deploy_dev"]),
+                                    inputs={"target": {"type": "string", "max_chars": 60}}), [])
+        self.assertEqual(self.found(ai("plan"), ask(q=q, reads=()), ai("do", ["read", "deploy_dev"]),
+                                    inputs={"target": {"type": "string"}}),
+                         ["question: approve: {input.target} has no cap (max_chars)"])
+
+
+ORC = {"timeout": "none", "answers": "orchestrator"}
+
+
+def picks(fail):
+    return rule(fail, "orchestrator")
+
+
+def limit_(sid, choice, loop="rounds"):
+    return (f"orchestrator: {sid}: the Orchestrator may pick {choice} (routes.revise) on the ask once loop {loop} has "
+            "run out; only a person may decide past a cap")
+
+
+def reset_(sid, choice, loops, key="revise"):
+    return (f"orchestrator: {sid}: the Orchestrator may pick {choice} (routes.{key}), which resets {loops} without a "
+            "cap of its own; only a person may reset a cap")
+
+
+def no_max_(sid, choice, loop, key="revise"):
+    return (f"orchestrator: {sid}: the Orchestrator may pick {choice} (routes.{key}), which goes by loop {loop}, which "
+            "has no max; only a person may go round a loop with no cap")
+
+
+def ends_(sid, choice, to, key):
+    return f"orchestrator: {sid}: the Orchestrator may pick {choice} (routes.{key}), which goes to {to} and ends the run; only a person may"
+
+
+def retry_(sid, key):
+    return (f"orchestrator: {sid}: the Orchestrator may pick retry (routes.{key}): an ask with no choices offers retry, "
+            "which goes round with no cap; only a person may")
+
+
+class OrchestratorChoices(unittest.TestCase):
+    """Only what the engine lets the Orchestrator pick is held: AskWaitOf (CatalogFlowPolicy.Routes.cs:451-455 at
+    74cb1fb) marks a choice only when KeepsGoing (:463-474) holds, which leaves halt, end, escalate, a goto to an
+    undo stage or one that may run nothing, and a capped goto whose else does not keep going to a person. Of the
+    rest, a person's are a reset of a cap without a cap of its own, a loop with no max, a goto or next that ends
+    well or goes round acceptance, any choice past a cap, and a plain ask's retry."""
+
+    @staticmethod
+    def report_():
+        return ai("report", title="Report what was done and what is left", role="tech_writer", routes={"pass": "complete"})
+
+    def test_a_choice_to_the_report_is_refused(self):
+        # adr 1.1.0, check_redraft: the worktree changed, and "stop" goes to the report.
+        check = ai("check_redraft", routes={"as_left": {"goto": "draft"}, "changed": {"ask": {
+            **ORC, "reason": "worktree_changed",
+            "choices": {"resolved_it": {"goto": "check_redraft", "loop": "person"}, "stop": {"goto": "report"}}}}},
+                   result=["as_left", "changed"])
+        fail, _ = brain(check, ai("draft", ["read", "edit"]), self.report_(), loops={"person": {}})
+        self.assertEqual(picks(fail), [no_max_("check_redraft", "resolved_it", "person", "changed"),
+                                       ends_("check_redraft", "stop", "report", "changed")])
+
+    def test_a_choice_to_a_stage_off_the_runs_own_way_that_ends_it_is_refused(self):
+        # branch-sync 1.1.0, run_checks: the loop ran out, and "abandon" undoes the merge. Whatever the stage is
+        # called: a stage the run reaches only by a choice, that then ends it, ends the run.
+        for sid, title, tools in (("abandon_sync", "Undo the merge", ["read", "bash"]),
+                                  ("restore_branch", "Put the branch back as it was", ["read", "bash"]),
+                                  ("reset_branch", "Tidy", ["read", "edit"])):
+            with self.subTest(sid=sid):
+                limit = {"ask": {**ORC, "reason": "loop_limit", "choices": {"abandon": {"goto": sid}, "abort": "halt"}}}
+                stages = (ai("resolve", ["read", "edit"]),
+                          ai("run_checks", routes={"revise": {"goto": "resolve", "loop": "rounds", "else": limit}}),
+                          self.report_(), ai(sid, tools, title=title, routes={"pass": "complete"}))
+                fail, _ = brain(*stages, loops={"rounds": {"max": 3}})
+                self.assertEqual(picks(fail), [limit_("run_checks", "abandon"), ends_("run_checks", "abandon", sid, "revise")])
+
+    def test_a_choice_to_a_call_stage_or_a_sub_flow_that_then_completes_is_refused(self):
+        close = {"stage_id": "close_pull_request", "title": "Close", "role": "developer", "kind": "bookkeeping",
+                 "call": {"type": "git_action", "key": "close_pull_request"}, "routes": {"pass": "complete", "denied": "halt"}}
+        child = ai("deliver_anyway", sub_flow={"workflow_id": "deliver-pull-request", "version": "=1.0.0"}, done=False,
+                   routes={"completed": "complete"})
+        for target in (close, child):
+            with self.subTest(target=target["stage_id"]):
+                check = ai("check", result=["ok", "bad"], routes={"bad": {"ask": {**ORC, "choices": {
+                    "give_up": {"goto": target["stage_id"]}, "again": {"goto": "work", "loop": "fix", "else": {
+                        "ask": {"timeout": "none", "choices": {"stop": "halt"}}}}}}}})
+                fail, _ = brain(ai("work", ["read", "edit"]), check, self.report_(), target, loops={"fix": {"max": 2}})
+                self.assertEqual(picks(fail), [ends_("check", "give_up", target["stage_id"], "bad")])
+
+    LIMIT_STAGES = staticmethod(lambda limit: (ai("resolve", ["read", "edit"]),
+                                               ai("run_checks", routes={"revise": {"goto": "resolve", "loop": "rounds", "else": limit}}),
+                                               ai("report", routes={"pass": "complete"})))
+
+    def test_a_choice_on_a_caps_limit_is_refused(self):
+        # C3's loop_limit asks: retry goes by person, which has no max, and resets the cap.
+        limit = {"ask": {**ORC, "reason": "loop_limit", "choices": {
+            "retry": {"goto": "resolve", "loop": "person", "reset": ["rounds"]}, "stop": "halt"}}}
+        fail, _ = brain(*self.LIMIT_STAGES(limit), loops={"rounds": {"max": 3}, "person": {}})
+        self.assertEqual(picks(fail), [limit_("run_checks", "retry"), reset_("run_checks", "retry", "rounds"),
+                                       no_max_("run_checks", "retry", "person")])
+        # Without the reset, still on the limit and by a loop with no max.
+        limit["ask"]["choices"]["retry"] = {"goto": "resolve", "loop": "person"}
+        fail, _ = brain(*self.LIMIT_STAGES(limit), loops={"rounds": {"max": 3}, "person": {}})
+        self.assertEqual(picks(fail), [limit_("run_checks", "retry"), no_max_("run_checks", "retry", "person")])
+        # A cap of its own, with a person's else, is still past the first cap.
+        person = {"ask": {"choices": {"retry": {"goto": "resolve", "loop": "person", "reset": ["rounds", "again"]},
+                                      "stop": "halt"}, "timeout": "none"}}
+        limit["ask"]["choices"]["retry"] = {"goto": "resolve", "loop": "again", "reset": ["rounds"], "else": person}
+        fail, _ = brain(*self.LIMIT_STAGES(limit), loops={"rounds": {"max": 3}, "again": {"max": 2}, "person": {}})
+        self.assertEqual(picks(fail), [limit_("run_checks", "retry")])
+        # A person-only ask may reset a cap by any loop: a person decides each time.
+        fail, _ = brain(*self.LIMIT_STAGES(person), loops={"rounds": {"max": 3}, "again": {"max": 2}, "person": {}})
+        self.assertEqual(picks(fail), [])
+
+    def test_the_else_of_a_capped_goto_is_the_orchestrators_too(self):
+        # keeps_going holds this one: its else goes on to the report, and the run ends with no one asked.
+        check = ai("check", result=["ok", "bad"], routes={"bad": {"ask": {**ORC, "choices": {
+            "retry": {"goto": "apply", "loop": "extra", "else": {"goto": "report"}}, "stop": "halt"}}}})
+        stages = lambda: (ai("apply", ["read", "edit"]), check, self.report_())  # noqa: E731
+        self.assertEqual(picks(brain(*stages(), loops={"extra": {"max": 2}})[0]), [ends_("check", "retry", "report", "bad")])
+        check["routes"]["bad"]["ask"]["choices"]["retry"]["else"] = "next"
+        self.assertEqual(picks(brain(*stages(), loops={"extra": {"max": 2}})[0]), [ends_("check", "retry", "report", "bad")])
+        # An else the Orchestrator answers is on the cap's limit: its choices it may pick are refused.
+        check["routes"]["bad"]["ask"]["choices"]["retry"]["else"] = {"ask": {**ORC, "choices": {"again": {"goto": "apply"}}}}
+        self.assertEqual(picks(brain(*stages(), loops={"extra": {"max": 2}})[0]),
+                         [limit_("check", "again", "extra").replace("routes.revise", "routes.bad")])
+        # Its else a person's ask, or one that stops (not the Orchestrator's to pick at all), passes.
+        for other in ({"ask": {"timeout": "none", "choices": {"stop": "halt"}}}, "escalate", {"ask": {**ORC, "choices": {"stop": "halt"}}}):
+            with self.subTest(other=other):
+                check["routes"]["bad"]["ask"]["choices"]["retry"]["else"] = other
+                self.assertEqual(picks(brain(*stages(), loops={"extra": {"max": 2}})[0]), [])
+
+    def test_a_nested_orchestrator_ask_is_held_too(self):
+        inner = {"ask": {**ORC, "choices": {"stop": {"goto": "report"}, "again": "retry"}}}
+        check = ai("check", result=["ok", "bad"], routes={"bad": {"ask": {"timeout": "none", "choices": {"more": inner, "stop": "halt"}}}})
+        fail, _ = brain(check, ai("work", ["read", "edit"]), self.report_())
+        self.assertEqual(picks(fail), [ends_("check", "stop", "report", "bad")])
+
+    def test_a_plain_orchestrator_ask_offers_an_uncapped_retry(self):
+        # It offers retry and abort; abort escalates, which KeepsGoing leaves to a person.
+        plain = ai("check", result=["ok", "bad"], routes={"bad": {"ask": dict(ORC)}})
+        self.assertEqual(picks(brain(plain, ai("work", ["read", "edit"]), self.report_())[0]), [retry_("check", "bad")])
+        person = ai("check", result=["ok", "bad"], routes={"bad": {"ask": {"timeout": "none"}}})
+        self.assertEqual(picks(brain(person, ai("work", ["read", "edit"]), self.report_())[0]), [])
+        # With choices, only those are judged.
+        chosen = ai("check", result=["ok", "bad"], routes={"bad": {"ask": {**ORC, "choices": {"again": "retry", "stop": "halt"}}}})
+        self.assertEqual(picks(brain(chosen, ai("work", ["read", "edit"]), self.report_())[0]), [])
+
+    def test_a_choice_the_engine_offers_a_person_only_passes(self):
+        # KeepsGoing (Routes.cs:463-474 at 74cb1fb) is false for these: the Orchestrator cannot pick them.
+        undo_ = undo("back", ["read", "bash"], routes={"pass": "next"})
+        for raw in ("escalate", "complete", {"end": "completed"}, {"end": "unfinished"}, {"goto": "back"},
+                    {"goto": "report", "loop": "l", "else": "escalate"}):
+            with self.subTest(raw=raw):
+                check = ai("check", result=["ok", "bad"], routes={"bad": {"ask": {**ORC, "choices": {"again": "retry", "give_up": raw}}},
+                                                              "failed": {"goto": "back"}})
+                fail, _ = brain(check, ai("work", ["read", "edit"]), self.report_(), undo_, outcomes={"unfinished": "escalate"},
+                                loops={"l": {"max": 2}})
+                self.assertEqual(picks(fail), [])
+
+    def test_a_choice_that_halts_passes(self):
+        # The Orchestrator cannot pick a halt (KeepsGoing); the flow offers it to a person.
+        check = ai("check", result=["ok", "bad"], routes={"bad": {"ask": {**ORC, "choices": {"again": "retry", "stop": "halt"}}}})
+        self.assertEqual(picks(brain(check, ai("work", ["read", "edit"]), self.report_())[0]), [])
+
+    def test_a_choice_round_the_acceptance_gate_is_refused(self):
+        check = ai("check", result=["ok", "bad"], routes={"bad": {"ask": {**ORC, "choices": {"skip": {"goto": "ship"}, "stop": "halt"}}}})
+        stages = (ai("plan"), check, gate("accept", "doc.accept.plan"), ai("ship", ["read", "write"]), ai("tidy", ["read", "write"]),
+                  self.report_())
+        self.assertEqual(picks(brain(*stages)[0]), ["orchestrator: check: the Orchestrator may pick skip (routes.bad), which "
+                                                    "goes to ship and goes round the acceptance gate to a successful end; only a person may"])
+        # Past the gate, a choice forward that goes on is no finding.
+        after = ai("after", result=["ok", "bad"], routes={"bad": {"ask": {**ORC, "choices": {"skip": {"goto": "tidy"}, "stop": "halt"}}}})
+        self.assertEqual(picks(brain(ai("plan"), gate("accept", "doc.accept.plan"), after, ai("ship", ["read", "write"]),
+                                     ai("tidy", ["read", "write"]), self.report_())[0]), [])
+
+    def callers_delivery(self, verify, deliver_routes, extra=()):
+        """The tail of revert, dependency-updates and toolchain-upgrade: deliver through the shared sub-flow, fix
+        its checks, verify on the default branch, fix what it lacks, report."""
+        deliver = ai("deliver", routes=deliver_routes, sub_flow={"workflow_id": "deliver-pull-request", "version": "=1.0.0"},
+                     done=False)
+        return (ai("apply", ["read", "edit"]), deliver, ai("fix_checks", ["read", "edit"]),
+                ai(verify, result=["verified", "not_fully_delivered"], routes={"verified": {"goto": "report"}}),
+                ai("fix_delivered", ["read", "edit"]), self.report_(), *extra)
+
+    def test_a_delivery_that_stopped_reported_by_the_orchestrator_is_refused(self):
+        # revert 1.2.0, dependency-updates 1.2.0, toolchain-upgrade 1.1.0 as first written: when the delivery
+        # escalated or was halted, the Orchestrator could pick "report", and the run ended as if done.
+        old = {"ask": {**ORC, "choices": {"report": {"goto": "report"}, "stop": "halt"}}}
+        for verify in ("verify_reverted", "verify_updates", "verify_upgrade"):
+            with self.subTest(flow=verify):
+                stages = self.callers_delivery(verify, {"completed": {"goto": verify}, "checks_failing": "next",
+                                                        "escalated": old, "halted": old})
+                self.assertEqual(picks(brain(*stages)[0]), [ends_("deliver", "report", "report", key)
+                                                            for key in ("escalated", "halted")])
+
+    def test_a_delivery_that_stopped_goes_round_or_to_a_person(self):
+        # As they are now: the Orchestrator may only deliver again, a capped number of times; to report the change
+        # as not delivered (an escalate outcome) is a person's choice.
+        nd = {"goto": "report_not_delivered"}
+        person = {"ask": {"timeout": "none", "choices": {"report": nd, "stop": "halt"}}}
+        again = {"ask": {**ORC, "choices": {"redeliver": {"goto": "deliver", "loop": "fix_rounds", "else": person},
+                                            "person": person, "stop": "halt"}}}
+        ending = ai("report_not_delivered", title="Report the change that was not delivered", role="tech_writer",
+                    routes={"pass": {"end": "not_delivered"}})
+        for verify in ("verify_reverted", "verify_updates", "verify_upgrade"):
+            with self.subTest(flow=verify):
+                stages = self.callers_delivery(verify, {"completed": {"goto": verify}, "checks_failing": "next",
+                                                        "not_delivered": nd, "escalated": again, "halted": again},
+                                               extra=(ending,))
+                fail, _ = brain(*stages, loops={"fix_rounds": {"max": 3}}, outcomes={"not_delivered": "escalate"})
+                self.assertEqual(picks(fail), [])
+
+    def test_a_persons_choice_and_a_choice_that_goes_on_pass(self):
+        person = ai("check", routes={"changed": {"ask": {"timeout": "none", "choices": {"stop": {"goto": "report"}}}}},
+                    result=["ok", "changed"])
+        self.assertEqual(picks(brain(person, ai("work", ["read", "edit"]), self.report_())[0]), [])
+        going = ai("check", routes={"changed": {"ask": {**ORC, "choices": {"skip": {"goto": "work"}, "stop": "halt"}}}},
+                   result=["ok", "changed"])
+        self.assertEqual(picks(brain(going, ai("other", ["read", "edit"]), ai("work", ["read", "edit"]), self.report_())[0]), [])
+
+    def test_go_on_to_a_read_only_step_that_then_reports_passes(self):
+        # The read-only step is the run's own work: only a stage that goes straight to the end winds it up.
+        check = ai("check", result=["ok", "changed"], routes={"changed": {"ask": {**ORC, "choices": {"go_on": "next", "stop": "halt"}}}})
+        audit = ai("audit", ["read", "grep"], title="Write the audit")
+        self.assertEqual(picks(brain(check, audit, self.report_())[0]), [])
+        # Straight to the report, it ends the run.
+        self.assertEqual(picks(brain(check, self.report_())[0]), [ends_("check", "go_on", "report", "changed")])
+
+    def test_a_choice_back_round_or_to_a_child_flow_passes(self):
+        person = {"ask": {"timeout": "none", "choices": {"stop": "halt"}}}
+        child = ai("verify", routes={"completed": "next", "halted": {"ask": {**ORC, "choices": {
+            "retry": {"goto": "verify", "loop": "again", "else": person}, "stop": "halt"}}}},
+                   sub_flow={"workflow_id": "verify-citations", "version": "=1.0.0"}, done=False)
+        report_ = self.report_()
+        self.assertEqual(picks(brain(ai("work", ["read", "edit"]), child, report_, loops={"again": {"max": 2}})[0]), [])
+        deliver = ai("deliver", routes={"completed": "next", "halted": {"ask": {**ORC, "choices": {"skip": {"goto": "verify2"}}}}},
+                     sub_flow={"workflow_id": "deliver", "version": "=1.0.0"}, done=False)
+        verify2 = {**child, "stage_id": "verify2", "routes": {"completed": "next"}}
+        self.assertEqual(picks(brain(deliver, verify2, report_)[0]), [])
+
+    def test_a_choice_to_check_again_passes(self):
+        # artifact-publish: when the publish fails, the Orchestrator may have the registry read again.
+        run = ai("publish", ["read", "bash"], routes={"failed": {"ask": {**ORC, "choices": {"check": {"goto": "verify"},
+                                                                                         "stop": "halt"}}}})
+        for verify in (ai("verify", ["read", "bash"], read_only=True, confirms="publish"),
+                       ai("verify", ["read", "bash"], read_only=True, result=["published", "missing", "unknown"]),
+                       ai("verify", ["read", "bash"], read_only=True)):
+            with self.subTest(verify=verify):
+                self.assertEqual(picks(brain(run, verify, self.report_())[0]), [])
+        # A check that goes straight to the end decides nothing on the way: it winds the run up.
+        plain = ai("verify", ["read", "bash"], read_only=True, routes={"pass": "complete"})
+        self.assertEqual(picks(brain(run, plain, self.report_())[0]), [ends_("publish", "check", "verify", "failed")])
+
+    def test_a_choice_through_a_last_stage_before_a_finally_stage_is_refused(self):
+        # Past the last normal stage only finally stages run, and the run ends.
+        tidy = {**ai("tidy", ["read", "bash"], title="Tidy up"), "finally": True}
+        check = ai("check", routes={"failed": {"ask": {**ORC, "choices": {"wrap": {"goto": "wrap"}, "again": "retry"}}}})
+        fail, _ = brain(check, ai("work", ["read", "edit"]), ai("wrap", title="Sum up"), tidy)
+        self.assertEqual(picks(fail), [ends_("check", "wrap", "wrap", "failed")])
+
+    def test_a_cycle_of_reports_does_not_end_the_run(self):
+        # Two stages that send the run to each other never reach the end: neither winds it up, whichever is read first.
+        check = ai("check", result=["ok", "bad"], routes={"bad": {"ask": {**ORC, "choices": {
+            "a": {"goto": "one"}, "b": {"goto": "two"}, "stop": "halt"}}}})
+        one = ai("one", routes={"pass": {"goto": "two", "loop": "l", "else": {"ask": {"timeout": "none"}}}})
+        two = ai("two", routes={"pass": {"goto": "one", "loop": "l2", "else": {"ask": {"timeout": "none"}}}})
+        self.assertEqual(picks(brain(check, one, two, loops={"l": {"max": 2}, "l2": {"max": 2}})[0]), [])
+
+
+class ProcedureFacts(unittest.TestCase):
+    """The checks read by_procedure and confirms from procedure-steps.json, never from a stage: tamma's engine 17
+    refuses a stage field it does not know (tools/stage_fields.py)."""
+
+    def test_a_stage_field_does_not_count(self):
+        doc = flow(*Procedures.steps(), description="Deploy the release, and watch it.")
+        fail, _ = s.brain_findings(doc, MATRIX, steps={})
+        self.assertIn("promises: the flow's name or description promises to deploy, and no step does it", rule(fail, "promises"))
+        stages, steps = lift(Procedures.steps())
+        fail, _ = s.brain_findings(flow(*stages, description="Deploy the release, and watch it."), MATRIX, steps=steps)
+        self.assertEqual(rule(fail, "promises"), [])
+
+    def test_without_steps_the_repository_file_is_read(self):
+        stages, _ = lift(Procedures.steps())
+        doc = flow(*stages, fid="no-such-flow", description="Deploy the release, and watch it.")
+        fail, _ = s.brain_findings(doc, MATRIX)
+        self.assertIn("promises: the flow's name or description promises to deploy, and no step does it", rule(fail, "promises"))
 
 
 class Reach(unittest.TestCase):
@@ -751,6 +1866,24 @@ class NoLeaks(unittest.TestCase):
         self.assertNotIn("put_back,", json.dumps(fail))
         self.assertEqual(s.failure_route({"on_fail": {"goto": marker}}, ["a"], 0), "its on_fail.goto names no stage")
 
+    def test_a_walker_rule_that_cannot_read_a_shape_says_so_on_its_own(self):
+        self.assertEqual(s.stops_findings([ai("a", allowed_tools=3)], MATRIX), [])
+        for f, v in (("human_approval_action", []), ("routes", ["a"]), ("result", "x"),
+                     ("choices", ["a"]), ("call", "x"), ("after", {"a": 1})):
+            with self.subTest(field=f):
+                stages = [ai("a", ["read", "write"]), {**gate("g", "doc.accept.plan"), f: v}, ai("c", **{f: v})]
+                fail, _ = brain_all(*stages)
+                self.assertFalse([x for x in fail if s.WALKER_UNREADABLE in x], fail)
+        for rule_ in ("stops", "acceptance", "question", "nothing", "unknown", "orchestrator", "merge", "draft"):
+            with self.subTest(rule=rule_):
+                self.assertEqual(s.walker_rule(rule_, lambda: [][0]), [f"{rule_}: spec: {s.WALKER_UNREADABLE}"])
+        real = s.merge_findings
+        try:
+            s.merge_findings = lambda stages: None.get("x")
+            self.assertIn(f"merge: spec: {s.WALKER_UNREADABLE}", brain_all(ai("a"))[0])
+        finally:
+            s.merge_findings = real
+
     def test_a_malformed_spec_is_left_to_approvals(self):
         self.assertEqual(s.brain_findings({"customProperties": {"tamma:catalogSpec": "{"}}, MATRIX), ([], []))
         self.assertEqual(s.brain_findings({"customProperties": {"tamma:catalogSpec": {"stages": "x"}}}, MATRIX), ([], []))
@@ -787,7 +1920,8 @@ class InTheCheck(unittest.TestCase):
     def test_a_new_version_fails_a_published_one_is_a_note_and_so_is_a_warning(self):
         thin = flow(ai("draft", done=False), fid="thin")
         base = self.tree(thin)
-        deploy = flow(LOOK, gate("ok", "deploy.production"), ai("deploy", ["deploy_production"]), CHECK, fid="ship")
+        deploy = flow(LOOK, gate("ok", "deploy.production"), ai("deploy", ["deploy_production"], routes={"denied": "halt"}),
+                      CHECK, fid="ship")
         head = {**base, **self.tree(flow(ai("draft", done=False), fid="new-thin"), deploy)}
         fail, notes = check.approval_problems(base, head, MATRIX)
         self.assertEqual(fail, ["brain/new-thin/1.0.0.json: result: draft: has no proof_kind (what it produces)",
@@ -895,6 +2029,67 @@ class DeliveryCalls(unittest.TestCase):
         # The fields may be in its acceptance checks instead.
         later = {**reader("confirm", ["ship"], "Check the push."), "acceptance_checks": ["commit is a full hash", "remote is named, or null and said"]}
         self.assertEqual(rule(brain(deliver("ship", "push"), later)[0], "verify"), [])
+
+
+def call_stage(sid, kind, key, result=None, routes=None, **params):
+    st = {"stage_id": sid, "title": "Send it", "role": "orchestrator", "kind": "bookkeeping",
+          "call": {"type": kind, "key": key, **({"params": params} if params else {})}}
+    if result:
+        st["result"] = list(result)
+    if routes:
+        st["routes"] = routes
+    return st
+
+
+def merges(*stages):
+    return rule(brain(*stages)[0], "merge")
+
+
+class MergeAfterChecks(unittest.TestCase):
+    """A merge is reached only by the passed route of a wait for the run's own pull request's checks, after the
+    pull request is opened, with nothing that can push or change files between the wait and the merge."""
+
+    WAIT_ROUTES = {"passed": "next", "checks_failed": {"goto": "fix"}, "still_running": "retry"}
+
+    def open_(self, **routes):
+        return call_stage("open", "git_action", "open_pull_request", routes=routes or None)
+
+    def wait(self, routes=None, **params):
+        return call_stage("wait", "tracker_action", "forge.pr.checks.wait", ["passed", "checks_failed", "still_running"],
+                          routes or self.WAIT_ROUTES, deadline_minutes=60, **params)
+
+    def tail(self):
+        return [call_stage("merge", "git_action", "merge_pull_request"), ai("done", routes={"pass": {"end": "completed"}}),
+                ai("fix", tools=("read", "edit", "bash")),
+                call_stage("push", "git_action", "push", routes={"pass": {"goto": "wait"}})]
+
+    def test_a_merge_after_a_passed_wait_with_a_fix_and_a_new_wait_passes(self):
+        self.assertEqual(merges(self.open_(), self.wait(), ai("check", tools=("read", "forge_read")), *self.tail()), [])
+
+    def test_a_merge_reached_from_checks_failed_is_refused(self):
+        wait = self.wait({**self.WAIT_ROUTES, "checks_failed": "next"})
+        self.assertEqual(merges(self.open_(), wait, ai("check", tools=("read", "forge_read")), *self.tail()),
+                         ["merge: merge: wait's checks_failed leads to it with no new wait for checks between: only passed may"])
+
+    def test_a_wait_that_names_a_pr_is_refused(self):
+        self.assertEqual(merges(self.open_(), self.wait(pr="{open.pr}"), *self.tail()),
+                         ["merge: merge: the wait at wait names a pr; only a wait for the run's own pull request (no pr) "
+                          "may lead to the merge"])
+
+    def test_a_push_between_the_wait_and_the_merge_is_refused(self):
+        self.assertEqual(merges(self.open_(), self.wait(), call_stage("again", "git_action", "push"), *self.tail()),
+                         ["merge: merge: again can push or change files after the wait for checks and before the merge"])
+        self.assertEqual(merges(self.open_(), self.wait(), ai("tidy", tools=("read", "edit")), *self.tail()),
+                         ["merge: merge: tidy can push or change files after the wait for checks and before the merge"])
+
+    def test_a_second_way_that_skips_the_wait_is_refused(self):
+        found = merges(self.open_(denied={"goto": "merge"}), self.wait(), *self.tail())
+        self.assertEqual(found, ["merge: merge: a way reaches it with no wait for the run's own pull request's checks before it"])
+
+    def test_a_wait_before_the_pull_request_is_opened_is_refused(self):
+        found = merges(self.wait(), self.open_(), *self.tail())
+        self.assertIn("merge: wait: waits for checks on a way that has not opened the pull request (open_pull_request) yet",
+                      found)
 
 
 if __name__ == "__main__":
