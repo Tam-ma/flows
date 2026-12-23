@@ -329,7 +329,7 @@
     "stage_id": "verify_issues",
     "role": "orchestrator",
     "recommended_tier": "balanced",
-    "brief": "Read the tracker and look for every draft of receive_drafts that this run meant to file, on every pass, by the 'Filed from' line that ends its body, so the issues filed on an earlier pass or an earlier run are found again with their links and carried forward. An issue found with that line exists and is never missing: it is created when its title, body, labels, assignees, parent and blocked-by links match the list, else mismatched, with each field that differs, for a person to fix; two issues with the same line are both mismatched. Missing holds only drafts of find_duplicates' list for which no issue has the line. Reads from `receive_drafts`: `drafts`, `open_questions`; from `find_duplicates`: `issues`, `duplicates`, `open_questions` and its files. Open the files with read. Reply data: `verify_result` (string): all when every issue of find_duplicates' list is created or mismatched; some_missing when at least one issue of the list is missing; always present; `created` (list of (ref, issue, link, title)): each issue found; empty when none was found; `missing` (list of (ref, title, why)): each issue of the list not found; empty when all were found; `mismatched` (list of (ref, issue, link, field, expected, found)): each issue found with a field that differs; it exists and is never refiled; empty when all match; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Read the tracker and look for every draft of receive_drafts that this run meant to file, on every pass, by the 'Filed from' line that ends its body, so the issues filed on an earlier pass or an earlier run are found again with their links and carried forward. An issue found with that line exists and is never missing: it is created when its title, body, labels, assignees, parent and blocked-by links match the list, else mismatched, with each field that differs, for a person to fix; two issues with the same line are both mismatched. Missing holds only drafts of find_duplicates' list for which no issue has the line. Reads from `receive_drafts`: `drafts`, `open_questions`; from `find_duplicates`: `issues`, `duplicates`, `open_questions` and its files. Open the files with read. Reply data: `verify_result` (string): all when every issue of find_duplicates' list is created or mismatched; some_missing when at least one issue of the list is missing; unknown when the tracker or the document could not be read, so nothing is confirmed either way; always present; `created` (list of (ref, issue, link, title)): each issue found; empty when none was found; `missing` (list of (ref, title, why)): each issue of the list not found; empty when all were found; `mismatched` (list of (ref, issue, link, field, expected, found)): each issue found with a field that differs; it exists and is never refiled; empty when all match; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "Every issue of the list is in exactly one of created, mismatched and missing",
      "Every created or mismatched issue has a link read from the tracker",
@@ -357,7 +357,8 @@
       "verify_result": {
        "enum": [
         "all",
-        "some_missing"
+        "some_missing",
+        "unknown"
        ]
       }
      },
@@ -455,6 +456,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "extract_items #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-extract_items-2",
+    "stage_id": "extract_items",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Extract the action items' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -462,14 +489,15 @@
     "expires": "never"
    }
   },
-  "halt #1": {
-   "kind": "halt",
+  "extract_items #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'extract_items'."
+    "stage_id": "extract_items",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
-  "extract_items #3": {
+  "extract_items #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-extract_items-1",
@@ -490,7 +518,7 @@
     "expires": "after 3600 s"
    }
   },
-  "extract_items #4": {
+  "extract_items #6": {
    "kind": "escalate",
    "body": {
     "stage_id": "extract_items",
@@ -498,15 +526,28 @@
     "message": "A person answered at stage 'extract_items'."
    }
   },
-  "report #2": {
-   "kind": "escalate",
+  "extract_items #7": {
+   "kind": "await_human",
    "body": {
-    "stage_id": "report",
+    "wait_id": "ask-extract_items-1",
+    "stage_id": "extract_items",
+    "kind": "escalation",
     "reason_code": "blocked",
-    "message": "The action of stage 'report' was refused."
+    "question": "'Extract the action items' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
    }
   },
-  "extract_items #5": {
+  "extract_items #8": {
    "kind": "execute",
    "body": {
     "stage_id": "extract_items",
@@ -580,7 +621,7 @@
     ]
    }
   },
-  "extract_items #6": {
+  "extract_items #9": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-extract_items-1",
@@ -595,8 +636,9 @@
       "orchestrator": true
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
      }
     ],
     "expires": "never"
@@ -617,6 +659,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "find_duplicates #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-find_duplicates-2",
+    "stage_id": "find_duplicates",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Leave out duplicates and write the list' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -624,18 +692,20 @@
     "expires": "never"
    }
   },
-  "halt #2": {
-   "kind": "halt",
+  "find_duplicates #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'find_duplicates'."
+    "stage_id": "find_duplicates",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
-  "halt #3": {
-   "kind": "halt",
+  "file_actions #2": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the flow of stage 'file_actions'."
+    "stage_id": "file_actions",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "return_issues #2": {
@@ -653,6 +723,28 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "return_issues #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-return_issues-3",
+    "stage_id": "return_issues",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Return the issues' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -660,11 +752,12 @@
     "expires": "never"
    }
   },
-  "halt #4": {
-   "kind": "halt",
+  "return_issues #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'return_issues'."
+    "stage_id": "return_issues",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "match_backlog #3": {
@@ -682,6 +775,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "match_backlog #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-match_backlog-2",
+    "stage_id": "match_backlog",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Match the actions to the backlog' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -689,11 +808,12 @@
     "expires": "never"
    }
   },
-  "halt #5": {
-   "kind": "halt",
+  "match_backlog #5": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'match_backlog'."
+    "stage_id": "match_backlog",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "review_items #2": {
@@ -711,6 +831,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "review_items #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-review_items-2",
+    "stage_id": "review_items",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Review the action items' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -718,11 +864,12 @@
     "expires": "never"
    }
   },
-  "halt #6": {
-   "kind": "halt",
+  "review_items #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'review_items'."
+    "stage_id": "review_items",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "receive_drafts #2": {
@@ -740,6 +887,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "receive_drafts #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-receive_drafts-2",
+    "stage_id": "receive_drafts",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Receive the drafts' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -747,14 +920,15 @@
     "expires": "never"
    }
   },
-  "halt #7": {
-   "kind": "halt",
+  "receive_drafts #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'receive_drafts'."
+    "stage_id": "receive_drafts",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
-  "find_duplicates #3": {
+  "find_duplicates #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-find_duplicates-1",
@@ -769,8 +943,9 @@
       "orchestrator": true
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
      }
     ],
     "expires": "never"
@@ -791,6 +966,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_issues #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_issues-3",
+    "stage_id": "verify_issues",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the created issues back' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -798,14 +999,15 @@
     "expires": "never"
    }
   },
-  "halt #8": {
-   "kind": "halt",
+  "verify_issues #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'verify_issues'."
+    "stage_id": "verify_issues",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
-  "return_issues #3": {
+  "return_issues #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-return_issues-2",
@@ -820,14 +1022,15 @@
       "orchestrator": true
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
      }
     ],
     "expires": "never"
    }
   },
-  "report #3": {
+  "report #2": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-1",
@@ -842,6 +1045,28 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-2",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Report what was done and what is left' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -849,14 +1074,15 @@
     "expires": "never"
    }
   },
-  "halt #9": {
-   "kind": "halt",
+  "report #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'report'."
+    "stage_id": "report",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
-  "review_items #3": {
+  "review_items #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-review_items-1",
@@ -866,12 +1092,16 @@
     "question": "'Review the action items' needs a decision (needs_revision). What should happen next?",
     "options": [
      {
-      "id": "rework",
-      "label": "Rework"
+      "id": "retry",
+      "label": "Try again"
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
      }
     ],
     "expires": "never"
@@ -913,7 +1143,7 @@
     }
    }
   },
-  "extract_items #7": {
+  "extract_items #10": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-extract_items-2",
@@ -928,6 +1158,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "extract_items #11": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-extract_items-3",
+    "stage_id": "extract_items",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Extract the action items' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -935,7 +1191,99 @@
     "expires": "never"
    }
   },
-  "extract_items #8": {
+  "extract_items #12": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-extract_items-3",
+    "stage_id": "extract_items",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Extract the action items' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "extract_items #13": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-extract_items-4",
+    "stage_id": "extract_items",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Extract the action items' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-3",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Report what was done and what is left' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-4",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Report what was done and what is left' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "extract_items #14": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-extract_items-2",
@@ -956,14 +1304,35 @@
     "expires": "after 3600 s"
    }
   },
-  "halt #10": {
+  "halt #1": {
    "kind": "halt",
    "body": {
     "code": "wait_expired",
     "message": "The wait at stage 'extract_items' was not answered in time."
    }
   },
-  "extract_items #9": {
+  "extract_items #15": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-extract_items-2",
+    "stage_id": "extract_items",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'Extract the action items' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "extract_items #16": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-extract_items-2",
@@ -978,14 +1347,38 @@
       "orchestrator": true
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
      }
     ],
     "expires": "never"
    }
   },
-  "return_issues #4": {
+  "extract_items #17": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-extract_items-3",
+    "stage_id": "extract_items",
+    "kind": "escalation",
+    "reason_code": "output_invalid",
+    "question": "'Extract the action items' needs a decision (output_invalid). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "return_issues #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-return_issues-3",
@@ -1000,6 +1393,28 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "return_issues #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-return_issues-4",
+    "stage_id": "return_issues",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Return the issues' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1007,7 +1422,7 @@
     "expires": "never"
    }
   },
-  "match_backlog #4": {
+  "match_backlog #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-match_backlog-2",
@@ -1022,6 +1437,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "match_backlog #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-match_backlog-3",
+    "stage_id": "match_backlog",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Match the actions to the backlog' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1029,7 +1470,55 @@
     "expires": "never"
    }
   },
-  "review_items #4": {
+  "match_backlog #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-match_backlog-3",
+    "stage_id": "match_backlog",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Match the actions to the backlog' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "match_backlog #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-match_backlog-4",
+    "stage_id": "match_backlog",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Match the actions to the backlog' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "review_items #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-review_items-2",
@@ -1044,6 +1533,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "review_items #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-review_items-3",
+    "stage_id": "review_items",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Review the action items' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1051,7 +1566,55 @@
     "expires": "never"
    }
   },
-  "receive_drafts #3": {
+  "review_items #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-review_items-3",
+    "stage_id": "review_items",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Review the action items' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "review_items #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-review_items-4",
+    "stage_id": "review_items",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Review the action items' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "receive_drafts #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-receive_drafts-2",
@@ -1066,6 +1629,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "receive_drafts #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-receive_drafts-3",
+    "stage_id": "receive_drafts",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Receive the drafts' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1073,7 +1662,55 @@
     "expires": "never"
    }
   },
-  "find_duplicates #4": {
+  "receive_drafts #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-receive_drafts-3",
+    "stage_id": "receive_drafts",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Receive the drafts' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "receive_drafts #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-receive_drafts-4",
+    "stage_id": "receive_drafts",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Receive the drafts' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "find_duplicates #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-find_duplicates-2",
@@ -1088,6 +1725,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "find_duplicates #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-find_duplicates-3",
+    "stage_id": "find_duplicates",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Leave out duplicates and write the list' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1095,7 +1758,55 @@
     "expires": "never"
    }
   },
-  "verify_issues #3": {
+  "find_duplicates #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-find_duplicates-3",
+    "stage_id": "find_duplicates",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Leave out duplicates and write the list' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "find_duplicates #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-find_duplicates-4",
+    "stage_id": "find_duplicates",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Leave out duplicates and write the list' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_issues #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-verify_issues-3",
@@ -1110,6 +1821,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_issues #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_issues-4",
+    "stage_id": "verify_issues",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the created issues back' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1117,7 +1854,55 @@
     "expires": "never"
    }
   },
-  "return_issues #5": {
+  "verify_issues #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_issues-4",
+    "stage_id": "verify_issues",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Read the created issues back' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_issues #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_issues-5",
+    "stage_id": "verify_issues",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the created issues back' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "return_issues #8": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-return_issues-3",
@@ -1132,6 +1917,51 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "return_issues #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-return_issues-4",
+    "stage_id": "return_issues",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Return the issues' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "return_issues #10": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-return_issues-5",
+    "stage_id": "return_issues",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Return the issues' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1139,7 +1969,7 @@
     "expires": "never"
    }
   },
-  "report #4": {
+  "report #7": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-2",
@@ -1154,6 +1984,28 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-3",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Report what was done and what is left' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1161,7 +2013,7 @@
     "expires": "never"
    }
   },
-  "review_items #5": {
+  "review_items #10": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-review_items-2",
@@ -1171,12 +2023,16 @@
     "question": "'Review the action items' needs a decision (needs_revision). What should happen next?",
     "options": [
      {
-      "id": "rework",
-      "label": "Rework"
+      "id": "retry",
+      "label": "Try again"
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
      }
     ],
     "expires": "never"
@@ -1368,29 +2224,6 @@
    "report": {
     "extract_result": "some"
    },
-   "acceptance": {
-    "criteria": 2,
-    "met": 1,
-    "unmet": 1,
-    "untested": 0
-   },
-   "executed_role": "tech_writer"
-  },
-  "report failed #1": {
-   "status": "failed",
-   "documents": [
-    {
-     "kind": "summary",
-     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-     "byte_len": 1,
-     "summary": "stub"
-    }
-   ],
-   "tests_passed": false,
-   "lint_passed": false,
-   "review_approved": false,
-   "action_outcome": "denied",
-   "changed": false,
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -1744,7 +2577,7 @@
    },
    "executed_role": "tech_writer"
   },
-  "report failed #2": {
+  "report failed #1": {
    "status": "failed",
    "documents": [
     {
@@ -2409,27 +3242,29 @@
    "extract_items #1",
    "  -> extract_items failed #1",
    "extract_items #2",
+   "  -> ask_person",
+   "extract_items #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, blocked": [
    "started as v1",
    "extract_items #1",
    "  -> extract_items blocked #1",
-   "extract_items #3",
+   "extract_items #5",
    "  -> abort",
-   "extract_items #4",
+   "extract_items #6",
    "finished: escalate:aborted_by_person"
   ],
   "v1, denied": [
    "started as v1",
    "extract_items #1",
    "  -> extract_items failed #2",
-   "report #1",
-   "  -> report failed #1",
-   "report #2",
-   "finished: escalate:blocked"
+   "extract_items #7",
+   "  -> stop",
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, recover": [
    "started as v1",
@@ -2447,7 +3282,7 @@
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items needs_revision #1",
-   "extract_items #5",
+   "extract_items #8",
    "  -> extract_items succeeded #1",
    "match_backlog #2",
    "  -> match_backlog succeeded #1",
@@ -2495,7 +3330,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -3035,27 +3870,29 @@
    "extract_items #1",
    "  -> extract_items failed #1",
    "extract_items #2",
+   "  -> ask_person",
+   "extract_items #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v2, blocked": [
    "started as v2",
    "extract_items #1",
    "  -> extract_items blocked #1",
-   "extract_items #3",
+   "extract_items #5",
    "  -> abort",
-   "extract_items #4",
+   "extract_items #6",
    "finished: escalate:aborted_by_person"
   ],
   "v2, denied": [
    "started as v2",
    "extract_items #1",
    "  -> extract_items failed #2",
-   "report #1",
-   "  -> report failed #1",
-   "report #2",
-   "finished: escalate:blocked"
+   "extract_items #7",
+   "  -> stop",
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v2, recover": [
    "started as v2",
@@ -3073,7 +3910,7 @@
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items needs_revision #1",
-   "extract_items #5",
+   "extract_items #8",
    "  -> extract_items succeeded #1",
    "match_backlog #2",
    "  -> match_backlog succeeded #1",
@@ -3121,7 +3958,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -3661,27 +4498,29 @@
    "extract_items #1",
    "  -> extract_items failed #1",
    "extract_items #2",
+   "  -> ask_person",
+   "extract_items #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, blocked": [
    "started as v3",
    "extract_items #1",
    "  -> extract_items blocked #1",
-   "extract_items #3",
+   "extract_items #5",
    "  -> abort",
-   "extract_items #4",
+   "extract_items #6",
    "finished: escalate:aborted_by_person"
   ],
   "v3, denied": [
    "started as v3",
    "extract_items #1",
    "  -> extract_items failed #2",
-   "report #1",
-   "  -> report failed #1",
-   "report #2",
-   "finished: escalate:blocked"
+   "extract_items #7",
+   "  -> stop",
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, recover": [
    "started as v3",
@@ -3699,7 +4538,7 @@
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items needs_revision #1",
-   "extract_items #5",
+   "extract_items #8",
    "  -> extract_items succeeded #1",
    "match_backlog #2",
    "  -> match_backlog succeeded #1",
@@ -3747,7 +4586,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -4287,27 +5126,29 @@
    "extract_items #1",
    "  -> extract_items failed #1",
    "extract_items #2",
+   "  -> ask_person",
+   "extract_items #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, blocked, sub-flows": [
    "started as v3",
    "extract_items #1",
    "  -> extract_items blocked #1",
-   "extract_items #3",
+   "extract_items #5",
    "  -> abort",
-   "extract_items #4",
+   "extract_items #6",
    "finished: escalate:aborted_by_person"
   ],
   "v3, denied, sub-flows": [
    "started as v3",
    "extract_items #1",
    "  -> extract_items failed #2",
-   "report #1",
-   "  -> report failed #1",
-   "report #2",
-   "finished: escalate:blocked"
+   "extract_items #7",
+   "  -> stop",
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, recover, sub-flows": [
    "started as v3",
@@ -4325,7 +5166,7 @@
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items needs_revision #1",
-   "extract_items #5",
+   "extract_items #8",
    "  -> extract_items succeeded #1",
    "match_backlog #2",
    "  -> match_backlog succeeded #1",
@@ -4373,7 +5214,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -4422,27 +5263,29 @@
    "extract_items #1",
    "  -> extract_items failed #1",
    "extract_items #2",
+   "  -> ask_person",
+   "extract_items #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, blocked, sub-flows, docs": [
    "started as v3",
    "extract_items #1",
    "  -> extract_items blocked #1",
-   "extract_items #3",
+   "extract_items #5",
    "  -> abort",
-   "extract_items #4",
+   "extract_items #6",
    "finished: escalate:aborted_by_person"
   ],
   "v3, denied, sub-flows, docs": [
    "started as v3",
    "extract_items #1",
    "  -> extract_items failed #2",
-   "report #1",
-   "  -> report failed #1",
-   "report #2",
-   "finished: escalate:blocked"
+   "extract_items #7",
+   "  -> stop",
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, recover, sub-flows, docs": [
    "started as v3",
@@ -4460,7 +5303,7 @@
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items needs_revision #1",
-   "extract_items #5",
+   "extract_items #8",
    "  -> extract_items succeeded #1",
    "match_backlog #2",
    "  -> match_backlog succeeded #1",
@@ -4508,7 +5351,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -4522,10 +5365,12 @@
    "  -> extract_items succeeded #2",
    "extract_items #1",
    "  -> extract_items succeeded #2",
-   "extract_items #6",
+   "extract_items #9",
+   "  -> ask_person",
+   "extract_items #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, every action is already filed": [
    "started as v1",
@@ -4544,18 +5389,20 @@
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #2",
    "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #2",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, a rerun of the same notes finds the issues it filed before": [
    "started as v1",
@@ -4574,18 +5421,20 @@
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #3",
    "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #2",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, the only issue created differs from the approved list": [
    "started as v1",
@@ -4612,18 +5461,20 @@
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #2",
    "file-tracker-issues@1.1.0: return_issues #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: return_issues #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #4",
+   "file-tracker-issues@1.1.0: return_issues #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, routing only: the item review asks for changes once": [
    "started as v1",
@@ -4633,7 +5484,7 @@
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items succeeded #2",
-   "extract_items #5",
+   "extract_items #8",
    "  -> extract_items succeeded #1",
    "match_backlog #2",
    "  -> match_backlog succeeded #1",
@@ -4673,10 +5524,12 @@
    "  -> extract_items succeeded #2",
    "extract_items #1",
    "  -> extract_items succeeded #2",
-   "extract_items #6",
+   "extract_items #9",
+   "  -> ask_person",
+   "extract_items #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, every action is already filed": [
    "started as v3",
@@ -4695,18 +5548,20 @@
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #2",
    "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #2",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, a rerun of the same notes finds the issues it filed before": [
    "started as v3",
@@ -4725,18 +5580,20 @@
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #3",
    "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #2",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, the only issue created differs from the approved list": [
    "started as v3",
@@ -4763,18 +5620,20 @@
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #2",
    "file-tracker-issues@1.1.0: return_issues #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: return_issues #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #4",
+   "file-tracker-issues@1.1.0: return_issues #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, routing only: the item review asks for changes once": [
    "started as v3",
@@ -4784,7 +5643,7 @@
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items succeeded #2",
-   "extract_items #5",
+   "extract_items #8",
    "  -> extract_items succeeded #1",
    "match_backlog #2",
    "  -> match_backlog succeeded #1",
@@ -4824,10 +5683,12 @@
    "  -> extract_items succeeded #2",
    "extract_items #1",
    "  -> extract_items succeeded #2",
-   "extract_items #6",
+   "extract_items #9",
+   "  -> ask_person",
+   "extract_items #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, every action is already filed, sub-flows": [
    "started as v1",
@@ -4846,18 +5707,20 @@
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #2",
    "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #2",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, a rerun of the same notes finds the issues it filed before, sub-flows": [
    "started as v1",
@@ -4876,18 +5739,20 @@
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #3",
    "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #2",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, the only issue created differs from the approved list, sub-flows": [
    "started as v1",
@@ -4914,18 +5779,20 @@
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #2",
    "file-tracker-issues@1.1.0: return_issues #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: return_issues #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #4",
+   "file-tracker-issues@1.1.0: return_issues #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, routing only: the item review asks for changes once, sub-flows": [
    "started as v1",
@@ -4935,7 +5802,7 @@
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items succeeded #2",
-   "extract_items #5",
+   "extract_items #8",
    "  -> extract_items succeeded #1",
    "match_backlog #2",
    "  -> match_backlog succeeded #1",
@@ -4975,10 +5842,12 @@
    "  -> extract_items succeeded #2",
    "extract_items #1",
    "  -> extract_items succeeded #2",
-   "extract_items #6",
+   "extract_items #9",
+   "  -> ask_person",
+   "extract_items #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, every action is already filed, sub-flows, docs": [
    "started as v1",
@@ -4997,18 +5866,20 @@
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #2",
    "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #2",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, a rerun of the same notes finds the issues it filed before, sub-flows, docs": [
    "started as v1",
@@ -5027,18 +5898,20 @@
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #3",
    "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #2",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, the only issue created differs from the approved list, sub-flows, docs": [
    "started as v1",
@@ -5065,18 +5938,20 @@
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #2",
    "file-tracker-issues@1.1.0: return_issues #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: return_issues #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #4",
+   "file-tracker-issues@1.1.0: return_issues #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, routing only: the item review asks for changes once, sub-flows, docs": [
    "started as v1",
@@ -5086,7 +5961,7 @@
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items succeeded #2",
-   "extract_items #5",
+   "extract_items #8",
    "  -> extract_items succeeded #1",
    "match_backlog #2",
    "  -> match_backlog succeeded #1",
@@ -5126,10 +6001,12 @@
    "  -> extract_items succeeded #2",
    "extract_items #1",
    "  -> extract_items succeeded #2",
-   "extract_items #6",
+   "extract_items #9",
+   "  -> ask_person",
+   "extract_items #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, every action is already filed, sub-flows": [
    "started as v3",
@@ -5148,18 +6025,20 @@
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #2",
    "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #2",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, a rerun of the same notes finds the issues it filed before, sub-flows": [
    "started as v3",
@@ -5178,18 +6057,20 @@
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #3",
    "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #2",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, the only issue created differs from the approved list, sub-flows": [
    "started as v3",
@@ -5216,18 +6097,20 @@
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #2",
    "file-tracker-issues@1.1.0: return_issues #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: return_issues #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #4",
+   "file-tracker-issues@1.1.0: return_issues #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, routing only: the item review asks for changes once, sub-flows": [
    "started as v3",
@@ -5237,7 +6120,7 @@
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items succeeded #2",
-   "extract_items #5",
+   "extract_items #8",
    "  -> extract_items succeeded #1",
    "match_backlog #2",
    "  -> match_backlog succeeded #1",
@@ -5277,10 +6160,12 @@
    "  -> extract_items succeeded #2",
    "extract_items #1",
    "  -> extract_items succeeded #2",
-   "extract_items #6",
+   "extract_items #9",
+   "  -> ask_person",
+   "extract_items #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, every action is already filed, sub-flows, docs": [
    "started as v3",
@@ -5299,18 +6184,20 @@
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #2",
    "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #2",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, a rerun of the same notes finds the issues it filed before, sub-flows, docs": [
    "started as v3",
@@ -5329,18 +6216,20 @@
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #3",
    "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #2",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, the only issue created differs from the approved list, sub-flows, docs": [
    "started as v3",
@@ -5367,18 +6256,20 @@
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #2",
    "file-tracker-issues@1.1.0: return_issues #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: return_issues #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #4",
+   "file-tracker-issues@1.1.0: return_issues #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, routing only: the item review asks for changes once, sub-flows, docs": [
    "started as v3",
@@ -5388,7 +6279,7 @@
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items succeeded #2",
-   "extract_items #5",
+   "extract_items #8",
    "  -> extract_items succeeded #1",
    "match_backlog #2",
    "  -> match_backlog succeeded #1",
@@ -5429,9 +6320,11 @@
    "extract_items #1",
    "  -> extract_items failed #1",
    "extract_items #2",
+   "  -> ask_person",
+   "extract_items #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, match_backlog fails": [
    "started as v3",
@@ -5444,9 +6337,11 @@
    "match_backlog #1",
    "  -> match_backlog failed #1",
    "match_backlog #3",
+   "  -> ask_person",
+   "match_backlog #4",
    "  -> stop",
-   "halt #5",
-   "finished: halt:cancelled"
+   "match_backlog #5",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, review_items fails": [
    "started as v3",
@@ -5461,9 +6356,11 @@
    "review_items #1",
    "  -> review_items failed #1",
    "review_items #2",
+   "  -> ask_person",
+   "review_items #3",
    "  -> stop",
-   "halt #6",
-   "finished: halt:cancelled"
+   "review_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, receive_drafts fails": [
    "started as v3",
@@ -5480,18 +6377,20 @@
    "file-tracker-issues@1.1.0: receive_drafts #1",
    "  -> receive_drafts failed #1",
    "file-tracker-issues@1.1.0: receive_drafts #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: receive_drafts #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #7",
+   "file-tracker-issues@1.1.0: receive_drafts #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, find_duplicates fails": [
    "started as v3",
@@ -5509,19 +6408,21 @@
    "  -> find_duplicates failed #1",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates failed #1",
+   "file-tracker-issues@1.1.0: find_duplicates #5",
+   "  -> ask_person",
    "file-tracker-issues@1.1.0: find_duplicates #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #2",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, create_issues fails": [
    "started as v3",
@@ -5580,18 +6481,20 @@
    "file-tracker-issues@1.1.0: verify_issues #1",
    "  -> verify_issues failed #1",
    "file-tracker-issues@1.1.0: verify_issues #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: verify_issues #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #8",
+   "file-tracker-issues@1.1.0: verify_issues #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, return_issues fails": [
    "started as v3",
@@ -5617,19 +6520,21 @@
    "  -> return_issues failed #1",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues failed #1",
+   "file-tracker-issues@1.1.0: return_issues #5",
+   "  -> ask_person",
    "file-tracker-issues@1.1.0: return_issues #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #4",
+   "file-tracker-issues@1.1.0: return_issues #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, report fails": [
    "started as v3",
@@ -5661,15 +6566,17 @@
     ]
    },
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
+   "report #2",
+   "  -> ask_person",
    "report #3",
    "  -> stop",
-   "halt #9",
-   "finished: halt:cancelled"
+   "report #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, review_items rejects": [
    "started as v3",
@@ -5679,22 +6586,22 @@
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items succeeded #3",
-   "extract_items #5",
+   "extract_items #8",
    "  -> extract_items succeeded #1",
    "match_backlog #2",
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items succeeded #3",
-   "extract_items #5",
+   "extract_items #8",
    "  -> extract_items succeeded #1",
    "match_backlog #2",
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items succeeded #3",
-   "review_items #3",
-   "  -> stop",
-   "halt #6",
-   "finished: halt:cancelled"
+   "review_items #5",
+   "  -> abort",
+   "review_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, pass, approve_issues answered change": [
    "started as v3",
@@ -5776,36 +6683,97 @@
    "  -> retry",
    "extract_items #1",
    "  -> extract_items failed #1",
-   "extract_items #1",
-   "  -> extract_items failed #1",
-   "extract_items #1",
-   "  -> extract_items failed #1",
-   "extract_items #7",
+   "extract_items #10",
+   "  -> ask_person",
+   "extract_items #11",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, fail, extract_items (time 2) answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #2",
+   "  -> ask_person",
+   "extract_items #3",
+   "  -> retry",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #12",
+   "  -> ask_person",
+   "extract_items #13",
+   "  -> stop",
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, fail, extract_items (time 2) answered report": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #2",
+   "  -> ask_person",
+   "extract_items #3",
+   "  -> report",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #5",
+   "  -> ask_person",
+   "report #6",
+   "  -> stop",
+   "report #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, blocked, extract_items answered retry": [
    "started as v3",
    "extract_items #1",
    "  -> extract_items blocked #1",
-   "extract_items #3",
+   "extract_items #5",
    "  -> retry",
    "extract_items #1",
    "  -> extract_items blocked #1",
-   "extract_items #8",
+   "extract_items #14",
    "  -> abort",
-   "extract_items #4",
+   "extract_items #6",
    "finished: escalate:aborted_by_person"
   ],
   "v3, blocked, extract_items expired": [
    "started as v3",
    "extract_items #1",
    "  -> extract_items blocked #1",
-   "extract_items #3",
+   "extract_items #5",
    "  -> expired",
-   "halt #10",
+   "halt #1",
    "finished: halt:wait_expired"
+  ],
+  "v3, denied, extract_items answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items failed #2",
+   "extract_items #7",
+   "  -> retry",
+   "extract_items #1",
+   "  -> extract_items failed #2",
+   "extract_items #15",
+   "  -> stop",
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, recover, approve_issues answered change": [
    "started as v3",
@@ -5823,7 +6791,7 @@
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items needs_revision #1",
-   "extract_items #5",
+   "extract_items #8",
    "  -> extract_items succeeded #1",
    "match_backlog #2",
    "  -> match_backlog succeeded #1",
@@ -5875,7 +6843,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -5897,7 +6865,7 @@
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items needs_revision #1",
-   "extract_items #5",
+   "extract_items #8",
    "  -> extract_items succeeded #1",
    "match_backlog #2",
    "  -> match_backlog succeeded #1",
@@ -5937,7 +6905,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -6023,36 +6991,97 @@
    "  -> retry",
    "extract_items #1",
    "  -> extract_items failed #1",
-   "extract_items #1",
-   "  -> extract_items failed #1",
-   "extract_items #1",
-   "  -> extract_items failed #1",
-   "extract_items #7",
+   "extract_items #10",
+   "  -> ask_person",
+   "extract_items #11",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, fail, sub-flows, extract_items (time 2) answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #2",
+   "  -> ask_person",
+   "extract_items #3",
+   "  -> retry",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #12",
+   "  -> ask_person",
+   "extract_items #13",
+   "  -> stop",
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, fail, sub-flows, extract_items (time 2) answered report": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #2",
+   "  -> ask_person",
+   "extract_items #3",
+   "  -> report",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #5",
+   "  -> ask_person",
+   "report #6",
+   "  -> stop",
+   "report #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, blocked, sub-flows, extract_items answered retry": [
    "started as v3",
    "extract_items #1",
    "  -> extract_items blocked #1",
-   "extract_items #3",
+   "extract_items #5",
    "  -> retry",
    "extract_items #1",
    "  -> extract_items blocked #1",
-   "extract_items #8",
+   "extract_items #14",
    "  -> abort",
-   "extract_items #4",
+   "extract_items #6",
    "finished: escalate:aborted_by_person"
   ],
   "v3, blocked, sub-flows, extract_items expired": [
    "started as v3",
    "extract_items #1",
    "  -> extract_items blocked #1",
-   "extract_items #3",
+   "extract_items #5",
    "  -> expired",
-   "halt #10",
+   "halt #1",
    "finished: halt:wait_expired"
+  ],
+  "v3, denied, sub-flows, extract_items answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items failed #2",
+   "extract_items #7",
+   "  -> retry",
+   "extract_items #1",
+   "  -> extract_items failed #2",
+   "extract_items #15",
+   "  -> stop",
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, recover, sub-flows, approve_issues answered change": [
    "started as v3",
@@ -6070,7 +7099,7 @@
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items needs_revision #1",
-   "extract_items #5",
+   "extract_items #8",
    "  -> extract_items succeeded #1",
    "match_backlog #2",
    "  -> match_backlog succeeded #1",
@@ -6122,7 +7151,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -6144,7 +7173,7 @@
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items needs_revision #1",
-   "extract_items #5",
+   "extract_items #8",
    "  -> extract_items succeeded #1",
    "match_backlog #2",
    "  -> match_backlog succeeded #1",
@@ -6184,7 +7213,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -6270,36 +7299,97 @@
    "  -> retry",
    "extract_items #1",
    "  -> extract_items failed #1",
-   "extract_items #1",
-   "  -> extract_items failed #1",
-   "extract_items #1",
-   "  -> extract_items failed #1",
-   "extract_items #7",
+   "extract_items #10",
+   "  -> ask_person",
+   "extract_items #11",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, fail, sub-flows, docs, extract_items (time 2) answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #2",
+   "  -> ask_person",
+   "extract_items #3",
+   "  -> retry",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #12",
+   "  -> ask_person",
+   "extract_items #13",
+   "  -> stop",
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, fail, sub-flows, docs, extract_items (time 2) answered report": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #2",
+   "  -> ask_person",
+   "extract_items #3",
+   "  -> report",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #5",
+   "  -> ask_person",
+   "report #6",
+   "  -> stop",
+   "report #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, blocked, sub-flows, docs, extract_items answered retry": [
    "started as v3",
    "extract_items #1",
    "  -> extract_items blocked #1",
-   "extract_items #3",
+   "extract_items #5",
    "  -> retry",
    "extract_items #1",
    "  -> extract_items blocked #1",
-   "extract_items #8",
+   "extract_items #14",
    "  -> abort",
-   "extract_items #4",
+   "extract_items #6",
    "finished: escalate:aborted_by_person"
   ],
   "v3, blocked, sub-flows, docs, extract_items expired": [
    "started as v3",
    "extract_items #1",
    "  -> extract_items blocked #1",
-   "extract_items #3",
+   "extract_items #5",
    "  -> expired",
-   "halt #10",
+   "halt #1",
    "finished: halt:wait_expired"
+  ],
+  "v3, denied, sub-flows, docs, extract_items answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items failed #2",
+   "extract_items #7",
+   "  -> retry",
+   "extract_items #1",
+   "  -> extract_items failed #2",
+   "extract_items #15",
+   "  -> stop",
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, recover, sub-flows, docs, approve_issues answered change": [
    "started as v3",
@@ -6317,7 +7407,7 @@
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items needs_revision #1",
-   "extract_items #5",
+   "extract_items #8",
    "  -> extract_items succeeded #1",
    "match_backlog #2",
    "  -> match_backlog succeeded #1",
@@ -6369,7 +7459,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -6391,7 +7481,7 @@
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items needs_revision #1",
-   "extract_items #5",
+   "extract_items #8",
    "  -> extract_items succeeded #1",
    "match_backlog #2",
    "  -> match_backlog succeeded #1",
@@ -6431,7 +7521,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -6445,8 +7535,19 @@
    "  -> extract_items succeeded #2",
    "extract_items #1",
    "  -> extract_items succeeded #2",
-   "extract_items #6",
+   "extract_items #9",
    "  -> retry",
+   "extract_items #1",
+   "  -> extract_items succeeded #2",
+   "extract_items #16",
+   "  -> ask_person",
+   "extract_items #11",
+   "  -> stop",
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the notes hold no action item, extract_items (time 2) answered retry": [
+   "started as v3",
    "extract_items #1",
    "  -> extract_items succeeded #2",
    "extract_items #1",
@@ -6454,9 +7555,38 @@
    "extract_items #1",
    "  -> extract_items succeeded #2",
    "extract_items #9",
+   "  -> ask_person",
+   "extract_items #3",
+   "  -> retry",
+   "extract_items #1",
+   "  -> extract_items succeeded #2",
+   "extract_items #1",
+   "  -> extract_items succeeded #2",
+   "extract_items #1",
+   "  -> extract_items succeeded #2",
+   "extract_items #17",
+   "  -> ask_person",
+   "extract_items #13",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the notes hold no action item, extract_items (time 2) answered report": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #2",
+   "extract_items #1",
+   "  -> extract_items succeeded #2",
+   "extract_items #1",
+   "  -> extract_items succeeded #2",
+   "extract_items #9",
+   "  -> ask_person",
+   "extract_items #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, every action is already filed, find_duplicates answered retry": [
    "started as v3",
@@ -6475,18 +7605,84 @@
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #2",
    "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #2",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, every action is already filed, find_duplicates (time 2) answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #2",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #2",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #2",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, every action is already filed, find_duplicates (time 2) answered report": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #2",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #2",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #2",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, a rerun of the same notes finds the issues it filed before, find_duplicates answered retry": [
    "started as v3",
@@ -6505,18 +7701,84 @@
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #3",
    "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #2",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, a rerun of the same notes finds the issues it filed before, find_duplicates (time 2) answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, a rerun of the same notes finds the issues it filed before, find_duplicates (time 2) answered report": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, the only issue created differs from the approved list, approve_issues answered change": [
    "started as v3",
@@ -6546,19 +7808,21 @@
    "  -> return_issues succeeded #2",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #2",
-   "file-tracker-issues@1.1.0: return_issues #4",
+   "file-tracker-issues@1.1.0: return_issues #6",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: return_issues #7",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #4",
+   "file-tracker-issues@1.1.0: return_issues #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, the only issue created differs from the approved list, approve_issues answered none": [
    "started as v3",
@@ -6581,18 +7845,20 @@
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #2",
    "file-tracker-issues@1.1.0: return_issues #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: return_issues #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #4",
+   "file-tracker-issues@1.1.0: return_issues #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, the only issue created differs from the approved list, return_issues answered retry": [
    "started as v3",
@@ -6619,18 +7885,60 @@
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #2",
    "file-tracker-issues@1.1.0: return_issues #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: return_issues #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #4",
+   "file-tracker-issues@1.1.0: return_issues #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the only issue created differs from the approved list, return_issues (time 2) answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: return_issues #3",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: return_issues #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, routing only: the item review asks for changes once, approve_issues answered change": [
    "started as v3",
@@ -6640,7 +7948,7 @@
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items succeeded #2",
-   "extract_items #5",
+   "extract_items #8",
    "  -> extract_items succeeded #1",
    "match_backlog #2",
    "  -> match_backlog succeeded #1",
@@ -6684,7 +7992,7 @@
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items succeeded #2",
-   "extract_items #5",
+   "extract_items #8",
    "  -> extract_items succeeded #1",
    "match_backlog #2",
    "  -> match_backlog succeeded #1",
@@ -6720,8 +8028,19 @@
    "  -> extract_items succeeded #2",
    "extract_items #1",
    "  -> extract_items succeeded #2",
-   "extract_items #6",
+   "extract_items #9",
    "  -> retry",
+   "extract_items #1",
+   "  -> extract_items succeeded #2",
+   "extract_items #16",
+   "  -> ask_person",
+   "extract_items #11",
+   "  -> stop",
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the notes hold no action item, sub-flows, extract_items (time 2) answered retry": [
+   "started as v3",
    "extract_items #1",
    "  -> extract_items succeeded #2",
    "extract_items #1",
@@ -6729,9 +8048,38 @@
    "extract_items #1",
    "  -> extract_items succeeded #2",
    "extract_items #9",
+   "  -> ask_person",
+   "extract_items #3",
+   "  -> retry",
+   "extract_items #1",
+   "  -> extract_items succeeded #2",
+   "extract_items #1",
+   "  -> extract_items succeeded #2",
+   "extract_items #1",
+   "  -> extract_items succeeded #2",
+   "extract_items #17",
+   "  -> ask_person",
+   "extract_items #13",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the notes hold no action item, sub-flows, extract_items (time 2) answered report": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #2",
+   "extract_items #1",
+   "  -> extract_items succeeded #2",
+   "extract_items #1",
+   "  -> extract_items succeeded #2",
+   "extract_items #9",
+   "  -> ask_person",
+   "extract_items #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, every action is already filed, sub-flows, find_duplicates answered retry": [
    "started as v3",
@@ -6750,18 +8098,84 @@
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #2",
    "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #2",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, every action is already filed, sub-flows, find_duplicates (time 2) answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #2",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #2",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #2",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, every action is already filed, sub-flows, find_duplicates (time 2) answered report": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #2",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #2",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #2",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, a rerun of the same notes finds the issues it filed before, sub-flows, find_duplicates answered retry": [
    "started as v3",
@@ -6780,18 +8194,84 @@
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #3",
    "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #2",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, a rerun of the same notes finds the issues it filed before, sub-flows, find_duplicates (time 2) answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, a rerun of the same notes finds the issues it filed before, sub-flows, find_duplicates (time 2) answered report": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, the only issue created differs from the approved list, sub-flows, approve_issues answered change": [
    "started as v3",
@@ -6821,19 +8301,21 @@
    "  -> return_issues succeeded #2",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #2",
-   "file-tracker-issues@1.1.0: return_issues #4",
+   "file-tracker-issues@1.1.0: return_issues #6",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: return_issues #7",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #4",
+   "file-tracker-issues@1.1.0: return_issues #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, the only issue created differs from the approved list, sub-flows, approve_issues answered none": [
    "started as v3",
@@ -6856,18 +8338,20 @@
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #2",
    "file-tracker-issues@1.1.0: return_issues #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: return_issues #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #4",
+   "file-tracker-issues@1.1.0: return_issues #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, the only issue created differs from the approved list, sub-flows, return_issues answered retry": [
    "started as v3",
@@ -6894,18 +8378,60 @@
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #2",
    "file-tracker-issues@1.1.0: return_issues #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: return_issues #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #4",
+   "file-tracker-issues@1.1.0: return_issues #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the only issue created differs from the approved list, sub-flows, return_issues (time 2) answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: return_issues #3",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: return_issues #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, routing only: the item review asks for changes once, sub-flows, approve_issues answered change": [
    "started as v3",
@@ -6915,7 +8441,7 @@
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items succeeded #2",
-   "extract_items #5",
+   "extract_items #8",
    "  -> extract_items succeeded #1",
    "match_backlog #2",
    "  -> match_backlog succeeded #1",
@@ -6959,7 +8485,7 @@
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items succeeded #2",
-   "extract_items #5",
+   "extract_items #8",
    "  -> extract_items succeeded #1",
    "match_backlog #2",
    "  -> match_backlog succeeded #1",
@@ -6995,8 +8521,19 @@
    "  -> extract_items succeeded #2",
    "extract_items #1",
    "  -> extract_items succeeded #2",
-   "extract_items #6",
+   "extract_items #9",
    "  -> retry",
+   "extract_items #1",
+   "  -> extract_items succeeded #2",
+   "extract_items #16",
+   "  -> ask_person",
+   "extract_items #11",
+   "  -> stop",
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the notes hold no action item, sub-flows, docs, extract_items (time 2) answered retry": [
+   "started as v3",
    "extract_items #1",
    "  -> extract_items succeeded #2",
    "extract_items #1",
@@ -7004,9 +8541,38 @@
    "extract_items #1",
    "  -> extract_items succeeded #2",
    "extract_items #9",
+   "  -> ask_person",
+   "extract_items #3",
+   "  -> retry",
+   "extract_items #1",
+   "  -> extract_items succeeded #2",
+   "extract_items #1",
+   "  -> extract_items succeeded #2",
+   "extract_items #1",
+   "  -> extract_items succeeded #2",
+   "extract_items #17",
+   "  -> ask_person",
+   "extract_items #13",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the notes hold no action item, sub-flows, docs, extract_items (time 2) answered report": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #2",
+   "extract_items #1",
+   "  -> extract_items succeeded #2",
+   "extract_items #1",
+   "  -> extract_items succeeded #2",
+   "extract_items #9",
+   "  -> ask_person",
+   "extract_items #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, every action is already filed, sub-flows, docs, find_duplicates answered retry": [
    "started as v3",
@@ -7025,18 +8591,84 @@
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #2",
    "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #2",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, every action is already filed, sub-flows, docs, find_duplicates (time 2) answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #2",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #2",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #2",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, every action is already filed, sub-flows, docs, find_duplicates (time 2) answered report": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #2",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #2",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #2",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, a rerun of the same notes finds the issues it filed before, sub-flows, docs, find_duplicates answered retry": [
    "started as v3",
@@ -7055,18 +8687,84 @@
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #3",
    "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #2",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, a rerun of the same notes finds the issues it filed before, sub-flows, docs, find_duplicates (time 2) answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, a rerun of the same notes finds the issues it filed before, sub-flows, docs, find_duplicates (time 2) answered report": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, the only issue created differs from the approved list, sub-flows, docs, approve_issues answered change": [
    "started as v3",
@@ -7096,19 +8794,21 @@
    "  -> return_issues succeeded #2",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #2",
-   "file-tracker-issues@1.1.0: return_issues #4",
+   "file-tracker-issues@1.1.0: return_issues #6",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: return_issues #7",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #4",
+   "file-tracker-issues@1.1.0: return_issues #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, the only issue created differs from the approved list, sub-flows, docs, approve_issues answered none": [
    "started as v3",
@@ -7131,18 +8831,20 @@
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #2",
    "file-tracker-issues@1.1.0: return_issues #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: return_issues #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #4",
+   "file-tracker-issues@1.1.0: return_issues #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, the only issue created differs from the approved list, sub-flows, docs, return_issues answered retry": [
    "started as v3",
@@ -7169,18 +8871,60 @@
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #2",
    "file-tracker-issues@1.1.0: return_issues #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: return_issues #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #4",
+   "file-tracker-issues@1.1.0: return_issues #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the only issue created differs from the approved list, sub-flows, docs, return_issues (time 2) answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: return_issues #3",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: return_issues #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, routing only: the item review asks for changes once, sub-flows, docs, approve_issues answered change": [
    "started as v3",
@@ -7190,7 +8934,7 @@
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items succeeded #2",
-   "extract_items #5",
+   "extract_items #8",
    "  -> extract_items succeeded #1",
    "match_backlog #2",
    "  -> match_backlog succeeded #1",
@@ -7234,7 +8978,7 @@
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items succeeded #2",
-   "extract_items #5",
+   "extract_items #8",
    "  -> extract_items succeeded #1",
    "match_backlog #2",
    "  -> match_backlog succeeded #1",
@@ -7274,14 +9018,54 @@
    "  -> retry",
    "extract_items #1",
    "  -> extract_items failed #1",
-   "extract_items #1",
-   "  -> extract_items failed #1",
-   "extract_items #1",
-   "  -> extract_items failed #1",
-   "extract_items #7",
+   "extract_items #10",
+   "  -> ask_person",
+   "extract_items #11",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, extract_items fails, extract_items (time 2) answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #2",
+   "  -> ask_person",
+   "extract_items #3",
+   "  -> retry",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #12",
+   "  -> ask_person",
+   "extract_items #13",
+   "  -> stop",
+   "extract_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, extract_items fails, extract_items (time 2) answered report": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #1",
+   "  -> extract_items failed #1",
+   "extract_items #2",
+   "  -> ask_person",
+   "extract_items #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, match_backlog fails, match_backlog answered retry": [
    "started as v3",
@@ -7297,14 +9081,58 @@
    "  -> retry",
    "match_backlog #1",
    "  -> match_backlog failed #1",
-   "match_backlog #1",
-   "  -> match_backlog failed #1",
-   "match_backlog #1",
-   "  -> match_backlog failed #1",
-   "match_backlog #4",
+   "match_backlog #6",
+   "  -> ask_person",
+   "match_backlog #7",
    "  -> stop",
-   "halt #5",
-   "finished: halt:cancelled"
+   "match_backlog #5",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, match_backlog fails, match_backlog (time 2) answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog failed #1",
+   "match_backlog #1",
+   "  -> match_backlog failed #1",
+   "match_backlog #1",
+   "  -> match_backlog failed #1",
+   "match_backlog #3",
+   "  -> ask_person",
+   "match_backlog #4",
+   "  -> retry",
+   "match_backlog #1",
+   "  -> match_backlog failed #1",
+   "match_backlog #1",
+   "  -> match_backlog failed #1",
+   "match_backlog #1",
+   "  -> match_backlog failed #1",
+   "match_backlog #8",
+   "  -> ask_person",
+   "match_backlog #9",
+   "  -> stop",
+   "match_backlog #5",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, match_backlog fails, match_backlog (time 2) answered report": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog failed #1",
+   "match_backlog #1",
+   "  -> match_backlog failed #1",
+   "match_backlog #1",
+   "  -> match_backlog failed #1",
+   "match_backlog #3",
+   "  -> ask_person",
+   "match_backlog #4",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, review_items fails, review_items answered retry": [
    "started as v3",
@@ -7322,14 +9150,62 @@
    "  -> retry",
    "review_items #1",
    "  -> review_items failed #1",
-   "review_items #1",
-   "  -> review_items failed #1",
-   "review_items #1",
-   "  -> review_items failed #1",
-   "review_items #4",
+   "review_items #6",
+   "  -> ask_person",
+   "review_items #7",
    "  -> stop",
-   "halt #6",
-   "finished: halt:cancelled"
+   "review_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, review_items fails, review_items (time 2) answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items failed #1",
+   "review_items #1",
+   "  -> review_items failed #1",
+   "review_items #1",
+   "  -> review_items failed #1",
+   "review_items #2",
+   "  -> ask_person",
+   "review_items #3",
+   "  -> retry",
+   "review_items #1",
+   "  -> review_items failed #1",
+   "review_items #1",
+   "  -> review_items failed #1",
+   "review_items #1",
+   "  -> review_items failed #1",
+   "review_items #8",
+   "  -> ask_person",
+   "review_items #9",
+   "  -> stop",
+   "review_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, review_items fails, review_items (time 2) answered report": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items failed #1",
+   "review_items #1",
+   "  -> review_items failed #1",
+   "review_items #1",
+   "  -> review_items failed #1",
+   "review_items #2",
+   "  -> ask_person",
+   "review_items #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, receive_drafts fails, receive_drafts answered retry": [
    "started as v3",
@@ -7349,23 +9225,95 @@
    "  -> retry",
    "file-tracker-issues@1.1.0: receive_drafts #1",
    "  -> receive_drafts failed #1",
-   "file-tracker-issues@1.1.0: receive_drafts #1",
-   "  -> receive_drafts failed #1",
-   "file-tracker-issues@1.1.0: receive_drafts #1",
-   "  -> receive_drafts failed #1",
-   "file-tracker-issues@1.1.0: receive_drafts #3",
+   "file-tracker-issues@1.1.0: receive_drafts #5",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: receive_drafts #6",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #7",
+   "file-tracker-issues@1.1.0: receive_drafts #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, receive_drafts fails, receive_drafts (time 2) answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts failed #1",
+   "file-tracker-issues@1.1.0: receive_drafts #1",
+   "  -> receive_drafts failed #1",
+   "file-tracker-issues@1.1.0: receive_drafts #1",
+   "  -> receive_drafts failed #1",
+   "file-tracker-issues@1.1.0: receive_drafts #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: receive_drafts #3",
+   "  -> retry",
+   "file-tracker-issues@1.1.0: receive_drafts #1",
+   "  -> receive_drafts failed #1",
+   "file-tracker-issues@1.1.0: receive_drafts #1",
+   "  -> receive_drafts failed #1",
+   "file-tracker-issues@1.1.0: receive_drafts #1",
+   "  -> receive_drafts failed #1",
+   "file-tracker-issues@1.1.0: receive_drafts #7",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: receive_drafts #8",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: receive_drafts #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, receive_drafts fails, receive_drafts (time 2) answered report": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts failed #1",
+   "file-tracker-issues@1.1.0: receive_drafts #1",
+   "  -> receive_drafts failed #1",
+   "file-tracker-issues@1.1.0: receive_drafts #1",
+   "  -> receive_drafts failed #1",
+   "file-tracker-issues@1.1.0: receive_drafts #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: receive_drafts #3",
+   "  -> report",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #1",
+   "file-tracker-issues@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, find_duplicates fails, find_duplicates answered retry": [
    "started as v3",
@@ -7383,6 +9331,44 @@
    "  -> find_duplicates failed #1",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates failed #1",
+   "file-tracker-issues@1.1.0: find_duplicates #5",
+   "  -> retry",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates failed #1",
+   "file-tracker-issues@1.1.0: find_duplicates #6",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #7",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, find_duplicates fails, find_duplicates (time 2) answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates failed #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates failed #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates failed #1",
+   "file-tracker-issues@1.1.0: find_duplicates #5",
+   "  -> ask_person",
    "file-tracker-issues@1.1.0: find_duplicates #3",
    "  -> retry",
    "file-tracker-issues@1.1.0: find_duplicates #1",
@@ -7391,19 +9377,57 @@
    "  -> find_duplicates failed #1",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates failed #1",
-   "file-tracker-issues@1.1.0: find_duplicates #4",
+   "file-tracker-issues@1.1.0: find_duplicates #8",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #9",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #2",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, find_duplicates fails, find_duplicates (time 2) answered report": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates failed #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates failed #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates failed #1",
+   "file-tracker-issues@1.1.0: find_duplicates #5",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
+   "  -> report",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #1",
+   "file-tracker-issues@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, create_issues fails, approve_issues answered change": [
    "started as v3",
@@ -7499,19 +9523,21 @@
    "  -> verify_issues failed #1",
    "file-tracker-issues@1.1.0: verify_issues #1",
    "  -> verify_issues failed #1",
-   "file-tracker-issues@1.1.0: verify_issues #3",
+   "file-tracker-issues@1.1.0: verify_issues #5",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: verify_issues #6",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #8",
+   "file-tracker-issues@1.1.0: verify_issues #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, verify_issues fails, approve_issues answered none": [
    "started as v3",
@@ -7569,23 +9595,111 @@
    "  -> retry",
    "file-tracker-issues@1.1.0: verify_issues #1",
    "  -> verify_issues failed #1",
-   "file-tracker-issues@1.1.0: verify_issues #1",
-   "  -> verify_issues failed #1",
-   "file-tracker-issues@1.1.0: verify_issues #1",
-   "  -> verify_issues failed #1",
-   "file-tracker-issues@1.1.0: verify_issues #3",
+   "file-tracker-issues@1.1.0: verify_issues #5",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: verify_issues #6",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #8",
+   "file-tracker-issues@1.1.0: verify_issues #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, verify_issues fails, verify_issues (time 2) answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues failed #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues failed #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues failed #1",
+   "file-tracker-issues@1.1.0: verify_issues #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: verify_issues #3",
+   "  -> retry",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues failed #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues failed #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues failed #1",
+   "file-tracker-issues@1.1.0: verify_issues #7",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: verify_issues #8",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: verify_issues #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, verify_issues fails, verify_issues (time 2) answered report": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues failed #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues failed #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues failed #1",
+   "file-tracker-issues@1.1.0: verify_issues #2",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: verify_issues #3",
+   "  -> report",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #1",
+   "file-tracker-issues@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, return_issues fails, approve_issues answered change": [
    "started as v3",
@@ -7615,19 +9729,21 @@
    "  -> return_issues failed #1",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues failed #1",
-   "file-tracker-issues@1.1.0: return_issues #5",
+   "file-tracker-issues@1.1.0: return_issues #8",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: return_issues #7",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #4",
+   "file-tracker-issues@1.1.0: return_issues #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, return_issues fails, approve_issues answered none": [
    "started as v3",
@@ -7649,19 +9765,21 @@
    "  -> return_issues failed #1",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues failed #1",
+   "file-tracker-issues@1.1.0: return_issues #5",
+   "  -> ask_person",
    "file-tracker-issues@1.1.0: return_issues #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #4",
+   "file-tracker-issues@1.1.0: return_issues #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, return_issues fails, return_issues answered retry": [
    "started as v3",
@@ -7687,6 +9805,52 @@
    "  -> return_issues failed #1",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues failed #1",
+   "file-tracker-issues@1.1.0: return_issues #5",
+   "  -> retry",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues failed #1",
+   "file-tracker-issues@1.1.0: return_issues #8",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: return_issues #7",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: return_issues #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, return_issues fails, return_issues (time 2) answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues failed #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues failed #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues failed #1",
+   "file-tracker-issues@1.1.0: return_issues #5",
+   "  -> ask_person",
    "file-tracker-issues@1.1.0: return_issues #3",
    "  -> retry",
    "file-tracker-issues@1.1.0: return_issues #1",
@@ -7695,19 +9859,21 @@
    "  -> return_issues failed #1",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues failed #1",
-   "file-tracker-issues@1.1.0: return_issues #5",
+   "file-tracker-issues@1.1.0: return_issues #9",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: return_issues #10",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #4",
+   "file-tracker-issues@1.1.0: return_issues #4",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 1>",
-      "outcome": "halted"
+      "outcome": "escalated"
      }
     ]
    },
-   "halt #3",
-   "finished: halt:cancelled"
+   "file_actions #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, report fails, approve_issues answered change": [
    "started as v3",
@@ -7743,15 +9909,17 @@
     ]
    },
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
+   "report #2",
+   "  -> ask_person",
    "report #3",
    "  -> stop",
-   "halt #9",
-   "finished: halt:cancelled"
+   "report #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, report fails, approve_issues answered none": [
    "started as v3",
@@ -7779,15 +9947,17 @@
     ]
    },
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
+   "report #2",
+   "  -> ask_person",
    "report #3",
    "  -> stop",
-   "halt #9",
-   "finished: halt:cancelled"
+   "report #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, report fails, report answered retry": [
    "started as v3",
@@ -7819,25 +9989,75 @@
     ]
    },
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
+   "report #2",
+   "  -> retry",
+   "report #1",
+   "  -> report failed #1",
+   "report #7",
+   "  -> ask_person",
+   "report #8",
+   "  -> stop",
+   "report #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, report fails, report (time 2) answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #1",
+   "file-tracker-issues@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "  -> ask_person",
    "report #3",
    "  -> retry",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
-   "report #4",
+   "  -> report failed #1",
+   "report #5",
+   "  -> ask_person",
+   "report #6",
    "  -> stop",
-   "halt #9",
-   "finished: halt:cancelled"
+   "report #4",
+   "finished: escalate:stopped_by_person"
   ],
-  "v3, review_items rejects, review_items answered rework": [
+  "v3, review_items rejects, review_items answered retry": [
    "started as v3",
    "extract_items #1",
    "  -> extract_items succeeded #1",
@@ -7845,30 +10065,63 @@
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items succeeded #3",
-   "extract_items #5",
+   "extract_items #8",
    "  -> extract_items succeeded #1",
    "match_backlog #2",
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items succeeded #3",
-   "extract_items #5",
-   "  -> extract_items succeeded #1",
-   "match_backlog #2",
-   "  -> match_backlog succeeded #1",
-   "review_items #1",
-   "  -> review_items succeeded #3",
-   "review_items #3",
-   "  -> rework",
-   "extract_items #5",
+   "extract_items #8",
    "  -> extract_items succeeded #1",
    "match_backlog #2",
    "  -> match_backlog succeeded #1",
    "review_items #1",
    "  -> review_items succeeded #3",
    "review_items #5",
-   "  -> stop",
-   "halt #6",
-   "finished: halt:cancelled"
+   "  -> retry",
+   "extract_items #8",
+   "  -> extract_items succeeded #1",
+   "match_backlog #2",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #3",
+   "extract_items #8",
+   "  -> extract_items succeeded #1",
+   "match_backlog #2",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #3",
+   "review_items #10",
+   "  -> abort",
+   "review_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, review_items rejects, review_items answered report": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #3",
+   "extract_items #8",
+   "  -> extract_items succeeded #1",
+   "match_backlog #2",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #3",
+   "extract_items #8",
+   "  -> extract_items succeeded #1",
+   "match_backlog #2",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #3",
+   "review_items #5",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ]
  }
 }

@@ -46,10 +46,14 @@
       "max_steps": 200,
       "loops": {
         "edits": {},
-        "refile": {}
+        "refile": {},
+        "retries": {
+          "max": 2
+        }
       },
       "outcomes": {
-        "nothing_filed": "complete"
+        "nothing_filed": "complete",
+        "stopped_by_person": "escalate"
       },
       "hashes": [
         "issues"
@@ -83,8 +87,44 @@
                 "answers": "orchestrator",
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
+                  "retry": {
+                    "goto": "receive_drafts",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "receive_drafts",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "return_issues"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "return_issues"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
@@ -141,13 +181,57 @@
                 "answers": "orchestrator",
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
+                  "retry": {
+                    "goto": "find_duplicates",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "find_duplicates",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "return_issues"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "return_issues"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
             "denied": {
-              "goto": "return_issues"
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
             },
             "some": "next",
             "none": {
@@ -252,7 +336,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Read the tracker and look for every draft of receive_drafts that this run meant to file, on every pass, by the 'Filed from' line that ends its body, so the issues filed on an earlier pass or an earlier run are found again with their links and carried forward. An issue found with that line exists and is never missing: it is created when its title, body, labels, assignees, parent and blocked-by links match the list, else mismatched, with each field that differs, for a person to fix; two issues with the same line are both mismatched. Missing holds only drafts of find_duplicates' list for which no issue has the line. Reads from `receive_drafts`: `drafts`, `open_questions`; from `find_duplicates`: `issues`, `duplicates`, `open_questions` and its files. Open the files with read. Reply data: `verify_result` (string): all when every issue of find_duplicates' list is created or mismatched; some_missing when at least one issue of the list is missing; always present; `created` (list of (ref, issue, link, title)): each issue found; empty when none was found; `missing` (list of (ref, title, why)): each issue of the list not found; empty when all were found; `mismatched` (list of (ref, issue, link, field, expected, found)): each issue found with a field that differs; it exists and is never refiled; empty when all match; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Read the tracker and look for every draft of receive_drafts that this run meant to file, on every pass, by the 'Filed from' line that ends its body, so the issues filed on an earlier pass or an earlier run are found again with their links and carried forward. An issue found with that line exists and is never missing: it is created when its title, body, labels, assignees, parent and blocked-by links match the list, else mismatched, with each field that differs, for a person to fix; two issues with the same line are both mismatched. Missing holds only drafts of find_duplicates' list for which no issue has the line. Reads from `receive_drafts`: `drafts`, `open_questions`; from `find_duplicates`: `issues`, `duplicates`, `open_questions` and its files. Open the files with read. Reply data: `verify_result` (string): all when every issue of find_duplicates' list is created or mismatched; some_missing when at least one issue of the list is missing; unknown when the tracker or the document could not be read, so nothing is confirmed either way; always present; `created` (list of (ref, issue, link, title)): each issue found; empty when none was found; `missing` (list of (ref, title, why)): each issue of the list not found; empty when all were found; `mismatched` (list of (ref, issue, link, field, expected, found)): each issue found with a field that differs; it exists and is never refiled; empty when all match; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "Every issue of the list is in exactly one of created, mismatched and missing",
             "Every created or mismatched issue has a link read from the tracker",
@@ -265,7 +349,8 @@
           ],
           "result": [
             "all",
-            "some_missing"
+            "some_missing",
+            "unknown"
           ],
           "routes": {
             "failed": {
@@ -273,13 +358,57 @@
                 "answers": "orchestrator",
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
+                  "retry": {
+                    "goto": "verify_issues",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "verify_issues",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "return_issues"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "return_issues"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
             "denied": {
-              "goto": "return_issues"
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
             },
             "all": "next",
             "some_missing": {
@@ -293,6 +422,17 @@
                   "leave": "next"
                 }
               }
+            },
+            "unknown": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "check_again": "retry",
+                  "leave": {
+                    "goto": "return_issues"
+                  }
+                }
+              }
             }
           },
           "output": {
@@ -300,7 +440,8 @@
               "verify_result": {
                 "enum": [
                   "all",
-                  "some_missing"
+                  "some_missing",
+                  "unknown"
                 ]
               }
             },
@@ -339,8 +480,38 @@
                 "answers": "orchestrator",
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
+                  "retry": {
+                    "goto": "return_issues",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "return_issues",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },

@@ -512,7 +512,7 @@
     "stage_id": "verify_updates",
     "role": "orchestrator",
     "recommended_tier": "balanced",
-    "brief": "Read each item in the tracker and check, on every pass, every comment and label change of write_updates' planned list, not only those of the latest pass: that each comment was posted with the planned body and that every ready item has the ready label. Comments posted on an earlier pass are found again, so their links carry forward into posted. Post nothing here: when something is missing, the person can have only the missing comments and labels posted again, after approving them. Reads from `write_updates`: `planned`, `comments`, `labels`, `open_questions` and its files. Open the files with read. Reply data: `verify_result` (string): all when every planned comment and label was found; some_missing when at least one planned comment or label was not found; always present; `posted` (list of (issue, link)): each planned comment found; empty when none was; `labelled` (list of string): each planned item found with the ready label; empty when none was; `missing` (list of (issue, what: comment | label)): each planned comment or label not found; empty when all were; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Read each item in the tracker and check, on every pass, every comment and label change of write_updates' planned list, not only those of the latest pass: that each comment was posted with the planned body and that every ready item has the ready label. Comments posted on an earlier pass are found again, so their links carry forward into posted. Post nothing here: when something is missing, the person can have only the missing comments and labels posted again, after approving them. Reads from `write_updates`: `planned`, `comments`, `labels`, `open_questions` and its files. Open the files with read. Reply data: `verify_result` (string): all when every planned comment and label was found; some_missing when at least one planned comment or label was not found; unknown when the tracker or the document could not be read, so nothing is confirmed either way; always present; `posted` (list of (issue, link)): each planned comment found; empty when none was; `labelled` (list of string): each planned item found with the ready label; empty when none was; `missing` (list of (issue, what: comment | label)): each planned comment or label not found; empty when all were; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "Every comment and label of planned is in posted, labelled or missing",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -538,7 +538,8 @@
       "verify_result": {
        "enum": [
         "all",
-        "some_missing"
+        "some_missing",
+        "unknown"
        ]
       }
      },
@@ -594,6 +595,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "select_items #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-select_items-2",
+    "stage_id": "select_items",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Select the items to refine' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -601,14 +628,15 @@
     "expires": "never"
    }
   },
-  "halt #1": {
-   "kind": "halt",
+  "select_items #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'select_items'."
+    "stage_id": "select_items",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
-  "select_items #3": {
+  "select_items #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-select_items-1",
@@ -629,7 +657,7 @@
     "expires": "after 3600 s"
    }
   },
-  "select_items #4": {
+  "select_items #6": {
    "kind": "escalate",
    "body": {
     "stage_id": "select_items",
@@ -637,12 +665,25 @@
     "message": "A person answered at stage 'select_items'."
    }
   },
-  "report #2": {
-   "kind": "escalate",
+  "select_items #7": {
+   "kind": "await_human",
    "body": {
-    "stage_id": "report",
+    "wait_id": "ask-select_items-1",
+    "stage_id": "select_items",
+    "kind": "escalation",
     "reason_code": "blocked",
-    "message": "The action of stage 'report' was refused."
+    "question": "'Select the items to refine' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
    }
   },
   "compile_repo_facts #2": {
@@ -843,7 +884,7 @@
     ]
    }
   },
-  "select_items #5": {
+  "select_items #8": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-select_items-1",
@@ -858,8 +899,9 @@
       "orchestrator": true
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
      }
     ],
     "expires": "never"
@@ -880,6 +922,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "write_updates #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-write_updates-2",
+    "stage_id": "write_updates",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Write the tracker updates' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -887,11 +955,68 @@
     "expires": "never"
    }
   },
-  "halt #2": {
-   "kind": "halt",
+  "write_updates #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'write_updates'."
+    "stage_id": "write_updates",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
+   }
+  },
+  "verify_updates #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_updates-2",
+    "stage_id": "verify_updates",
+    "kind": "escalation",
+    "reason_code": "output_invalid",
+    "question": "'Read the updates back' needs a decision (output_invalid). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_updates #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_updates-3",
+    "stage_id": "verify_updates",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the updates back' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_updates #4": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "verify_updates",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "inventory_repository #2": {
@@ -917,6 +1042,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "gather_repo_facts #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-gather_repo_facts-2",
+    "stage_id": "gather_repo_facts",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Gather the repository facts' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -924,11 +1075,12 @@
     "expires": "never"
    }
   },
-  "halt #3": {
-   "kind": "halt",
+  "gather_repo_facts #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'gather_repo_facts'."
+    "stage_id": "gather_repo_facts",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "read_notes_and_docs #2": {
@@ -978,6 +1130,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "refine_items #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-refine_items-2",
+    "stage_id": "refine_items",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Refine the stories and criteria' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -985,11 +1163,12 @@
     "expires": "never"
    }
   },
-  "halt #4": {
-   "kind": "halt",
+  "refine_items #5": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'refine_items'."
+    "stage_id": "refine_items",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "estimate_items #3": {
@@ -1007,6 +1186,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "estimate_items #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-estimate_items-2",
+    "stage_id": "estimate_items",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Estimate the items' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1014,11 +1219,12 @@
     "expires": "never"
    }
   },
-  "halt #5": {
-   "kind": "halt",
+  "estimate_items #5": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'estimate_items'."
+    "stage_id": "estimate_items",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "check_ready #3": {
@@ -1036,6 +1242,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "check_ready #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-check_ready-2",
+    "stage_id": "check_ready",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Check each item against the definition of ready' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1043,11 +1275,12 @@
     "expires": "never"
    }
   },
-  "halt #6": {
-   "kind": "halt",
+  "check_ready #5": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'check_ready'."
+    "stage_id": "check_ready",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "review_refinement #2": {
@@ -1065,6 +1298,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "review_refinement #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-review_refinement-2",
+    "stage_id": "review_refinement",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Review the refinement' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1072,14 +1331,15 @@
     "expires": "never"
    }
   },
-  "halt #7": {
-   "kind": "halt",
+  "review_refinement #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'review_refinement'."
+    "stage_id": "review_refinement",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
-  "write_updates #3": {
+  "write_updates #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-write_updates-1",
@@ -1094,14 +1354,15 @@
       "orchestrator": true
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
      }
     ],
     "expires": "never"
    }
   },
-  "verify_updates #2": {
+  "verify_updates #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-verify_updates-2",
@@ -1116,21 +1377,15 @@
       "orchestrator": true
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
      }
     ],
     "expires": "never"
    }
   },
-  "halt #8": {
-   "kind": "halt",
-   "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'verify_updates'."
-   }
-  },
-  "report #3": {
+  "report #2": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-2",
@@ -1145,6 +1400,28 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-3",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Report what was done and what is left' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1152,11 +1429,12 @@
     "expires": "never"
    }
   },
-  "halt #9": {
-   "kind": "halt",
+  "report #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'report'."
+    "stage_id": "report",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "compile_repo_facts #4": {
@@ -1236,7 +1514,7 @@
     "message": "Stage 'review_repo_facts' exceeded max revise rounds (2)."
    }
   },
-  "review_refinement #3": {
+  "review_refinement #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-review_refinement-1",
@@ -1246,12 +1524,16 @@
     "question": "'Review the refinement' needs a decision (needs_revision). What should happen next?",
     "options": [
      {
-      "id": "rework",
-      "label": "Rework"
+      "id": "retry",
+      "label": "Try again"
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
      }
     ],
     "expires": "never"
@@ -1293,7 +1575,7 @@
     }
    }
   },
-  "select_items #6": {
+  "select_items #9": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-select_items-2",
@@ -1308,6 +1590,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "select_items #10": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-select_items-3",
+    "stage_id": "select_items",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Select the items to refine' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1315,7 +1623,99 @@
     "expires": "never"
    }
   },
-  "select_items #7": {
+  "select_items #11": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-select_items-3",
+    "stage_id": "select_items",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Select the items to refine' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "select_items #12": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-select_items-4",
+    "stage_id": "select_items",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Select the items to refine' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-3",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Report what was done and what is left' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-4",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Report what was done and what is left' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "select_items #13": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-select_items-2",
@@ -1336,14 +1736,35 @@
     "expires": "after 3600 s"
    }
   },
-  "halt #10": {
+  "halt #1": {
    "kind": "halt",
    "body": {
     "code": "wait_expired",
     "message": "The wait at stage 'select_items' was not answered in time."
    }
   },
-  "select_items #8": {
+  "select_items #14": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-select_items-2",
+    "stage_id": "select_items",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'Select the items to refine' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "select_items #15": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-select_items-2",
@@ -1358,14 +1779,38 @@
       "orchestrator": true
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
      }
     ],
     "expires": "never"
    }
   },
-  "write_updates #4": {
+  "select_items #16": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-select_items-3",
+    "stage_id": "select_items",
+    "kind": "escalation",
+    "reason_code": "output_invalid",
+    "question": "'Select the items to refine' needs a decision (output_invalid). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "write_updates #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-write_updates-2",
@@ -1380,6 +1825,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "write_updates #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-write_updates-3",
+    "stage_id": "write_updates",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Write the tracker updates' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1387,7 +1858,151 @@
     "expires": "never"
    }
   },
-  "gather_repo_facts #3": {
+  "write_updates #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-write_updates-3",
+    "stage_id": "write_updates",
+    "kind": "escalation",
+    "reason_code": "output_invalid",
+    "question": "'Write the tracker updates' needs a decision (output_invalid). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "write_updates #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-write_updates-4",
+    "stage_id": "write_updates",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Write the tracker updates' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_updates #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_updates-3",
+    "stage_id": "verify_updates",
+    "kind": "escalation",
+    "reason_code": "output_invalid",
+    "question": "'Read the updates back' needs a decision (output_invalid). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_updates #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_updates-4",
+    "stage_id": "verify_updates",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the updates back' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_updates #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_updates-4",
+    "stage_id": "verify_updates",
+    "kind": "escalation",
+    "reason_code": "output_invalid",
+    "question": "'Read the updates back' needs a decision (output_invalid). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_updates #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_updates-5",
+    "stage_id": "verify_updates",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the updates back' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "gather_repo_facts #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-gather_repo_facts-2",
@@ -1402,6 +2017,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "gather_repo_facts #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-gather_repo_facts-3",
+    "stage_id": "gather_repo_facts",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Gather the repository facts' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1409,7 +2050,55 @@
     "expires": "never"
    }
   },
-  "refine_items #4": {
+  "gather_repo_facts #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-gather_repo_facts-3",
+    "stage_id": "gather_repo_facts",
+    "kind": "escalation",
+    "reason_code": "child_escalated",
+    "question": "'Gather the repository facts' needs a decision (child_escalated). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "gather_repo_facts #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-gather_repo_facts-4",
+    "stage_id": "gather_repo_facts",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Gather the repository facts' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "refine_items #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-refine_items-2",
@@ -1424,6 +2113,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "refine_items #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-refine_items-3",
+    "stage_id": "refine_items",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Refine the stories and criteria' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1431,7 +2146,55 @@
     "expires": "never"
    }
   },
-  "estimate_items #4": {
+  "refine_items #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-refine_items-3",
+    "stage_id": "refine_items",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Refine the stories and criteria' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "refine_items #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-refine_items-4",
+    "stage_id": "refine_items",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Refine the stories and criteria' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "estimate_items #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-estimate_items-2",
@@ -1446,6 +2209,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "estimate_items #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-estimate_items-3",
+    "stage_id": "estimate_items",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Estimate the items' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1453,7 +2242,55 @@
     "expires": "never"
    }
   },
-  "check_ready #4": {
+  "estimate_items #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-estimate_items-3",
+    "stage_id": "estimate_items",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Estimate the items' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "estimate_items #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-estimate_items-4",
+    "stage_id": "estimate_items",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Estimate the items' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "check_ready #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-check_ready-2",
@@ -1468,6 +2305,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "check_ready #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-check_ready-3",
+    "stage_id": "check_ready",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Check each item against the definition of ready' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1475,7 +2338,55 @@
     "expires": "never"
    }
   },
-  "review_refinement #4": {
+  "check_ready #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-check_ready-3",
+    "stage_id": "check_ready",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Check each item against the definition of ready' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "check_ready #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-check_ready-4",
+    "stage_id": "check_ready",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Check each item against the definition of ready' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "review_refinement #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-review_refinement-2",
@@ -1490,6 +2401,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "review_refinement #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-review_refinement-3",
+    "stage_id": "review_refinement",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Review the refinement' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1497,7 +2434,55 @@
     "expires": "never"
    }
   },
-  "write_updates #5": {
+  "review_refinement #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-review_refinement-3",
+    "stage_id": "review_refinement",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Review the refinement' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "review_refinement #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-review_refinement-4",
+    "stage_id": "review_refinement",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Review the refinement' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "write_updates #10": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-write_updates-2",
@@ -1512,14 +2497,38 @@
       "orchestrator": true
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
      }
     ],
     "expires": "never"
    }
   },
-  "verify_updates #3": {
+  "write_updates #11": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-write_updates-3",
+    "stage_id": "write_updates",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Write the tracker updates' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_updates #10": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-verify_updates-3",
@@ -1534,17 +2543,41 @@
       "orchestrator": true
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
      }
     ],
     "expires": "never"
    }
   },
-  "report #4": {
+  "verify_updates #11": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-report-3",
+    "wait_id": "ask-verify_updates-4",
+    "stage_id": "verify_updates",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Read the updates back' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-4",
     "stage_id": "report",
     "kind": "escalation",
     "reason_code": "stage_failed",
@@ -1556,6 +2589,28 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-5",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Report what was done and what is left' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -1563,7 +2618,7 @@
     "expires": "never"
    }
   },
-  "review_refinement #5": {
+  "review_refinement #10": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-review_refinement-2",
@@ -1573,12 +2628,16 @@
     "question": "'Review the refinement' needs a decision (needs_revision). What should happen next?",
     "options": [
      {
-      "id": "rework",
-      "label": "Rework"
+      "id": "retry",
+      "label": "Try again"
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
      }
     ],
     "expires": "never"
@@ -1825,29 +2884,6 @@
     "untested": 0
    },
    "executed_role": "scrum_master"
-  },
-  "report failed #1": {
-   "status": "failed",
-   "documents": [
-    {
-     "kind": "summary",
-     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-     "byte_len": 1,
-     "summary": "stub"
-    }
-   ],
-   "tests_passed": false,
-   "lint_passed": false,
-   "review_approved": false,
-   "action_outcome": "denied",
-   "changed": false,
-   "acceptance": {
-    "criteria": 2,
-    "met": 1,
-    "unmet": 1,
-    "untested": 0
-   },
-   "executed_role": "tech_writer"
   },
   "select_items needs_revision #1": {
    "status": "needs_revision",
@@ -2388,7 +3424,7 @@
    },
    "executed_role": "tech_writer"
   },
-  "report failed #2": {
+  "report failed #1": {
    "status": "failed",
    "documents": [
     {
@@ -2488,6 +3524,22 @@
     }
    ],
    "result": "some_missing",
+   "report": {
+    "verify_result": "all"
+   },
+   "executed_role": "orchestrator"
+  },
+  "verify_updates succeeded #5": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "the tracker could not be read"
+    }
+   ],
+   "result": "unknown",
    "report": {
     "verify_result": "all"
    },
@@ -3281,27 +4333,29 @@
    "select_items #1",
    "  -> select_items failed #1",
    "select_items #2",
+   "  -> ask_person",
+   "select_items #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, blocked": [
    "started as v1",
    "select_items #1",
    "  -> select_items blocked #1",
-   "select_items #3",
+   "select_items #5",
    "  -> abort",
-   "select_items #4",
+   "select_items #6",
    "finished: escalate:aborted_by_person"
   ],
   "v1, denied": [
    "started as v1",
    "select_items #1",
    "  -> select_items failed #2",
-   "report #1",
-   "  -> report failed #1",
-   "report #2",
-   "finished: escalate:blocked"
+   "select_items #7",
+   "  -> stop",
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, recover": [
    "started as v1",
@@ -3401,7 +4455,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -4112,27 +5166,29 @@
    "select_items #1",
    "  -> select_items failed #1",
    "select_items #2",
+   "  -> ask_person",
+   "select_items #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v2, blocked": [
    "started as v2",
    "select_items #1",
    "  -> select_items blocked #1",
-   "select_items #3",
+   "select_items #5",
    "  -> abort",
-   "select_items #4",
+   "select_items #6",
    "finished: escalate:aborted_by_person"
   ],
   "v2, denied": [
    "started as v2",
    "select_items #1",
    "  -> select_items failed #2",
-   "report #1",
-   "  -> report failed #1",
-   "report #2",
-   "finished: escalate:blocked"
+   "select_items #7",
+   "  -> stop",
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v2, recover": [
    "started as v2",
@@ -4232,7 +5288,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -4943,27 +5999,29 @@
    "select_items #1",
    "  -> select_items failed #1",
    "select_items #2",
+   "  -> ask_person",
+   "select_items #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, blocked": [
    "started as v3",
    "select_items #1",
    "  -> select_items blocked #1",
-   "select_items #3",
+   "select_items #5",
    "  -> abort",
-   "select_items #4",
+   "select_items #6",
    "finished: escalate:aborted_by_person"
   ],
   "v3, denied": [
    "started as v3",
    "select_items #1",
    "  -> select_items failed #2",
-   "report #1",
-   "  -> report failed #1",
-   "report #2",
-   "finished: escalate:blocked"
+   "select_items #7",
+   "  -> stop",
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, recover": [
    "started as v3",
@@ -5063,7 +6121,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -5774,27 +6832,29 @@
    "select_items #1",
    "  -> select_items failed #1",
    "select_items #2",
+   "  -> ask_person",
+   "select_items #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, blocked, sub-flows": [
    "started as v3",
    "select_items #1",
    "  -> select_items blocked #1",
-   "select_items #3",
+   "select_items #5",
    "  -> abort",
-   "select_items #4",
+   "select_items #6",
    "finished: escalate:aborted_by_person"
   ],
   "v3, denied, sub-flows": [
    "started as v3",
    "select_items #1",
    "  -> select_items failed #2",
-   "report #1",
-   "  -> report failed #1",
-   "report #2",
-   "finished: escalate:blocked"
+   "select_items #7",
+   "  -> stop",
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, recover, sub-flows": [
    "started as v3",
@@ -5894,7 +6954,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -5953,27 +7013,29 @@
    "select_items #1",
    "  -> select_items failed #1",
    "select_items #2",
+   "  -> ask_person",
+   "select_items #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, blocked, sub-flows, docs": [
    "started as v3",
    "select_items #1",
    "  -> select_items blocked #1",
-   "select_items #3",
+   "select_items #5",
    "  -> abort",
-   "select_items #4",
+   "select_items #6",
    "finished: escalate:aborted_by_person"
   ],
   "v3, denied, sub-flows, docs": [
    "started as v3",
    "select_items #1",
    "  -> select_items failed #2",
-   "report #1",
-   "  -> report failed #1",
-   "report #2",
-   "finished: escalate:blocked"
+   "select_items #7",
+   "  -> stop",
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, recover, sub-flows, docs": [
    "started as v3",
@@ -6073,7 +7135,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -6087,10 +7149,12 @@
    "  -> select_items succeeded #2",
    "select_items #1",
    "  -> select_items succeeded #2",
-   "select_items #5",
+   "select_items #8",
+   "  -> ask_person",
+   "select_items #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, no item is ready": [
    "started as v1",
@@ -6130,9 +7194,11 @@
    "write_updates #1",
    "  -> write_updates succeeded #2",
    "write_updates #2",
+   "  -> ask_person",
+   "write_updates #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "write_updates #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, a ready label is missing after posting, so only labels are posted again": [
    "started as v1",
@@ -6226,6 +7292,56 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, the tracker cannot be read when the updates are checked": [
+   "started as v1",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #2",
+   "  -> ask_person",
+   "verify_updates #3",
+   "  -> stop",
+   "verify_updates #4",
+   "finished: escalate:stopped_by_person"
+  ],
   "v1, routing only: the refinement review asks for changes once": [
    "started as v1",
    "select_items #1",
@@ -6286,10 +7402,12 @@
    "  -> select_items succeeded #2",
    "select_items #1",
    "  -> select_items succeeded #2",
-   "select_items #5",
+   "select_items #8",
+   "  -> ask_person",
+   "select_items #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, no item is ready": [
    "started as v3",
@@ -6329,9 +7447,11 @@
    "write_updates #1",
    "  -> write_updates succeeded #2",
    "write_updates #2",
+   "  -> ask_person",
+   "write_updates #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "write_updates #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, a ready label is missing after posting, so only labels are posted again": [
    "started as v3",
@@ -6425,6 +7545,56 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the tracker cannot be read when the updates are checked": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #2",
+   "  -> ask_person",
+   "verify_updates #3",
+   "  -> stop",
+   "verify_updates #4",
+   "finished: escalate:stopped_by_person"
+  ],
   "v3, routing only: the refinement review asks for changes once": [
    "started as v3",
    "select_items #1",
@@ -6485,10 +7655,12 @@
    "  -> select_items succeeded #2",
    "select_items #1",
    "  -> select_items succeeded #2",
-   "select_items #5",
+   "select_items #8",
+   "  -> ask_person",
+   "select_items #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, no item is ready, sub-flows": [
    "started as v1",
@@ -6528,9 +7700,11 @@
    "write_updates #1",
    "  -> write_updates succeeded #2",
    "write_updates #2",
+   "  -> ask_person",
+   "write_updates #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "write_updates #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, a ready label is missing after posting, so only labels are posted again, sub-flows": [
    "started as v1",
@@ -6624,6 +7798,56 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, the tracker cannot be read when the updates are checked, sub-flows": [
+   "started as v1",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #2",
+   "  -> ask_person",
+   "verify_updates #3",
+   "  -> stop",
+   "verify_updates #4",
+   "finished: escalate:stopped_by_person"
+  ],
   "v1, routing only: the refinement review asks for changes once, sub-flows": [
    "started as v1",
    "select_items #1",
@@ -6684,10 +7908,12 @@
    "  -> select_items succeeded #2",
    "select_items #1",
    "  -> select_items succeeded #2",
-   "select_items #5",
+   "select_items #8",
+   "  -> ask_person",
+   "select_items #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, no item is ready, sub-flows, docs": [
    "started as v1",
@@ -6727,9 +7953,11 @@
    "write_updates #1",
    "  -> write_updates succeeded #2",
    "write_updates #2",
+   "  -> ask_person",
+   "write_updates #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "write_updates #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, a ready label is missing after posting, so only labels are posted again, sub-flows, docs": [
    "started as v1",
@@ -6823,6 +8051,56 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, the tracker cannot be read when the updates are checked, sub-flows, docs": [
+   "started as v1",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #2",
+   "  -> ask_person",
+   "verify_updates #3",
+   "  -> stop",
+   "verify_updates #4",
+   "finished: escalate:stopped_by_person"
+  ],
   "v1, routing only: the refinement review asks for changes once, sub-flows, docs": [
    "started as v1",
    "select_items #1",
@@ -6883,10 +8161,12 @@
    "  -> select_items succeeded #2",
    "select_items #1",
    "  -> select_items succeeded #2",
-   "select_items #5",
+   "select_items #8",
+   "  -> ask_person",
+   "select_items #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, no item is ready, sub-flows": [
    "started as v3",
@@ -6926,9 +8206,11 @@
    "write_updates #1",
    "  -> write_updates succeeded #2",
    "write_updates #2",
+   "  -> ask_person",
+   "write_updates #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "write_updates #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, a ready label is missing after posting, so only labels are posted again, sub-flows": [
    "started as v3",
@@ -7022,6 +8304,56 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the tracker cannot be read when the updates are checked, sub-flows": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #2",
+   "  -> ask_person",
+   "verify_updates #3",
+   "  -> stop",
+   "verify_updates #4",
+   "finished: escalate:stopped_by_person"
+  ],
   "v3, routing only: the refinement review asks for changes once, sub-flows": [
    "started as v3",
    "select_items #1",
@@ -7082,10 +8414,12 @@
    "  -> select_items succeeded #2",
    "select_items #1",
    "  -> select_items succeeded #2",
-   "select_items #5",
+   "select_items #8",
+   "  -> ask_person",
+   "select_items #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, no item is ready, sub-flows, docs": [
    "started as v3",
@@ -7125,9 +8459,11 @@
    "write_updates #1",
    "  -> write_updates succeeded #2",
    "write_updates #2",
+   "  -> ask_person",
+   "write_updates #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "write_updates #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, a ready label is missing after posting, so only labels are posted again, sub-flows, docs": [
    "started as v3",
@@ -7221,6 +8557,56 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the tracker cannot be read when the updates are checked, sub-flows, docs": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #2",
+   "  -> ask_person",
+   "verify_updates #3",
+   "  -> stop",
+   "verify_updates #4",
+   "finished: escalate:stopped_by_person"
+  ],
   "v3, routing only: the refinement review asks for changes once, sub-flows, docs": [
    "started as v3",
    "select_items #1",
@@ -7282,9 +8668,11 @@
    "select_items #1",
    "  -> select_items failed #1",
    "select_items #2",
+   "  -> ask_person",
+   "select_items #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, inventory_repository fails": [
    "started as v3",
@@ -7306,9 +8694,11 @@
     ]
    },
    "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, read_notes_and_docs fails": [
    "started as v3",
@@ -7332,9 +8722,11 @@
     ]
    },
    "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, compile_repo_facts fails": [
    "started as v3",
@@ -7360,9 +8752,11 @@
     ]
    },
    "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, review_repo_facts fails": [
    "started as v3",
@@ -7390,9 +8784,11 @@
     ]
    },
    "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, return_repo_facts fails": [
    "started as v3",
@@ -7422,9 +8818,11 @@
     ]
    },
    "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, refine_items fails": [
    "started as v3",
@@ -7456,9 +8854,11 @@
    "refine_items #1",
    "  -> refine_items failed #1",
    "refine_items #3",
+   "  -> ask_person",
+   "refine_items #4",
    "  -> stop",
-   "halt #4",
-   "finished: halt:cancelled"
+   "refine_items #5",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, estimate_items fails": [
    "started as v3",
@@ -7492,9 +8892,11 @@
    "estimate_items #1",
    "  -> estimate_items failed #1",
    "estimate_items #3",
+   "  -> ask_person",
+   "estimate_items #4",
    "  -> stop",
-   "halt #5",
-   "finished: halt:cancelled"
+   "estimate_items #5",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, check_ready fails": [
    "started as v3",
@@ -7530,9 +8932,11 @@
    "check_ready #1",
    "  -> check_ready failed #1",
    "check_ready #3",
+   "  -> ask_person",
+   "check_ready #4",
    "  -> stop",
-   "halt #6",
-   "finished: halt:cancelled"
+   "check_ready #5",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, review_refinement fails": [
    "started as v3",
@@ -7570,9 +8974,11 @@
    "review_refinement #1",
    "  -> review_refinement failed #1",
    "review_refinement #2",
+   "  -> ask_person",
+   "review_refinement #3",
    "  -> stop",
-   "halt #7",
-   "finished: halt:cancelled"
+   "review_refinement #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, write_updates fails": [
    "started as v3",
@@ -7611,10 +9017,12 @@
    "  -> write_updates failed #1",
    "write_updates #1",
    "  -> write_updates failed #1",
+   "write_updates #5",
+   "  -> ask_person",
    "write_updates #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "write_updates #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, label_ready_only fails": [
    "started as v3",
@@ -7703,10 +9111,12 @@
    "  -> verify_updates failed #1",
    "verify_updates #1",
    "  -> verify_updates failed #1",
-   "verify_updates #2",
+   "verify_updates #5",
+   "  -> ask_person",
+   "verify_updates #3",
    "  -> stop",
-   "halt #8",
-   "finished: halt:cancelled"
+   "verify_updates #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, report fails": [
    "started as v3",
@@ -7748,15 +9158,17 @@
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
+   "report #2",
+   "  -> ask_person",
    "report #3",
    "  -> stop",
-   "halt #9",
-   "finished: halt:cancelled"
+   "report #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, review_repo_facts rejects": [
    "started as v3",
@@ -7788,9 +9200,11 @@
     ]
    },
    "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, review_refinement rejects": [
    "started as v3",
@@ -7839,10 +9253,10 @@
    "  -> check_ready succeeded #1",
    "review_refinement #1",
    "  -> review_refinement succeeded #3",
-   "review_refinement #3",
-   "  -> stop",
-   "halt #7",
-   "finished: halt:cancelled"
+   "review_refinement #5",
+   "  -> abort",
+   "review_refinement #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, pass, approve_labels answered change": [
    "started as v3",
@@ -7952,36 +9366,97 @@
    "  -> retry",
    "select_items #1",
    "  -> select_items failed #1",
-   "select_items #1",
-   "  -> select_items failed #1",
-   "select_items #1",
-   "  -> select_items failed #1",
-   "select_items #6",
+   "select_items #9",
+   "  -> ask_person",
+   "select_items #10",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, fail, select_items (time 2) answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #2",
+   "  -> ask_person",
+   "select_items #3",
+   "  -> retry",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #11",
+   "  -> ask_person",
+   "select_items #12",
+   "  -> stop",
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, fail, select_items (time 2) answered report": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #2",
+   "  -> ask_person",
+   "select_items #3",
+   "  -> report",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #5",
+   "  -> ask_person",
+   "report #6",
+   "  -> stop",
+   "report #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, blocked, select_items answered retry": [
    "started as v3",
    "select_items #1",
    "  -> select_items blocked #1",
-   "select_items #3",
+   "select_items #5",
    "  -> retry",
    "select_items #1",
    "  -> select_items blocked #1",
-   "select_items #7",
+   "select_items #13",
    "  -> abort",
-   "select_items #4",
+   "select_items #6",
    "finished: escalate:aborted_by_person"
   ],
   "v3, blocked, select_items expired": [
    "started as v3",
    "select_items #1",
    "  -> select_items blocked #1",
-   "select_items #3",
+   "select_items #5",
    "  -> expired",
-   "halt #10",
+   "halt #1",
    "finished: halt:wait_expired"
+  ],
+  "v3, denied, select_items answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items failed #2",
+   "select_items #7",
+   "  -> retry",
+   "select_items #1",
+   "  -> select_items failed #2",
+   "select_items #14",
+   "  -> stop",
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, recover, approve_labels answered change": [
    "started as v3",
@@ -8093,7 +9568,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -8189,7 +9664,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -8303,36 +9778,97 @@
    "  -> retry",
    "select_items #1",
    "  -> select_items failed #1",
-   "select_items #1",
-   "  -> select_items failed #1",
-   "select_items #1",
-   "  -> select_items failed #1",
-   "select_items #6",
+   "select_items #9",
+   "  -> ask_person",
+   "select_items #10",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, fail, sub-flows, select_items (time 2) answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #2",
+   "  -> ask_person",
+   "select_items #3",
+   "  -> retry",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #11",
+   "  -> ask_person",
+   "select_items #12",
+   "  -> stop",
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, fail, sub-flows, select_items (time 2) answered report": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #2",
+   "  -> ask_person",
+   "select_items #3",
+   "  -> report",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #5",
+   "  -> ask_person",
+   "report #6",
+   "  -> stop",
+   "report #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, blocked, sub-flows, select_items answered retry": [
    "started as v3",
    "select_items #1",
    "  -> select_items blocked #1",
-   "select_items #3",
+   "select_items #5",
    "  -> retry",
    "select_items #1",
    "  -> select_items blocked #1",
-   "select_items #7",
+   "select_items #13",
    "  -> abort",
-   "select_items #4",
+   "select_items #6",
    "finished: escalate:aborted_by_person"
   ],
   "v3, blocked, sub-flows, select_items expired": [
    "started as v3",
    "select_items #1",
    "  -> select_items blocked #1",
-   "select_items #3",
+   "select_items #5",
    "  -> expired",
-   "halt #10",
+   "halt #1",
    "finished: halt:wait_expired"
+  ],
+  "v3, denied, sub-flows, select_items answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items failed #2",
+   "select_items #7",
+   "  -> retry",
+   "select_items #1",
+   "  -> select_items failed #2",
+   "select_items #14",
+   "  -> stop",
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, recover, sub-flows, approve_labels answered change": [
    "started as v3",
@@ -8444,7 +9980,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -8540,7 +10076,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -8654,36 +10190,97 @@
    "  -> retry",
    "select_items #1",
    "  -> select_items failed #1",
-   "select_items #1",
-   "  -> select_items failed #1",
-   "select_items #1",
-   "  -> select_items failed #1",
-   "select_items #6",
+   "select_items #9",
+   "  -> ask_person",
+   "select_items #10",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, fail, sub-flows, docs, select_items (time 2) answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #2",
+   "  -> ask_person",
+   "select_items #3",
+   "  -> retry",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #11",
+   "  -> ask_person",
+   "select_items #12",
+   "  -> stop",
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, fail, sub-flows, docs, select_items (time 2) answered report": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #2",
+   "  -> ask_person",
+   "select_items #3",
+   "  -> report",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #5",
+   "  -> ask_person",
+   "report #6",
+   "  -> stop",
+   "report #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, blocked, sub-flows, docs, select_items answered retry": [
    "started as v3",
    "select_items #1",
    "  -> select_items blocked #1",
-   "select_items #3",
+   "select_items #5",
    "  -> retry",
    "select_items #1",
    "  -> select_items blocked #1",
-   "select_items #7",
+   "select_items #13",
    "  -> abort",
-   "select_items #4",
+   "select_items #6",
    "finished: escalate:aborted_by_person"
   ],
   "v3, blocked, sub-flows, docs, select_items expired": [
    "started as v3",
    "select_items #1",
    "  -> select_items blocked #1",
-   "select_items #3",
+   "select_items #5",
    "  -> expired",
-   "halt #10",
+   "halt #1",
    "finished: halt:wait_expired"
+  ],
+  "v3, denied, sub-flows, docs, select_items answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items failed #2",
+   "select_items #7",
+   "  -> retry",
+   "select_items #1",
+   "  -> select_items failed #2",
+   "select_items #14",
+   "  -> stop",
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, recover, sub-flows, docs, approve_labels answered change": [
    "started as v3",
@@ -8795,7 +10392,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -8891,7 +10488,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -8905,8 +10502,19 @@
    "  -> select_items succeeded #2",
    "select_items #1",
    "  -> select_items succeeded #2",
-   "select_items #5",
+   "select_items #8",
    "  -> retry",
+   "select_items #1",
+   "  -> select_items succeeded #2",
+   "select_items #15",
+   "  -> ask_person",
+   "select_items #10",
+   "  -> stop",
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, no item to refine, select_items (time 2) answered retry": [
+   "started as v3",
    "select_items #1",
    "  -> select_items succeeded #2",
    "select_items #1",
@@ -8914,9 +10522,38 @@
    "select_items #1",
    "  -> select_items succeeded #2",
    "select_items #8",
+   "  -> ask_person",
+   "select_items #3",
+   "  -> retry",
+   "select_items #1",
+   "  -> select_items succeeded #2",
+   "select_items #1",
+   "  -> select_items succeeded #2",
+   "select_items #1",
+   "  -> select_items succeeded #2",
+   "select_items #16",
+   "  -> ask_person",
+   "select_items #12",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, no item to refine, select_items (time 2) answered report": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #2",
+   "select_items #1",
+   "  -> select_items succeeded #2",
+   "select_items #1",
+   "  -> select_items succeeded #2",
+   "select_items #8",
+   "  -> ask_person",
+   "select_items #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, no item is ready, write_updates answered retry": [
    "started as v3",
@@ -8959,14 +10596,112 @@
    "  -> retry",
    "write_updates #1",
    "  -> write_updates succeeded #2",
-   "write_updates #1",
-   "  -> write_updates succeeded #2",
-   "write_updates #1",
-   "  -> write_updates succeeded #2",
-   "write_updates #4",
+   "write_updates #6",
+   "  -> ask_person",
+   "write_updates #7",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "write_updates #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, no item is ready, write_updates (time 2) answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #2",
+   "write_updates #1",
+   "  -> write_updates succeeded #2",
+   "write_updates #1",
+   "  -> write_updates succeeded #2",
+   "write_updates #2",
+   "  -> ask_person",
+   "write_updates #3",
+   "  -> retry",
+   "write_updates #1",
+   "  -> write_updates succeeded #2",
+   "write_updates #1",
+   "  -> write_updates succeeded #2",
+   "write_updates #1",
+   "  -> write_updates succeeded #2",
+   "write_updates #8",
+   "  -> ask_person",
+   "write_updates #9",
+   "  -> stop",
+   "write_updates #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, no item is ready, write_updates (time 2) answered report": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #2",
+   "write_updates #1",
+   "  -> write_updates succeeded #2",
+   "write_updates #1",
+   "  -> write_updates succeeded #2",
+   "write_updates #2",
+   "  -> ask_person",
+   "write_updates #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, a ready label is missing after posting, so only labels are posted again, approve_labels answered change": [
    "started as v3",
@@ -9166,6 +10901,274 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the tracker cannot be read when the updates are checked, approve_labels answered change": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> change",
+   "refine_items #2",
+   "  -> refine_items succeeded #1",
+   "estimate_items #2",
+   "  -> estimate_items succeeded #1",
+   "check_ready #2",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #2",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #6",
+   "  -> ask_person",
+   "verify_updates #7",
+   "  -> stop",
+   "verify_updates #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the tracker cannot be read when the updates are checked, approve_labels answered none": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> none",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the tracker cannot be read when the updates are checked, verify_updates answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #2",
+   "  -> retry",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #6",
+   "  -> ask_person",
+   "verify_updates #7",
+   "  -> stop",
+   "verify_updates #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the tracker cannot be read when the updates are checked, verify_updates (time 2) answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #2",
+   "  -> ask_person",
+   "verify_updates #3",
+   "  -> retry",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #8",
+   "  -> ask_person",
+   "verify_updates #9",
+   "  -> stop",
+   "verify_updates #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the tracker cannot be read when the updates are checked, verify_updates (time 2) answered report": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #2",
+   "  -> ask_person",
+   "verify_updates #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, routing only: the refinement review asks for changes once, approve_labels answered change": [
    "started as v3",
    "select_items #1",
@@ -9286,8 +11289,19 @@
    "  -> select_items succeeded #2",
    "select_items #1",
    "  -> select_items succeeded #2",
-   "select_items #5",
+   "select_items #8",
    "  -> retry",
+   "select_items #1",
+   "  -> select_items succeeded #2",
+   "select_items #15",
+   "  -> ask_person",
+   "select_items #10",
+   "  -> stop",
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, no item to refine, sub-flows, select_items (time 2) answered retry": [
+   "started as v3",
    "select_items #1",
    "  -> select_items succeeded #2",
    "select_items #1",
@@ -9295,9 +11309,38 @@
    "select_items #1",
    "  -> select_items succeeded #2",
    "select_items #8",
+   "  -> ask_person",
+   "select_items #3",
+   "  -> retry",
+   "select_items #1",
+   "  -> select_items succeeded #2",
+   "select_items #1",
+   "  -> select_items succeeded #2",
+   "select_items #1",
+   "  -> select_items succeeded #2",
+   "select_items #16",
+   "  -> ask_person",
+   "select_items #12",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, no item to refine, sub-flows, select_items (time 2) answered report": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #2",
+   "select_items #1",
+   "  -> select_items succeeded #2",
+   "select_items #1",
+   "  -> select_items succeeded #2",
+   "select_items #8",
+   "  -> ask_person",
+   "select_items #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, no item is ready, sub-flows, write_updates answered retry": [
    "started as v3",
@@ -9340,14 +11383,112 @@
    "  -> retry",
    "write_updates #1",
    "  -> write_updates succeeded #2",
-   "write_updates #1",
-   "  -> write_updates succeeded #2",
-   "write_updates #1",
-   "  -> write_updates succeeded #2",
-   "write_updates #4",
+   "write_updates #6",
+   "  -> ask_person",
+   "write_updates #7",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "write_updates #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, no item is ready, sub-flows, write_updates (time 2) answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #2",
+   "write_updates #1",
+   "  -> write_updates succeeded #2",
+   "write_updates #1",
+   "  -> write_updates succeeded #2",
+   "write_updates #2",
+   "  -> ask_person",
+   "write_updates #3",
+   "  -> retry",
+   "write_updates #1",
+   "  -> write_updates succeeded #2",
+   "write_updates #1",
+   "  -> write_updates succeeded #2",
+   "write_updates #1",
+   "  -> write_updates succeeded #2",
+   "write_updates #8",
+   "  -> ask_person",
+   "write_updates #9",
+   "  -> stop",
+   "write_updates #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, no item is ready, sub-flows, write_updates (time 2) answered report": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #2",
+   "write_updates #1",
+   "  -> write_updates succeeded #2",
+   "write_updates #1",
+   "  -> write_updates succeeded #2",
+   "write_updates #2",
+   "  -> ask_person",
+   "write_updates #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, a ready label is missing after posting, so only labels are posted again, sub-flows, approve_labels answered change": [
    "started as v3",
@@ -9547,6 +11688,274 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the tracker cannot be read when the updates are checked, sub-flows, approve_labels answered change": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> change",
+   "refine_items #2",
+   "  -> refine_items succeeded #1",
+   "estimate_items #2",
+   "  -> estimate_items succeeded #1",
+   "check_ready #2",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #2",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #6",
+   "  -> ask_person",
+   "verify_updates #7",
+   "  -> stop",
+   "verify_updates #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the tracker cannot be read when the updates are checked, sub-flows, approve_labels answered none": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> none",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the tracker cannot be read when the updates are checked, sub-flows, verify_updates answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #2",
+   "  -> retry",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #6",
+   "  -> ask_person",
+   "verify_updates #7",
+   "  -> stop",
+   "verify_updates #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the tracker cannot be read when the updates are checked, sub-flows, verify_updates (time 2) answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #2",
+   "  -> ask_person",
+   "verify_updates #3",
+   "  -> retry",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #8",
+   "  -> ask_person",
+   "verify_updates #9",
+   "  -> stop",
+   "verify_updates #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the tracker cannot be read when the updates are checked, sub-flows, verify_updates (time 2) answered report": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #2",
+   "  -> ask_person",
+   "verify_updates #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, routing only: the refinement review asks for changes once, sub-flows, approve_labels answered change": [
    "started as v3",
    "select_items #1",
@@ -9667,8 +12076,19 @@
    "  -> select_items succeeded #2",
    "select_items #1",
    "  -> select_items succeeded #2",
-   "select_items #5",
+   "select_items #8",
    "  -> retry",
+   "select_items #1",
+   "  -> select_items succeeded #2",
+   "select_items #15",
+   "  -> ask_person",
+   "select_items #10",
+   "  -> stop",
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, no item to refine, sub-flows, docs, select_items (time 2) answered retry": [
+   "started as v3",
    "select_items #1",
    "  -> select_items succeeded #2",
    "select_items #1",
@@ -9676,9 +12096,38 @@
    "select_items #1",
    "  -> select_items succeeded #2",
    "select_items #8",
+   "  -> ask_person",
+   "select_items #3",
+   "  -> retry",
+   "select_items #1",
+   "  -> select_items succeeded #2",
+   "select_items #1",
+   "  -> select_items succeeded #2",
+   "select_items #1",
+   "  -> select_items succeeded #2",
+   "select_items #16",
+   "  -> ask_person",
+   "select_items #12",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, no item to refine, sub-flows, docs, select_items (time 2) answered report": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #2",
+   "select_items #1",
+   "  -> select_items succeeded #2",
+   "select_items #1",
+   "  -> select_items succeeded #2",
+   "select_items #8",
+   "  -> ask_person",
+   "select_items #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, no item is ready, sub-flows, docs, write_updates answered retry": [
    "started as v3",
@@ -9721,14 +12170,112 @@
    "  -> retry",
    "write_updates #1",
    "  -> write_updates succeeded #2",
-   "write_updates #1",
-   "  -> write_updates succeeded #2",
-   "write_updates #1",
-   "  -> write_updates succeeded #2",
-   "write_updates #4",
+   "write_updates #6",
+   "  -> ask_person",
+   "write_updates #7",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "write_updates #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, no item is ready, sub-flows, docs, write_updates (time 2) answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #2",
+   "write_updates #1",
+   "  -> write_updates succeeded #2",
+   "write_updates #1",
+   "  -> write_updates succeeded #2",
+   "write_updates #2",
+   "  -> ask_person",
+   "write_updates #3",
+   "  -> retry",
+   "write_updates #1",
+   "  -> write_updates succeeded #2",
+   "write_updates #1",
+   "  -> write_updates succeeded #2",
+   "write_updates #1",
+   "  -> write_updates succeeded #2",
+   "write_updates #8",
+   "  -> ask_person",
+   "write_updates #9",
+   "  -> stop",
+   "write_updates #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, no item is ready, sub-flows, docs, write_updates (time 2) answered report": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #2",
+   "write_updates #1",
+   "  -> write_updates succeeded #2",
+   "write_updates #1",
+   "  -> write_updates succeeded #2",
+   "write_updates #2",
+   "  -> ask_person",
+   "write_updates #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, a ready label is missing after posting, so only labels are posted again, sub-flows, docs, approve_labels answered change": [
    "started as v3",
@@ -9928,6 +12475,274 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the tracker cannot be read when the updates are checked, sub-flows, docs, approve_labels answered change": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> change",
+   "refine_items #2",
+   "  -> refine_items succeeded #1",
+   "estimate_items #2",
+   "  -> estimate_items succeeded #1",
+   "check_ready #2",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #2",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #6",
+   "  -> ask_person",
+   "verify_updates #7",
+   "  -> stop",
+   "verify_updates #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the tracker cannot be read when the updates are checked, sub-flows, docs, approve_labels answered none": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> none",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the tracker cannot be read when the updates are checked, sub-flows, docs, verify_updates answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #2",
+   "  -> retry",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #6",
+   "  -> ask_person",
+   "verify_updates #7",
+   "  -> stop",
+   "verify_updates #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the tracker cannot be read when the updates are checked, sub-flows, docs, verify_updates (time 2) answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #2",
+   "  -> ask_person",
+   "verify_updates #3",
+   "  -> retry",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #8",
+   "  -> ask_person",
+   "verify_updates #9",
+   "  -> stop",
+   "verify_updates #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the tracker cannot be read when the updates are checked, sub-flows, docs, verify_updates (time 2) answered report": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #5",
+   "verify_updates #2",
+   "  -> ask_person",
+   "verify_updates #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, routing only: the refinement review asks for changes once, sub-flows, docs, approve_labels answered change": [
    "started as v3",
    "select_items #1",
@@ -10052,14 +12867,54 @@
    "  -> retry",
    "select_items #1",
    "  -> select_items failed #1",
-   "select_items #1",
-   "  -> select_items failed #1",
-   "select_items #1",
-   "  -> select_items failed #1",
-   "select_items #6",
+   "select_items #9",
+   "  -> ask_person",
+   "select_items #10",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, select_items fails, select_items (time 2) answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #2",
+   "  -> ask_person",
+   "select_items #3",
+   "  -> retry",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #11",
+   "  -> ask_person",
+   "select_items #12",
+   "  -> stop",
+   "select_items #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, select_items fails, select_items (time 2) answered report": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #1",
+   "  -> select_items failed #1",
+   "select_items #2",
+   "  -> ask_person",
+   "select_items #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, inventory_repository fails, gather_repo_facts answered retry": [
    "started as v3",
@@ -10097,10 +12952,85 @@
      }
     ]
    },
-   "gather_repo_facts #3",
+   "gather_repo_facts #5",
+   "  -> ask_person",
+   "gather_repo_facts #6",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, inventory_repository fails, gather_repo_facts (time 2) answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> retry",
+   "gather_repo_facts #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #7",
+   "  -> ask_person",
+   "gather_repo_facts #8",
+   "  -> stop",
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, inventory_repository fails, gather_repo_facts (time 2) answered report": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #1",
+   "  -> inventory_repository failed #1",
+   "gather-repo-facts@1.0.0: inventory_repository #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, read_notes_and_docs fails, gather_repo_facts answered retry": [
    "started as v3",
@@ -10142,10 +13072,91 @@
      }
     ]
    },
-   "gather_repo_facts #3",
+   "gather_repo_facts #5",
+   "  -> ask_person",
+   "gather_repo_facts #6",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, read_notes_and_docs fails, gather_repo_facts (time 2) answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> retry",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #7",
+   "  -> ask_person",
+   "gather_repo_facts #8",
+   "  -> stop",
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, read_notes_and_docs fails, gather_repo_facts (time 2) answered report": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs failed #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, compile_repo_facts fails, gather_repo_facts answered retry": [
    "started as v3",
@@ -10191,10 +13202,97 @@
      }
     ]
    },
-   "gather_repo_facts #3",
+   "gather_repo_facts #5",
+   "  -> ask_person",
+   "gather_repo_facts #6",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, compile_repo_facts fails, gather_repo_facts (time 2) answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> retry",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #7",
+   "  -> ask_person",
+   "gather_repo_facts #8",
+   "  -> stop",
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, compile_repo_facts fails, gather_repo_facts (time 2) answered report": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, review_repo_facts fails, gather_repo_facts answered retry": [
    "started as v3",
@@ -10244,10 +13342,103 @@
      }
     ]
    },
-   "gather_repo_facts #3",
+   "gather_repo_facts #5",
+   "  -> ask_person",
+   "gather_repo_facts #6",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, review_repo_facts fails, gather_repo_facts (time 2) answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> retry",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #7",
+   "  -> ask_person",
+   "gather_repo_facts #8",
+   "  -> stop",
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, review_repo_facts fails, gather_repo_facts (time 2) answered report": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, return_repo_facts fails, gather_repo_facts answered retry": [
    "started as v3",
@@ -10301,10 +13492,109 @@
      }
     ]
    },
-   "gather_repo_facts #3",
+   "gather_repo_facts #5",
+   "  -> ask_person",
+   "gather_repo_facts #6",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, return_repo_facts fails, gather_repo_facts (time 2) answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> retry",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #7",
+   "  -> ask_person",
+   "gather_repo_facts #8",
+   "  -> stop",
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, return_repo_facts fails, gather_repo_facts (time 2) answered report": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts failed #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, refine_items fails, refine_items answered retry": [
    "started as v3",
@@ -10339,14 +13629,96 @@
    "  -> retry",
    "refine_items #1",
    "  -> refine_items failed #1",
-   "refine_items #1",
-   "  -> refine_items failed #1",
-   "refine_items #1",
-   "  -> refine_items failed #1",
-   "refine_items #4",
+   "refine_items #6",
+   "  -> ask_person",
+   "refine_items #7",
    "  -> stop",
-   "halt #4",
-   "finished: halt:cancelled"
+   "refine_items #5",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, refine_items fails, refine_items (time 2) answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items failed #1",
+   "refine_items #1",
+   "  -> refine_items failed #1",
+   "refine_items #1",
+   "  -> refine_items failed #1",
+   "refine_items #3",
+   "  -> ask_person",
+   "refine_items #4",
+   "  -> retry",
+   "refine_items #1",
+   "  -> refine_items failed #1",
+   "refine_items #1",
+   "  -> refine_items failed #1",
+   "refine_items #1",
+   "  -> refine_items failed #1",
+   "refine_items #8",
+   "  -> ask_person",
+   "refine_items #9",
+   "  -> stop",
+   "refine_items #5",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, refine_items fails, refine_items (time 2) answered report": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items failed #1",
+   "refine_items #1",
+   "  -> refine_items failed #1",
+   "refine_items #1",
+   "  -> refine_items failed #1",
+   "refine_items #3",
+   "  -> ask_person",
+   "refine_items #4",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, estimate_items fails, estimate_items answered retry": [
    "started as v3",
@@ -10383,14 +13755,100 @@
    "  -> retry",
    "estimate_items #1",
    "  -> estimate_items failed #1",
-   "estimate_items #1",
-   "  -> estimate_items failed #1",
-   "estimate_items #1",
-   "  -> estimate_items failed #1",
-   "estimate_items #4",
+   "estimate_items #6",
+   "  -> ask_person",
+   "estimate_items #7",
    "  -> stop",
-   "halt #5",
-   "finished: halt:cancelled"
+   "estimate_items #5",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, estimate_items fails, estimate_items (time 2) answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items failed #1",
+   "estimate_items #1",
+   "  -> estimate_items failed #1",
+   "estimate_items #1",
+   "  -> estimate_items failed #1",
+   "estimate_items #3",
+   "  -> ask_person",
+   "estimate_items #4",
+   "  -> retry",
+   "estimate_items #1",
+   "  -> estimate_items failed #1",
+   "estimate_items #1",
+   "  -> estimate_items failed #1",
+   "estimate_items #1",
+   "  -> estimate_items failed #1",
+   "estimate_items #8",
+   "  -> ask_person",
+   "estimate_items #9",
+   "  -> stop",
+   "estimate_items #5",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, estimate_items fails, estimate_items (time 2) answered report": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items failed #1",
+   "estimate_items #1",
+   "  -> estimate_items failed #1",
+   "estimate_items #1",
+   "  -> estimate_items failed #1",
+   "estimate_items #3",
+   "  -> ask_person",
+   "estimate_items #4",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, check_ready fails, check_ready answered retry": [
    "started as v3",
@@ -10429,14 +13887,104 @@
    "  -> retry",
    "check_ready #1",
    "  -> check_ready failed #1",
-   "check_ready #1",
-   "  -> check_ready failed #1",
-   "check_ready #1",
-   "  -> check_ready failed #1",
-   "check_ready #4",
+   "check_ready #6",
+   "  -> ask_person",
+   "check_ready #7",
    "  -> stop",
-   "halt #6",
-   "finished: halt:cancelled"
+   "check_ready #5",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, check_ready fails, check_ready (time 2) answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready failed #1",
+   "check_ready #1",
+   "  -> check_ready failed #1",
+   "check_ready #1",
+   "  -> check_ready failed #1",
+   "check_ready #3",
+   "  -> ask_person",
+   "check_ready #4",
+   "  -> retry",
+   "check_ready #1",
+   "  -> check_ready failed #1",
+   "check_ready #1",
+   "  -> check_ready failed #1",
+   "check_ready #1",
+   "  -> check_ready failed #1",
+   "check_ready #8",
+   "  -> ask_person",
+   "check_ready #9",
+   "  -> stop",
+   "check_ready #5",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, check_ready fails, check_ready (time 2) answered report": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready failed #1",
+   "check_ready #1",
+   "  -> check_ready failed #1",
+   "check_ready #1",
+   "  -> check_ready failed #1",
+   "check_ready #3",
+   "  -> ask_person",
+   "check_ready #4",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, review_refinement fails, review_refinement answered retry": [
    "started as v3",
@@ -10477,14 +14025,108 @@
    "  -> retry",
    "review_refinement #1",
    "  -> review_refinement failed #1",
-   "review_refinement #1",
-   "  -> review_refinement failed #1",
-   "review_refinement #1",
-   "  -> review_refinement failed #1",
-   "review_refinement #4",
+   "review_refinement #6",
+   "  -> ask_person",
+   "review_refinement #7",
    "  -> stop",
-   "halt #7",
-   "finished: halt:cancelled"
+   "review_refinement #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, review_refinement fails, review_refinement (time 2) answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement failed #1",
+   "review_refinement #1",
+   "  -> review_refinement failed #1",
+   "review_refinement #1",
+   "  -> review_refinement failed #1",
+   "review_refinement #2",
+   "  -> ask_person",
+   "review_refinement #3",
+   "  -> retry",
+   "review_refinement #1",
+   "  -> review_refinement failed #1",
+   "review_refinement #1",
+   "  -> review_refinement failed #1",
+   "review_refinement #1",
+   "  -> review_refinement failed #1",
+   "review_refinement #8",
+   "  -> ask_person",
+   "review_refinement #9",
+   "  -> stop",
+   "review_refinement #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, review_refinement fails, review_refinement (time 2) answered report": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement failed #1",
+   "review_refinement #1",
+   "  -> review_refinement failed #1",
+   "review_refinement #1",
+   "  -> review_refinement failed #1",
+   "review_refinement #2",
+   "  -> ask_person",
+   "review_refinement #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, write_updates fails, write_updates answered retry": [
    "started as v3",
@@ -10523,6 +14165,56 @@
    "  -> write_updates failed #1",
    "write_updates #1",
    "  -> write_updates failed #1",
+   "write_updates #5",
+   "  -> retry",
+   "write_updates #1",
+   "  -> write_updates failed #1",
+   "write_updates #10",
+   "  -> ask_person",
+   "write_updates #7",
+   "  -> stop",
+   "write_updates #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, write_updates fails, write_updates (time 2) answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates failed #1",
+   "write_updates #1",
+   "  -> write_updates failed #1",
+   "write_updates #1",
+   "  -> write_updates failed #1",
+   "write_updates #5",
+   "  -> ask_person",
    "write_updates #3",
    "  -> retry",
    "write_updates #1",
@@ -10531,10 +14223,58 @@
    "  -> write_updates failed #1",
    "write_updates #1",
    "  -> write_updates failed #1",
-   "write_updates #5",
+   "write_updates #11",
+   "  -> ask_person",
+   "write_updates #9",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "write_updates #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, write_updates fails, write_updates (time 2) answered report": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates failed #1",
+   "write_updates #1",
+   "  -> write_updates failed #1",
+   "write_updates #1",
+   "  -> write_updates failed #1",
+   "write_updates #5",
+   "  -> ask_person",
+   "write_updates #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, label_ready_only fails, approve_labels answered change": [
    "started as v3",
@@ -10687,10 +14427,12 @@
    "  -> verify_updates failed #1",
    "verify_updates #1",
    "  -> verify_updates failed #1",
-   "verify_updates #3",
+   "verify_updates #10",
+   "  -> ask_person",
+   "verify_updates #7",
    "  -> stop",
-   "halt #8",
-   "finished: halt:cancelled"
+   "verify_updates #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, verify_updates fails, approve_labels answered none": [
    "started as v3",
@@ -10775,7 +14517,63 @@
    "  -> verify_updates failed #1",
    "verify_updates #1",
    "  -> verify_updates failed #1",
-   "verify_updates #2",
+   "verify_updates #5",
+   "  -> retry",
+   "verify_updates #1",
+   "  -> verify_updates failed #1",
+   "verify_updates #10",
+   "  -> ask_person",
+   "verify_updates #7",
+   "  -> stop",
+   "verify_updates #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, verify_updates fails, verify_updates (time 2) answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates failed #1",
+   "verify_updates #1",
+   "  -> verify_updates failed #1",
+   "verify_updates #1",
+   "  -> verify_updates failed #1",
+   "verify_updates #5",
+   "  -> ask_person",
+   "verify_updates #3",
    "  -> retry",
    "verify_updates #1",
    "  -> verify_updates failed #1",
@@ -10783,10 +14581,64 @@
    "  -> verify_updates failed #1",
    "verify_updates #1",
    "  -> verify_updates failed #1",
-   "verify_updates #3",
+   "verify_updates #11",
+   "  -> ask_person",
+   "verify_updates #9",
    "  -> stop",
-   "halt #8",
-   "finished: halt:cancelled"
+   "verify_updates #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, verify_updates fails, verify_updates (time 2) answered report": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates failed #1",
+   "verify_updates #1",
+   "  -> verify_updates failed #1",
+   "verify_updates #1",
+   "  -> verify_updates failed #1",
+   "verify_updates #5",
+   "  -> ask_person",
+   "verify_updates #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, report fails, approve_labels answered change": [
    "started as v3",
@@ -10840,15 +14692,17 @@
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
-   "report #4",
+   "  -> report failed #1",
+   "report #5",
+   "  -> ask_person",
+   "report #6",
    "  -> stop",
-   "halt #9",
-   "finished: halt:cancelled"
+   "report #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, report fails, approve_labels answered none": [
    "started as v3",
@@ -10886,15 +14740,17 @@
    "approve_labels #1",
    "  -> none",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
+   "report #2",
+   "  -> ask_person",
    "report #3",
    "  -> stop",
-   "halt #9",
-   "finished: halt:cancelled"
+   "report #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, report fails, report answered retry": [
    "started as v3",
@@ -10936,23 +14792,83 @@
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
+   "report #2",
+   "  -> retry",
+   "report #1",
+   "  -> report failed #1",
+   "report #5",
+   "  -> ask_person",
+   "report #6",
+   "  -> stop",
+   "report #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, report fails, report (time 2) answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #1",
+   "write_updates #1",
+   "  -> write_updates succeeded #1",
+   "approve_labels #1",
+   "  -> add",
+   "label_ready_only #1",
+   "  -> label_ready_only succeeded #1",
+   "verify_updates #1",
+   "  -> verify_updates succeeded #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "  -> ask_person",
    "report #3",
    "  -> retry",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
-   "report #4",
+   "  -> report failed #1",
+   "report #7",
+   "  -> ask_person",
+   "report #8",
    "  -> stop",
-   "halt #9",
-   "finished: halt:cancelled"
+   "report #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, review_repo_facts rejects, gather_repo_facts answered retry": [
    "started as v3",
@@ -11010,12 +14926,117 @@
      }
     ]
    },
-   "gather_repo_facts #3",
+   "gather_repo_facts #5",
+   "  -> ask_person",
+   "gather_repo_facts #6",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
   ],
-  "v3, review_refinement rejects, review_refinement answered rework": [
+  "v3, review_repo_facts rejects, gather_repo_facts (time 2) answered retry": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #2",
+   "gather-repo-facts@1.0.0: compile_repo_facts #2",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #2",
+   "  -> review_repo_facts succeeded #2",
+   "gather-repo-facts@1.0.0: compile_repo_facts #4",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #4",
+   "  -> review_repo_facts succeeded #2",
+   "gather-repo-facts@1.0.0: review_repo_facts #5",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> retry",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #2",
+   "gather-repo-facts@1.0.0: compile_repo_facts #2",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #2",
+   "  -> review_repo_facts succeeded #2",
+   "gather-repo-facts@1.0.0: compile_repo_facts #4",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #4",
+   "  -> review_repo_facts succeeded #2",
+   "gather-repo-facts@1.0.0: review_repo_facts #5",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #7",
+   "  -> ask_person",
+   "gather_repo_facts #8",
+   "  -> stop",
+   "gather_repo_facts #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, review_repo_facts rejects, gather_repo_facts (time 2) answered report": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #2",
+   "gather-repo-facts@1.0.0: compile_repo_facts #2",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #2",
+   "  -> review_repo_facts succeeded #2",
+   "gather-repo-facts@1.0.0: compile_repo_facts #4",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #4",
+   "  -> review_repo_facts succeeded #2",
+   "gather-repo-facts@1.0.0: review_repo_facts #5",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_repo_facts #2",
+   "  -> ask_person",
+   "gather_repo_facts #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, review_refinement rejects, review_refinement answered retry": [
    "started as v3",
    "select_items #1",
    "  -> select_items succeeded #1",
@@ -11062,8 +15083,68 @@
    "  -> check_ready succeeded #1",
    "review_refinement #1",
    "  -> review_refinement succeeded #3",
-   "review_refinement #3",
-   "  -> rework",
+   "review_refinement #5",
+   "  -> retry",
+   "refine_items #2",
+   "  -> refine_items succeeded #1",
+   "estimate_items #2",
+   "  -> estimate_items succeeded #1",
+   "check_ready #2",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #3",
+   "refine_items #2",
+   "  -> refine_items succeeded #1",
+   "estimate_items #2",
+   "  -> estimate_items succeeded #1",
+   "check_ready #2",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #3",
+   "review_refinement #10",
+   "  -> abort",
+   "review_refinement #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, review_refinement rejects, review_refinement answered report": [
+   "started as v3",
+   "select_items #1",
+   "  -> select_items succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "refine_items #1",
+   "  -> refine_items succeeded #1",
+   "estimate_items #1",
+   "  -> estimate_items succeeded #1",
+   "check_ready #1",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #3",
+   "refine_items #2",
+   "  -> refine_items succeeded #1",
+   "estimate_items #2",
+   "  -> estimate_items succeeded #1",
+   "check_ready #2",
+   "  -> check_ready succeeded #1",
+   "review_refinement #1",
+   "  -> review_refinement succeeded #3",
    "refine_items #2",
    "  -> refine_items succeeded #1",
    "estimate_items #2",
@@ -11073,9 +15154,11 @@
    "review_refinement #1",
    "  -> review_refinement succeeded #3",
    "review_refinement #5",
-   "  -> stop",
-   "halt #7",
-   "finished: halt:cancelled"
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ]
  }
 }
