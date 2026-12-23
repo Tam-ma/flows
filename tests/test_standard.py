@@ -250,6 +250,36 @@ class Failure(unittest.TestCase):
                         CHECK, undo("roll_back", ["deploy_production"]))
         self.assertEqual(rule(warn, "failure"), [])
 
+    def test_review_109_a_loop_counted_failure_to_an_undo_stage_is_its_on_fail(self):
+        """routes.py and tamma's Routes read {"goto", "loop"} as a goto that also counts a declared loop."""
+        ok = brain(LOOK, gate("ok", "dns.apply"),
+                   ai("apply", ["dns_apply"], routes={"pass": "next", "failed": {"goto": "undo_change", "loop": "redo"}}),
+                   CHECK, undo("undo_change", ["dns_apply"]))
+        self.assertEqual(rule(ok[0] + ok[1], "failure"), [])
+        ok = brain(ai("write", routes={"pass": "next", "timed_out": {"goto": "put_back", "loop": "redo"}}), undo("put_back"))
+        self.assertEqual(rule(ok[0] + ok[1], "failure"), [])
+
+    def test_review_109_an_explicit_routes_failed_wins_over_on_fail(self):
+        """At run time an explicit routes.failed is taken before on_fail, so a halt there keeps the production warning."""
+        _, warn = brain(LOOK, gate("ok", "deploy.production"),
+                        ai("deploy", ["deploy_production"], on_fail={"goto": "roll_back"},
+                           routes={"pass": "next", "failed": "halt"}),
+                        CHECK, undo("roll_back", ["deploy_production"]))
+        self.assertEqual(rule(warn, "failure"), ["failure: deploy: changes production, data, access, money or releases; "
+                                                 "with no on_fail a failed stage retries and escalates (needs the on-fail feature)"])
+
+    def test_review_109_a_routed_failure_to_a_missing_stage_is_no_failure_route(self):
+        _, warn = brain(LOOK, gate("ok", "deploy.production"),
+                        ai("deploy", ["deploy_production"], routes={"pass": "next", "failed": {"goto": "gone"}}), CHECK)
+        self.assertEqual(rule(warn, "failure"), ["failure: deploy: changes production, data, access, money or releases; "
+                                                 "with no on_fail a failed stage retries and escalates (needs the on-fail feature)"])
+
+    def test_review_109_a_production_timed_out_to_undo_keeps_the_warning(self):
+        _, warn = brain(LOOK, gate("ok", "deploy.production"),
+                        ai("deploy", ["deploy_production"], routes={"pass": "next", "timed_out": {"goto": "roll_back"}}),
+                        CHECK, undo("roll_back", ["deploy_production"]))
+        self.assertEqual(len(rule(warn, "failure")), 1)
+
     def test_full_has_only_a_goto(self):
         for route in ("halt", "escalate", {"goto": "x", "then": "y"}):
             fail, _ = brain(LOOK, gate("ok", "dns.apply"), ai("apply", ["dns_apply"], on_fail=route), CHECK)

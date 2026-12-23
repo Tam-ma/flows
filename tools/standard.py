@@ -446,16 +446,21 @@ def _undo_goto(stages: list[dict], i: int, key: str):
     routes = stages[i].get("routes")
     r = routes.get(key) if isinstance(routes, dict) else None
     undo = {s.get("stage_id") for s in stages if s.get("only_on_fail") is True}
-    return r if isinstance(r, dict) and set(r) == {"goto"} and r["goto"] in undo else None
+    # {"goto", "loop"} is a goto that also counts a declared loop (routes.py; tamma's CatalogFlowPolicy.Routes.cs).
+    if isinstance(r, dict) and "goto" in r and set(r) <= {"goto", "loop"} and r["goto"] in undo:
+        return {"goto": r["goto"]}
+    return None
 
 
 def fail_route(stages: list[dict], i: int):
-    """A stage's failure route: its `on_fail`, or in a version with routes (engine 5) a `routes.failed` that goes to an
-    undo stage, which is the same route spelled the routed way (tamma's RouteFor aliases only failed to on_fail)."""
+    """A stage's failure route. An explicit `routes.failed` is taken before `on_fail` at run time (tamma's RouteFor,
+    routes.py), so when one is written it decides: a goto to an undo stage is the failure route, anything else is none.
+    Without one, the stage's `on_fail`."""
     st = stages[i]
-    if st.get("on_fail") is not None:
-        return st["on_fail"]
-    return _undo_goto(stages, i, "failed")
+    routes = st.get("routes")
+    if isinstance(routes, dict) and routes.get("failed") is not None:
+        return _undo_goto(stages, i, "failed")
+    return st.get("on_fail")
 
 
 def undo_routes(stages: list[dict], i: int) -> list[dict]:
