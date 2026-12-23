@@ -165,13 +165,14 @@ class Activation(unittest.TestCase):
         self.assertEqual([ft.supported(r, t) for t in ("desktop", "brain", "lite")], [set(), set(), set()])
         r = json.loads(reg(desktop="0.1.69"))
         self.assertEqual(sorted(r["features"]), ["calls-and-fill", "delivery-result", "file-issue", "for-each-flows", "for-each-target", "hash-lock", "on-fail-route",
-                                                 "open-wait", "orchestrator-asks", "plan-approval", "pr-delivery", "preview-teardown", "read-only-tracker-read",
-                                                 "release-publish", "routes", "seats", "stage-prompts", "step-outputs", "step-report", "subflow-call"])
+                                                 "open-wait", "orchestrator-asks", "plan-approval", "pr-delivery", "preview-teardown", "read-only-steps",
+                                                 "read-only-tracker-read", "release-publish", "routes", "seats", "stage-prompts", "step-outputs", "step-report",
+                                                 "subflow-call"])
         # Desktop 0.1.69 starts a sub-flow but passes it no inputs and gives the caller none of its output.
         self.assertIsNone(r["features"]["subflow-call"]["desktop"])
         released = set(r["features"]) - {"routes", "step-report", "hash-lock", "open-wait", "calls-and-fill", "seats", "for-each-flows", "file-issue",
                                          "stage-prompts", "subflow-call", "orchestrator-asks", "delivery-result",
-                                         "release-publish", "pr-delivery", "preview-teardown", "read-only-tracker-read"}  # no Desktop release has these yet
+                                         "release-publish", "pr-delivery", "preview-teardown", "read-only-steps", "read-only-tracker-read"}  # no Desktop release has these yet
         self.assertEqual(ft.supported(r, "brain"), released)  # Brain's steps run on Desktop
         # 0.1.69 handles reads_stages, for_each and on_fail in the Brain runs it drives, not in shared and local flows.
         self.assertEqual(ft.supported(r, "desktop"), released - {"step-outputs", "for-each-target", "on-fail-route"})
@@ -1257,15 +1258,54 @@ class TheReadOnlyTrackerRead(unittest.TestCase):
         head = {ft.REGISTRY: REAL_BYTES, "brain/alpha/1.0.0.json": brain(stages=self.look(), needs=[])}
         self.assertIn(f"brain/alpha/1.0.0.json: uses read-only-tracker-read ({self.USES}) but does not declare it in "
                       "customProperties.tamma:needsEngine", problems({}, head))
+        # A read_only step that reads the tracker is a read_only step too: it declares both.
         head["brain/alpha/1.0.0.json"] = brain(stages=self.look(), needs=["read-only-tracker-read"])
-        self.assertFalse([p for p in problems({}, head) if "read-only-tracker-read" in p])
+        self.assertTrue([p for p in problems({}, head) if "uses read-only-steps" in p])
+        head["brain/alpha/1.0.0.json"] = brain(stages=self.look(), needs=["read-only-steps", "read-only-tracker-read"])
+        self.assertFalse([p for p in problems({}, head) if "read-only" in p])
 
     def test_no_desktop_release_has_it_so_a_version_with_such_a_step_is_held(self):
-        doc = json.loads(brain(stages=self.look(), needs=["read-only-tracker-read"]))
+        doc = json.loads(brain(stages=self.look(), needs=["read-only-steps", "read-only-tracker-read"]))
         self.assertEqual(ft.held("brain", "brain", "alpha", "1.0.0", doc, REAL, {}),
-                         {"waiting_for": ["read-only-tracker-read"], "requires": {}})
-        r = json.loads(reg(desktop="0.1.72", brain=REAL["targets"]["brain"]["engine"], read_only_tracker_read="0.1.72"))
+                         {"waiting_for": ["read-only-steps", "read-only-tracker-read"], "requires": {}})
+        r = json.loads(reg(desktop="0.1.72", brain=REAL["targets"]["brain"]["engine"], read_only_steps="0.1.71",
+                           read_only_tracker_read="0.1.72"))
         self.assertIsNone(ft.held("brain", "brain", "alpha", "1.0.0", doc, r, {}), "the release that brings it runs it")
+
+
+class TheReadOnlySteps(unittest.TestCase):
+    """A Brain stage with read_only true is held to reading by engine 17. No Desktop release has it yet: a version with
+    such a stage declares it and stays held."""
+
+    def look(self, value=True):
+        return [stage("a"), {**stage("look"), "read_only": value, "allowed_tools": ["read", "grep"]}]
+
+    def test_the_registry_lists_it_with_no_release_yet(self):
+        self.assertIsNone(REAL["features"]["read-only-steps"]["desktop"])
+        self.assertEqual(REAL["features"]["read-only-steps"]["detect"], {"brain": [["stages.read_only"]], "desktop": []})
+
+    def test_a_read_only_stage_uses_it(self):
+        self.assertIn("read-only-steps", ft.used("brain", json.loads(brain(stages=self.look())), REAL))
+
+    def test_a_version_without_a_read_only_stage_does_not_use_it(self):
+        self.assertNotIn("read-only-steps", ft.used("brain", json.loads(brain(stages=[stage("a"), stage("b")])), REAL))
+
+    def test_only_a_brain_version_is_looked_at(self):
+        doc = json.loads(brain(stages=self.look()))
+        for tier in ("desktop", "lite"):
+            with self.subTest(tier=tier):
+                self.assertNotIn("read-only-steps", ft.used(tier, doc, REAL))
+
+    def test_a_version_with_such_a_stage_must_declare_it(self):
+        head = {ft.REGISTRY: REAL_BYTES, "brain/alpha/1.0.0.json": brain(stages=self.look(), needs=[])}
+        self.assertTrue([p for p in problems({}, head) if "uses read-only-steps" in p and "does not declare it" in p])
+        head["brain/alpha/1.0.0.json"] = brain(stages=self.look(), needs=["read-only-steps"])
+        self.assertFalse([p for p in problems({}, head) if "read-only-steps" in p])
+
+    def test_no_desktop_release_has_it_so_a_version_with_such_a_stage_is_held(self):
+        doc = json.loads(brain(stages=self.look(), needs=["read-only-steps"]))
+        self.assertEqual(ft.held("brain", "brain", "alpha", "1.0.0", doc, REAL, {}),
+                         {"waiting_for": ["read-only-steps"], "requires": {}})
 
 
 if __name__ == "__main__":
