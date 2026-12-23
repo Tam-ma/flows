@@ -570,8 +570,10 @@ The rules read structure, not words, with these limits:
   nothing and goes straight to the end, or is off the run's own way (only a choice or a failure leads to it) and
   leads only to the end. A choice forward to a stage on the run's own way that changes something counts as going
   on, even when that stage then ends the run.
-- `changes` reads a stage as the engine does for calls, `action_key`, approved actions and sub-flows (a read-only
-  call changes nothing), and reads its tools by the matrix: a tool whose action only reads changes nothing.
+- `changes` reads a stage as the engine does for calls, `action_key` and approved actions (a read-only call changes
+  nothing), and reads its tools by the matrix: a tool whose action only reads changes nothing. A sub-flow call
+  changes something only when the version `subflows/lock.json` pins for the caller has a stage that does, through
+  the sub-flows that version calls; a pin it cannot read counts as a change, as the engine counts every sub-flow.
 - The `orchestrator` rule holds only the choices the engine lets the Orchestrator pick: tamma's AskWaitOf and
   KeepsGoing (CatalogFlowPolicy.Routes.cs:451-455 and :463-474 at 74cb1fb) offer halt, end, escalate, a goto to an
   undo stage or to one that may run nothing, and a capped goto whose else does not keep going to a person only.

@@ -223,7 +223,8 @@ def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple
             facts = procedure_steps.of(head, *FLOW_PATH.fullmatch(path).group(2, 3))
             held = features.held_calls(doc, reg) if parts(path)[0] == "brain" else {}
             fail, warn = approvals.findings(parts(path)[0], doc, matrix, facts, held)
-            more, also = standard.findings(parts(path)[0], doc, matrix, facts)
+            subs = standard.sub_flow_changes(head, path, matrix) if parts(path)[0] == "brain" else None
+            more, also = standard.findings(parts(path)[0], doc, matrix, facts, subs)
             fail, warn = fail + more, warn + also
         except ValueError:
             continue  # not JSON: problems() says so

@@ -825,11 +825,86 @@ class NothingToDo(unittest.TestCase):
         stages[2] = child
         self.assertTrue(nothing(brain(*stages, outcomes={"nothing_to_do": "complete"})[0]))
 
+    def with_sub(self):
+        st = list(self.stages())
+        st[2] = ai("learn", sub_flow={"workflow_id": "gather-facts", "version": "=1.0.0"}, done=False,
+                   routes={"completed": {"goto": "report_nothing"}})
+        return st
+
+    def test_a_sub_flow_whose_pinned_version_changes_nothing_changed_nothing(self):
+        """The rule is this repository's, not the engine's (which counts every sub-flow as a change): a sub-flow call
+        changed something only when the version subflows/lock.json pins has a stage that changes something."""
+        found = lambda subs: nothing(s.brain_findings(flow(*self.with_sub(), outcomes={"nothing_to_do": "complete"}),
+                                                       MATRIX, steps={}, subs=subs)[0])
+        changed = ["nothing: report_nothing: a run can end as nothing_to_do after a step that changed something: "
+                   "learn (completed) → report_nothing (pass)"]
+        self.assertEqual(found({"gather-facts": False}), [])
+        self.assertEqual(found({"gather-facts": True}), changed)
+        self.assertEqual(found({}), changed, "a sub-flow with no pin read counts as a change, as the engine reads it")
+        self.assertEqual(found(None), changed)
+
+    def test_a_declined_end_after_a_sub_flow_that_changes_nothing_is_not_refused(self):
+        st = [ai("learn", sub_flow={"workflow_id": "gather-facts", "version": "=1.0.0"}, done=False,
+                 routes={"completed": "next"}),
+              gate("accept", "doc.accept.plan", routes={"denied": {"end": "declined"}}),
+              ai("ship", ["read", "write"]), ai("report", routes={"pass": "complete"})]
+        for subs, n in (({"gather-facts": False}, 0), ({"gather-facts": True}, 0)):
+            with self.subTest(subs=subs):
+                fail, _ = s.brain_findings(flow(*st, outcomes={"declined": "complete"}), MATRIX, steps={}, subs=subs)
+                self.assertEqual(len(rule(fail, "acceptance")), n)
+        early = [st[0], ai("skip", routes={"pass": {"end": "declined"}}), *st[1:]]
+        for subs, n in (({"gather-facts": False}, 0), ({"gather-facts": True}, 1)):
+            with self.subTest(early=subs):
+                fail, _ = s.brain_findings(flow(*early, outcomes={"declined": "complete"}), MATRIX, steps={}, subs=subs)
+                self.assertEqual(len([f for f in rule(fail, "acceptance") if "declined" in f]), n)
+
     def test_another_complete_end_round_the_gate_is_still_refused(self):
         st = list(self.stages())
         st[4] = ai("report_nothing", routes={"pass": {"end": "done_early"}})
         fail, _ = brain(*st, outcomes={"done_early": "complete"})
         self.assertTrue(outcome(fail))
+
+
+class SubFlowChanges(unittest.TestCase):
+    """standard.sub_flow_changes: {sub-flow: whether the version subflows/lock.json pins for a caller has a stage that
+    changes something}, through the sub-flows it calls in turn."""
+
+    def tree(self, **flows):
+        lock = {"schema": "flows.subflows-lock.v1", "calls": {}}
+        out = {}
+        for fid, (stages, calls) in flows.items():
+            path = f"brain/{fid}/1.0.0.json"
+            out[path] = json.dumps(flow(*stages, fid=fid)).encode()
+            if calls:
+                lock["calls"][path] = {c: "1.0.0" for c in calls}
+        out["subflows/lock.json"] = json.dumps(lock).encode()
+        return out
+
+    def test_a_pinned_version_with_only_reading_steps_changes_nothing(self):
+        t = self.tree(caller=([ai("a")], ["reader", "writer"]), reader=([ai("r", ["read", "git_read", "web_fetch"])], []),
+                      writer=([ai("w", ["read", "write"])], []))
+        self.assertEqual(s.sub_flow_changes(t, "brain/caller/1.0.0.json", MATRIX), {"reader": False, "writer": True})
+
+    def test_a_sub_flow_that_calls_a_changing_one_changes_something(self):
+        sub = ai("s", sub_flow={"workflow_id": "writer", "version": "=1.0.0"}, done=False)
+        t = self.tree(caller=([ai("a")], ["middle"]), middle=([ai("m"), sub], ["writer"]),
+                      writer=([ai("w", ["read", "write"])], []))
+        self.assertEqual(s.sub_flow_changes(t, "brain/caller/1.0.0.json", MATRIX), {"middle": True})
+        t = self.tree(caller=([ai("a")], ["middle"]), middle=([ai("m"), sub], ["writer"]), writer=([ai("w")], []))
+        self.assertEqual(s.sub_flow_changes(t, "brain/caller/1.0.0.json", MATRIX), {"middle": False})
+
+    def test_what_cannot_be_read_is_left_out(self):
+        """A pin with no file, a file that is not JSON, a caller the lock does not list, or no lock: left out, so the
+        call counts as a change. A cycle counts as a change too."""
+        t = self.tree(caller=([ai("a")], ["gone", "broken"]))
+        t["brain/broken/1.0.0.json"] = b"{"
+        self.assertEqual(s.sub_flow_changes(t, "brain/caller/1.0.0.json", MATRIX), {})
+        self.assertEqual(s.sub_flow_changes(t, "brain/other/1.0.0.json", MATRIX), {})
+        self.assertEqual(s.sub_flow_changes({}, "brain/caller/1.0.0.json", MATRIX), {})
+        loop = ai("s", sub_flow={"workflow_id": "b", "version": "=1.0.0"}, done=False)
+        back = ai("s", sub_flow={"workflow_id": "a", "version": "=1.0.0"}, done=False)
+        t = self.tree(caller=([ai("c")], ["a"]), a=([loop], ["b"]), b=([back], ["a"]))
+        self.assertEqual(s.sub_flow_changes(t, "brain/caller/1.0.0.json", MATRIX), {"a": True})
 
 
 class NothingLooked(unittest.TestCase):

@@ -792,8 +792,10 @@ WRITES = frozenset({"write", "edit", "multi_edit", "bash"})
 READ_GROUPS = frozenset({"source-control-read", "code-read", "ci-and-test"})
 
 
-def changes(stage: dict, m: Matrix) -> bool:
-    """The stage changes something. As the engine reads it (routes.Stage.changes): a sub-flow, an action_key, an
+def changes(stage: dict, m: Matrix, subs: dict | None = None) -> bool:
+    """The stage changes something. A sub-flow call does when `subs` (sub_flow_changes) says the version
+    subflows/lock.json pins changes something, or says nothing of it: the engine (routes.Stage.changes) counts every
+    sub-flow, and this repository's rules count only one that does. Otherwise as the engine reads it: an action_key, an
     approved action, or a call that changes something (its own, or in `after`: a verify_gate or a read-only call
     such as hygiene-check changes nothing). And by the matrix: a tool that writes or runs commands, or one whose
     action is no read. A read_only step's tools only read: the client refuses every action above a read in it
@@ -804,8 +806,10 @@ def changes(stage: dict, m: Matrix) -> bool:
         st = None
     if stage.get("kind") == "gate":
         return False
-    if st is not None and (st.sub_flow or st.calls_change or _field(stage, "action_key")
-                           or _field(stage, "human_approval_action")):
+    sub = stage.get("sub_flow") if isinstance(stage.get("sub_flow"), dict) else {}
+    if st is not None and st.sub_flow and (subs or {}).get(sub.get("workflow_id"), True) is not False:
+        return True
+    if st is not None and (st.calls_change or _field(stage, "action_key") or _field(stage, "human_approval_action")):
         return True
     if stage.get("read_only") is True:
         return False
@@ -815,6 +819,31 @@ def changes(stage: dict, m: Matrix) -> bool:
         if t in WRITES or (key in m and "read" not in key.split(".") and m[key][1] not in READ_GROUPS):
             return True
     return False
+
+
+def sub_flow_changes(tree: dict, path: str, m: Matrix, _seen: frozenset = frozenset()) -> dict[str, bool]:
+    """{sub-flow: whether it changes something} for the sub-flows a Brain version at `path` calls, at the versions
+    subflows/lock.json pins for it: one changes something when a stage of its own does (changes), a sub-flow it calls
+    in turn included. A pin whose file is missing or not JSON is left out (the call then counts as a change), and so
+    is every pin when the lock cannot be read; a sub-flow already on the way (a cycle) changes something."""
+    try:
+        pins = json.loads(tree["subflows/lock.json"])["calls"].get(path) or {}
+    except (KeyError, ValueError, TypeError, AttributeError):
+        return {}
+    out = {}
+    for fid, version in (pins.items() if isinstance(pins, dict) else ()):
+        sub = f"brain/{fid}/{version}.json"
+        if sub in _seen:
+            out[fid] = True
+            continue
+        try:
+            doc = json.loads(tree[sub])
+        except (KeyError, ValueError, TypeError):
+            continue
+        theirs = sub_flow_changes(tree, sub, m, _seen | {path, sub})
+        out[fid] = any(changes(st, m, theirs) for spec in catalog_specs(doc) if isinstance(spec.get("stages"), list)
+                       for st in spec["stages"] if isinstance(st, dict))
+    return out
 
 
 def _approves(stages: list[dict], g: int, key: str) -> bool:
@@ -841,7 +870,7 @@ def _shown(w: walk.Walk, way, last: str, n: int = 3) -> str:
     return f"{'… → ' if len(way) > n else ''}{' → '.join(f'{w.ids[k]} ({key})' for k, key in way[-n:])} → {last}"
 
 
-def acceptance_findings(stages: list[dict], m: Matrix, outcomes=None) -> list[str]:
+def acceptance_findings(stages: list[dict], m: Matrix, outcomes=None, subs: dict | None = None) -> list[str]:
     """In a flow with acceptance gates (their action is in the matrix's review-and-acceptance group), no way from the
     start to a successful end (tools/walk.py) passes none of them. A gate's way on when it is not approved (any key
     that does not approve it) has not passed it; a gate with `when` may be skipped. A run that ends as stopped or
@@ -860,7 +889,7 @@ def acceptance_findings(stages: list[dict], m: Matrix, outcomes=None) -> list[st
     # A declined end on a way that passes no gate at all, after a step that changed something.
     blocked = {g: frozenset({walk.WHEN}) for g in gates}
     for c in range(len(w.stages)):
-        if not changes(w.stages[c], m) or not w.reaches([start], c, "all", covered=blocked):
+        if not changes(w.stages[c], m, subs) or not w.reaches([start], c, "all", covered=blocked):
             continue
         way = w.way([c], DECLINED_END, "all", covered={g: frozenset() for g in gates if g != c})
         if way is not None:
@@ -882,7 +911,7 @@ def _not_looked(key) -> bool:
     return isinstance(key, str) and (key in NOT_LOOKED or bool(UNKNOWN.search(key)))
 
 
-def nothing_findings(stages: list[dict], m: Matrix, outcomes=None) -> list[str]:
+def nothing_findings(stages: list[dict], m: Matrix, outcomes=None, subs: dict | None = None) -> list[str]:
     """A run ends as nothing_to_do only when a step really looked and no step on the way there changed anything (the
     run looked, found nothing to do and did nothing). A step that failed, could not run, could not read or is not
     sure (NOT_LOOKED, or a key UNKNOWN matches) never leads there: only a step that decides (it declares results)
@@ -933,7 +962,7 @@ def nothing_findings(stages: list[dict], m: Matrix, outcomes=None) -> list[str]:
         if way is not None:
             out.append(f"nothing: {name(w.ids[k])}: a run can end as {NOTHING} with no step on the way that decided it "
                        f"(declared results): {shown([*way, (k, ek)])}")
-    changing = [c for c in range(len(w.stages)) if changes(w.stages[c], m) and w.reaches([start], c, "all")]
+    changing = [c for c in range(len(w.stages)) if changes(w.stages[c], m, subs) and w.reaches([start], c, "all")]
     for k in ends:
         for c in changing:
             way = w.way([c], k, "all") if c != k else []
@@ -1380,16 +1409,17 @@ def calls_only(stage: dict) -> bool:
     return "sub_flow" in stage
 
 
-def brain_findings(doc: dict, m: Matrix, steps: dict | None = None) -> tuple[list[str], list[str]]:
+def brain_findings(doc: dict, m: Matrix, steps: dict | None = None,
+                   subs: dict | None = None) -> tuple[list[str], list[str]]:
     """(failures, warnings) of a Brain catalog flow: every catalog spec it has, in customProperties or on an
     InitCatalogFlow activity (tools/features.py reads both, as tamma does). One that is not valid JSON is left to
-    approvals.py."""
+    approvals.py. `subs`: sub_flow_changes for this version; without it every sub-flow call counts as a change."""
     out, warn, done = [], [], set()
     steps = repository_steps(doc) if steps is None else steps
     for spec in catalog_specs(doc):
         if not isinstance(spec.get("stages"), list):
             continue
-        more, also, did = spec_findings(spec, m, steps)
+        more, also, did = spec_findings(spec, m, steps, subs)
         out += [f for f in more if f not in out]
         warn += [w for w in also if w not in warn]
         done |= did
@@ -1413,7 +1443,8 @@ def walker_rule(rule_: str, run) -> list[str]:
         return [f"{rule_}: spec: {WALKER_UNREADABLE}"]
 
 
-def spec_findings(spec: dict, m: Matrix, steps: dict | None = None) -> tuple[list[str], list[str], set[str]]:
+def spec_findings(spec: dict, m: Matrix, steps: dict | None = None,
+                  subs: dict | None = None) -> tuple[list[str], list[str], set[str]]:
     """(failures, warnings, the actions its success path does) of one catalog spec, with its version's procedure
     facts."""
     stages = marked([s for s in spec["stages"] if isinstance(s, dict)], steps or {})
@@ -1450,9 +1481,9 @@ def spec_findings(spec: dict, m: Matrix, steps: dict | None = None) -> tuple[lis
     out += brain_reach_findings(stages)
     outcomes = spec.get("outcomes")
     for rule_, run in (("stops", lambda: stops_findings(stages, m)),
-                       ("acceptance", lambda: acceptance_findings(stages, m, outcomes)),
+                       ("acceptance", lambda: acceptance_findings(stages, m, outcomes, subs)),
                        ("question", lambda: question_findings(spec, stages)),
-                       ("nothing", lambda: nothing_findings(stages, m, outcomes)),
+                       ("nothing", lambda: nothing_findings(stages, m, outcomes, subs)),
                        ("unknown", lambda: unknown_findings(stages)),
                        ("orchestrator", lambda: orchestrator_choice_findings(spec, stages, m)),
                        ("merge", lambda: merge_findings(stages))):
@@ -1550,11 +1581,12 @@ def lite_findings(doc: dict, m: Matrix) -> tuple[list[str], list[str]]:
     return out, warn
 
 
-def findings(tier: str, doc: dict, m: Matrix, steps: dict | None = None) -> tuple[list[str], list[str]]:
+def findings(tier: str, doc: dict, m: Matrix, steps: dict | None = None,
+             subs: dict | None = None) -> tuple[list[str], list[str]]:
     """(failures, warnings) of one flow file of a tier; a Brain version's with its procedure facts (procedure-steps.json
-    when not given)."""
+    when not given) and what its sub-flows change (sub_flow_changes)."""
     if tier == "brain":
-        return brain_findings(doc, m, steps)
+        return brain_findings(doc, m, steps, subs)
     if tier == "lite":
         return lite_findings(doc, m)
     if tier in ("shared", "local"):
