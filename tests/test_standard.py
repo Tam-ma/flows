@@ -24,6 +24,7 @@ MATRIX = a.Matrix({
     "tracker.issue.create": (65, "issue-tracking"),
     "tracker.read": (3, "issue-tracking"),
     "forge.read": (3, "source-control-read"),
+    "git.read": (0, "source-control-read"),
     "forge.pr.create": (65, "source-control-write"),
     "forge.pr.merge.default": (95, "source-control-write"),
     "git.push": (60, "source-control-write"),
@@ -390,8 +391,8 @@ class Promises(unittest.TestCase):
         text = "Build it, then a commit, push, pull request and merge."
         fail, _ = brain(ai("write"), call("commit", "git_action", "commit"), call("push", "git_action", "push"),
                         call("pr", "git_action", "open_pull_request"), call("merge", "git_action", "merge"),
-                        description=text)
-        self.assertEqual(fail, [])  # Desktop runs a call and reports it done: no later step has to verify it
+                        FORGE, description=text)
+        self.assertEqual(fail, [])  # a push and a merge are verified like their action_key (see DeliveryCalls)
         fail, _ = brain(ai("write"), call("file", "tracker_action", "tracker.issue.create"),
                         description="Scan the logs, and file follow-up issues.")
         self.assertEqual(rule(fail, "promises"), [])
@@ -733,6 +734,61 @@ class InTheCheck(unittest.TestCase):
     def test_the_command_runs_both_rule_sets(self):
         root = Path(__file__).resolve().parent.parent
         self.assertIn("standard.findings(", (root / "tools/check.py").read_text(encoding="utf-8"))
+
+
+def deliver(sid, key, **more):
+    return {"stage_id": sid, "title": "Deliver", "role": "orchestrator", "kind": "bookkeeping",
+            "call": {"type": "git_action", "key": key}, "proof_kind": "action_done", **more}
+
+
+FAILED = {"failed": {"ask": {"timeout": "none", "answers": "orchestrator"}}}
+
+
+def reader(sid, reads, brief, routes=FAILED, tools=("read",)):
+    return ai(sid, tools, brief=brief, reads_stages=list(reads), **({"routes": routes} if routes else {}))
+
+
+class DeliveryCalls(unittest.TestCase):
+    """A git_action push or merge call acts as its action_key did, so a later step verifies it. Desktop saves the
+    call's result as the stage's result (delivery-result): commit, branch, remote (null with none), pull_request
+    {number, url}, merged. A later step that reads it, names the fields it checks in its brief and has a failed route
+    is evidence, as a forge or git read is."""
+
+    PUSHED = "Check the push: commit is set and remote names where it went; with remote null, say it was not pushed."
+
+    def test_a_push_or_merge_call_needs_a_later_check(self):
+        for key, action in (("push", "git.push"), ("merge", "forge.pr.merge.default")):
+            with self.subTest(key=key):
+                fail, _ = brain(gate("ok", "forge.pr.merge.default"), deliver("ship", key))
+                self.assertEqual(rule(fail, "verify"), [f"verify: ship: does {action} with no later step that reads its target (forge)"])
+                self.assertEqual(rule(brain(gate("ok", "forge.pr.merge.default"), deliver("ship", key), FORGE)[0], "verify"), [])
+                self.assertEqual(rule(brain(gate("ok", "forge.pr.merge.default"), deliver("ship", key), ai("look", ["git_read"]))[0], "verify"), [])
+        # A commit and a pull request change nothing a later step has to read back, as with action_key.
+        self.assertEqual(rule(brain(deliver("commit", "commit"), deliver("pr", "open_pull_request"))[0], "verify"), [])
+
+    def test_a_step_that_reads_the_delivery_result_verifies_it(self):
+        brief = {"push": self.PUSHED, "merge": "Check commit is set and merged is true."}
+        for key in ("push", "merge"):
+            with self.subTest(key=key):
+                ok = reader("confirm", ["ship"], brief[key])
+                self.assertEqual(rule(brain(gate("ok", "forge.pr.merge.default"), deliver("ship", key), ok)[0], "verify"), [])
+
+    def test_the_reading_step_names_the_fields_and_can_fail(self):
+        miss = ["verify: ship: does git.push with no later step that reads its target (forge)"]
+        for why, later in (("does not read it", reader("confirm", ["other"], self.PUSHED)),
+                           ("no commit", reader("confirm", ["ship"], "Check remote names where it went.")),
+                           ("no remote", reader("confirm", ["ship"], "Check the commit is set.")),
+                           ("no failed route", reader("confirm", ["ship"], self.PUSHED, routes=None)),
+                           ("committed is not commit", reader("confirm", ["ship"], "Check it committed; check the remotes.")),
+                           ("an undo stage", {**reader("confirm", ["ship"], self.PUSHED), "only_on_fail": True})):
+            with self.subTest(why=why):
+                self.assertEqual(rule(brain(ai("other"), deliver("ship", "push"), later)[0], "verify"), miss)
+        merged = ["verify: ship: does forge.pr.merge.default with no later step that reads its target (forge)"]
+        self.assertEqual(rule(brain(gate("ok", "forge.pr.merge.default"), deliver("ship", "merge"),
+                                    reader("confirm", ["ship"], self.PUSHED))[0], "verify"), merged, "a merge is checked by merged")
+        # The fields may be in its acceptance checks instead.
+        later = {**reader("confirm", ["ship"], "Check the push."), "acceptance_checks": ["commit is a full hash", "remote is named, or null and said"]}
+        self.assertEqual(rule(brain(deliver("ship", "push"), later)[0], "verify"), [])
 
 
 if __name__ == "__main__":

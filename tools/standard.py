@@ -11,7 +11,10 @@ understand  A step that changes something outside the repository (an action that
             with understand or preflight. A step's id or title does not count: only what it can read.
 verify      Every acting step (one that acts on the world per tools/approvals.py, or pushes) has a later step that
             reads the same target: the cloud or the environment after a deploy, the database after a migration,
-            the forge after a merge or a push, the tracker, the forge or the messages after a send. Undo stages
+            the forge after a merge or a push, the tracker, the forge or the messages after a send. A git_action
+            push or merge call counts as its action_key does; a later step that lists its stage in reads_stages,
+            names the result's fields Desktop saves for it in its brief or checks (commit, and remote, pull_request
+            or merged) and has a failed route reads that result, and counts as reading the forge. Undo stages
             (`only_on_fail`) neither count nor need it: a run that went well skips them, and an undo shows its
             own action done. Lite is left out: no Lite tool reads a remote, and a deliver stage's receipt says
             what landed.
@@ -70,7 +73,7 @@ from __future__ import annotations
 
 import re
 
-from approvals import DIAL, Matrix, called, does, name, said
+from approvals import DIAL, Matrix, call_actions, called, does, name, said
 from features import catalog_specs
 
 OUTSIDE_GROUPS = {"deploy-control", "secrets"}
@@ -176,12 +179,16 @@ def reads(stage: dict, m: Matrix) -> set[str]:
 
 # The action a bookkeeping stage's `call` does (engine 9): git_action keys by the matrix action they stand for; a
 # tracker_action key is the action itself. A verify_gate changes nothing. A call keeps the flow's promise of its action;
-# Desktop runs it itself, and it counts only when its receipt says done (tamma's "only done is done"), so it needs no
-# later step to verify it as an action a model says it did does.
+# Desktop runs it itself, and it counts only when its receipt says done (tamma's "only done is done"). A push or a
+# merge (DELIVERY) still has a later step check what landed, as its action_key did: the forge, or the result Desktop
+# saves for the call.
 def all_actions(stage: dict, m: Matrix) -> set[str]:
-    """Every action a Brain stage can do, acting on the world or not."""
+    """Every action a Brain stage can do, acting on the world or not. A git_action push or merge call (DELIVERY)
+    counts as its action_key did: a later step verifies it."""
     if stage.get("kind") == "bookkeeping":
-        return {m.canon(stage["action_key"])} if isinstance(stage.get("action_key"), str) else set()
+        if isinstance(stage.get("action_key"), str):
+            return {m.canon(stage["action_key"])}
+        return {m.canon(k) for k in call_actions(stage.get("call"))} if delivery_key(stage) else set()
     if stage.get("kind") in AI:
         return {k for k in map(m.tool, stage.get("allowed_tools") or []) if k}
     return set()
@@ -380,9 +387,38 @@ def understood(before: list[dict], key: str, m: Matrix) -> bool:
                or any(isinstance(c, str) and SUBFLOW.fullmatch(c) for c in calls(st)) for st in before)
 
 
-def verified(after: list[dict], key: str, m: Matrix) -> bool:
+def verified(after: list[dict], key: str, m: Matrix, stage: dict | None = None) -> bool:
     kind = target(key, m)
-    return any(reads_target(kind, r, True) for st in after for r in reads(st, m))
+    return (any(reads_target(kind, r, True) for st in after for r in reads(st, m))
+            or any(reads_delivery_result(st, stage) for st in after))
+
+
+# The fields of a delivery call's result (delivery-result) a step that reads it checks: the commit always, where it
+# went after a push or a pull request (remote, null with none), the pull request, and whether a merge merged.
+DELIVERY = {"push": ("commit", "remote"), "open_pull_request": ("commit", "remote", "pull_request"), "merge": ("commit", "merged")}
+
+
+def delivery_key(stage: dict) -> str | None:
+    c = stage.get("call")
+    return c["key"] if isinstance(c, dict) and c.get("type") == "git_action" and c.get("key") in DELIVERY else None
+
+
+def reads_delivery_result(reader: dict, stage: dict | None) -> bool:
+    """`reader` checks the result Desktop saves for a delivery call's stage: an AI step that lists the stage in
+    reads_stages, names the result's fields in its brief or acceptance checks, and has a failed route, so a result
+    with no commit stops it."""
+    key = delivery_key(stage) if isinstance(stage, dict) else None
+    if not key or reader.get("kind") not in AI or not isinstance(reader.get("reads_stages"), list) \
+            or stage.get("stage_id") not in reader["reads_stages"]:
+        return False
+    routes_ = reader.get("routes")
+    if not (isinstance(routes_, dict) and routes_.get("failed")):
+        return False
+    checks = reader.get("acceptance_checks") if isinstance(reader.get("acceptance_checks"), list) else []
+    brief = reader.get("brief")
+    brief = brief.get("fill") if isinstance(brief, dict) else brief  # a filled brief: its template
+    text = " ".join(x for x in [brief, *checks] if isinstance(x, str))
+    return all(re.search(rf"(?<![a-z_]){f}(?![a-z_])", text) for f in DELIVERY[key])
 
 
 def clauses(text: str) -> list[str]:
@@ -562,7 +598,7 @@ def spec_findings(spec: dict, m: Matrix) -> tuple[list[str], list[str], set[str]
                 out.append(f"understand: {sid}: does {name(key)} with no earlier step that reads its target ({target(key, m)})")
         if normal[i]:  # an undo stage's evidence is its own action done (see undo_findings)
             for key in sorted(k for k in acts if acting(k, m)):
-                if not verified(later, key, m):
+                if not verified(later, key, m, st):
                     out.append(f"verify: {sid}: does {name(key)} with no later step that reads its target ({target(key, m)})")
         if normal[i] and any(prod(k, m) for k in does(st, m) if k in m) and brain_route(stages, i) == "none":
             warn.append(f"failure: {sid}: changes production, data, access, money or releases; with no on_fail "

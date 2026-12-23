@@ -88,8 +88,11 @@ to by its position, never by what the file wrote:
   database, the forge, the tracker or the messages), or a sub-flow `understand-*` or `preflight-*`. A step's name
   does not count, only what it can read.
 - `verify`: every acting step, merges, pushes and sends included, has a later step that reads the same target: a send
-  is read back. On the web only a fetch counts, never a search. Undo stages neither need nor give one. Lite is left
-  out until it has a tool that reads a remote.
+  is read back. On the web only a fetch counts, never a search. A `git_action` push or merge `call` is checked like
+  its action_key: a later forge or git read, or a later step that lists the call's stage in `reads_stages`, names
+  the fields of the result Desktop saves for it (`commit`, and `remote`, `pull_request` or `merged`) in its brief or
+  checks, and has a `failed` route (the `delivery-result` feature). Undo stages neither need nor give one. Lite is
+  left out until it has a tool that reads a remote.
 - `failure`: each step that changes production, data, access, money or releases has an `on_fail` to an undo stage.
   Full flows without one are a warning: they retry and escalate until they use the on-fail feature (engine 4). Every
   Full route is held to engine 4's rules (Tam-ma/tamma#792), on every stage: the goto names a later undo stage
@@ -296,6 +299,7 @@ shared and Local flows may use has to be in the released Desktop's flow schema.
 | `for-each-flows` | Full engine 11: a child flow per target (the client declares `for_each_flows`) | `for_each` and `sub_flow` on one catalog spec stage (Brain only) |
 | `file-issue` | Full engine 12: a step files deferred work as an issue (the client declares `file_issue`) | (no field: a `file_issue` call is a value, so declare it) |
 | `stage-prompts` | Full engine 13 and Lite engine 6: a stage names a stored prompt, `prompt` {role, action} (the client declares `stage_prompts`) | `prompt` on a catalog spec's stage (Brain), or a `prompt` field anywhere (shared and Local). Lite's own engine table (`field:StageDef.prompt`, engine 6) covers Lite |
+| `delivery-result` | Desktop saves a push, open_pull_request or merge call's result (`commit`, `branch`, `remote`, `pull_request`, `merged`) as its stage's result, for a later step that reads it (no Desktop release has it yet) | a stage whose `reads_stages` names such a call's stage (found by `tools/features.py`; Brain only) |
 | `calls-and-fill` | Full engine 9: exact calls without a model, texts the client fills, questions the client keeps (the client declares `calls_and_fill`) | `call`, `after`, `questions_from`, or a `fill` brief or question on a catalog spec's stage (Brain only); an ask's `questions_from` inside `routes` is not looked for |
 
 A version declares the ones it uses:
