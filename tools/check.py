@@ -1057,6 +1057,9 @@ def main(argv: list[str] | None = None) -> int:
     desktop = a.desktop or next((tooling[t] for t in DESKTOP if t in tooling and (Path(tooling[t]) / approvals.MATRIX).exists()), "")
     failed, notes = desktop_rules(base, head, desktop)
     found += failed
+    # What each product's own reader would refuse of the index this change deploys (tools/deploy.py store_problems),
+    # and that those rules are still the pinned Desktop's.
+    found += deploy.built_index_problems(head) + (deploy.reader_pin_problems(Path(desktop)) if desktop else [])
     for n in notes:
         print(f"note  {n}", file=sys.stderr)
     found += route_problems(base, head)
