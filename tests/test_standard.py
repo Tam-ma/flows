@@ -560,9 +560,9 @@ def stops(fail):
 
 
 class Stops(unittest.TestCase):
-    """In a flow with an approved action, each procedure step, live check and call stage routes denied itself: the
-    engine's default retries a refused step, then escalates. An unrouted blocked waits for the person, and an
-    unrouted needs_approval for the approval."""
+    """In a flow with an approved action, each procedure step, live check, call stage and step whose `after` makes a
+    call routes denied itself: the engine's default retries a refused step, then escalates. An unrouted blocked
+    waits for the person, and an unrouted needs_approval for the approval."""
 
     WHY = "routes no denied; in a flow with an approved action it routes a refused tool itself"
 
@@ -577,6 +577,20 @@ class Stops(unittest.TestCase):
         self.assertEqual(stops(brain(*steps)[0]), [])
         steps[2] = {**steps[2], "routes": {"blocked": "halt", "needs_approval": "halt"}}
         self.assertEqual(stops(brain(*steps)[0]), [f"stops: go: {self.WHY}"])
+
+    def test_a_step_whose_after_calls_commit_routes_denied(self):
+        after = [{"type": "verify_gate", "checks": ["tests"]}, {"type": "git_action", "key": "commit"}]
+        tests_only = [{"type": "verify_gate", "checks": ["tests"]}]
+        steps = (ai("fix", ["read", "write", "test_run"], after=after),
+                 ai("tidy", ["read", "write", "test_run"], after=tests_only),
+                 gate("approve", "deploy.production"))
+        self.assertEqual(stops(brain(*steps)[0]), [f"stops: fix: {self.WHY}"])
+        routed = ({**steps[0], "routes": {"denied": {"goto": "tidy"}}},) + steps[1:]
+        self.assertEqual(stops(brain(*routed)[0]), [])
+        # The commit asks the person itself: with no gate in the flow, or only a decision gate, it is still held.
+        self.assertEqual(stops(brain(*steps[:2])[0]), [f"stops: fix: {self.WHY}"])
+        self.assertEqual(stops(brain(ai("plan"), gate("accept", "doc.accept.plan"), *steps[:2])[0]),
+                         [f"stops: fix: {self.WHY}"])
 
     def test_a_flow_with_only_a_decision_gate_is_not_held_to_it(self):
         fail, _ = brain(ai("plan"), gate("accept", "doc.accept.plan"),
@@ -627,6 +641,60 @@ class AcceptanceGate(unittest.TestCase):
     def test_a_gate_of_another_action_is_not_held_to_it(self):
         fail, _ = brain(ai("work", routes={"failed": self.REPORT}), gate("approve", "deploy.dev"), ai("report"))
         self.assertEqual(outcome(fail), [])
+
+    CHOICES = {"approve": "Approve and go on", "change": "Change the plan", "decline": "Decline: change nothing"}
+
+    def test_a_choice_that_goes_on_passes_the_gate_and_one_that_goes_back_does_not(self):
+        # As tamma's Approves (CatalogFlowPolicy.Hashes.cs:93): a choice that goes to the next or a later stage.
+        accept = gate("accept", "doc.accept.plan", choices=self.CHOICES,
+                      routes={"approve": "next", "change": {"goto": "plan", "loop": "edits"},
+                              "decline": {"goto": "report_declined"}})
+        stages = (ai("plan"), accept, ai("ship", ["read", "write"]), ai("report", routes={"pass": "complete"}),
+                  ai("report_declined", routes={"pass": {"end": "declined"}}))
+        spec = dict(outcomes={"declined": "complete"}, loops={"edits": {}})
+        self.assertEqual(outcome(brain(*stages, **spec)[0]), [])
+        # Declining has not passed it, though it goes to a later stage: a report that ends well is refused.
+        declined_well = {**accept, "routes": {**accept["routes"], "decline": {"goto": "report"}}}
+        self.assertTrue(outcome(brain(stages[0], declined_well, *stages[2:], **spec)[0]))
+        # Going back to the plan has not passed it: a way from there round the gate still fails.
+        plan = ai("plan", routes={"failed": {"goto": "report"}})
+        self.assertTrue(outcome(brain(plan, *stages[1:], **spec)[0]))
+
+
+def nothing(fail):
+    return rule(fail, "nothing")
+
+
+class NothingToDo(unittest.TestCase):
+    """nothing_to_do ends a run well without its acceptance gate only when no step on the way changed anything."""
+
+    def stages(self, look=("read", "git_read", "web_fetch")):
+        return (ai("look", list(look), result=["found", "none"], routes={"found": "next", "none": {"goto": "report_nothing"}}),
+                gate("accept", "doc.accept.plan"), ai("ship", ["read", "write"]), ai("report", routes={"pass": "complete"}),
+                ai("report_nothing", routes={"pass": {"end": "nothing_to_do"}}))
+
+    def test_a_look_that_changed_nothing_may_end_so(self):
+        fail, _ = brain(*self.stages(), outcomes={"nothing_to_do": "complete"})
+        self.assertEqual(outcome(fail) + nothing(fail), [])
+
+    def test_a_way_that_changed_something_may_not(self):
+        for look in (["read", "write"], ["read", "bash"]):
+            fail, _ = brain(*self.stages(look), outcomes={"nothing_to_do": "complete"})
+            self.assertEqual(outcome(fail), [])
+            self.assertEqual(nothing(fail), ["nothing: report_nothing: a run can end as nothing_to_do after a step that "
+                                             "changed something: look (none) → report_nothing (pass)"])
+        after = [{"type": "verify_gate", "checks": ["tests"]}, {"type": "git_action", "key": "commit"}]
+        st = list(self.stages())
+        st[2] = ai("fix", ["read"], after=after, routes={"pass": {"goto": "report_nothing"}, "denied": {"goto": "report"}})
+        fail, _ = brain(*st, outcomes={"nothing_to_do": "complete"})
+        self.assertEqual(nothing(fail), ["nothing: report_nothing: a run can end as nothing_to_do after a step that "
+                                         "changed something: fix (pass) → report_nothing (pass)"])
+
+    def test_another_complete_end_round_the_gate_is_still_refused(self):
+        st = list(self.stages())
+        st[4] = ai("report_nothing", routes={"pass": {"end": "done_early"}})
+        fail, _ = brain(*st, outcomes={"done_early": "complete"})
+        self.assertTrue(outcome(fail))
 
 
 def question(fill):
