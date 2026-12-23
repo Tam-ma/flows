@@ -222,10 +222,11 @@
     "stage_id": "return_status",
     "role": "tech_writer",
     "recommended_tier": "balanced",
-    "brief": "Return the approved status to the caller: this is the result the caller reads. Return only the facts that status, stale_artifacts, stale_work and conflicts cite; leave out every fact the review sampled as wrong. The document is the one reconcile_status wrote, unchanged. When a step's read was refused, say which in open_questions. Reads from `read_sources`: `read_at`, `facts`, `open_questions`; from `reconcile_status`: `status`, `stale_artifacts`, `stale_work`, `conflicts`, `unknowns`, `policy_used`, `open_questions` and its files; from `review_status`: `approved`, `sampled`, `open_questions`. Open the files with read. Reply data: `read_at` (string): as read_sources gave it; always present; `facts` (list of (id, entity_id, source_id, says, at, link)): the cited facts, as read_sources gave them; always present; `status`, `stale_artifacts`, `stale_work`, `conflicts`, `unknowns`, `policy_used` (lists): as reconcile_status gave them; each empty when it is; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Live status' with the sections 'Status', 'Stale artifacts', 'Stale work', 'Conflicts', 'Unknowns'. Return `blocked` when something only the person can supply is missing. Return `failed` when the review did not approve the status.",
+    "brief": "Return the status to the caller, with the review's verdict: this is the result the caller reads. Return only the facts that status, stale_artifacts, stale_work and conflicts cite; leave out every fact the review sampled as wrong. The document is the one reconcile_status wrote, unchanged. When the review did not approve, return the status as not_approved with the review's issues. When reconcile_status gave no result, return incomplete with what the steps that ran gave, and name each step that gave no result in open_questions. Reads from `scope_subject`: `subject`, `not_readable`, `open_questions` (absent on the first pass); from `read_sources`: `read_at`, `facts`, `not_reached`, `open_questions` (absent on the first pass); from `reconcile_status`: `status`, `stale_artifacts`, `stale_work`, `conflicts`, `unknowns`, `policy_used`, `open_questions` and its files (absent on the first pass); from `review_status`: `approved`, `issues`, `sampled`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `status_result` (string): approved when the review approved the status; not_approved when the review did not approve it; the status is returned with its issues; incomplete when reconcile_status gave no result, so there is no full status; always present; `read_at` (string): as read_sources gave it; always present; `facts` (list of (id, entity_id, source_id, says, at, link)): the cited facts, as read_sources gave them; always present; `status`, `stale_artifacts`, `stale_work`, `conflicts`, `unknowns`, `policy_used` (lists): as reconcile_status gave them; each empty when it is, or when it gave no result; `approved` (true, false or null): the review's verdict; null when the review did not run; always present; `review_issues` (list): the review's issues when it did not approve; empty otherwise; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Live status' with the sections 'Status', 'Stale artifacts', 'Stale work', 'Conflicts', 'Unknowns'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result it reads can be used.",
     "acceptance_checks": [
      "Every field is as the step it comes from gave it",
      "Every fact returned is cited, and none was sampled as wrong",
+     "approved is returned only when the review approved",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
     ],
@@ -241,10 +242,23 @@
     ],
     "max_retries": 2,
     "reads_stages": [
+     "scope_subject",
      "read_sources",
      "reconcile_status",
      "review_status"
-    ]
+    ],
+    "output": {
+     "report": {
+      "status_result": {
+       "enum": [
+        "approved",
+        "not_approved",
+        "incomplete"
+       ]
+      }
+     },
+     "result_from": "status_result"
+    }
    }
   },
   "complete #1": {
@@ -287,7 +301,7 @@
     "stage_id": "draft_report",
     "role": "tech_writer",
     "recommended_tier": "balanced",
-    "brief": "Write the report for its audience with an explicit Red, Amber or Green rating overall and per milestone, each with the reason. Default: Red when a milestone's forecast is past its due date or a blocker has no owner; Amber when a forecast is within 5 working days of its due date, a milestone has no forecast, a risk has no mitigation, or an unknown bears on the rating; Green only when none of these holds and every figure it rests on was established. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Every figure and status cites its fact or metric. Name the report file for publishing; its title names the project and the period, so the published report can be found again. When the person asked for a change at approve_report, the client hands it over: apply the person's change exactly as asked and record it in changes_made with issue_id 'person'. Act on the issues of `review_report` whose owner is `draft_report`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `state_report`: `scope`, `period`, `audience`, `open_questions`; from `gather_status`: `facts`, `status`, `stale_artifacts`, `stale_work`, `conflicts`, `unknowns`, `open_questions` and its files; from `compute_metrics`: `metrics`, `milestones`, `risks`, `unknowns`, `policy_used`, `open_questions`; from `review_report`: `issues`, `sampled`, `open_questions` (absent on the first pass). Open the files with read. The app locks this step's saved reply as `report` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `ratings` (list of (scope, rag: red | amber | green, reason)): overall and per milestone; always present; `publish` (list of (title, file)): tracker.doc.publish's item fields, one entry, the report's title and path; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Status report' with the sections 'Summary', 'Ratings', 'Progress', 'Metrics', 'Risks and blockers', 'Next', 'Sources', 'Not covered'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Write the report for its audience with an explicit Red, Amber or Green rating overall and per milestone, each with the reason. Default: Red when a milestone's forecast is past its due date or a blocker has no owner; Amber when a forecast is within 5 working days of its due date, a milestone has no forecast, a risk has no mitigation, or an unknown bears on the rating; Green only when none of these holds and every figure it rests on was established. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Every figure and status cites its fact or metric. Name the report file for publishing; its title names the project and the period, so the published report can be found again. When the person asked for a change at approve_report, the client hands it over: apply the person's change exactly as asked and record it in changes_made with issue_id 'person'. Act on the issues of `review_report` whose owner is `draft_report`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `state_report`: `scope`, `period`, `audience`, `open_questions`; from `gather_status`: `status_result`, `approved`, `facts`, `status`, `stale_artifacts`, `stale_work`, `conflicts`, `unknowns`, `open_questions` and its files; from `compute_metrics`: `metrics`, `milestones`, `risks`, `unknowns`, `policy_used`, `open_questions`; from `review_report`: `issues`, `sampled`, `open_questions` (absent on the first pass). Open the files with read. The app locks this step's saved reply as `report` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `ratings` (list of (scope, rag: red | amber | green, reason)): overall and per milestone; always present; `publish` (list of (title, file)): tracker.doc.publish's item fields, one entry, the report's title and path; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Status report' with the sections 'Summary', 'Ratings', 'Progress', 'Metrics', 'Risks and blockers', 'Next', 'Sources', 'Not covered'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "Every rating has a reason that follows the rule in policy_used",
      "Every figure cites a fact or metric",
@@ -740,7 +754,7 @@
     "stage_id": "draft_report",
     "role": "tech_writer",
     "recommended_tier": "balanced",
-    "brief": "Write the report for its audience with an explicit Red, Amber or Green rating overall and per milestone, each with the reason. Default: Red when a milestone's forecast is past its due date or a blocker has no owner; Amber when a forecast is within 5 working days of its due date, a milestone has no forecast, a risk has no mitigation, or an unknown bears on the rating; Green only when none of these holds and every figure it rests on was established. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Every figure and status cites its fact or metric. Name the report file for publishing; its title names the project and the period, so the published report can be found again. When the person asked for a change at approve_report, the client hands it over: apply the person's change exactly as asked and record it in changes_made with issue_id 'person'. Act on the issues of `review_report` whose owner is `draft_report`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `state_report`: `scope`, `period`, `audience`, `open_questions`; from `gather_status`: `facts`, `status`, `stale_artifacts`, `stale_work`, `conflicts`, `unknowns`, `open_questions` and its files; from `compute_metrics`: `metrics`, `milestones`, `risks`, `unknowns`, `policy_used`, `open_questions`; from `review_report`: `issues`, `sampled`, `open_questions` (absent on the first pass). Open the files with read. The app locks this step's saved reply as `report` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `ratings` (list of (scope, rag: red | amber | green, reason)): overall and per milestone; always present; `publish` (list of (title, file)): tracker.doc.publish's item fields, one entry, the report's title and path; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Status report' with the sections 'Summary', 'Ratings', 'Progress', 'Metrics', 'Risks and blockers', 'Next', 'Sources', 'Not covered'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Write the report for its audience with an explicit Red, Amber or Green rating overall and per milestone, each with the reason. Default: Red when a milestone's forecast is past its due date or a blocker has no owner; Amber when a forecast is within 5 working days of its due date, a milestone has no forecast, a risk has no mitigation, or an unknown bears on the rating; Green only when none of these holds and every figure it rests on was established. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Every figure and status cites its fact or metric. Name the report file for publishing; its title names the project and the period, so the published report can be found again. When the person asked for a change at approve_report, the client hands it over: apply the person's change exactly as asked and record it in changes_made with issue_id 'person'. Act on the issues of `review_report` whose owner is `draft_report`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `state_report`: `scope`, `period`, `audience`, `open_questions`; from `gather_status`: `status_result`, `approved`, `facts`, `status`, `stale_artifacts`, `stale_work`, `conflicts`, `unknowns`, `open_questions` and its files; from `compute_metrics`: `metrics`, `milestones`, `risks`, `unknowns`, `policy_used`, `open_questions`; from `review_report`: `issues`, `sampled`, `open_questions` (absent on the first pass). Open the files with read. The app locks this step's saved reply as `report` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `ratings` (list of (scope, rag: red | amber | green, reason)): overall and per milestone; always present; `publish` (list of (title, file)): tracker.doc.publish's item fields, one entry, the report's title and path; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Status report' with the sections 'Summary', 'Ratings', 'Progress', 'Metrics', 'Risks and blockers', 'Next', 'Sources', 'Not covered'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "Every rating has a reason that follows the rule in policy_used",
      "Every figure cites a fact or metric",
@@ -783,18 +797,16 @@
     "wait_id": "ask-verify_published-2",
     "stage_id": "verify_published",
     "kind": "escalation",
-    "reason_code": "output_invalid",
-    "question": "'Read the published report back' needs a decision (output_invalid). What should happen next?",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the published report back' needs a decision (asked_by_flow). What should happen next?",
     "options": [
      {
-      "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "id": "republish",
+      "label": "Republish"
      },
      {
-      "id": "ask_person",
-      "label": "Ask person",
-      "orchestrator": true
+      "id": "leave",
+      "label": "Leave"
      }
     ],
     "expires": "never"
@@ -803,34 +815,22 @@
   "verify_published #3": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-verify_published-3",
+    "wait_id": "ask-verify_published-2",
     "stage_id": "verify_published",
     "kind": "escalation",
     "reason_code": "asked_by_flow",
     "question": "'Read the published report back' needs a decision (asked_by_flow). What should happen next?",
     "options": [
      {
-      "id": "retry",
-      "label": "Try again"
+      "id": "check_again",
+      "label": "Check again"
      },
      {
-      "id": "report",
-      "label": "Report"
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
+      "id": "leave",
+      "label": "Leave"
      }
     ],
     "expires": "never"
-   }
-  },
-  "verify_published #4": {
-   "kind": "escalate",
-   "body": {
-    "stage_id": "verify_published",
-    "reason_code": "stopped_by_person",
-    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "scope_subject #2": {
@@ -1285,7 +1285,7 @@
     "message": "The run ended as 'stopped_by_person'."
    }
   },
-  "verify_published #5": {
+  "verify_published #4": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-verify_published-2",
@@ -1306,6 +1306,39 @@
      }
     ],
     "expires": "never"
+   }
+  },
+  "verify_published #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_published-3",
+    "stage_id": "verify_published",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the published report back' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_published #6": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "verify_published",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "write_message #2": {
@@ -1691,52 +1724,61 @@
     "expires": "never"
    }
   },
-  "verify_published #6": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-verify_published-3",
-    "stage_id": "verify_published",
-    "kind": "escalation",
-    "reason_code": "output_invalid",
-    "question": "'Read the published report back' needs a decision (output_invalid). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
-     },
-     {
-      "id": "ask_person",
-      "label": "Ask person",
-      "orchestrator": true
-     }
-    ],
-    "expires": "never"
-   }
-  },
   "verify_published #7": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-verify_published-4",
+    "wait_id": "ask-verify_published-3",
     "stage_id": "verify_published",
     "kind": "escalation",
     "reason_code": "asked_by_flow",
     "question": "'Read the published report back' needs a decision (asked_by_flow). What should happen next?",
     "options": [
      {
-      "id": "retry",
-      "label": "Try again"
+      "id": "republish",
+      "label": "Republish"
      },
      {
-      "id": "report",
-      "label": "Report"
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
+      "id": "leave",
+      "label": "Leave"
      }
     ],
     "expires": "never"
+   }
+  },
+  "approve_report #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve_report-3",
+    "stage_id": "approve_report",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve the report: what should happen next?",
+    "question_fill": {
+     "fill": "Publish this status report exactly as written in 'Status report'?\n{draft_report.for_approval}\nThe full list is in the result of draft_report."
+    },
+    "reads_stages": [
+     "draft_report"
+    ],
+    "options": [
+     {
+      "id": "publish",
+      "label": "Publish it"
+     },
+     {
+      "id": "change",
+      "label": "Change it"
+     },
+     {
+      "id": "keep",
+      "label": "Keep it in this run"
+     }
+    ],
+    "action_key": "tracker.doc.publish",
+    "expires": "never",
+    "binds": {
+     "name": "report",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
    }
   },
   "verify_published #8": {
@@ -1745,18 +1787,16 @@
     "wait_id": "ask-verify_published-4",
     "stage_id": "verify_published",
     "kind": "escalation",
-    "reason_code": "output_invalid",
-    "question": "'Read the published report back' needs a decision (output_invalid). What should happen next?",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the published report back' needs a decision (asked_by_flow). What should happen next?",
     "options": [
      {
-      "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "id": "republish",
+      "label": "Republish"
      },
      {
-      "id": "ask_person",
-      "label": "Ask person",
-      "orchestrator": true
+      "id": "leave",
+      "label": "Leave"
      }
     ],
     "expires": "never"
@@ -1765,23 +1805,19 @@
   "verify_published #9": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-verify_published-5",
+    "wait_id": "ask-verify_published-3",
     "stage_id": "verify_published",
     "kind": "escalation",
     "reason_code": "asked_by_flow",
     "question": "'Read the published report back' needs a decision (asked_by_flow). What should happen next?",
     "options": [
      {
-      "id": "retry",
-      "label": "Try again"
+      "id": "check_again",
+      "label": "Check again"
      },
      {
-      "id": "report",
-      "label": "Report"
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
+      "id": "leave",
+      "label": "Leave"
      }
     ],
     "expires": "never"
@@ -2576,6 +2612,31 @@
     "wait_id": "ask-verify_published-4",
     "stage_id": "verify_published",
     "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the published report back' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_published #12": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_published-4",
+    "stage_id": "verify_published",
+    "kind": "escalation",
     "reason_code": "stage_failed",
     "question": "'Read the published report back' needs a decision (stage_failed). What should happen next?",
     "options": [
@@ -2588,6 +2649,31 @@
       "id": "ask_person",
       "label": "Ask person",
       "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_published #13": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_published-5",
+    "stage_id": "verify_published",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the published report back' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
      }
     ],
     "expires": "never"
@@ -2849,6 +2935,9 @@
      "summary": "stub"
     }
    ],
+   "report": {
+    "status_result": "approved"
+   },
    "executed_role": "tech_writer"
   },
   "compute_metrics succeeded #1": {
@@ -3196,6 +3285,9 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
+   "report": {
+    "status_result": "approved"
+   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -3218,6 +3310,9 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
+   "report": {
+    "status_result": "approved"
+   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -3516,9 +3611,8 @@
      "summary": "report not found in the tracker"
     }
    ],
-   "result": "missing",
    "report": {
-    "verify_result": "published"
+    "verify_result": "missing"
    },
    "executed_role": "orchestrator"
   },
@@ -3532,9 +3626,8 @@
      "summary": "the tracker could not be read"
     }
    ],
-   "result": "unknown",
    "report": {
-    "verify_result": "published"
+    "verify_result": "unknown"
    },
    "executed_role": "orchestrator"
   },
@@ -6967,16 +7060,14 @@
    "  -> publish_report succeeded #1",
    "verify_published #1",
    "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
    "verify_published #2",
-   "  -> ask_person",
-   "verify_published #3",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
+   "  -> leave",
+   "write_message #1",
+   "  -> write_message succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v1, the tracker cannot be read when the report is checked": [
    "started as v1",
@@ -7013,16 +7104,12 @@
    "  -> publish_report succeeded #1",
    "verify_published #1",
    "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #2",
-   "  -> ask_person",
    "verify_published #3",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v1, routing only: the report review asks for changes once": [
    "started as v1",
@@ -7107,16 +7194,14 @@
    "  -> publish_report succeeded #1",
    "verify_published #1",
    "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
    "verify_published #2",
-   "  -> ask_person",
-   "verify_published #3",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
+   "  -> leave",
+   "write_message #1",
+   "  -> write_message succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the tracker cannot be read when the report is checked": [
    "started as v3",
@@ -7153,16 +7238,12 @@
    "  -> publish_report succeeded #1",
    "verify_published #1",
    "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #2",
-   "  -> ask_person",
    "verify_published #3",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, routing only: the report review asks for changes once": [
    "started as v3",
@@ -7247,16 +7328,14 @@
    "  -> publish_report succeeded #1",
    "verify_published #1",
    "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
    "verify_published #2",
-   "  -> ask_person",
-   "verify_published #3",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
+   "  -> leave",
+   "write_message #1",
+   "  -> write_message succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v1, the tracker cannot be read when the report is checked, sub-flows": [
    "started as v1",
@@ -7293,16 +7372,12 @@
    "  -> publish_report succeeded #1",
    "verify_published #1",
    "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #2",
-   "  -> ask_person",
    "verify_published #3",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v1, routing only: the report review asks for changes once, sub-flows": [
    "started as v1",
@@ -7387,16 +7462,14 @@
    "  -> publish_report succeeded #1",
    "verify_published #1",
    "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
    "verify_published #2",
-   "  -> ask_person",
-   "verify_published #3",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
+   "  -> leave",
+   "write_message #1",
+   "  -> write_message succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v1, the tracker cannot be read when the report is checked, sub-flows, docs": [
    "started as v1",
@@ -7433,16 +7506,12 @@
    "  -> publish_report succeeded #1",
    "verify_published #1",
    "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #2",
-   "  -> ask_person",
    "verify_published #3",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v1, routing only: the report review asks for changes once, sub-flows, docs": [
    "started as v1",
@@ -7527,16 +7596,14 @@
    "  -> publish_report succeeded #1",
    "verify_published #1",
    "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
    "verify_published #2",
-   "  -> ask_person",
-   "verify_published #3",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
+   "  -> leave",
+   "write_message #1",
+   "  -> write_message succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the tracker cannot be read when the report is checked, sub-flows": [
    "started as v3",
@@ -7573,16 +7640,12 @@
    "  -> publish_report succeeded #1",
    "verify_published #1",
    "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #2",
-   "  -> ask_person",
    "verify_published #3",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, routing only: the report review asks for changes once, sub-flows": [
    "started as v3",
@@ -7667,16 +7730,14 @@
    "  -> publish_report succeeded #1",
    "verify_published #1",
    "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
    "verify_published #2",
-   "  -> ask_person",
-   "verify_published #3",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
+   "  -> leave",
+   "write_message #1",
+   "  -> write_message succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the tracker cannot be read when the report is checked, sub-flows, docs": [
    "started as v3",
@@ -7713,16 +7774,12 @@
    "  -> publish_report succeeded #1",
    "verify_published #1",
    "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #2",
-   "  -> ask_person",
    "verify_published #3",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, routing only: the report review asks for changes once, sub-flows, docs": [
    "started as v3",
@@ -8132,11 +8189,11 @@
    "  -> verify_published failed #1",
    "verify_published #1",
    "  -> verify_published failed #1",
-   "verify_published #5",
-   "  -> ask_person",
-   "verify_published #3",
-   "  -> stop",
    "verify_published #4",
+   "  -> ask_person",
+   "verify_published #5",
+   "  -> stop",
+   "verify_published #6",
    "finished: escalate:stopped_by_person"
   ],
   "v3, write_message fails": [
@@ -9490,16 +9547,14 @@
    "  -> publish_report succeeded #1",
    "verify_published #1",
    "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #6",
-   "  -> ask_person",
    "verify_published #7",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
+   "  -> leave",
+   "write_message #1",
+   "  -> write_message succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the published report is not found, approve_report answered keep": [
    "started as v3",
@@ -9537,7 +9592,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, the published report is not found, verify_published answered retry": [
+  "v3, the published report is not found, verify_published answered republish": [
    "started as v3",
    "state_report #1",
    "  -> state_report succeeded #1",
@@ -9572,120 +9627,18 @@
    "  -> publish_report succeeded #1",
    "verify_published #1",
    "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
    "verify_published #2",
-   "  -> retry",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #6",
-   "  -> ask_person",
-   "verify_published #7",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the published report is not found, verify_published (time 2) answered retry": [
-   "started as v3",
-   "state_report #1",
-   "  -> state_report succeeded #1",
-   "gather_status #1",
-   "  -> scope_subject succeeded #1",
-   "gather-live-status@1.1.0: read_sources #1",
-   "  -> read_sources succeeded #1",
-   "gather-live-status@1.1.0: reconcile_status #1",
-   "  -> reconcile_status succeeded #1",
-   "gather-live-status@1.1.0: review_status #1",
-   "  -> review_status succeeded #1",
-   "gather-live-status@1.1.0: return_status #1",
-   "  -> return_status succeeded #1",
-   "gather-live-status@1.1.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "compute_metrics #1",
-   "  -> compute_metrics succeeded #1",
-   "draft_report #1",
-   "  -> draft_report succeeded #1",
-   "review_report #1",
-   "  -> review_report succeeded #1",
-   "approve_report #1",
+   "  -> republish",
+   "approve_report #3",
    "  -> publish",
    "publish_report #1",
    "  -> publish_report succeeded #1",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #2",
-   "  -> ask_person",
-   "verify_published #3",
-   "  -> retry",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
    "verify_published #1",
    "  -> verify_published succeeded #2",
    "verify_published #8",
-   "  -> ask_person",
-   "verify_published #9",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the published report is not found, verify_published (time 2) answered report": [
-   "started as v3",
-   "state_report #1",
-   "  -> state_report succeeded #1",
-   "gather_status #1",
-   "  -> scope_subject succeeded #1",
-   "gather-live-status@1.1.0: read_sources #1",
-   "  -> read_sources succeeded #1",
-   "gather-live-status@1.1.0: reconcile_status #1",
-   "  -> reconcile_status succeeded #1",
-   "gather-live-status@1.1.0: review_status #1",
-   "  -> review_status succeeded #1",
-   "gather-live-status@1.1.0: return_status #1",
-   "  -> return_status succeeded #1",
-   "gather-live-status@1.1.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "compute_metrics #1",
-   "  -> compute_metrics succeeded #1",
-   "draft_report #1",
-   "  -> draft_report succeeded #1",
-   "review_report #1",
-   "  -> review_report succeeded #1",
-   "approve_report #1",
-   "  -> publish",
-   "publish_report #1",
-   "  -> publish_report succeeded #1",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #2",
-   "  -> ask_person",
-   "verify_published #3",
-   "  -> report",
+   "  -> leave",
+   "write_message #1",
+   "  -> write_message succeeded #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -9732,16 +9685,12 @@
    "  -> publish_report succeeded #1",
    "verify_published #1",
    "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #6",
-   "  -> ask_person",
-   "verify_published #7",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
+   "verify_published #9",
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the tracker cannot be read when the report is checked, approve_report answered keep": [
    "started as v3",
@@ -9779,7 +9728,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, the tracker cannot be read when the report is checked, verify_published answered retry": [
+  "v3, the tracker cannot be read when the report is checked, verify_published answered check_again": [
    "started as v3",
    "state_report #1",
    "  -> state_report succeeded #1",
@@ -9814,120 +9763,12 @@
    "  -> publish_report succeeded #1",
    "verify_published #1",
    "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #2",
-   "  -> retry",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #6",
-   "  -> ask_person",
-   "verify_published #7",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the tracker cannot be read when the report is checked, verify_published (time 2) answered retry": [
-   "started as v3",
-   "state_report #1",
-   "  -> state_report succeeded #1",
-   "gather_status #1",
-   "  -> scope_subject succeeded #1",
-   "gather-live-status@1.1.0: read_sources #1",
-   "  -> read_sources succeeded #1",
-   "gather-live-status@1.1.0: reconcile_status #1",
-   "  -> reconcile_status succeeded #1",
-   "gather-live-status@1.1.0: review_status #1",
-   "  -> review_status succeeded #1",
-   "gather-live-status@1.1.0: return_status #1",
-   "  -> return_status succeeded #1",
-   "gather-live-status@1.1.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "compute_metrics #1",
-   "  -> compute_metrics succeeded #1",
-   "draft_report #1",
-   "  -> draft_report succeeded #1",
-   "review_report #1",
-   "  -> review_report succeeded #1",
-   "approve_report #1",
-   "  -> publish",
-   "publish_report #1",
-   "  -> publish_report succeeded #1",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #2",
-   "  -> ask_person",
    "verify_published #3",
-   "  -> retry",
+   "  -> check_again",
    "verify_published #1",
    "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #8",
-   "  -> ask_person",
    "verify_published #9",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the tracker cannot be read when the report is checked, verify_published (time 2) answered report": [
-   "started as v3",
-   "state_report #1",
-   "  -> state_report succeeded #1",
-   "gather_status #1",
-   "  -> scope_subject succeeded #1",
-   "gather-live-status@1.1.0: read_sources #1",
-   "  -> read_sources succeeded #1",
-   "gather-live-status@1.1.0: reconcile_status #1",
-   "  -> reconcile_status succeeded #1",
-   "gather-live-status@1.1.0: review_status #1",
-   "  -> review_status succeeded #1",
-   "gather-live-status@1.1.0: return_status #1",
-   "  -> return_status succeeded #1",
-   "gather-live-status@1.1.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "compute_metrics #1",
-   "  -> compute_metrics succeeded #1",
-   "draft_report #1",
-   "  -> draft_report succeeded #1",
-   "review_report #1",
-   "  -> review_report succeeded #1",
-   "approve_report #1",
-   "  -> publish",
-   "publish_report #1",
-   "  -> publish_report succeeded #1",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #2",
-   "  -> ask_person",
-   "verify_published #3",
-   "  -> report",
+   "  -> leave",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -10070,16 +9911,14 @@
    "  -> publish_report succeeded #1",
    "verify_published #1",
    "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #6",
-   "  -> ask_person",
    "verify_published #7",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
+   "  -> leave",
+   "write_message #1",
+   "  -> write_message succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the published report is not found, sub-flows, approve_report answered keep": [
    "started as v3",
@@ -10117,7 +9956,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, the published report is not found, sub-flows, verify_published answered retry": [
+  "v3, the published report is not found, sub-flows, verify_published answered republish": [
    "started as v3",
    "state_report #1",
    "  -> state_report succeeded #1",
@@ -10152,120 +9991,18 @@
    "  -> publish_report succeeded #1",
    "verify_published #1",
    "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
    "verify_published #2",
-   "  -> retry",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #6",
-   "  -> ask_person",
-   "verify_published #7",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the published report is not found, sub-flows, verify_published (time 2) answered retry": [
-   "started as v3",
-   "state_report #1",
-   "  -> state_report succeeded #1",
-   "gather_status #1",
-   "  -> scope_subject succeeded #1",
-   "gather-live-status@1.1.0: read_sources #1",
-   "  -> read_sources succeeded #1",
-   "gather-live-status@1.1.0: reconcile_status #1",
-   "  -> reconcile_status succeeded #1",
-   "gather-live-status@1.1.0: review_status #1",
-   "  -> review_status succeeded #1",
-   "gather-live-status@1.1.0: return_status #1",
-   "  -> return_status succeeded #1",
-   "gather-live-status@1.1.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "compute_metrics #1",
-   "  -> compute_metrics succeeded #1",
-   "draft_report #1",
-   "  -> draft_report succeeded #1",
-   "review_report #1",
-   "  -> review_report succeeded #1",
-   "approve_report #1",
+   "  -> republish",
+   "approve_report #3",
    "  -> publish",
    "publish_report #1",
    "  -> publish_report succeeded #1",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #2",
-   "  -> ask_person",
-   "verify_published #3",
-   "  -> retry",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
    "verify_published #1",
    "  -> verify_published succeeded #2",
    "verify_published #8",
-   "  -> ask_person",
-   "verify_published #9",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the published report is not found, sub-flows, verify_published (time 2) answered report": [
-   "started as v3",
-   "state_report #1",
-   "  -> state_report succeeded #1",
-   "gather_status #1",
-   "  -> scope_subject succeeded #1",
-   "gather-live-status@1.1.0: read_sources #1",
-   "  -> read_sources succeeded #1",
-   "gather-live-status@1.1.0: reconcile_status #1",
-   "  -> reconcile_status succeeded #1",
-   "gather-live-status@1.1.0: review_status #1",
-   "  -> review_status succeeded #1",
-   "gather-live-status@1.1.0: return_status #1",
-   "  -> return_status succeeded #1",
-   "gather-live-status@1.1.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "compute_metrics #1",
-   "  -> compute_metrics succeeded #1",
-   "draft_report #1",
-   "  -> draft_report succeeded #1",
-   "review_report #1",
-   "  -> review_report succeeded #1",
-   "approve_report #1",
-   "  -> publish",
-   "publish_report #1",
-   "  -> publish_report succeeded #1",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #2",
-   "  -> ask_person",
-   "verify_published #3",
-   "  -> report",
+   "  -> leave",
+   "write_message #1",
+   "  -> write_message succeeded #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -10312,16 +10049,12 @@
    "  -> publish_report succeeded #1",
    "verify_published #1",
    "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #6",
-   "  -> ask_person",
-   "verify_published #7",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
+   "verify_published #9",
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the tracker cannot be read when the report is checked, sub-flows, approve_report answered keep": [
    "started as v3",
@@ -10359,7 +10092,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, the tracker cannot be read when the report is checked, sub-flows, verify_published answered retry": [
+  "v3, the tracker cannot be read when the report is checked, sub-flows, verify_published answered check_again": [
    "started as v3",
    "state_report #1",
    "  -> state_report succeeded #1",
@@ -10394,120 +10127,12 @@
    "  -> publish_report succeeded #1",
    "verify_published #1",
    "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #2",
-   "  -> retry",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #6",
-   "  -> ask_person",
-   "verify_published #7",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the tracker cannot be read when the report is checked, sub-flows, verify_published (time 2) answered retry": [
-   "started as v3",
-   "state_report #1",
-   "  -> state_report succeeded #1",
-   "gather_status #1",
-   "  -> scope_subject succeeded #1",
-   "gather-live-status@1.1.0: read_sources #1",
-   "  -> read_sources succeeded #1",
-   "gather-live-status@1.1.0: reconcile_status #1",
-   "  -> reconcile_status succeeded #1",
-   "gather-live-status@1.1.0: review_status #1",
-   "  -> review_status succeeded #1",
-   "gather-live-status@1.1.0: return_status #1",
-   "  -> return_status succeeded #1",
-   "gather-live-status@1.1.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "compute_metrics #1",
-   "  -> compute_metrics succeeded #1",
-   "draft_report #1",
-   "  -> draft_report succeeded #1",
-   "review_report #1",
-   "  -> review_report succeeded #1",
-   "approve_report #1",
-   "  -> publish",
-   "publish_report #1",
-   "  -> publish_report succeeded #1",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #2",
-   "  -> ask_person",
    "verify_published #3",
-   "  -> retry",
+   "  -> check_again",
    "verify_published #1",
    "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #8",
-   "  -> ask_person",
    "verify_published #9",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the tracker cannot be read when the report is checked, sub-flows, verify_published (time 2) answered report": [
-   "started as v3",
-   "state_report #1",
-   "  -> state_report succeeded #1",
-   "gather_status #1",
-   "  -> scope_subject succeeded #1",
-   "gather-live-status@1.1.0: read_sources #1",
-   "  -> read_sources succeeded #1",
-   "gather-live-status@1.1.0: reconcile_status #1",
-   "  -> reconcile_status succeeded #1",
-   "gather-live-status@1.1.0: review_status #1",
-   "  -> review_status succeeded #1",
-   "gather-live-status@1.1.0: return_status #1",
-   "  -> return_status succeeded #1",
-   "gather-live-status@1.1.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "compute_metrics #1",
-   "  -> compute_metrics succeeded #1",
-   "draft_report #1",
-   "  -> draft_report succeeded #1",
-   "review_report #1",
-   "  -> review_report succeeded #1",
-   "approve_report #1",
-   "  -> publish",
-   "publish_report #1",
-   "  -> publish_report succeeded #1",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #2",
-   "  -> ask_person",
-   "verify_published #3",
-   "  -> report",
+   "  -> leave",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -10650,16 +10275,14 @@
    "  -> publish_report succeeded #1",
    "verify_published #1",
    "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #6",
-   "  -> ask_person",
    "verify_published #7",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
+   "  -> leave",
+   "write_message #1",
+   "  -> write_message succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the published report is not found, sub-flows, docs, approve_report answered keep": [
    "started as v3",
@@ -10697,7 +10320,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, the published report is not found, sub-flows, docs, verify_published answered retry": [
+  "v3, the published report is not found, sub-flows, docs, verify_published answered republish": [
    "started as v3",
    "state_report #1",
    "  -> state_report succeeded #1",
@@ -10732,120 +10355,18 @@
    "  -> publish_report succeeded #1",
    "verify_published #1",
    "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
    "verify_published #2",
-   "  -> retry",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #6",
-   "  -> ask_person",
-   "verify_published #7",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the published report is not found, sub-flows, docs, verify_published (time 2) answered retry": [
-   "started as v3",
-   "state_report #1",
-   "  -> state_report succeeded #1",
-   "gather_status #1",
-   "  -> scope_subject succeeded #1",
-   "gather-live-status@1.1.0: read_sources #1",
-   "  -> read_sources succeeded #1",
-   "gather-live-status@1.1.0: reconcile_status #1",
-   "  -> reconcile_status succeeded #1",
-   "gather-live-status@1.1.0: review_status #1",
-   "  -> review_status succeeded #1",
-   "gather-live-status@1.1.0: return_status #1",
-   "  -> return_status succeeded #1",
-   "gather-live-status@1.1.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "compute_metrics #1",
-   "  -> compute_metrics succeeded #1",
-   "draft_report #1",
-   "  -> draft_report succeeded #1",
-   "review_report #1",
-   "  -> review_report succeeded #1",
-   "approve_report #1",
+   "  -> republish",
+   "approve_report #3",
    "  -> publish",
    "publish_report #1",
    "  -> publish_report succeeded #1",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #2",
-   "  -> ask_person",
-   "verify_published #3",
-   "  -> retry",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
    "verify_published #1",
    "  -> verify_published succeeded #2",
    "verify_published #8",
-   "  -> ask_person",
-   "verify_published #9",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the published report is not found, sub-flows, docs, verify_published (time 2) answered report": [
-   "started as v3",
-   "state_report #1",
-   "  -> state_report succeeded #1",
-   "gather_status #1",
-   "  -> scope_subject succeeded #1",
-   "gather-live-status@1.1.0: read_sources #1",
-   "  -> read_sources succeeded #1",
-   "gather-live-status@1.1.0: reconcile_status #1",
-   "  -> reconcile_status succeeded #1",
-   "gather-live-status@1.1.0: review_status #1",
-   "  -> review_status succeeded #1",
-   "gather-live-status@1.1.0: return_status #1",
-   "  -> return_status succeeded #1",
-   "gather-live-status@1.1.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "compute_metrics #1",
-   "  -> compute_metrics succeeded #1",
-   "draft_report #1",
-   "  -> draft_report succeeded #1",
-   "review_report #1",
-   "  -> review_report succeeded #1",
-   "approve_report #1",
-   "  -> publish",
-   "publish_report #1",
-   "  -> publish_report succeeded #1",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #1",
-   "  -> verify_published succeeded #2",
-   "verify_published #2",
-   "  -> ask_person",
-   "verify_published #3",
-   "  -> report",
+   "  -> leave",
+   "write_message #1",
+   "  -> write_message succeeded #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -10892,16 +10413,12 @@
    "  -> publish_report succeeded #1",
    "verify_published #1",
    "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #6",
-   "  -> ask_person",
-   "verify_published #7",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
+   "verify_published #9",
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the tracker cannot be read when the report is checked, sub-flows, docs, approve_report answered keep": [
    "started as v3",
@@ -10939,7 +10456,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, the tracker cannot be read when the report is checked, sub-flows, docs, verify_published answered retry": [
+  "v3, the tracker cannot be read when the report is checked, sub-flows, docs, verify_published answered check_again": [
    "started as v3",
    "state_report #1",
    "  -> state_report succeeded #1",
@@ -10974,120 +10491,12 @@
    "  -> publish_report succeeded #1",
    "verify_published #1",
    "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #2",
-   "  -> retry",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #6",
-   "  -> ask_person",
-   "verify_published #7",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the tracker cannot be read when the report is checked, sub-flows, docs, verify_published (time 2) answered retry": [
-   "started as v3",
-   "state_report #1",
-   "  -> state_report succeeded #1",
-   "gather_status #1",
-   "  -> scope_subject succeeded #1",
-   "gather-live-status@1.1.0: read_sources #1",
-   "  -> read_sources succeeded #1",
-   "gather-live-status@1.1.0: reconcile_status #1",
-   "  -> reconcile_status succeeded #1",
-   "gather-live-status@1.1.0: review_status #1",
-   "  -> review_status succeeded #1",
-   "gather-live-status@1.1.0: return_status #1",
-   "  -> return_status succeeded #1",
-   "gather-live-status@1.1.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "compute_metrics #1",
-   "  -> compute_metrics succeeded #1",
-   "draft_report #1",
-   "  -> draft_report succeeded #1",
-   "review_report #1",
-   "  -> review_report succeeded #1",
-   "approve_report #1",
-   "  -> publish",
-   "publish_report #1",
-   "  -> publish_report succeeded #1",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #2",
-   "  -> ask_person",
    "verify_published #3",
-   "  -> retry",
+   "  -> check_again",
    "verify_published #1",
    "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #8",
-   "  -> ask_person",
    "verify_published #9",
-   "  -> stop",
-   "verify_published #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the tracker cannot be read when the report is checked, sub-flows, docs, verify_published (time 2) answered report": [
-   "started as v3",
-   "state_report #1",
-   "  -> state_report succeeded #1",
-   "gather_status #1",
-   "  -> scope_subject succeeded #1",
-   "gather-live-status@1.1.0: read_sources #1",
-   "  -> read_sources succeeded #1",
-   "gather-live-status@1.1.0: reconcile_status #1",
-   "  -> reconcile_status succeeded #1",
-   "gather-live-status@1.1.0: review_status #1",
-   "  -> review_status succeeded #1",
-   "gather-live-status@1.1.0: return_status #1",
-   "  -> return_status succeeded #1",
-   "gather-live-status@1.1.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "compute_metrics #1",
-   "  -> compute_metrics succeeded #1",
-   "draft_report #1",
-   "  -> draft_report succeeded #1",
-   "review_report #1",
-   "  -> review_report succeeded #1",
-   "approve_report #1",
-   "  -> publish",
-   "publish_report #1",
-   "  -> publish_report succeeded #1",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #1",
-   "  -> verify_published succeeded #3",
-   "verify_published #2",
-   "  -> ask_person",
-   "verify_published #3",
-   "  -> report",
+   "  -> leave",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -12329,9 +11738,9 @@
    "  -> verify_published failed #1",
    "verify_published #10",
    "  -> ask_person",
-   "verify_published #7",
+   "verify_published #11",
    "  -> stop",
-   "verify_published #4",
+   "verify_published #6",
    "finished: escalate:stopped_by_person"
   ],
   "v3, verify_published fails, approve_report answered keep": [
@@ -12409,15 +11818,15 @@
    "  -> verify_published failed #1",
    "verify_published #1",
    "  -> verify_published failed #1",
-   "verify_published #5",
+   "verify_published #4",
    "  -> retry",
    "verify_published #1",
    "  -> verify_published failed #1",
    "verify_published #10",
    "  -> ask_person",
-   "verify_published #7",
+   "verify_published #11",
    "  -> stop",
-   "verify_published #4",
+   "verify_published #6",
    "finished: escalate:stopped_by_person"
   ],
   "v3, verify_published fails, verify_published (time 2) answered retry": [
@@ -12459,9 +11868,9 @@
    "  -> verify_published failed #1",
    "verify_published #1",
    "  -> verify_published failed #1",
-   "verify_published #5",
+   "verify_published #4",
    "  -> ask_person",
-   "verify_published #3",
+   "verify_published #5",
    "  -> retry",
    "verify_published #1",
    "  -> verify_published failed #1",
@@ -12469,11 +11878,11 @@
    "  -> verify_published failed #1",
    "verify_published #1",
    "  -> verify_published failed #1",
-   "verify_published #11",
+   "verify_published #12",
    "  -> ask_person",
-   "verify_published #9",
+   "verify_published #13",
    "  -> stop",
-   "verify_published #4",
+   "verify_published #6",
    "finished: escalate:stopped_by_person"
   ],
   "v3, verify_published fails, verify_published (time 2) answered report": [
@@ -12515,9 +11924,9 @@
    "  -> verify_published failed #1",
    "verify_published #1",
    "  -> verify_published failed #1",
-   "verify_published #5",
+   "verify_published #4",
    "  -> ask_person",
-   "verify_published #3",
+   "verify_published #5",
    "  -> report",
    "report #1",
    "  -> report succeeded #1",

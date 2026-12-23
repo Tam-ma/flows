@@ -221,10 +221,11 @@
     "stage_id": "return_status",
     "role": "tech_writer",
     "recommended_tier": "balanced",
-    "brief": "Return the approved status to the caller: this is the result the caller reads. Return only the facts that status, stale_artifacts, stale_work and conflicts cite; leave out every fact the review sampled as wrong. The document is the one reconcile_status wrote, unchanged. When a step's read was refused, say which in open_questions. Reads from `read_sources`: `read_at`, `facts`, `open_questions`; from `reconcile_status`: `status`, `stale_artifacts`, `stale_work`, `conflicts`, `unknowns`, `policy_used`, `open_questions` and its files; from `review_status`: `approved`, `sampled`, `open_questions`. Open the files with read. Reply data: `read_at` (string): as read_sources gave it; always present; `facts` (list of (id, entity_id, source_id, says, at, link)): the cited facts, as read_sources gave them; always present; `status`, `stale_artifacts`, `stale_work`, `conflicts`, `unknowns`, `policy_used` (lists): as reconcile_status gave them; each empty when it is; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Live status' with the sections 'Status', 'Stale artifacts', 'Stale work', 'Conflicts', 'Unknowns'. Return `blocked` when something only the person can supply is missing. Return `failed` when the review did not approve the status.",
+    "brief": "Return the status to the caller, with the review's verdict: this is the result the caller reads. Return only the facts that status, stale_artifacts, stale_work and conflicts cite; leave out every fact the review sampled as wrong. The document is the one reconcile_status wrote, unchanged. When the review did not approve, return the status as not_approved with the review's issues. When reconcile_status gave no result, return incomplete with what the steps that ran gave, and name each step that gave no result in open_questions. Reads from `scope_subject`: `subject`, `not_readable`, `open_questions` (absent on the first pass); from `read_sources`: `read_at`, `facts`, `not_reached`, `open_questions` (absent on the first pass); from `reconcile_status`: `status`, `stale_artifacts`, `stale_work`, `conflicts`, `unknowns`, `policy_used`, `open_questions` and its files (absent on the first pass); from `review_status`: `approved`, `issues`, `sampled`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `status_result` (string): approved when the review approved the status; not_approved when the review did not approve it; the status is returned with its issues; incomplete when reconcile_status gave no result, so there is no full status; always present; `read_at` (string): as read_sources gave it; always present; `facts` (list of (id, entity_id, source_id, says, at, link)): the cited facts, as read_sources gave them; always present; `status`, `stale_artifacts`, `stale_work`, `conflicts`, `unknowns`, `policy_used` (lists): as reconcile_status gave them; each empty when it is, or when it gave no result; `approved` (true, false or null): the review's verdict; null when the review did not run; always present; `review_issues` (list): the review's issues when it did not approve; empty otherwise; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Live status' with the sections 'Status', 'Stale artifacts', 'Stale work', 'Conflicts', 'Unknowns'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result it reads can be used.",
     "acceptance_checks": [
      "Every field is as the step it comes from gave it",
      "Every fact returned is cited, and none was sampled as wrong",
+     "approved is returned only when the review approved",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
     ],
@@ -240,10 +241,23 @@
     ],
     "max_retries": 2,
     "reads_stages": [
+     "scope_subject",
      "read_sources",
      "reconcile_status",
      "review_status"
-    ]
+    ],
+    "output": {
+     "report": {
+      "status_result": {
+       "enum": [
+        "approved",
+        "not_approved",
+        "incomplete"
+       ]
+      }
+     },
+     "result_from": "status_result"
+    }
    }
   },
   "complete #1": {
@@ -255,7 +269,7 @@
     "stage_id": "compose_answer",
     "role": "orchestrator",
     "recommended_tier": "balanced",
-    "brief": "Answer the question from the live status only: what is done, what is waiting and on whom, and what is next. Every claim cites the fact ids it rests on; a claim with no fact is not made, and the answer says 'not found in' the sources searched instead. List the stale documents, pull request bodies and labels, and separately the stale work, that the status found, for a person to fix; this flow changes none of them. Act on the issues of `check_answer` whose owner is `compose_answer`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `state_question`: `asked`, `subject`, `wants`, `open_questions`; from `gather_status`: `read_at`, `facts`, `status`, `stale_artifacts`, `stale_work`, `conflicts`, `unknowns`, `policy_used`, `open_questions` and its files; from `check_answer`: `issues`, `sampled`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `answer` (string): the answer, in a few sentences; always present; `claims` (list of (id, text, fact_ids)): every claim of the answer, ids A1, A2, ...; always present; `not_found` (list of (what, searched)): each part of the question no fact answers; empty when all are answered; `stale` (list of (where, link, says, live_says)): the stale artifacts of the status; empty when it lists none; `stale_work` (list of (entity_id, last_event_at, days)): as the status gave it; empty when it lists none; `as_of` (string): read_at of the status; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Status answer' with the sections 'Answer', 'Claims and sources', 'Not found', 'Stale, to fix'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Answer the question from the live status only: what is done, what is waiting and on whom, and what is next. Every claim cites the fact ids it rests on; a claim with no fact is not made, and the answer says 'not found in' the sources searched instead. List the stale documents, pull request bodies and labels, and separately the stale work, that the status found, for a person to fix; this flow changes none of them. Act on the issues of `check_answer` whose owner is `compose_answer`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `state_question`: `asked`, `subject`, `wants`, `open_questions`; from `gather_status`: `status_result`, `approved`, `read_at`, `facts`, `status`, `stale_artifacts`, `stale_work`, `conflicts`, `unknowns`, `policy_used`, `open_questions` and its files; from `check_answer`: `issues`, `sampled`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `answer` (string): the answer, in a few sentences; always present; `claims` (list of (id, text, fact_ids)): every claim of the answer, ids A1, A2, ...; always present; `not_found` (list of (what, searched)): each part of the question no fact answers; empty when all are answered; `stale` (list of (where, link, says, live_says)): the stale artifacts of the status; empty when it lists none; `stale_work` (list of (entity_id, last_event_at, days)): as the status gave it; empty when it lists none; `as_of` (string): read_at of the status; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Status answer' with the sections 'Answer', 'Claims and sources', 'Not found', 'Stale, to fix'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "Every claim has at least one fact id",
      "Every part of wants is answered or in not_found",
@@ -528,7 +542,7 @@
     "stage_id": "compose_answer",
     "role": "orchestrator",
     "recommended_tier": "balanced",
-    "brief": "Answer the question from the live status only: what is done, what is waiting and on whom, and what is next. Every claim cites the fact ids it rests on; a claim with no fact is not made, and the answer says 'not found in' the sources searched instead. List the stale documents, pull request bodies and labels, and separately the stale work, that the status found, for a person to fix; this flow changes none of them. Act on the issues of `check_answer` whose owner is `compose_answer`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `state_question`: `asked`, `subject`, `wants`, `open_questions`; from `gather_status`: `read_at`, `facts`, `status`, `stale_artifacts`, `stale_work`, `conflicts`, `unknowns`, `policy_used`, `open_questions` and its files; from `check_answer`: `issues`, `sampled`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `answer` (string): the answer, in a few sentences; always present; `claims` (list of (id, text, fact_ids)): every claim of the answer, ids A1, A2, ...; always present; `not_found` (list of (what, searched)): each part of the question no fact answers; empty when all are answered; `stale` (list of (where, link, says, live_says)): the stale artifacts of the status; empty when it lists none; `stale_work` (list of (entity_id, last_event_at, days)): as the status gave it; empty when it lists none; `as_of` (string): read_at of the status; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Status answer' with the sections 'Answer', 'Claims and sources', 'Not found', 'Stale, to fix'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Answer the question from the live status only: what is done, what is waiting and on whom, and what is next. Every claim cites the fact ids it rests on; a claim with no fact is not made, and the answer says 'not found in' the sources searched instead. List the stale documents, pull request bodies and labels, and separately the stale work, that the status found, for a person to fix; this flow changes none of them. Act on the issues of `check_answer` whose owner is `compose_answer`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `state_question`: `asked`, `subject`, `wants`, `open_questions`; from `gather_status`: `status_result`, `approved`, `read_at`, `facts`, `status`, `stale_artifacts`, `stale_work`, `conflicts`, `unknowns`, `policy_used`, `open_questions` and its files; from `check_answer`: `issues`, `sampled`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `answer` (string): the answer, in a few sentences; always present; `claims` (list of (id, text, fact_ids)): every claim of the answer, ids A1, A2, ...; always present; `not_found` (list of (what, searched)): each part of the question no fact answers; empty when all are answered; `stale` (list of (where, link, says, live_says)): the stale artifacts of the status; empty when it lists none; `stale_work` (list of (entity_id, last_event_at, days)): as the status gave it; empty when it lists none; `as_of` (string): read_at of the status; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Status answer' with the sections 'Answer', 'Claims and sources', 'Not found', 'Stale, to fix'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "Every claim has at least one fact id",
      "Every part of wants is answered or in not_found",
@@ -551,6 +565,47 @@
      "gather_status",
      "check_answer"
     ]
+   }
+  },
+  "return_status #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "return_status",
+    "reason_code": "not_approved",
+    "message": "The run ended as 'not_approved'."
+   }
+  },
+  "gather_status #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-gather_status-1",
+    "stage_id": "gather_status",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Gather the live status' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "gather_status #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "gather_status",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "scope_subject #2": {
@@ -605,14 +660,6 @@
    "kind": "escalate",
    "body": {
     "stage_id": "scope_subject",
-    "reason_code": "stopped_by_person",
-    "message": "The run ended as 'stopped_by_person'."
-   }
-  },
-  "gather_status #2": {
-   "kind": "escalate",
-   "body": {
-    "stage_id": "gather_status",
     "reason_code": "stopped_by_person",
     "message": "The run ended as 'stopped_by_person'."
    }
@@ -785,7 +832,7 @@
     "message": "The run ended as 'stopped_by_person'."
    }
   },
-  "return_status #2": {
+  "return_status #3": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-return_status-1",
@@ -808,7 +855,7 @@
     "expires": "never"
    }
   },
-  "return_status #3": {
+  "return_status #4": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-return_status-2",
@@ -829,7 +876,7 @@
     "expires": "never"
    }
   },
-  "return_status #4": {
+  "return_status #5": {
    "kind": "escalate",
    "body": {
     "stage_id": "return_status",
@@ -1240,6 +1287,31 @@
     "expires": "never"
    }
   },
+  "gather_status #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-gather_status-2",
+    "stage_id": "gather_status",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Gather the live status' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
   "scope_subject #5": {
    "kind": "await_human",
    "body": {
@@ -1624,7 +1696,7 @@
     "expires": "never"
    }
   },
-  "return_status #5": {
+  "return_status #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-return_status-2",
@@ -1647,7 +1719,7 @@
     "expires": "never"
    }
   },
-  "return_status #6": {
+  "return_status #7": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-return_status-3",
@@ -1668,7 +1740,7 @@
     "expires": "never"
    }
   },
-  "return_status #7": {
+  "return_status #8": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-return_status-3",
@@ -1691,7 +1763,7 @@
     "expires": "never"
    }
   },
-  "return_status #8": {
+  "return_status #9": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-return_status-4",
@@ -2064,6 +2136,9 @@
      "summary": "stub"
     }
    ],
+   "report": {
+    "status_result": "approved"
+   },
    "executed_role": "tech_writer"
   },
   "compose_answer succeeded #1": {
@@ -2361,6 +2436,9 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
+   "report": {
+    "status_result": "approved"
+   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -2383,6 +2461,9 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
+   "report": {
+    "status_result": "approved"
+   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -2534,6 +2615,21 @@
    ],
    "review_approved": false,
    "executed_role": "reviewer"
+  },
+  "return_status succeeded #2": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "the review did not approve the status"
+    }
+   ],
+   "report": {
+    "status_result": "not_approved"
+   },
+   "executed_role": "tech_writer"
   },
   "review_status succeeded #3": {
    "status": "succeeded",
@@ -5086,6 +5182,34 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, the live status is returned not approved": [
+   "started as v1",
+   "state_question #1",
+   "  -> state_question succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #2",
+   "  -> stop",
+   "gather_status #3",
+   "finished: escalate:stopped_by_person"
+  ],
   "v3, routing only: the claim check asks for changes once": [
    "started as v3",
    "state_question #1",
@@ -5159,6 +5283,34 @@
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
+  ],
+  "v3, the live status is returned not approved": [
+   "started as v3",
+   "state_question #1",
+   "  -> state_question succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #2",
+   "  -> stop",
+   "gather_status #3",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, routing only: the claim check asks for changes once, sub-flows": [
    "started as v1",
@@ -5234,6 +5386,34 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, the live status is returned not approved, sub-flows": [
+   "started as v1",
+   "state_question #1",
+   "  -> state_question succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #2",
+   "  -> stop",
+   "gather_status #3",
+   "finished: escalate:stopped_by_person"
+  ],
   "v1, routing only: the claim check asks for changes once, sub-flows, docs": [
    "started as v1",
    "state_question #1",
@@ -5307,6 +5487,34 @@
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
+  ],
+  "v1, the live status is returned not approved, sub-flows, docs": [
+   "started as v1",
+   "state_question #1",
+   "  -> state_question succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #2",
+   "  -> stop",
+   "gather_status #3",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, routing only: the claim check asks for changes once, sub-flows": [
    "started as v3",
@@ -5382,6 +5590,34 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the live status is returned not approved, sub-flows": [
+   "started as v3",
+   "state_question #1",
+   "  -> state_question succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #2",
+   "  -> stop",
+   "gather_status #3",
+   "finished: escalate:stopped_by_person"
+  ],
   "v3, routing only: the claim check asks for changes once, sub-flows, docs": [
    "started as v3",
    "state_question #1",
@@ -5456,6 +5692,34 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the live status is returned not approved, sub-flows, docs": [
+   "started as v3",
+   "state_question #1",
+   "  -> state_question succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #2",
+   "  -> stop",
+   "gather_status #3",
+   "finished: escalate:stopped_by_person"
+  ],
   "v3, state_question fails": [
    "started as v3",
    "state_question #1",
@@ -5494,7 +5758,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, read_sources fails": [
@@ -5522,7 +5786,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, reconcile_status fails": [
@@ -5552,7 +5816,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, review_status fails": [
@@ -5584,7 +5848,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, return_status fails": [
@@ -5605,11 +5869,11 @@
    "  -> return_status failed #1",
    "gather-live-status@1.1.0: return_status #1",
    "  -> return_status failed #1",
-   "gather-live-status@1.1.0: return_status #2",
-   "  -> ask_person",
    "gather-live-status@1.1.0: return_status #3",
-   "  -> stop",
+   "  -> ask_person",
    "gather-live-status@1.1.0: return_status #4",
+   "  -> stop",
+   "gather-live-status@1.1.0: return_status #5",
    {
     "sub-flows ended": [
      {
@@ -5618,7 +5882,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, compose_answer fails": [
@@ -5770,7 +6034,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, check_answer rejects": [
@@ -6125,6 +6389,243 @@
    "state_question #4",
    "finished: escalate:stopped_by_person"
   ],
+  "v3, the live status is returned not approved, gather_status answered retry": [
+   "started as v3",
+   "state_question #1",
+   "  -> state_question succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #2",
+   "  -> retry",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #4",
+   "  -> stop",
+   "gather_status #3",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the live status is returned not approved, gather_status answered report": [
+   "started as v3",
+   "state_question #1",
+   "  -> state_question succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #2",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the live status is returned not approved, sub-flows, gather_status answered retry": [
+   "started as v3",
+   "state_question #1",
+   "  -> state_question succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #2",
+   "  -> retry",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #4",
+   "  -> stop",
+   "gather_status #3",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the live status is returned not approved, sub-flows, gather_status answered report": [
+   "started as v3",
+   "state_question #1",
+   "  -> state_question succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #2",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the live status is returned not approved, sub-flows, docs, gather_status answered retry": [
+   "started as v3",
+   "state_question #1",
+   "  -> state_question succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #2",
+   "  -> retry",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #4",
+   "  -> stop",
+   "gather_status #3",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the live status is returned not approved, sub-flows, docs, gather_status answered report": [
+   "started as v3",
+   "state_question #1",
+   "  -> state_question succeeded #1",
+   "gather_status #1",
+   "  -> scope_subject succeeded #1",
+   "gather-live-status@1.1.0: read_sources #1",
+   "  -> read_sources succeeded #1",
+   "gather-live-status@1.1.0: reconcile_status #1",
+   "  -> reconcile_status succeeded #1",
+   "gather-live-status@1.1.0: review_status #1",
+   "  -> review_status succeeded #1",
+   "gather-live-status@1.1.0: return_status #1",
+   "  -> return_status succeeded #2",
+   "gather-live-status@1.1.0: return_status #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "gather_status #2",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, state_question fails, state_question answered retry": [
    "started as v3",
    "state_question #1",
@@ -6213,7 +6714,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, scope_subject fails, scope_subject (time 2) answered retry": [
@@ -6249,7 +6750,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, scope_subject fails, scope_subject (time 2) answered report": [
@@ -6315,7 +6816,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, read_sources fails, read_sources (time 2) answered retry": [
@@ -6353,7 +6854,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, read_sources fails, read_sources (time 2) answered report": [
@@ -6423,7 +6924,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, reconcile_status fails, reconcile_status (time 2) answered retry": [
@@ -6463,7 +6964,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, reconcile_status fails, reconcile_status (time 2) answered report": [
@@ -6537,7 +7038,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, review_status fails, review_status (time 2) answered retry": [
@@ -6579,7 +7080,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, review_status fails, review_status (time 2) answered report": [
@@ -6640,15 +7141,15 @@
    "  -> return_status failed #1",
    "gather-live-status@1.1.0: return_status #1",
    "  -> return_status failed #1",
-   "gather-live-status@1.1.0: return_status #2",
+   "gather-live-status@1.1.0: return_status #3",
    "  -> retry",
    "gather-live-status@1.1.0: return_status #1",
    "  -> return_status failed #1",
-   "gather-live-status@1.1.0: return_status #5",
-   "  -> ask_person",
    "gather-live-status@1.1.0: return_status #6",
+   "  -> ask_person",
+   "gather-live-status@1.1.0: return_status #7",
    "  -> stop",
-   "gather-live-status@1.1.0: return_status #4",
+   "gather-live-status@1.1.0: return_status #5",
    {
     "sub-flows ended": [
      {
@@ -6657,7 +7158,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, return_status fails, return_status (time 2) answered retry": [
@@ -6678,9 +7179,9 @@
    "  -> return_status failed #1",
    "gather-live-status@1.1.0: return_status #1",
    "  -> return_status failed #1",
-   "gather-live-status@1.1.0: return_status #2",
-   "  -> ask_person",
    "gather-live-status@1.1.0: return_status #3",
+   "  -> ask_person",
+   "gather-live-status@1.1.0: return_status #4",
    "  -> retry",
    "gather-live-status@1.1.0: return_status #1",
    "  -> return_status failed #1",
@@ -6688,11 +7189,11 @@
    "  -> return_status failed #1",
    "gather-live-status@1.1.0: return_status #1",
    "  -> return_status failed #1",
-   "gather-live-status@1.1.0: return_status #7",
-   "  -> ask_person",
    "gather-live-status@1.1.0: return_status #8",
+   "  -> ask_person",
+   "gather-live-status@1.1.0: return_status #9",
    "  -> stop",
-   "gather-live-status@1.1.0: return_status #4",
+   "gather-live-status@1.1.0: return_status #5",
    {
     "sub-flows ended": [
      {
@@ -6701,7 +7202,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, compose_answer fails, compose_answer answered retry": [
@@ -7101,7 +7602,7 @@
      }
     ]
    },
-   "gather_status #2",
+   "gather_status #3",
    "finished: escalate:stopped_by_person"
   ],
   "v3, review_status rejects, review_status answered report": [
