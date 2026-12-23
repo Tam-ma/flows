@@ -21,6 +21,7 @@
       "workflow_id": "mobile-test",
       "max_steps": 500,
       "loops": {
+        "person": {},
         "retries": {
           "max": 2
         }
@@ -464,7 +465,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "For each available device of a built platform: boot it, install the build, launch the app, wait for its first screen and save a screenshot under 'screens/<device_id>/launch.png' in the run's folder. Default: a device that fails to boot or launch the app is shut down and booted cold once more; after a second failure it is not_run, with the reason and its log. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of state_request. Change no tracked file, and leave each device shut down at the end unless the next steps use it. Reads from `state_request`: `constraints`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `discover_matrix`: `devices`, `platforms`, `policy_used`, `open_questions`; from `build_app`: `builds`, `open_questions`. Open the files with read. Reply data: `devices_result` (string): some when at least one device of the matrix launched; none when no device launched; always present; `launched` (list of (device_id, booted, launched, screenshot, attempts, reason)): one per device tried; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "For each available device of a built platform: boot it, install the build, launch the app, wait for its first screen and save a screenshot under 'screens/<device_id>/launch.png' in the run's folder. Default: a device that fails to boot or launch the app is shut down and booted cold once more; after a second failure it is not_run, with the reason and its log. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of state_request. Change no tracked file, and shut every device down at the end, launched or not: a later step boots again what it uses, so no device is left running however the run ends. Reads from `state_request`: `constraints`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `discover_matrix`: `devices`, `platforms`, `policy_used`, `open_questions`; from `build_app`: `builds`, `open_questions`. Open the files with read. Reply data: `devices_result` (string): some when at least one device of the matrix launched; none when no device launched; always present; `launched` (list of (device_id, booted, launched, screenshot, attempts, reason)): one per device tried; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "Every available device of a built platform is in launched",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -580,7 +581,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Plan UI test cases for the screens in scope, in the project's UI test framework and folders: the main path, each gesture the screens use (tap, swipe, long press, pinch where used), going to the background and back with state kept, rotation where the app supports it, and going offline and back online, where the app shows its offline state and recovers. The environment is the first launched device of the newest OS. Reads from `state_request`: `targets`, `constraints`, `out_of_scope`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `discover_matrix`: `platforms`, `open_questions`; from `launch_devices`: `launched`, `open_questions`. Open the files with read. Reply data: `test_plan` (list of (case_id, target, code_paths: list of path, case_kind, behaviour, setup, assertion, test_file, command)): the cases to write, for the shared test-writing part, ids C1, C2, ...; empty when there is nothing to test; `environment` (object (how, commands, isolation)): how the tests get what they run against (a clean database, a started server, a booted device); always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Plan UI test cases for the screens in scope, in the project's UI test framework and folders: the main path, each gesture the screens use (tap, swipe, long press, pinch where used), going to the background and back with state kept, rotation where the app supports it, and going offline and back online, where the app shows its offline state and recovers. The environment is the first launched device of the newest OS: the tests boot it with the platform's command before they run and shut it down after, whatever their result. Reads from `state_request`: `targets`, `constraints`, `out_of_scope`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `discover_matrix`: `platforms`, `open_questions`; from `launch_devices`: `launched`, `open_questions`. Open the files with read. Reply data: `test_plan` (list of (case_id, target, code_paths: list of path, case_kind, behaviour, setup, assertion, test_file, command)): the cases to write, for the shared test-writing part, ids C1, C2, ...; empty when there is nothing to test; `environment` (object (how, commands, isolation)): how the tests get what they run against (a clean database, a started server, a booted device); always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "Every screen in scope has a case for its main path",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -880,7 +881,9 @@
               "ask": {
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
+                  "restore": {
+                    "goto": "restore_faults"
+                  },
                   "report": {
                     "goto": "report"
                   },
@@ -918,9 +921,10 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Run the UI suite, the new tests included, on every launched device with each platform's test command, saving failure screenshots and logs under 'screens/<device_id>' in the run's folder. A test that fails on some devices only is listed with them. Change no tracked file; shut every device down at the end. Reads from `discover_matrix`: `platforms`, `open_questions`; from `launch_devices`: `launched`, `open_questions`; from `write_and_prove`: `tests_result`, `tests`, `defects`, `fault_proof`, `approved`, `faults`, `still_changed`, `invalid`, `manifest`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `results` (list of (device_id, command, passed, counts, failing_tests, artifacts)): one per launched device; always present; `device_only` (list of (test, failed_on, passed_on)): tests that fail on some devices only; empty when none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Boot every launched device again and run the UI suite, the new tests included, on each with its platform's test command, saving failure screenshots and logs under 'screens/<device_id>' in the run's folder. A test that fails on some devices only is listed with them. Change no tracked file; shut every device down at the end, even when the suite errors. Reads from `discover_matrix`: `platforms`, `open_questions`; from `launch_devices`: `launched`, `open_questions`; from `write_and_prove`: `tests_result`, `tests`, `defects`, `fault_proof`, `approved`, `faults`, `still_changed`, `invalid`, `manifest`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `matrix_result` (string): clean when the suite passed on every launched device; failing when a test failed on at least one device; each is in results and device_only; unknown when a source could not be read or a check could not run, so nothing is confirmed either way; always present; `results` (list of (device_id, command, passed, counts, failing_tests, artifacts)): one per launched device; always present; `device_only` (list of (test, failed_on, passed_on)): tests that fail on some devices only; empty when none; `not_run` (list of (device_id, reason)): launched devices the suite could not run on; empty when it ran on all; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the suite cannot run on any device.",
           "acceptance_checks": [
-            "Every launched device has a result",
+            "Every launched device has a result or a not_run entry",
+            "Every device is shut down at the end",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
@@ -929,8 +933,12 @@
             "launch_devices",
             "write_and_prove"
           ],
+          "result": [
+            "clean",
+            "failing",
+            "unknown"
+          ],
           "routes": {
-            "pass": "next",
             "failed": {
               "ask": {
                 "answers": "orchestrator",
@@ -987,7 +995,32 @@
                   }
                 }
               }
+            },
+            "clean": "next",
+            "failing": "next",
+            "unknown": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "check_again": "retry",
+                  "leave": {
+                    "goto": "report"
+                  }
+                }
+              }
             }
+          },
+          "output": {
+            "report": {
+              "matrix_result": {
+                "enum": [
+                  "clean",
+                  "failing",
+                  "unknown"
+                ]
+              }
+            },
+            "result_from": "matrix_result"
           }
         },
         {
@@ -1001,7 +1034,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report the run. The tests stay in the worktree: nothing was committed and the remote is untouched. Give per device the launch result and the suite's result, with the screenshots and logs as files; the devices not run and why; the tests written with the faults they caught; and the defects found. A step the run did not reach, or that failed, gives nothing: say so in not_done; that is never a reason to fail. Add nothing the steps read do not say. Reads from `discover_matrix`: `devices`, `policy_used`, `open_questions`; from `build_app`: `builds`, `open_questions`; from `launch_devices`: `launched`, `open_questions`; from `write_and_prove`: `tests_result`, `tests`, `defects`, `fault_proof`, `approved`, `faults`, `still_changed`, `invalid`, `manifest`, `unknowns`, `open_questions` and its files; from `run_matrix`: `results`, `device_only`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what changed or was found, one line each, with the files or evidence; always present; `not_done` (list of (item, why)): what was out of scope, failed, was skipped or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `files` (list of (path, status, made_by)): the latest manifest it reads, as it is; empty when no step it reads gives one, or nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left', 'Files'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result of this run can be read at all.",
+          "brief": "Report the run. The tests stay in the worktree: nothing was committed and the remote is untouched. Give per device the launch result and the suite's result, with the screenshots and logs as files; the devices not run and why; the tests written with the faults they caught; and the defects found. Say what matrix_result is: when it is unknown, the run did not confirm the suite on the devices. When a seeded fault may be left (tests_result fault_left, and restore_faults did not restore it), say so first, with each file. A step the run did not reach, or that failed, gives nothing: say so in not_done; that is never a reason to fail. Add nothing the steps read do not say. Reads from `discover_matrix`: `devices`, `policy_used`, `open_questions`; from `build_app`: `builds`, `open_questions`; from `launch_devices`: `launched`, `open_questions`; from `write_and_prove`: `tests_result`, `tests`, `defects`, `fault_proof`, `approved`, `faults`, `still_changed`, `invalid`, `manifest`, `unknowns`, `open_questions` and its files; from `run_matrix`: `matrix_result`, `results`, `device_only`, `not_run`, `open_questions`; from `restore_faults`: `restore_result`, `restored`, `still_changed`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what changed or was found, one line each, with the files or evidence; always present; `not_done` (list of (item, why)): what was out of scope, failed, was skipped or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `files` (list of (path, status, made_by)): the latest manifest it reads, as it is; empty when no step it reads gives one, or nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left', 'Files'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result of this run can be read at all.",
           "acceptance_checks": [
             "files is the latest manifest it reads, with files made before the run marked so",
             "Every unknown and open question of the run is in left",
@@ -1014,10 +1047,10 @@
             "build_app",
             "launch_devices",
             "write_and_prove",
-            "run_matrix"
+            "run_matrix",
+            "restore_faults"
           ],
           "routes": {
-            "pass": "next",
             "failed": {
               "ask": {
                 "answers": "orchestrator",
@@ -1057,7 +1090,155 @@
                   }
                 }
               }
+            },
+            "pass": "complete"
+          }
+        },
+        {
+          "stage_id": "restore_faults",
+          "title": "Undo the seeded faults the test part left",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read",
+            "write"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "The test part ended fault_left: a seeded fault may still be in the code under test. For each entry of write_and_prove's still_changed, undo the seeded change it names (its line and change), and only that change. A file that differs from state_request.commit only by the seeded change is put back to its exact bytes at that commit (read it with git_read there), and its git blob id is shown to match. Keep the test files the test part wrote, every other change in each file, and every file of state_request.worktree_before as it was. Change nothing else. Change only the managed worktree; make no commit and leave the remote untouched. Reads from `write_and_prove`: `tests_result`, `still_changed`, `manifest`, `open_questions`; from `state_request`: `commit`, `worktree_before`, `open_questions`. Reply data: `restore_result` (string): restored when no seeded change of the test part is left in the worktree; not_restored when a seeded change is still in the worktree; unknown when a source could not be read or a check could not run, so nothing is confirmed either way; always present; `restored` (list of (path, fault, matches)): each seeded change undone; always present; `still_changed` (list of (path, fault, why)): a seeded change still in the worktree; empty when restored; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "restored is returned only when still_changed is empty",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "write_and_prove",
+            "state_request"
+          ],
+          "result": [
+            "restored",
+            "not_restored",
+            "unknown"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "restore_faults",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "restore_faults",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report",
+                            "loop": "person"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "report",
+                          "loop": "person"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            },
+            "restored": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "prove_again": {
+                    "goto": "write_and_prove",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            },
+            "not_restored": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "restore_again": "retry",
+                  "report": {
+                    "goto": "report",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            },
+            "unknown": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "check_again": "retry",
+                  "leave": {
+                    "goto": "report",
+                    "loop": "person"
+                  }
+                }
+              }
             }
+          },
+          "output": {
+            "report": {
+              "restore_result": {
+                "enum": [
+                  "restored",
+                  "not_restored",
+                  "unknown"
+                ]
+              }
+            },
+            "result_from": "restore_result"
           }
         }
       ]

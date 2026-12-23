@@ -379,6 +379,7 @@
             "grep",
             "glob",
             "write",
+            "bash",
             "test_run",
             "git_read",
             "git_switch_ref"
@@ -386,9 +387,9 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "When state_request has no base_ref, take none and return no_base. Otherwise the worktree must be as state_request found it with no tracked change: switch to base_ref, then serve the app with the serve command, open each page in scope at each viewport with the project's end-to-end tool, wait for its ready check, and save a full-page screenshot under 'screens/base' in the run's folder, named by page and viewport. Stop the server afterwards. Then switch back to state_request's commit and show HEAD equals it. Write nothing outside the run's folder. Reads from `state_request`: `commit`, `base_ref`, `worktree_before`, `open_questions`; from `discover_ui`: `pages`, `serve`, `tooling`, `viewports`, `open_questions`. Reply data: `base_result` (string): taken when the base screens were captured; no_base when the base cannot be built or shown, so only the head is captured; always present; `screenshots` (list of (page_id, viewport, path)): one per page and viewport; empty when no_base; `head_after` (string): the HEAD SHA after switching back; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the worktree has tracked changes, so the base cannot be checked out without touching them. Return `failed` when the worktree cannot be switched back to state_request's commit; say which ref it is at.",
+          "brief": "When HEAD is not state_request's commit, because an earlier try of this step stopped at base_ref, first switch back to state_request's commit. When state_request has no base_ref, take none and return no_base. Otherwise the worktree must be as state_request found it with no tracked change: switch to base_ref, then serve the app with the serve command, open each page in scope at each viewport with the project's end-to-end tool, wait for its ready check, and save a full-page screenshot under 'screens/base' in the run's folder, named by page and viewport. Stop the server afterwards. When the app at base_ref cannot be built or served, take none and return no_base. Then switch back to state_request's commit and show HEAD equals it; when it cannot be switched back, return not_back with the ref it is at. Write nothing outside the run's folder. Reads from `state_request`: `commit`, `base_ref`, `worktree_before`, `open_questions`; from `discover_ui`: `pages`, `serve`, `tooling`, `viewports`, `open_questions`. Reply data: `base_result` (string): taken when the base screens were captured and HEAD is back at state_request's commit; no_base when state_request has no base_ref, or the app at base_ref cannot be built or served, so only the head is captured; HEAD is at state_request's commit; not_back when the worktree cannot be switched back to state_request's commit; head_after is the ref it is at; always present; `screenshots` (list of (page_id, viewport, path)): one per page and viewport; empty when no_base; `head_after` (string): the HEAD SHA at the end of this step; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the worktree has tracked changes, so the base cannot be checked out without touching them. Return `failed` when no screenshot tool or serve command can run at all.",
           "acceptance_checks": [
-            "head_after equals state_request's commit",
+            "head_after equals state_request's commit unless base_result is not_back",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
@@ -398,7 +399,8 @@
           ],
           "result": [
             "taken",
-            "no_base"
+            "no_base",
+            "not_back"
           ],
           "routes": {
             "failed": {
@@ -459,14 +461,29 @@
               }
             },
             "taken": "next",
-            "no_base": "next"
+            "no_base": "next",
+            "not_back": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            }
           },
           "output": {
             "report": {
               "base_result": {
                 "enum": [
                   "taken",
-                  "no_base"
+                  "no_base",
+                  "not_back"
                 ]
               }
             },
@@ -483,6 +500,7 @@
             "grep",
             "glob",
             "write",
+            "bash",
             "test_run",
             "git_read"
           ],
@@ -574,6 +592,7 @@
                 "timeout": "none",
                 "choices": {
                   "check_again": "retry",
+                  "go_on": "next",
                   "leave": {
                     "goto": "report"
                   }
@@ -604,6 +623,7 @@
             "grep",
             "glob",
             "write",
+            "bash",
             "test_run",
             "git_read"
           ],
@@ -689,12 +709,13 @@
             "grep",
             "glob",
             "write",
-            "test_run"
+            "test_run",
+            "git_read"
           ],
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Diff each before and after pair with the project's screenshot tool, saving a diff image under 'screens/diff' in the run's folder. Default: a pair differs when more than 0.1% of its pixels differ, after the anti-aliasing tolerance of the project's screenshot tool. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of state_request. Classify each differing pair: expected when the request or an accessibility fix in the worktree's diff explains it (cite which), unexpected otherwise. When the project keeps committed visual baselines, compare the after screenshots with them too, and update none unless the request asks. Reads from `capture_base`: `screenshots`, `open_questions`; from `capture_head`: `screenshots`, `open_questions`; from `state_request`: `asked`, `constraints`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `pairs` (list of (page_id, viewport, before, after, diff, diff_pct, verdict: same | expected | unexpected | no_before, reason)): one per after screenshot; always present; `baselines` (list of (page_id, viewport, baseline, diff_pct, verdict)): against committed baselines; empty when the project keeps none; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Diff each before and after pair with the project's screenshot tool, saving a diff image under 'screens/diff' in the run's folder. Default: a pair differs when more than 0.1% of its pixels differ, after the anti-aliasing tolerance of the project's screenshot tool. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of state_request. Classify each differing pair: expected when the request or an accessibility fix of fix_a11y explains it (cite the request's words, or the finding and the file of the fix, read with git_read), unexpected otherwise. When the project keeps committed visual baselines, compare the after screenshots with them too, and update none unless the request asks. Reads from `capture_base`: `screenshots`, `open_questions`; from `capture_head`: `screenshots`, `open_questions`; from `state_request`: `asked`, `constraints`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `fix_a11y`: `fixed`, `files_changed`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `pairs` (list of (page_id, viewport, before, after, diff, diff_pct, verdict: same | expected | unexpected | no_before, reason)): one per after screenshot; always present; `baselines` (list of (page_id, viewport, baseline, diff_pct, verdict)): against committed baselines; empty when the project keeps none; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "Every expected verdict cites what explains it",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -704,7 +725,8 @@
             "capture_base",
             "capture_head",
             "state_request",
-            "gather_repo_facts"
+            "gather_repo_facts",
+            "fix_a11y"
           ],
           "routes": {
             "pass": "next",
@@ -1080,7 +1102,9 @@
               "ask": {
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
+                  "restore": {
+                    "goto": "restore_faults"
+                  },
                   "report": {
                     "goto": "report"
                   },
@@ -1115,7 +1139,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report the run. The changes stay in the worktree: nothing was committed and the remote is untouched. Give per page and viewport the screenshot verdict with the image paths, the accessibility findings fixed and left, the end-to-end tests written with the faults they caught, and the defects found. A step the run did not reach, or that failed, gives nothing: say so in not_done; that is never a reason to fail. Add nothing the steps read do not say. Reads from `discover_ui`: `pages`, `viewports`, `open_questions`; from `audit_a11y`: `findings`, `open_questions`; from `fix_a11y`: `fixed`, `not_fixed`, `open_questions`; from `compare_screens`: `pairs`, `baselines`, `open_questions`; from `write_and_prove`: `tests_result`, `tests`, `defects`, `fault_proof`, `approved`, `faults`, `still_changed`, `invalid`, `manifest`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `done` (list of string): what changed or was found, one line each, with the files or evidence; always present; `not_done` (list of (item, why)): what was out of scope, failed, was skipped or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `files` (list of (path, status, made_by)): the latest manifest it reads, as it is; empty when no step it reads gives one, or nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left', 'Files'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result of this run can be read at all.",
+          "brief": "Report the run. The changes stay in the worktree: nothing was committed and the remote is untouched. Give per page and viewport the screenshot verdict with the image paths, the accessibility findings fixed and left, the end-to-end tests written with the faults they caught, and the defects found. When base_result is not_back, say first that the worktree is at head_after, not at the run's commit. Say what a11y_result is: when it is unknown, the audit did not confirm the pages are clean. When a seeded fault may be left (tests_result fault_left, and restore_faults did not restore it), say so, with each file. A step the run did not reach, or that failed, gives nothing: say so in not_done; that is never a reason to fail. Add nothing the steps read do not say. Reads from `discover_ui`: `pages`, `viewports`, `open_questions`; from `capture_base`: `base_result`, `head_after`, `open_questions`; from `audit_a11y`: `a11y_result`, `findings`, `open_questions`; from `fix_a11y`: `fixed`, `not_fixed`, `open_questions`; from `compare_screens`: `pairs`, `baselines`, `open_questions`; from `write_and_prove`: `tests_result`, `tests`, `defects`, `fault_proof`, `approved`, `faults`, `still_changed`, `invalid`, `manifest`, `unknowns`, `open_questions` and its files; from `restore_faults`: `restore_result`, `restored`, `still_changed`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what changed or was found, one line each, with the files or evidence; always present; `not_done` (list of (item, why)): what was out of scope, failed, was skipped or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `files` (list of (path, status, made_by)): the latest manifest it reads, as it is; empty when no step it reads gives one, or nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left', 'Files'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result of this run can be read at all.",
           "acceptance_checks": [
             "files is the latest manifest it reads, with files made before the run marked so",
             "Every unknown and open question of the run is in left",
@@ -1125,10 +1149,12 @@
           ],
           "reads_stages": [
             "discover_ui",
+            "capture_base",
             "audit_a11y",
             "fix_a11y",
             "compare_screens",
-            "write_and_prove"
+            "write_and_prove",
+            "restore_faults"
           ],
           "routes": {
             "failed": {
@@ -1290,6 +1316,153 @@
                 }
               }
             }
+          }
+        },
+        {
+          "stage_id": "restore_faults",
+          "title": "Undo the seeded faults the test part left",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read",
+            "write"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "The test part ended fault_left: a seeded fault may still be in the code under test. For each entry of write_and_prove's still_changed, undo the seeded change it names (its line and change), and only that change. A file that differs from state_request.commit only by the seeded change is put back to its exact bytes at that commit (read it with git_read there), and its git blob id is shown to match. Keep the test files the test part wrote, every other change in each file, and every file of state_request.worktree_before as it was. Change nothing else. Change only the managed worktree; make no commit and leave the remote untouched. Reads from `write_and_prove`: `tests_result`, `still_changed`, `manifest`, `open_questions`; from `state_request`: `commit`, `worktree_before`, `open_questions`. Reply data: `restore_result` (string): restored when no seeded change of the test part is left in the worktree; not_restored when a seeded change is still in the worktree; unknown when a source could not be read or a check could not run, so nothing is confirmed either way; always present; `restored` (list of (path, fault, matches)): each seeded change undone; always present; `still_changed` (list of (path, fault, why)): a seeded change still in the worktree; empty when restored; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "restored is returned only when still_changed is empty",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "write_and_prove",
+            "state_request"
+          ],
+          "result": [
+            "restored",
+            "not_restored",
+            "unknown"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "restore_faults",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "restore_faults",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report",
+                            "loop": "person"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "report",
+                          "loop": "person"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            },
+            "restored": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "prove_again": {
+                    "goto": "write_and_prove",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            },
+            "not_restored": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "restore_again": "retry",
+                  "report": {
+                    "goto": "report",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            },
+            "unknown": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "check_again": "retry",
+                  "leave": {
+                    "goto": "report",
+                    "loop": "person"
+                  }
+                }
+              }
+            }
+          },
+          "output": {
+            "report": {
+              "restore_result": {
+                "enum": [
+                  "restored",
+                  "not_restored",
+                  "unknown"
+                ]
+              }
+            },
+            "result_from": "restore_result"
           }
         }
       ]

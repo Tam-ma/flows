@@ -21,6 +21,7 @@
       "workflow_id": "backend-test",
       "max_steps": 500,
       "loops": {
+        "person": {},
         "retries": {
           "max": 2
         },
@@ -402,7 +403,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Plan the cases for every present surface, in the project's test folders and naming. Default: contracts: each operation in scope gets one case per response status its API description documents, checking the status and the body against the description's schema, and one request the description rejects, answered with its documented error; each consumer contract file is verified against the provider with the project's verifier. Database: on a clean database apply every migration up, then each down in reverse order to the start, then every up again, checking the schema matches after each full up; a row written before the latest migration's down and up is still there when the migration says data is kept; each query or repository function in scope gets a normal, a boundary and an error case. Queues: for each consumer in scope, a message handled once has one effect; the same message delivered twice has one effect; a handler that fails every time is retried up to the configured maximum and then goes to the configured dead-letter place; a malformed message goes there without a retry. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of state_request. Each case names the code it covers, what it asserts, the test file and the command that runs it; the environment says how the tests get their clean database, broker or stub, the project's way. Reads from `state_request`: `targets`, `constraints`, `out_of_scope`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `discover_surfaces`: `surfaces`, `suite`, `unknowns`, `open_questions`. Open the files with read. Reply data: `test_plan` (list of (case_id, target, code_paths: list of path, case_kind, behaviour, setup, assertion, test_file, command)): the cases to write, for the shared test-writing part, ids C1, C2, ...; empty when there is nothing to test; `environment` (object (how, commands, isolation)): how the tests get what they run against (a clean database, a started server, a booted device); always present; `skipped` (list of (surface, item, why)): what in scope gets no case and why; empty when nothing is skipped; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Plan the cases for every present surface, in the project's test folders and naming. Default: contracts: each operation in scope gets one case per response status its API description documents, checking the status and the body against the description's schema, and one request the description rejects, answered with its documented error; each consumer contract file is verified against the provider with the project's verifier. Database: on a clean database apply every migration up, then each down in reverse order to the start, then every up again, checking the schema matches after each full up; a row written before the latest migration's down and up is still there when the migration says data is kept; each query or repository function in scope gets a normal, a boundary and an error case. Queues: for each consumer in scope, a message handled once has one effect; the same message delivered twice has one effect; a handler that fails every time is retried up to the configured maximum and then goes to the configured dead-letter place; a malformed message goes there without a retry. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of state_request. Each case names the code it covers, what it asserts, the test file and the command that runs it; the environment says how the tests get their clean database, broker or stub, the project's way. When run_suite sent the run back with regressions, keep the plan, add any case a regression shows is missing, and hand the regressions on. Reads from `state_request`: `targets`, `constraints`, `out_of_scope`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `discover_surfaces`: `surfaces`, `suite`, `unknowns`, `open_questions`; from `run_suite`: `regressions`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `test_plan` (list of (case_id, target, code_paths: list of path, case_kind, behaviour, setup, assertion, test_file, command)): the cases to write, for the shared test-writing part, ids C1, C2, ...; empty when there is nothing to test; `environment` (object (how, commands, isolation)): how the tests get what they run against (a clean database, a started server, a booted device); always present; `skipped` (list of (surface, item, why)): what in scope gets no case and why; empty when nothing is skipped; `regressions` (list of (check, test, output)): run_suite's regressions, as it gave them, for the test part, which changes the new tests that cause them; empty on the first pass; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "Every present surface has cases or a skipped entry",
             "Every case names a test file and a command",
@@ -412,7 +413,8 @@
           "reads_stages": [
             "state_request",
             "gather_repo_facts",
-            "discover_surfaces"
+            "discover_surfaces",
+            "run_suite"
           ],
           "routes": {
             "pass": "next",
@@ -702,7 +704,9 @@
               "ask": {
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
+                  "restore": {
+                    "goto": "restore_faults"
+                  },
                   "report": {
                     "goto": "report"
                   },
@@ -741,7 +745,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Run every check the repository facts name for this code, the new tests included, and compare with the run of discover_surfaces: a test that passed then and fails now is a regression of this run, with its output. Change no file. Report clean when no check regressed, regressed otherwise. Reads from `discover_surfaces`: `suite`, `open_questions`; from `write_and_prove`: `tests_result`, `tests`, `defects`, `fault_proof`, `approved`, `faults`, `still_changed`, `invalid`, `manifest`, `unknowns`, `open_questions` and its files; from `state_request`: `commit`, `worktree_before`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `suite_result` (string): clean when no check regressed; regressed when a check that passed before fails now; unknown when a source could not be read or a check could not run, so nothing is confirmed either way; always present; `suite` (list of (check, command, passed, counts, failing_tests)): each check the repository facts name for this code (tests, lint, type check, build), run once; always present; `not_run` (list of (check, command, reason)): checks the repository facts name that could not run; empty when every check ran; `regressions` (list of (check, test, output)): tests that passed before and fail now; empty when none; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from state_request.commit, untracked files included; made_by is before_run for a file of state_request.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when no check can run at all.",
+          "brief": "Run every check the repository facts name for this code, the new tests included, and compare with the run of discover_surfaces: a test that fails now and is not among the failing tests of that run is a regression of this run, with its output; a new test that passed in the test part and fails in the full suite is one too, even when the suite was already red. Change no file. Report clean when no check regressed, regressed otherwise. Reads from `discover_surfaces`: `suite`, `open_questions`; from `write_and_prove`: `tests_result`, `tests`, `defects`, `fault_proof`, `approved`, `faults`, `still_changed`, `invalid`, `manifest`, `unknowns`, `open_questions` and its files; from `state_request`: `commit`, `worktree_before`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `suite_result` (string): clean when no check regressed; regressed when a check that passed before fails now; unknown when a source could not be read or a check could not run, so nothing is confirmed either way; always present; `suite` (list of (check, command, passed, counts, failing_tests)): each check the repository facts name for this code (tests, lint, type check, build), run once; always present; `not_run` (list of (check, command, reason)): checks the repository facts name that could not run; empty when every check ran; `regressions` (list of (check, test, output)): tests that fail now and were not among the failing tests of discover_surfaces' run; empty when none; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from state_request.commit, untracked files included; made_by is before_run for a file of state_request.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when no check can run at all.",
           "acceptance_checks": [
             "Every check of discover_surfaces' suite was run again, or is in not_run",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -818,14 +822,14 @@
             },
             "clean": "next",
             "regressed": {
-              "goto": "write_and_prove",
+              "goto": "plan_tests",
               "loop": "rounds",
               "else": {
                 "ask": {
                   "timeout": "none",
                   "choices": {
                     "retry": {
-                      "goto": "write_and_prove",
+                      "goto": "plan_tests",
                       "loop": "rounds",
                       "reset": [
                         "rounds"
@@ -877,7 +881,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report the run. The tests stay in the worktree: nothing was committed and the remote is untouched. Give, per surface, what was tested or why it was not; the cases written; the defects found with their output; and the faults killed and survived. A step the run did not reach, or that failed, gives nothing: say so in not_done; that is never a reason to fail. Add nothing the steps read do not say. Reads from `discover_surfaces`: `surfaces`, `open_questions`; from `plan_tests`: `skipped`, `policy_used`, `open_questions`; from `write_and_prove`: `tests_result`, `tests`, `defects`, `fault_proof`, `approved`, `faults`, `still_changed`, `invalid`, `manifest`, `unknowns`, `open_questions` and its files; from `run_suite`: `suite`, `not_run`, `regressions`, `manifest`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what changed or was found, one line each, with the files or evidence; always present; `not_done` (list of (item, why)): what was out of scope, failed, was skipped or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `files` (list of (path, status, made_by)): the latest manifest it reads, as it is; empty when no step it reads gives one, or nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left', 'Files'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result of this run can be read at all.",
+          "brief": "Report the run. The tests stay in the worktree: nothing was committed and the remote is untouched. Give, per surface, what was tested or why it was not; the cases written; the defects found with their output; and the faults killed and survived. Say what suite_result is: when it is unknown, the run did not confirm that no check regressed. When a seeded fault may be left (tests_result fault_left, and restore_faults did not restore it), say so first, with each file. A step the run did not reach, or that failed, gives nothing: say so in not_done; that is never a reason to fail. Add nothing the steps read do not say. Reads from `discover_surfaces`: `surfaces`, `open_questions`; from `plan_tests`: `skipped`, `policy_used`, `open_questions`; from `write_and_prove`: `tests_result`, `tests`, `defects`, `fault_proof`, `approved`, `faults`, `still_changed`, `invalid`, `manifest`, `unknowns`, `open_questions` and its files; from `run_suite`: `suite_result`, `suite`, `not_run`, `regressions`, `manifest`, `open_questions`; from `restore_faults`: `restore_result`, `restored`, `still_changed`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what changed or was found, one line each, with the files or evidence; always present; `not_done` (list of (item, why)): what was out of scope, failed, was skipped or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `files` (list of (path, status, made_by)): the latest manifest it reads, as it is; empty when no step it reads gives one, or nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left', 'Files'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result of this run can be read at all.",
           "acceptance_checks": [
             "files is the latest manifest it reads, with files made before the run marked so",
             "Every unknown and open question of the run is in left",
@@ -889,10 +893,10 @@
             "discover_surfaces",
             "plan_tests",
             "write_and_prove",
-            "run_suite"
+            "run_suite",
+            "restore_faults"
           ],
           "routes": {
-            "pass": "next",
             "failed": {
               "ask": {
                 "answers": "orchestrator",
@@ -932,7 +936,155 @@
                   }
                 }
               }
+            },
+            "pass": "complete"
+          }
+        },
+        {
+          "stage_id": "restore_faults",
+          "title": "Undo the seeded faults the test part left",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read",
+            "write"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "The test part ended fault_left: a seeded fault may still be in the code under test. For each entry of write_and_prove's still_changed, undo the seeded change it names (its line and change), and only that change. A file that differs from state_request.commit only by the seeded change is put back to its exact bytes at that commit (read it with git_read there), and its git blob id is shown to match. Keep the test files the test part wrote, every other change in each file, and every file of state_request.worktree_before as it was. Change nothing else. Change only the managed worktree; make no commit and leave the remote untouched. Reads from `write_and_prove`: `tests_result`, `still_changed`, `manifest`, `open_questions`; from `state_request`: `commit`, `worktree_before`, `open_questions`. Reply data: `restore_result` (string): restored when no seeded change of the test part is left in the worktree; not_restored when a seeded change is still in the worktree; unknown when a source could not be read or a check could not run, so nothing is confirmed either way; always present; `restored` (list of (path, fault, matches)): each seeded change undone; always present; `still_changed` (list of (path, fault, why)): a seeded change still in the worktree; empty when restored; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "restored is returned only when still_changed is empty",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "write_and_prove",
+            "state_request"
+          ],
+          "result": [
+            "restored",
+            "not_restored",
+            "unknown"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "restore_faults",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "restore_faults",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report",
+                            "loop": "person"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "report",
+                          "loop": "person"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            },
+            "restored": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "prove_again": {
+                    "goto": "write_and_prove",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            },
+            "not_restored": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "restore_again": "retry",
+                  "report": {
+                    "goto": "report",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            },
+            "unknown": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "check_again": "retry",
+                  "leave": {
+                    "goto": "report",
+                    "loop": "person"
+                  }
+                }
+              }
             }
+          },
+          "output": {
+            "report": {
+              "restore_result": {
+                "enum": [
+                  "restored",
+                  "not_restored",
+                  "unknown"
+                ]
+              }
+            },
+            "result_from": "restore_result"
           }
         }
       ]
