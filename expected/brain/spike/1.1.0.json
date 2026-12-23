@@ -6,7 +6,7 @@
     "stage_id": "frame_question",
     "role": "architect",
     "recommended_tier": "balanced",
-    "brief": "Read the request and frame one question that a prototype can answer yes or no, with what output would mean yes and what would mean no, the technology and version to try, and the constraints. Default: the spike stops after 2 hours of work or 20 commands, whichever comes first, and says so. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). The prototype is written only under 'spike' in the run's folder. Record HEAD and the files already changed. Change nothing. Reply data: `question` (string): one yes or no question; always present; `criteria` (object (yes, no)): the output that means each; always present; `technology` (object (name, version, source)): always present; `constraints` (list of (text, source)): empty when none; `commit` (string): the full HEAD SHA; always present; `worktree_before` (list of (path, status)): empty when the worktree was clean; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the request holds no question a prototype can answer and none can be framed from it. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Read the request and frame one question that a prototype can answer yes or no, with what output would mean yes and what would mean no, the technology and version to try, and the constraints. Default: the spike stops after 2 hours of work or 20 commands, whichever comes first, and says so. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). The prototype is written only under 'spike' in the run's folder. Record HEAD and the files already changed. Change nothing. Reply data: `question` (string): one yes or no question; always present; `criteria` (object (yes, no)): the output that means each; always present; `technology` (object (name, version, source)): always present; `constraints` (list of (text, source)): empty when none; `commit` (string): the full HEAD SHA; always present; `worktree_before` (list of (path, status, blob)): each file already changed or untracked, with the git blob id of its content now (git hash-object, which writes nothing; empty for a deleted file); empty when the worktree was clean; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the request holds no question a prototype can answer and none can be framed from it. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "The criteria say what output means yes and what means no",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -314,7 +314,7 @@
     "stage_id": "check_clean",
     "role": "tester",
     "recommended_tier": "balanced",
-    "brief": "Compare git status and every tracked file with frame_question's commit and worktree_before. Report clean when nothing outside the spike folder differs from how the run found it, dirty otherwise with each path. Reads from `frame_question`: `commit`, `worktree_before`, `open_questions`; from `prototype`: `files_written`, `open_questions`. Reply data: `tree_result` (string): clean when the working tree is as the run found it; dirty when something the prototype left is still there; unknown when a source could not be read or a check could not run, so nothing is confirmed either way; always present; `changed` (list of (path, status)): what differs from how the run found it; empty when clean; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Compare git status and every tracked file with frame_question's commit and worktree_before, and the blob id of each file of worktree_before with the one recorded there (git hash-object, which writes nothing), so a change to a file that was already changed is seen. Report clean when nothing outside the spike folder differs from how the run found it, dirty otherwise with each path. Reads from `frame_question`: `commit`, `worktree_before`, `open_questions`; from `prototype`: `files_written`, `open_questions`. Reply data: `tree_result` (string): clean when the working tree is as the run found it; dirty when something the prototype left is still there; unknown when a source could not be read or a check could not run, so nothing is confirmed either way; always present; `changed` (list of (path, status)): what differs from how the run found it; empty when clean; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
@@ -387,7 +387,7 @@
     "stage_id": "report",
     "role": "tech_writer",
     "recommended_tier": "balanced",
-    "brief": "Report the run. Nothing was committed, pushed or merged; the prototype stays in the run's folder. Give the answer with its evidence and the next flow, and whether the repository is as the run found it. A step the run did not reach, or that failed, gives nothing: say so in not_done; that is never a reason to fail. Add nothing the steps read do not say. Reads from `frame_question`: `question`, `open_questions`; from `prototype`: `files_written`, `timebox_used`, `open_questions`; from `check_clean`: `changed`, `open_questions`; from `restore_tree`: `restored`, `not_restored`, `open_questions`; from `record_answer`: `answer`, `evidence`, `next_flow`, `open_questions` and its files. Open the files with read. Reply data: `done` (list of string): what changed or was found, one line each, with the files or evidence; always present; `not_done` (list of (item, why)): what was out of scope, failed, was skipped or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result of this run can be read at all.",
+    "brief": "Report the run. Nothing was committed, pushed or merged; the prototype stays in the run's folder. Give the answer with its evidence and the next flow, and whether the repository is as the run found it: when tree_result is unknown, that was not confirmed, so say so. A step the run did not reach, or that failed, gives nothing: say so in not_done; that is never a reason to fail. Add nothing the steps read do not say. Reads from `frame_question`: `question`, `open_questions`; from `prototype`: `files_written`, `timebox_used`, `open_questions`; from `check_clean`: `tree_result`, `changed`, `open_questions`; from `restore_tree`: `restored`, `not_restored`, `open_questions`; from `record_answer`: `answer`, `evidence`, `next_flow`, `open_questions` and its files. Open the files with read. Reply data: `done` (list of string): what changed or was found, one line each, with the files or evidence; always present; `not_done` (list of (item, why)): what was out of scope, failed, was skipped or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result of this run can be read at all.",
     "acceptance_checks": [
      "Every unknown and open question of the run is in left",
      "Every item of not_done says why",
@@ -623,7 +623,7 @@
     "stage_id": "restore_tree",
     "role": "developer",
     "recommended_tier": "balanced",
-    "brief": "Restore each path of check_clean's changed list that is not in worktree_before to its content at frame_question's commit, and delete each untracked file this run made outside the spike folder. A path of worktree_before the run touched is not changed again: list it. Reads from `check_clean`: `changed`, `open_questions`; from `frame_question`: `commit`, `worktree_before`, `open_questions`. Reply data: `restored` (list of path): always present; `not_restored` (list of (path, why)): empty when none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Restore each path of check_clean's changed list that is not in worktree_before to its content at frame_question's commit with git_restore_file, and delete each untracked file this run made outside the spike folder with fs_delete_untracked. A path of worktree_before the run touched is not changed again: list it in not_restored. Reads from `check_clean`: `changed`, `open_questions`; from `frame_question`: `commit`, `worktree_before`, `open_questions`. Reply data: `restored` (list of path): always present; `not_restored` (list of (path, why)): empty when none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
@@ -636,7 +636,9 @@
       "allowed_tools": [
        "read",
        "write",
-       "git_read"
+       "git_read",
+       "git_restore_file",
+       "fs_delete_untracked"
       ]
      }
     ],
@@ -653,7 +655,7 @@
     "stage_id": "report",
     "role": "tech_writer",
     "recommended_tier": "balanced",
-    "brief": "Report the run. Nothing was committed, pushed or merged; the prototype stays in the run's folder. Give the answer with its evidence and the next flow, and whether the repository is as the run found it. A step the run did not reach, or that failed, gives nothing: say so in not_done; that is never a reason to fail. Add nothing the steps read do not say. Reads from `frame_question`: `question`, `open_questions`; from `prototype`: `files_written`, `timebox_used`, `open_questions`; from `check_clean`: `changed`, `open_questions`; from `restore_tree`: `restored`, `not_restored`, `open_questions`; from `record_answer`: `answer`, `evidence`, `next_flow`, `open_questions` and its files. Open the files with read. Reply data: `done` (list of string): what changed or was found, one line each, with the files or evidence; always present; `not_done` (list of (item, why)): what was out of scope, failed, was skipped or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result of this run can be read at all.",
+    "brief": "Report the run. Nothing was committed, pushed or merged; the prototype stays in the run's folder. Give the answer with its evidence and the next flow, and whether the repository is as the run found it: when tree_result is unknown, that was not confirmed, so say so. A step the run did not reach, or that failed, gives nothing: say so in not_done; that is never a reason to fail. Add nothing the steps read do not say. Reads from `frame_question`: `question`, `open_questions`; from `prototype`: `files_written`, `timebox_used`, `open_questions`; from `check_clean`: `tree_result`, `changed`, `open_questions`; from `restore_tree`: `restored`, `not_restored`, `open_questions`; from `record_answer`: `answer`, `evidence`, `next_flow`, `open_questions` and its files. Open the files with read. Reply data: `done` (list of string): what changed or was found, one line each, with the files or evidence; always present; `not_done` (list of (item, why)): what was out of scope, failed, was skipped or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result of this run can be read at all.",
     "acceptance_checks": [
      "Every unknown and open question of the run is in left",
      "Every item of not_done says why",
@@ -694,11 +696,52 @@
       "label": "Check again"
      },
      {
+      "id": "go_on",
+      "label": "Go on"
+     },
+     {
       "id": "leave",
       "label": "Leave"
      }
     ],
     "expires": "never"
+   }
+  },
+  "restore_tree #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-restore_tree-1",
+    "stage_id": "restore_tree",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Put the repository back' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "go_on",
+      "label": "Go on"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "restore_tree #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "restore_tree",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "inventory_repository #2": {
@@ -1353,8 +1396,41 @@
       "label": "Check again"
      },
      {
+      "id": "go_on",
+      "label": "Go on"
+     },
+     {
       "id": "leave",
       "label": "Leave"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "restore_tree #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-restore_tree-2",
+    "stage_id": "restore_tree",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Put the repository back' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "go_on",
+      "label": "Go on"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
      }
     ],
     "expires": "never"
@@ -2590,6 +2666,21 @@
    ],
    "report": {
     "tree_result": "unknown"
+   },
+   "executed_role": "tester"
+  },
+  "check_clean succeeded #5": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "one tracked file is still changed"
+    }
+   ],
+   "report": {
+    "tree_result": "dirty"
    },
    "executed_role": "tester"
   },
@@ -5448,6 +5539,50 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, the tree is still changed after two restores": [
+   "started as v1",
+   "frame_question #1",
+   "  -> frame_question succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "read_docs #1",
+   "  -> read_docs succeeded #1",
+   "prototype #1",
+   "  -> prototype succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "restore_tree #2",
+   "  -> abort",
+   "restore_tree #3",
+   "finished: escalate:stopped_by_person"
+  ],
   "v3, the prototype changed a tracked file": [
    "started as v3",
    "frame_question #1",
@@ -5523,6 +5658,50 @@
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
+  ],
+  "v3, the tree is still changed after two restores": [
+   "started as v3",
+   "frame_question #1",
+   "  -> frame_question succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "read_docs #1",
+   "  -> read_docs succeeded #1",
+   "prototype #1",
+   "  -> prototype succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "restore_tree #2",
+   "  -> abort",
+   "restore_tree #3",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, the prototype changed a tracked file, sub-flows": [
    "started as v1",
@@ -5600,6 +5779,50 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, the tree is still changed after two restores, sub-flows": [
+   "started as v1",
+   "frame_question #1",
+   "  -> frame_question succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "read_docs #1",
+   "  -> read_docs succeeded #1",
+   "prototype #1",
+   "  -> prototype succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "restore_tree #2",
+   "  -> abort",
+   "restore_tree #3",
+   "finished: escalate:stopped_by_person"
+  ],
   "v1, the prototype changed a tracked file, sub-flows, docs": [
    "started as v1",
    "frame_question #1",
@@ -5675,6 +5898,50 @@
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
+  ],
+  "v1, the tree is still changed after two restores, sub-flows, docs": [
+   "started as v1",
+   "frame_question #1",
+   "  -> frame_question succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "read_docs #1",
+   "  -> read_docs succeeded #1",
+   "prototype #1",
+   "  -> prototype succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "restore_tree #2",
+   "  -> abort",
+   "restore_tree #3",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, the prototype changed a tracked file, sub-flows": [
    "started as v3",
@@ -5752,6 +6019,50 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the tree is still changed after two restores, sub-flows": [
+   "started as v3",
+   "frame_question #1",
+   "  -> frame_question succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "read_docs #1",
+   "  -> read_docs succeeded #1",
+   "prototype #1",
+   "  -> prototype succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "restore_tree #2",
+   "  -> abort",
+   "restore_tree #3",
+   "finished: escalate:stopped_by_person"
+  ],
   "v3, the prototype changed a tracked file, sub-flows, docs": [
    "started as v3",
    "frame_question #1",
@@ -5827,6 +6138,50 @@
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
+  ],
+  "v3, the tree is still changed after two restores, sub-flows, docs": [
+   "started as v3",
+   "frame_question #1",
+   "  -> frame_question succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "read_docs #1",
+   "  -> read_docs succeeded #1",
+   "prototype #1",
+   "  -> prototype succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "restore_tree #2",
+   "  -> abort",
+   "restore_tree #3",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, frame_question fails": [
    "started as v3",
@@ -6581,6 +6936,192 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the tree cannot be read after the prototype, check_clean answered go_on": [
+   "started as v3",
+   "frame_question #1",
+   "  -> frame_question succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "read_docs #1",
+   "  -> read_docs succeeded #1",
+   "prototype #1",
+   "  -> prototype succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #4",
+   "check_clean #2",
+   "  -> go_on",
+   "record_answer #1",
+   "  -> record_answer succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the tree is still changed after two restores, restore_tree answered retry": [
+   "started as v3",
+   "frame_question #1",
+   "  -> frame_question succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "read_docs #1",
+   "  -> read_docs succeeded #1",
+   "prototype #1",
+   "  -> prototype succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "restore_tree #2",
+   "  -> retry",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "restore_tree #4",
+   "  -> abort",
+   "restore_tree #3",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the tree is still changed after two restores, restore_tree answered go_on": [
+   "started as v3",
+   "frame_question #1",
+   "  -> frame_question succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "read_docs #1",
+   "  -> read_docs succeeded #1",
+   "prototype #1",
+   "  -> prototype succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "restore_tree #2",
+   "  -> go_on",
+   "record_answer #1",
+   "  -> record_answer succeeded #1",
+   "report #2",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the tree is still changed after two restores, restore_tree answered report": [
+   "started as v3",
+   "frame_question #1",
+   "  -> frame_question succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "read_docs #1",
+   "  -> read_docs succeeded #1",
+   "prototype #1",
+   "  -> prototype succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "restore_tree #2",
+   "  -> report",
+   "report #2",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, the tree cannot be read after the prototype, sub-flows, check_clean answered check_again": [
    "started as v3",
    "frame_question #1",
@@ -6621,6 +7162,192 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the tree cannot be read after the prototype, sub-flows, check_clean answered go_on": [
+   "started as v3",
+   "frame_question #1",
+   "  -> frame_question succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "read_docs #1",
+   "  -> read_docs succeeded #1",
+   "prototype #1",
+   "  -> prototype succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #4",
+   "check_clean #2",
+   "  -> go_on",
+   "record_answer #1",
+   "  -> record_answer succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the tree is still changed after two restores, sub-flows, restore_tree answered retry": [
+   "started as v3",
+   "frame_question #1",
+   "  -> frame_question succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "read_docs #1",
+   "  -> read_docs succeeded #1",
+   "prototype #1",
+   "  -> prototype succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "restore_tree #2",
+   "  -> retry",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "restore_tree #4",
+   "  -> abort",
+   "restore_tree #3",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the tree is still changed after two restores, sub-flows, restore_tree answered go_on": [
+   "started as v3",
+   "frame_question #1",
+   "  -> frame_question succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "read_docs #1",
+   "  -> read_docs succeeded #1",
+   "prototype #1",
+   "  -> prototype succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "restore_tree #2",
+   "  -> go_on",
+   "record_answer #1",
+   "  -> record_answer succeeded #1",
+   "report #2",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the tree is still changed after two restores, sub-flows, restore_tree answered report": [
+   "started as v3",
+   "frame_question #1",
+   "  -> frame_question succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "read_docs #1",
+   "  -> read_docs succeeded #1",
+   "prototype #1",
+   "  -> prototype succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "restore_tree #2",
+   "  -> report",
+   "report #2",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, the tree cannot be read after the prototype, sub-flows, docs, check_clean answered check_again": [
    "started as v3",
    "frame_question #1",
@@ -6657,6 +7384,192 @@
    "check_clean #6",
    "  -> leave",
    "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the tree cannot be read after the prototype, sub-flows, docs, check_clean answered go_on": [
+   "started as v3",
+   "frame_question #1",
+   "  -> frame_question succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "read_docs #1",
+   "  -> read_docs succeeded #1",
+   "prototype #1",
+   "  -> prototype succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #4",
+   "check_clean #2",
+   "  -> go_on",
+   "record_answer #1",
+   "  -> record_answer succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the tree is still changed after two restores, sub-flows, docs, restore_tree answered retry": [
+   "started as v3",
+   "frame_question #1",
+   "  -> frame_question succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "read_docs #1",
+   "  -> read_docs succeeded #1",
+   "prototype #1",
+   "  -> prototype succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "restore_tree #2",
+   "  -> retry",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "restore_tree #4",
+   "  -> abort",
+   "restore_tree #3",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the tree is still changed after two restores, sub-flows, docs, restore_tree answered go_on": [
+   "started as v3",
+   "frame_question #1",
+   "  -> frame_question succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "read_docs #1",
+   "  -> read_docs succeeded #1",
+   "prototype #1",
+   "  -> prototype succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "restore_tree #2",
+   "  -> go_on",
+   "record_answer #1",
+   "  -> record_answer succeeded #1",
+   "report #2",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the tree is still changed after two restores, sub-flows, docs, restore_tree answered report": [
+   "started as v3",
+   "frame_question #1",
+   "  -> frame_question succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "read_docs #1",
+   "  -> read_docs succeeded #1",
+   "prototype #1",
+   "  -> prototype succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #5",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
+   "restore_tree #2",
+   "  -> report",
+   "report #2",
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
