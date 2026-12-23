@@ -5,7 +5,7 @@
   "description": "Rotates a secret by name, with no downtime unless a person accepts it. States the request, finds where the secret is stored, every consumer and how it picks up a new version, and the project's recorded rotation commands and way back, takes a health baseline, and asks a person to approve those exact commands. It runs only them, verifies from each consumer that it uses the new version and stays healthy, and on any failure goes back to the previous version and checks the consumers. When all are healthy it asks a person to approve retiring the previous version, retires it, verifies it, and reports. With no recorded procedure it stops before asking. No secret value is read or shown.",
   "version": 3,
   "requires": {
-    "engine": ">=15"
+    "engine": ">=17"
   },
   "customProperties": {
     "tamma:flowVersion": "1.2.0",
@@ -31,7 +31,8 @@
         "declined": "escalate",
         "plan_changed": "escalate",
         "retire_declined": "escalate",
-        "changed_before_retire": "escalate"
+        "changed_before_retire": "escalate",
+        "unread_before_retire": "escalate"
       },
       "hashes": [
         "rotation_plan"
@@ -102,9 +103,9 @@
             "read",
             "grep",
             "glob",
-            "git_read",
             "bash"
           ],
+          "read_only": true,
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
@@ -266,15 +267,15 @@
           "kind": "work",
           "allowed_tools": [
             "read",
-            "bash",
-            "web_fetch"
+            "bash"
           ],
+          "read_only": true,
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "For each consumer of `locate_consumers`, confirm from the consumer itself that it uses the new version of `rotate_secret`, then watch its signals by the health_rule and compare each with its baseline. Keep the evidence: every reading with its source, query or link, and time. A consumer that cannot be read counts as failing. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. A command run here only reads: it is one the project records for reading a secret's versions or a service's status and health, and nothing that rotates, restarts or writes runs from this step. Reads from `locate_consumers`: `secret`, `consumers`, `health_rule`, `policy_used`, `open_questions`; from `rotate_secret`: `ran`, `new_version`, `open_questions`. Reply data: `consumers` (list of (name, version_in_use, readings, verdict: pass | fail)): every consumer; always present; `healthy` (boolean): true only when every consumer uses the new version and passed; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a consumer does not use the new version, or fails its rule; the run then goes back.",
+          "brief": "For each consumer of `locate_consumers`, confirm from the consumer itself that it uses the new version of `rotate_secret`, then watch its signals by the health_rule and compare each with its baseline. Keep the evidence: every reading with its source, query or link, and time. Report `healthy` when every consumer uses the new version and passed; `unknown` when a consumer cannot be read and none failed: name each, with the error. A consumer that could not be read is never healthy. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. A command run here only reads: it is one the project records for reading a secret's versions or a service's status and health, and nothing that rotates, restarts or writes runs from this step. Reads from `locate_consumers`: `secret`, `consumers`, `health_rule`, `policy_used`, `open_questions`; from `rotate_secret`: `ran`, `new_version`, `open_questions`. Reply data: `consumers` (list of (name, version_in_use, readings, verdict: pass | fail)): every consumer; always present; `healthy` (boolean): true only when every consumer uses the new version and passed; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a consumer does not use the new version, or fails its rule; the run then goes back.",
           "acceptance_checks": [
-            "Every consumer of locate_consumers is checked, with its version in use read from it",
+            "Every consumer of locate_consumers is checked, with its version in use read from it, or named unread",
             "healthy is true only when every consumer passed",
             "No secret value appears anywhere in the reply",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -284,7 +285,29 @@
             "locate_consumers",
             "rotate_secret"
           ],
+          "result": [
+            "healthy",
+            "unknown"
+          ],
           "routes": {
+            "healthy": "next",
+            "unknown": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "person": {
+                    "ask": {
+                      "choices": {
+                        "stop": "halt"
+                      },
+                      "timeout": "none"
+                    }
+                  }
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
             "failed": {
               "goto": "restore_previous"
             },
@@ -331,15 +354,15 @@
           "kind": "work",
           "allowed_tools": [
             "read",
-            "bash",
-            "web_fetch"
+            "bash"
           ],
+          "read_only": true,
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Just before the previous version is retired, read the store's versions and each consumer's version in use again. Report `same` when the store's current version is the new_version of `rotate_secret` and every consumer of `locate_consumers` still uses it; `changed` otherwise, with what changed. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. A command run here only reads: it is one the project records for reading a secret's versions or a service's status and health, and nothing that rotates, restarts or writes runs from this step. Reads from `locate_consumers`: `secret`, `consumers`, `open_questions`; from `rotate_secret`: `new_version`, `open_questions`. Reply data: `current` (string): the store's current version id; always present; `consumers` (list of (name, version_in_use, read_at)): every consumer, read in this step; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the store or a consumer cannot be read.",
+          "brief": "Just before the previous version is retired, read the store's versions and each consumer's version in use again. Report `same` when the store's current version is the new_version of `rotate_secret` and every consumer of `locate_consumers` still uses it; `changed` when the store or a consumer you read differs, with what changed; `unknown` when the store or a consumer cannot be read: say which, with the error. A reading that failed is never same. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. A command run here only reads: it is one the project records for reading a secret's versions or a service's status and health, and nothing that rotates, restarts or writes runs from this step. Reads from `locate_consumers`: `secret`, `consumers`, `open_questions`; from `rotate_secret`: `new_version`, `open_questions`. Reply data: `current` (string): the store's current version id; always present; `consumers` (list of (name, version_in_use, read_at)): every consumer, read in this step; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a tool error stops the step.",
           "acceptance_checks": [
-            "Every consumer's version was read in this step",
+            "Every consumer's version was read in this step, or the result is unknown",
             "No secret value appears anywhere in the reply",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
@@ -350,7 +373,8 @@
           ],
           "result": [
             "same",
-            "changed"
+            "changed",
+            "unknown"
           ],
           "routes": {
             "same": "next",
@@ -364,6 +388,26 @@
                   "stop": "halt"
                 },
                 "timeout": "none"
+              }
+            },
+            "unknown": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "person": {
+                    "ask": {
+                      "choices": {
+                        "report": {
+                          "goto": "report_unretired"
+                        },
+                        "stop": "halt"
+                      },
+                      "timeout": "none"
+                    }
+                  }
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
               }
             },
             "failed": {
@@ -472,15 +516,15 @@
           "kind": "work",
           "allowed_tools": [
             "read",
-            "bash",
-            "web_fetch"
+            "bash"
           ],
+          "read_only": true,
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Confirm from the store that the previous version is retired and the new one is current, by version ids, and that every consumer is still healthy by the health_rule. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. A command run here only reads: it is one the project records for reading a secret's versions or a service's status and health, and nothing that rotates, restarts or writes runs from this step. Reads from `locate_consumers`: `secret`, `consumers`, `health_rule`, `open_questions`; from `rotate_secret`: `new_version`, `open_questions`; from `retire_previous`: `ran`, `open_questions`. Reply data: `versions` (object (current, previous_state, read_at, source)): the secret's versions in the store; always present; `consumers` (list of (name, verdict: pass | fail, readings)): every consumer; always present; `retired` (boolean): true when the store's current version is the new_version of rotate_secret, the previous version is retired and every consumer passed; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the current version is not the new_version of rotate_secret, the previous version is still valid, or a consumer fails its rule.",
+          "brief": "Confirm from the store that the previous version is retired and the new one is current, by version ids, and that every consumer is still healthy by the health_rule. Report `retired` when it is so; `unknown` when the store or a consumer cannot be read: name each, with the error. A reading that failed is never retired. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. A command run here only reads: it is one the project records for reading a secret's versions or a service's status and health, and nothing that rotates, restarts or writes runs from this step. Reads from `locate_consumers`: `secret`, `consumers`, `health_rule`, `open_questions`; from `rotate_secret`: `new_version`, `open_questions`; from `retire_previous`: `ran`, `open_questions`. Reply data: `versions` (object (current, previous_state, read_at, source)): the secret's versions in the store; always present; `consumers` (list of (name, verdict: pass | fail, readings)): every consumer; always present; `retired` (boolean): true when the store's current version is the new_version of rotate_secret, the previous version is retired and every consumer passed; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the current version is not the new_version of rotate_secret, the previous version is still valid, or a consumer fails its rule.",
           "acceptance_checks": [
-            "The versions were read from the store in this step",
+            "The versions were read from the store in this step, or the result is unknown",
             "retired is true only when every consumer passed",
             "No secret value appears anywhere in the reply",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -491,7 +535,29 @@
             "rotate_secret",
             "retire_previous"
           ],
+          "result": [
+            "retired",
+            "unknown"
+          ],
           "routes": {
+            "retired": "next",
+            "unknown": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "person": {
+                    "ask": {
+                      "choices": {
+                        "stop": "halt"
+                      },
+                      "timeout": "none"
+                    }
+                  }
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
             "failed": {
               "ask": {
                 "choices": {
@@ -552,6 +618,7 @@
             "verify_retired"
           ],
           "routes": {
+            "pass": "complete",
             "failed": {
               "ask": {
                 "choices": {
@@ -572,7 +639,6 @@
                 "answers": "orchestrator"
               }
             },
-            "pass": "complete",
             "denied": {
               "ask": {
                 "choices": {
@@ -596,7 +662,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "The new version is in use and every consumer was healthy on it, but the previous version was not retired: a person declined retiring it, or the versions changed just before. Report what was rotated, why the previous version is still valid, and what a person must do, from the steps' results only, by the secret's name and version ids. Report `retire_declined` when recheck_before_retire did not run, `changed_before_retire` when it found a change. Reads from `locate_consumers`: `secret`, `consumers`, `retire_command`, `open_questions`; from `rotate_secret`: `new_version`, `open_questions`; from `verify_consumers`: `consumers`, `healthy`, `open_questions`; from `recheck_before_retire`: `current`, `consumers`, `open_questions`. Reply data: `rotated` (boolean): true; always present; `retired` (boolean): false; always present; `left` (list of (item, who)): what a person must do, including retiring the previous version; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Rotated, previous version still valid' with the sections 'What was rotated', 'Why it was not retired', 'Left'. Return `failed` when no step result can be read.",
+          "brief": "The new version is in use and every consumer was healthy on it, but the previous version was not retired: a person declined retiring it, or the versions changed just before. Report what was rotated, why the previous version is still valid, and what a person must do, from the steps' results only, by the secret's name and version ids. Report `retire_declined` when recheck_before_retire did not run, `changed_before_retire` when it found a change, `unread_before_retire` when it could not read the store or a consumer. Reads from `locate_consumers`: `secret`, `consumers`, `retire_command`, `open_questions`; from `rotate_secret`: `new_version`, `open_questions`; from `verify_consumers`: `consumers`, `healthy`, `open_questions`; from `recheck_before_retire`: `current`, `consumers`, `open_questions`. Reply data: `rotated` (boolean): true; always present; `retired` (boolean): false; always present; `left` (list of (item, who)): what a person must do, including retiring the previous version; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Rotated, previous version still valid' with the sections 'What was rotated', 'Why it was not retired', 'Left'. Return `failed` when no step result can be read.",
           "acceptance_checks": [
             "Every claim cites the step it comes from",
             "No secret value appears anywhere in the reply",
@@ -611,7 +677,8 @@
           ],
           "result": [
             "retire_declined",
-            "changed_before_retire"
+            "changed_before_retire",
+            "unread_before_retire"
           ],
           "routes": {
             "retire_declined": {
@@ -619,6 +686,9 @@
             },
             "changed_before_retire": {
               "end": "changed_before_retire"
+            },
+            "unread_before_retire": {
+              "end": "unread_before_retire"
             },
             "failed": {
               "ask": {
@@ -688,13 +758,13 @@
           "kind": "work",
           "allowed_tools": [
             "read",
-            "bash",
-            "web_fetch"
+            "bash"
           ],
+          "read_only": true,
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Confirm from each consumer of `locate_consumers` that it uses the previous version again and is healthy by the health_rule, with every reading's source and time. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. A command run here only reads: it is one the project records for reading a secret's versions or a service's status and health, and nothing that rotates, restarts or writes runs from this step. Reads from `locate_consumers`: `secret`, `consumers`, `health_rule`, `open_questions`; from `restore_previous`: `ran`, `open_questions`. Reply data: `consumers` (list of (name, version_in_use, verdict: pass | fail, readings)): every consumer; always present; `restored` (boolean): true when every consumer uses the previous version and passed; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a consumer is not back on the previous version, or fails its rule.",
+          "brief": "Confirm from each consumer of `locate_consumers` that it uses the previous version again and is healthy by the health_rule, with every reading's source and time. Report `restored` when every consumer is; `unknown` when a consumer cannot be read and none failed: name each, with the error. A consumer that could not be read is never restored. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. A command run here only reads: it is one the project records for reading a secret's versions or a service's status and health, and nothing that rotates, restarts or writes runs from this step. Reads from `locate_consumers`: `secret`, `consumers`, `health_rule`, `open_questions`; from `restore_previous`: `ran`, `open_questions`. Reply data: `consumers` (list of (name, version_in_use, verdict: pass | fail, readings)): every consumer; always present; `restored` (boolean): true when every consumer uses the previous version and passed; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a consumer is not back on the previous version, or fails its rule.",
           "acceptance_checks": [
             "Every consumer is checked, with its version in use read from it",
             "No secret value appears anywhere in the reply",
@@ -706,7 +776,13 @@
             "restore_previous"
           ],
           "only_on_fail": true,
+          "result": [
+            "restored",
+            "unknown"
+          ],
           "routes": {
+            "restored": "next",
+            "unknown": "next",
             "failed": "next",
             "blocked": "next",
             "denied": "next"
@@ -723,7 +799,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report what was rotated, why it failed (the failing command from rotate_secret, or each consumer that failed in verify_consumers; one of them did not run when the other failed), what going back did and what still needs a person, from the steps' evidence only, by the secret's name and version ids. When going back or its check failed, say so first: consumers may be failing, and a person must act now. Reads from `locate_consumers`: `secret`, `consumers`, `open_questions`; from `rotate_secret`: `ran`, `new_version`, `open_questions`; from `verify_consumers`: `consumers`, `healthy`, `open_questions`; from `restore_previous`: `ran`, `open_questions`; from `check_restored`: `consumers`, `restored`, `open_questions`. Reply data: `rotated` (boolean): false; always present; `restored` (boolean): as check_restored gave it; always present; `left` (list of (item, who)): what still needs a person, including the new version if it was created and is unused; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Failed rotation' with the sections 'What was rotated', 'What failed', 'Going back', 'Left'.",
+          "brief": "Report what was rotated, why it failed (the failing command from rotate_secret, or each consumer that failed in verify_consumers; one of them did not run when the other failed), what going back did and what still needs a person, from the steps' evidence only, by the secret's name and version ids. When going back or its check failed, or check_restored could not read a consumer, say so first: consumers may be failing, and a person must act now. Reads from `locate_consumers`: `secret`, `consumers`, `open_questions`; from `rotate_secret`: `ran`, `new_version`, `open_questions`; from `verify_consumers`: `consumers`, `healthy`, `open_questions`; from `restore_previous`: `ran`, `open_questions`; from `check_restored`: `consumers`, `restored`, `open_questions`. Reply data: `rotated` (boolean): false; always present; `restored` (boolean): as check_restored gave it; always present; `left` (list of (item, who)): what still needs a person, including the new version if it was created and is unused; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Failed rotation' with the sections 'What was rotated', 'What failed', 'Going back', 'Left'.",
           "acceptance_checks": [
             "Every claim cites the step it comes from",
             "No secret value appears anywhere in the reply",

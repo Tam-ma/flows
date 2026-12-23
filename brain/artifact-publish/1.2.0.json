@@ -5,7 +5,7 @@
   "description": "Publishes one version of a package to a private registry. States the request and gathers the repository facts, plans the publish from the project's recorded procedure (the version must be new, the registry private), checks the dependencies and contents for advisories and secrets, builds the package from a clean checkout and computes its digest, asks a person to approve publishing that exact file with that exact command, publishes it, verifies the digest in the registry and that it installs, and reports with a provenance record. When it does not verify, a person may approve withdrawing it the way the registry allows, and the run checks and reports that. With no recorded procedure it stops before asking.",
   "version": 3,
   "requires": {
-    "engine": ">=15",
+    "engine": ">=17",
     "flows": {
       "gather-repo-facts": "1.0.0"
     }
@@ -131,6 +131,16 @@
                 "timeout": "none",
                 "answers": "orchestrator"
               }
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
             }
           }
         },
@@ -143,10 +153,9 @@
             "read",
             "grep",
             "glob",
-            "git_read",
-            "bash",
-            "web_fetch"
+            "bash"
           ],
+          "read_only": true,
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
@@ -226,7 +235,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Before anything is built, check the package that `plan_package` describes: list each runtime dependency the lockfile pins, with the advisories that affect its version (identifier, severity, link) from the public advisory databases, and look through the files of contents for secrets, private keys, credentials and internal-only files, each finding with file:line and never the secret itself. Default: an advisory of high or critical severity counts; lower ones are listed only. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs, runbooks and agent instruction files). Report `secrets` when any secret, key, credential or internal-only file is found: it is never published; `advisories` when an advisory counts by the rule; otherwise `clean`. Change nothing. Reads from `plan_package`: `package`, `contents`, `open_questions`. Reply data: `dependencies` (list of (name, version, citation)): every runtime dependency; always present; `advisories` (list of (id, package, severity, link)): every advisory found; empty when there is none; `secrets` (list of (file, citation, kind)): every secret or internal file found, without its value; empty when there is none; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the lockfile cannot be read.",
+          "brief": "Before anything is built, check the package that `plan_package` describes: list each runtime dependency the lockfile pins, with the advisories that affect its version (identifier, severity, link) from the public advisory databases, and look through the files of contents for secrets, private keys, credentials and internal-only files, each finding with file:line and never the secret itself. Default: an advisory of high or critical severity counts; lower ones are listed only. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs, runbooks and agent instruction files). Report `secrets` when any secret, key, credential or internal-only file is found: it is never published; `advisories` when an advisory counts by the rule; `unknown` when an advisory database or a file cannot be read, naming each with the error: it is never reported as `clean`; otherwise `clean`. Change nothing. Reads from `plan_package`: `package`, `contents`, `open_questions`. Reply data: `dependencies` (list of (name, version, citation)): every runtime dependency; always present; `advisories` (list of (id, package, severity, link)): every advisory found; empty when there is none; `secrets` (list of (file, citation, kind)): every secret or internal file found, without its value; empty when there is none; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a tool error stops the step.",
           "acceptance_checks": [
             "Every advisory has its identifier and link",
             "No secret value appears anywhere in the reply",
@@ -239,7 +248,8 @@
           "result": [
             "clean",
             "advisories",
-            "secrets"
+            "secrets",
+            "unknown"
           ],
           "routes": {
             "clean": "next",
@@ -254,6 +264,23 @@
             },
             "secrets": {
               "goto": "report_secrets"
+            },
+            "unknown": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "person": {
+                    "ask": {
+                      "choices": {
+                        "stop": "halt"
+                      },
+                      "timeout": "none"
+                    }
+                  }
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
             },
             "failed": {
               "ask": {
@@ -460,13 +487,13 @@
           "kind": "work",
           "allowed_tools": [
             "read",
-            "bash",
-            "web_fetch"
+            "bash"
           ],
+          "read_only": true,
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Read the registry and confirm that the version of `plan_package` exists, that the digest the registry reports is the digest of `build_package`, and that the files it lists are the built files. Then install it in an empty scratch folder from the registry and confirm that it installs. A command run here only reads what the registry holds; it never uploads, deletes or changes anything. Reads from `plan_package`: `package`, `registry`, `open_questions`; from `build_package`: `artifact`, `files`, `open_questions`; from `publish_package`: `ran`, `open_questions`. Reply data: `found` (object (version, digest, url, read_at)): the version as the registry shows it; digest is null when the registry shows none; `installs` (boolean): true when it installed from the registry; always present; `published` (boolean): true when the version exists with the built digest and installs; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the version is missing, its digest differs, the files it lists differ from the built files, or it does not install.",
+          "brief": "Read the registry and confirm that the version of `plan_package` exists, that the digest the registry reports is the digest of `build_package`, and that the files it lists are the built files. Then install it in an empty scratch folder from the registry and confirm that it installs. Report `published` when the version exists with the built digest and files and installs; `not_published` when the version is missing, its digest or files differ, or it does not install; `unknown` when the registry cannot be read or the install cannot be run, with the error. A command run here only reads what the registry holds; it never uploads, deletes or changes anything. Reads from `plan_package`: `package`, `registry`, `open_questions`; from `build_package`: `artifact`, `files`, `open_questions`; from `publish_package`: `ran`, `open_questions`. Reply data: `found` (object (version, digest, url, read_at)): the version as the registry shows it; digest is null when the registry shows none; `installs` (boolean): true when it installed from the registry; always present; `published` (boolean): true when the version exists with the built digest and installs; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a tool error stops the step.",
           "acceptance_checks": [
             "The registry was read in this step, with the time read",
             "published is true only when the digest matches and it installs",
@@ -478,34 +505,77 @@
             "build_package",
             "publish_package"
           ],
+          "result": [
+            "published",
+            "not_published",
+            "unknown"
+          ],
           "routes": {
-            "failed": {
+            "published": "next",
+            "not_published": {
               "ask": {
                 "choices": {
                   "again": "retry",
-                  "withdraw": {
-                    "goto": "approve_withdraw"
-                  },
-                  "report": {
-                    "goto": "report_failure"
-                  },
-                  "stop": "halt"
+                  "person": {
+                    "ask": {
+                      "choices": {
+                        "withdraw": {
+                          "goto": "approve_withdraw"
+                        },
+                        "report": {
+                          "goto": "report_failure"
+                        },
+                        "stop": "halt"
+                      },
+                      "timeout": "none"
+                    }
+                  }
                 },
                 "timeout": "none",
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
+            "unknown": {
               "ask": {
                 "choices": {
                   "again": "retry",
-                  "withdraw": {
-                    "goto": "approve_withdraw"
-                  },
-                  "report": {
-                    "goto": "report_failure"
-                  },
-                  "stop": "halt"
+                  "person": {
+                    "ask": {
+                      "choices": {
+                        "withdraw": {
+                          "goto": "approve_withdraw"
+                        },
+                        "report": {
+                          "goto": "report_failure"
+                        },
+                        "stop": "halt"
+                      },
+                      "timeout": "none"
+                    }
+                  }
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "person": {
+                    "ask": {
+                      "choices": {
+                        "withdraw": {
+                          "goto": "approve_withdraw"
+                        },
+                        "report": {
+                          "goto": "report_failure"
+                        },
+                        "stop": "halt"
+                      },
+                      "timeout": "none"
+                    }
+                  }
                 },
                 "timeout": "none",
                 "answers": "orchestrator"
@@ -515,13 +585,20 @@
               "ask": {
                 "choices": {
                   "again": "retry",
-                  "withdraw": {
-                    "goto": "approve_withdraw"
-                  },
-                  "report": {
-                    "goto": "report_failure"
-                  },
-                  "stop": "halt"
+                  "person": {
+                    "ask": {
+                      "choices": {
+                        "withdraw": {
+                          "goto": "approve_withdraw"
+                        },
+                        "report": {
+                          "goto": "report_failure"
+                        },
+                        "stop": "halt"
+                      },
+                      "timeout": "none"
+                    }
+                  }
                 },
                 "timeout": "none",
                 "answers": "orchestrator"
@@ -556,6 +633,7 @@
             "verify_published"
           ],
           "routes": {
+            "pass": "complete",
             "failed": {
               "ask": {
                 "choices": {
@@ -576,7 +654,6 @@
                 "answers": "orchestrator"
               }
             },
-            "pass": "complete",
             "denied": {
               "ask": {
                 "choices": {
@@ -701,10 +778,17 @@
                   "check": {
                     "goto": "check_withdrawn"
                   },
-                  "report": {
-                    "goto": "report_failure"
-                  },
-                  "stop": "halt"
+                  "person": {
+                    "ask": {
+                      "choices": {
+                        "report": {
+                          "goto": "report_failure"
+                        },
+                        "stop": "halt"
+                      },
+                      "timeout": "none"
+                    }
+                  }
                 },
                 "timeout": "none",
                 "answers": "orchestrator"
@@ -716,10 +800,17 @@
                   "check": {
                     "goto": "check_withdrawn"
                   },
-                  "report": {
-                    "goto": "report_failure"
-                  },
-                  "stop": "halt"
+                  "person": {
+                    "ask": {
+                      "choices": {
+                        "report": {
+                          "goto": "report_failure"
+                        },
+                        "stop": "halt"
+                      },
+                      "timeout": "none"
+                    }
+                  }
                 },
                 "timeout": "none",
                 "answers": "orchestrator"
@@ -731,10 +822,17 @@
                   "check": {
                     "goto": "check_withdrawn"
                   },
-                  "report": {
-                    "goto": "report_failure"
-                  },
-                  "stop": "halt"
+                  "person": {
+                    "ask": {
+                      "choices": {
+                        "report": {
+                          "goto": "report_failure"
+                        },
+                        "stop": "halt"
+                      },
+                      "timeout": "none"
+                    }
+                  }
                 },
                 "timeout": "none",
                 "answers": "orchestrator"
@@ -752,13 +850,13 @@
           "kind": "work",
           "allowed_tools": [
             "read",
-            "bash",
-            "web_fetch"
+            "bash"
           ],
+          "read_only": true,
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Read the registry and confirm the version of `plan_package` now shows the effect of its way back, such as deprecated or yanked, with the time read. A command run here only reads what the registry holds; it never uploads, deletes or changes anything. Reads from `plan_package`: `package`, `registry`, `way_back`, `open_questions`; from `withdraw_package`: `ran`, `open_questions`. Reply data: `state` (object (version, shown_as, url, read_at)): the version as the registry shows it now; always present; `withdrawn` (boolean): true when the registry shows the way back's effect; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the registry does not show the way back's effect.",
+          "brief": "Read the registry and confirm the version of `plan_package` now shows the effect of its way back, such as deprecated or yanked, with the time read. Report `withdrawn` when it shows that effect, `not_withdrawn` when it does not, and `unknown` when the registry cannot be read, with the error. A command run here only reads what the registry holds; it never uploads, deletes or changes anything. Reads from `plan_package`: `package`, `registry`, `way_back`, `open_questions`; from `withdraw_package`: `ran`, `open_questions`. Reply data: `state` (object (version, shown_as, url, read_at)): the version as the registry shows it now; always present; `withdrawn` (boolean): true when the registry shows the way back's effect; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a tool error stops the step.",
           "acceptance_checks": [
             "The registry was read in this step, with the time read",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -768,9 +866,16 @@
             "plan_package",
             "withdraw_package"
           ],
+          "result": [
+            "withdrawn",
+            "not_withdrawn",
+            "unknown"
+          ],
           "routes": {
+            "withdrawn": "next",
+            "not_withdrawn": "next",
+            "unknown": "next",
             "failed": "next",
-            "blocked": "next",
             "denied": "next"
           }
         },
