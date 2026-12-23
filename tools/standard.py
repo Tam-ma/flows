@@ -849,15 +849,8 @@ def acceptance_findings(stages: list[dict], m: Matrix, outcomes=None) -> list[st
     other way it is held to what nothing_to_do is: no step on the way changed anything."""
     w, out = walk.Walk(stages, outcomes, {NOTHING}, marks={o: DECLINED_END for o in DECLINED}), []
     start = w.first()
-    gates, escapes = [], {}
-    for g, st in enumerate(w.stages):
-        key = _action(st, "human_approval_action", m)
-        if st.get("kind") != "gate" or st.get("only_on_fail") is True or key not in m or m[key][1] != ACCEPTANCE:
-            continue
-        rs = st.get("routes") if isinstance(st.get("routes"), dict) else {}
-        choices = st.get("choices") if isinstance(st.get("choices"), dict) else {}
-        gates.append(g)
-        escapes[g] = frozenset(k for k in (*rs, *choices, "failed", "revise", "denied") if not _approves(w.stages, g, k))
+    escapes = acceptance_gates(w.stages, m)
+    gates = sorted(escapes)
     if start is None or not gates:
         return out
     way = w.way([start], walk.OK, "all", covered=escapes)
