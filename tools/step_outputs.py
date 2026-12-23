@@ -25,7 +25,9 @@ earlier output; nor does a step that is an action, not an AI turn. The summary a
 change when Desktop does. Desktop also forwards the stages a step names in an explicit `reads_stages` field.
 
 A `fill` (a call's params, a brief or a question given as {"fill": "... {stage.field} ..."}) is filled by the client
-itself from the stages it names (engine 9, calls-and-fill): a step gets what its fills name, AI turn or not.
+itself from the stages it names (engine 9, calls-and-fill): a step gets what its fills name, AI turn or not. So is a
+call's `items` (engine 14, {"items": {"from": "stage.field"}}): the client reads that list from its own output of the
+stage.
 
 Desktop 0.1.69 (tamma-desktop#1056) released that forwarding, and the pull request that moved `released` for
 tamma-desktop in flows.json to it set READS_STAGES = True. It does two things: Desktop's forwarding of declared
@@ -101,8 +103,9 @@ def load_readings(path: Path = READINGS) -> dict[str, dict[str, list[str]]]:
 
 
 def fills(value, ids: Iterable[str] = ()) -> tuple[str, ...]:
-    """The stages the `fill` texts anywhere in `value` (a stage, or part of one) name. A placeholder names the
-    longest of the flow's stage `ids` it starts with; without one, what comes before its first dot."""
+    """The stages the `fill` texts and the `items` lists anywhere in `value` (a stage, or part of one) name. A
+    placeholder or a `from` names the longest of the flow's stage `ids` it starts with; without one, what comes
+    before its first dot."""
     ids = tuple(ids)
     found: list[str] = []
 
@@ -115,6 +118,8 @@ def fills(value, ids: Iterable[str] = ()) -> tuple[str, ...]:
             for k, x in v.items():
                 if k == "fill" and isinstance(x, str):
                     found.extend(source(m.group(0)[1:-1]) for m in re.finditer(r"\{[A-Za-z0-9._:-]+\.[A-Za-z0-9_]+\}", x))
+                elif k == "items" and isinstance(x, dict) and isinstance(x.get("from"), str) and "." in x["from"]:
+                    found.append(source(x["from"]))
                 else:
                     walk(x)
         elif isinstance(v, list):

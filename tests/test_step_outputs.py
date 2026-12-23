@@ -187,6 +187,26 @@ class Flows(unittest.TestCase):
                          "a stage it reads but never fills from is not passed")
         self.assertEqual(so.fills({"fill": "pass {input.pass}"}), (), "an input is no stage")
 
+    def test_a_call_gets_the_list_its_items_name_from_the_client(self):
+        """Engine 14: a call's items come from the client's own output of the stage `from` names, which the stage also
+        declares in reads_stages. The client reads that list itself; no turn is passed it."""
+        def flow(params, reads):
+            return {"customProperties": {"tamma:catalogSpec": {"stages": [
+                {"stage_id": "draft_issues", "role": "product_owner", "kind": "work", "brief": "Draft."},
+                {"stage_id": "rate", "role": "orchestrator", "kind": "work", "brief": "Rate."},
+                {"stage_id": "create", "role": "orchestrator", "kind": "bookkeeping", "reads_stages": reads,
+                 "call": {"type": "tracker_action", "key": "tracker.issue.create", "params": params}}]}}}
+        items = {"items": {"from": "draft_issues.issues"}}
+        self.assertEqual(so.fills(items), ("draft_issues",))
+        self.assertEqual(so.fills({"type": "tracker_action", "action": "tracker.issue.create", "params": items}),
+                         ("draft_issues",), "the wire step's call has the same params")
+        self.assertEqual(so.findings("brain", flow(items, ["draft_issues"])), [])
+        self.assertEqual(so.findings("brain", flow(items, ["draft_issues", "rate"])),
+                         ["step create (orchestrator) reads the output of rate; a real Desktop passes it draft_issues"],
+                         "a stage it declares but takes no list from is not passed")
+        self.assertEqual(so.fills({"items": {"from": "draft_issues"}}), (), "a from without a field names nothing")
+        self.assertEqual(so.fills({"items": ["draft_issues.issues"]}), (), "only the object form names a stage")
+
     def test_a_fill_names_any_stage_id_the_flow_can_have(self):
         """Stage ids are letters, digits and . _ : - (features.STAGE_ID); a dotted id is the longest one known."""
         for sid in ("Scan", "1scan", "scan:one", "scan_two-3"):
