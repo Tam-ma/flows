@@ -193,6 +193,18 @@ class AStageThatChangesSomethingReadsOnlyWhatAlwaysRan(Base):
                       S("t", ' "finally": true, "reads_stages": ["a"] ' + EDITS))
 
 
+class AReadOnlyStepChangesNothingByItsTools(Base):
+    """tamma's ChangesSomething (Routes.cs:903 at f61e0c2): a read_only step with a shell changes nothing by its tools."""
+
+    def test(self):
+        def branch():
+            return S("a", ' "result": ["x", "y"], "routes": {"x": "next", "y": {"goto": "c"}} ')
+        shell = ', "allowed_tools": ["read", "bash"] '
+        self.refused("stage 3: reads_stages 1 names stage 2, which can be skipped", "", branch(), S("b"),
+                     S("c", ' "reads_stages": ["b"] ' + shell))
+        self.accepted("", branch(), S("b"), S("c", ' "reads_stages": ["b"], "read_only": true ' + shell))
+
+
 class ReadsThatCanBeSkippedAsTammaRefusesThem(Base):
     """CatalogFlowPolicy.Routes.cs:795-809 at Tam-ma/tamma b36f4da7: a stage that changes something (ChangesSomething,
     :899-903: a tool beyond read, grep and glob, a sub-flow, an action_key, a human_approval_action, or a call that

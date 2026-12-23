@@ -532,7 +532,10 @@ A Brain step carries only the fields tamma's `CatalogStageSpec` knows: from engi
 any other. [`contracts/tamma/stage-fields.json`](contracts/tamma/stage-fields.json) lists them at the tamma commit
 `flows.json` releases Brain flows against, with `known`, the published versions that already carry another field
 (none). Every Brain version, whatever engine it declares, keeps to the list, and at the released commit the product
-check reads the list from tamma again (`tools/stage_fields.py`).
+check reads the list from tamma again (`tools/stage_fields.py`). Its `later` names the fields a later tamma commit
+adds, each with the engine that adds it (`read_only`, engine 17). A version may carry one only when its
+`requires.engine` is at least that engine, so the brain target's pinned engine holds it; at tamma's main the product
+check finds each of them in `CatalogStageSpec`.
 
 A fact this repository keeps about a step therefore goes beside the flow. [`procedure-steps.json`](procedure-steps.json)
 says, by flow, version and stage id, which step runs an approved action by the project's recorded procedure
