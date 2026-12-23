@@ -1,0 +1,2061 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "docs-drift-scan",
+  "name": "Scheduled documentation drift scan",
+  "description": "Documentation drift scan: finds where the last scan stopped, gathers what the docs cover, lists the commits since and the public changes they made (with no record yet, checks every document in scope against the code, batch by batch, instead), finds each doc statement they made wrong, outdated or missing and checks it against the code at that commit, leaves out drift that already has an issue, prepares the issues and the scan's record for the person to approve, files the issues and confirms them before the record moves, records the scan, confirms it, and reports. A record or tracker it cannot read ends the scan as unknown, with nothing written.",
+  "version": 2,
+  "requires": {
+    "engine": ">=15",
+    "flows": {
+      "gather-repo-facts": "1.0.0"
+    }
+  },
+  "customProperties": {
+    "tamma:flowVersion": "1.2.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "docs-drift-scan",
+      "max_steps": 500,
+      "hashes": [
+        "filing"
+      ],
+      "outcomes": {
+        "completed": "complete",
+        "nothing_to_do": "complete",
+        "scan_unknown": "escalate"
+      },
+      "loops": {
+        "drift_rounds": {
+          "max": 2
+        },
+        "batches": {
+          "max": 10
+        },
+        "person": {},
+        "step_retries": {
+          "max": 2
+        }
+      },
+      "stages": [
+        {
+          "stage_id": "find_window",
+          "title": "Find where the last scan stopped",
+          "role": "researcher",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "tracker_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Fetch the default branch, then read its head: the window ends there (to_commit). Default: the scan's record is one open issue titled 'Docs drift scan record' with the label docs-drift. Its body holds the first scan's line 'Scanned to <commit> on <date>', and each later scan adds a comment with such a line and the issues it filed. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Search the tracker's open and closed issues for the record. One open record: read the newest line 'Scanned to <commit> on <date>' in its body or its comments, whichever is newer. When that commit is an ancestor of to_commit, the window starts there (start recorded). When it is not, start from its merge base with to_commit (start merge_base); with no merge base, start from the first commit of the default branch (start history_start). Say which in window.reason. With no record issue at all there is no window: never start from a number of days or from the start of the history. Set from_commit and from_date to null and start to none; this run then checks every document in scope against the code at to_commit, and the record then names that commit once every document is checked. These are not 'no record', but unknown: the search fails or returns only part of its results; the record issue holds no 'Scanned to' line; the newest line names no commit, or one git cannot find; the only record is closed; or there are two or more open records (name each in open_questions, for the person to say which one the scan keeps). With unknown, say why in window.reason and name no window. Report `record`: found when one open record names a commit git finds, none when the search succeeded in full and found no record issue, unknown otherwise. Reply data: `record` (found | none | unknown): the reported result; always present; `record_issue` (object (number, url)): the record issue; empty object unless record is found; `window` (object (from_commit, to_commit, from_date, start: recorded | merge_base | history_start | none, reason)): the commits the scan covers and why it starts there; from_commit and from_date are null unless record is found; with unknown, only reason is set; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the default branch cannot be fetched.",
+          "acceptance_checks": [
+            "record is none only when the tracker search succeeded and returned every result",
+            "window names its reason, and to_commit unless record is unknown",
+            "from_commit is null unless record is found, and start says how it was chosen",
+            "policy_used names the record rule applied",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "result": [
+            "found",
+            "none",
+            "unknown"
+          ],
+          "output": {
+            "report": {
+              "record": {
+                "enum": [
+                  "found",
+                  "none",
+                  "unknown"
+                ]
+              }
+            },
+            "result_from": "record"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "find_window",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "find_window",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "found": "next",
+            "none": "next",
+            "unknown": {
+              "goto": "report"
+            }
+          }
+        },
+        {
+          "stage_id": "pin_checkout",
+          "title": "Check out the commit the scan reaches",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read",
+            "bash"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "When `git status` shows any change in the run's worktree, return `blocked`. Otherwise fetch the default branch and check out to_commit, detached, so that every later step reads the code and the docs exactly at the commit the scan reaches. Then confirm that `git rev-parse HEAD` is to_commit. Change no file. Reads from `find_window`: `window`. Reply data: `checkout` (object (commit, worktree)): the commit checked out and the folder; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the worktree has changes. Return `failed` when to_commit cannot be fetched or checked out.",
+          "acceptance_checks": [
+            "checkout.commit is find_window's to_commit",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "find_window"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "gather_repo_facts",
+          "title": "Gather the repository facts for the scan",
+          "role": "researcher",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "gather-repo-facts",
+            "version": "1.0.0",
+            "inputs": {
+              "focus": "the docs folders and published docs, what each documents, and the public surface of the code: commands, flags, configuration, environment variables, APIs and their defaults"
+            },
+            "reads_stages": [
+              "find_window"
+            ]
+          },
+          "routes": {
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "timeout": "none",
+                "reason": "child_not_completed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "halted": {
+              "ask": {
+                "timeout": "none",
+                "reason": "child_not_completed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "collect_changes",
+          "title": "Collect the changes in the window",
+          "role": "researcher",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "forge_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "List every commit in from_commit..to_commit with git, so that a direct push counts as well as a merged pull request. Map each commit to the pull request that brought it, from the forge; a commit no pull request brought is a change of its own, with pr empty. For each, give the public behaviour it changed: a command, flag, configuration key, environment variable, API, default or error, with the file and line at to_commit. Leave out changes that touch nothing a reader of the docs can see. Read or found only in part is not none: report unknown, and say in `unknowns` what could not be read. Report `found`: changes when at least one public change is in the window; none when every commit was read and none changed anything public; unknown when a commit or its pull request could not be read. Reads from `find_window`: `window`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `commits` (list of (commit, pr)): every commit in the window, with its pull request or empty; always present; `changes` (list of (id, pr, url, commit, what, where: (path, line))): every public change, ids G1, G2, ...; empty unless found is changes; `found` (changes | none | unknown): the reported result; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when git cannot list the window's commits.",
+          "acceptance_checks": [
+            "commits lists every commit git gives for from_commit..to_commit",
+            "Every change names its commit, its pull request when one brought it, and a file and line at to_commit",
+            "found is none only when unknowns is empty",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "find_window",
+            "gather_repo_facts"
+          ],
+          "result": [
+            "changes",
+            "none",
+            "unknown"
+          ],
+          "output": {
+            "report": {
+              "found": {
+                "enum": [
+                  "changes",
+                  "none",
+                  "unknown"
+                ]
+              }
+            },
+            "result_from": "found"
+          },
+          "when": [
+            {
+              "stage": "find_window",
+              "in": [
+                "found"
+              ]
+            }
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "collect_changes",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "collect_changes",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "changes": "next",
+            "none": {
+              "goto": "prepare_filing"
+            },
+            "unknown": {
+              "goto": "report"
+            }
+          }
+        },
+        {
+          "stage_id": "plan_batch",
+          "title": "Choose the next documents to check",
+          "role": "researcher",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "There is no scan record, so this run checks every document in scope against the code at to_commit, batch by batch. List every document in scope, from gather_repo_facts' docs folders and published docs, in path order. Copy detect_drift's checked_docs into `checked` and its findings into `findings_so_far`, unchanged; both are empty on the first pass. Put the next documents not in checked into `batch`, Default: at most 15 documents per batch. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). and the documents after them into `remaining`. Report `next`: batch when scope has a document not yet checked (this step runs again only when more_batches listed documents left, so batch then has one); empty_scope when the docs folders were read in full and hold no document, and gather_repo_facts left no unknown about the docs; scope_unknown when the docs folders could not be read in full, or gather_repo_facts left an unknown about them. Reads from `find_window`: `window`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `detect_drift`: `checked_docs`, `findings` (absent on the first pass). Open the files with read. Reply data: `scope` (list of string): every document in scope, by path; always present; `checked` (list of string): detect_drift's checked_docs, unchanged; empty on the first pass; `findings_so_far` (list of (id, doc: (path, line), says, code: (path, line), does, change: (pr, url, commit), severity: wrong | outdated | missing)): detect_drift's findings, unchanged; empty on the first pass; `batch` (list of string): the documents to check next; empty unless next is batch; `remaining` (list of string): the documents after this batch; empty when this is the last batch; `next` (batch | empty_scope | scope_unknown): the reported result; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when find_window gave no to_commit.",
+          "acceptance_checks": [
+            "scope is checked, batch and remaining together, each document once",
+            "findings_so_far is detect_drift's findings, every one, unchanged, and checked is its checked_docs",
+            "batch holds at most 15 documents unless the project sets another size",
+            "empty_scope only when scope is empty and unknowns says nothing about the docs",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "find_window",
+            "gather_repo_facts",
+            "detect_drift"
+          ],
+          "result": [
+            "batch",
+            "empty_scope",
+            "scope_unknown"
+          ],
+          "output": {
+            "report": {
+              "next": {
+                "enum": [
+                  "batch",
+                  "empty_scope",
+                  "scope_unknown"
+                ]
+              }
+            },
+            "result_from": "next"
+          },
+          "when": [
+            {
+              "stage": "find_window",
+              "in": [
+                "none"
+              ]
+            }
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "plan_batch",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "plan_batch",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "batch": "next",
+            "empty_scope": {
+              "goto": "report"
+            },
+            "scope_unknown": {
+              "goto": "report"
+            }
+          }
+        },
+        {
+          "stage_id": "detect_drift",
+          "title": "Find what the docs now say wrongly",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "With a window (collect_changes ran): for each change, find every statement in the docs about what it changed, and judge it: wrong (it contradicts the code), outdated (it describes the old behaviour) or missing (the change is not documented where a reader would look). With no record (plan_batch ran): check every statement of each document in plan_batch's batch against the code; a finding's change is empty then. Set findings to plan_batch's findings_so_far, every one unchanged, followed by this batch's, and checked_docs to its checked followed by the batch. Read the docs and the code in the run's checkout, which is at to_commit. Cite the doc's file and line and the code's. When a check sends the findings back, check no new document: keep checked_docs as you last reported it, act on each of its issues, in whichever finding it names, and record each in changes_made. Reads from `gather_repo_facts`: `facts`, `open_questions` and its files; from `collect_changes`: `changes`, `unknowns`, `open_questions` (absent when there is no record); from `plan_batch`: `batch`, `checked`, `findings_so_far` (absent with a window); from `review_drift`: `issues`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `findings` (list of (id, doc: (path, line), says, code: (path, line), does, change: (pr, url, commit), severity: wrong | outdated | missing)): every drift found, ids D1, D2, ...; empty when the docs match; `checked_docs` (list of string): with no record, every document checked so far; empty with a window; `changes_made` (list of (issue_id, change)): one per issue of review_drift; empty on the first pass; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when neither collect_changes nor plan_batch gave anything to check.",
+          "acceptance_checks": [
+            "Every finding cites the doc's file and line and the code's, and with a window the change",
+            "With no record, findings begins with every finding of plan_batch's findings_so_far, unchanged unless an issue named it",
+            "With no record, checked_docs is plan_batch's checked followed by its batch",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "gather_repo_facts",
+            "collect_changes",
+            "plan_batch",
+            "review_drift"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "detect_drift",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "detect_drift",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "more_batches",
+          "title": "Decide whether documents are left to check",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report `batches`: revised when review_drift sent the findings back, so this pass checked no new document and the check runs again; otherwise more when plan_batch's remaining lists a document, and done when it is empty. Change nothing. Reads from `plan_batch`: `remaining`, `scope`; from `detect_drift`: `checked_docs`; from `review_drift`: `approved` (absent until the findings are first checked). Reply data: `batches` (more | done | revised): the reported result; always present; `left` (list of string): the documents not yet checked; empty when done; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: report what plan_batch gives. Return `failed` when plan_batch gave no result.",
+          "acceptance_checks": [
+            "batches is done only when left is empty",
+            "batches is revised exactly when review_drift is present",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_batch",
+            "detect_drift",
+            "review_drift"
+          ],
+          "result": [
+            "more",
+            "done",
+            "revised"
+          ],
+          "output": {
+            "report": {
+              "batches": {
+                "enum": [
+                  "more",
+                  "done",
+                  "revised"
+                ]
+              }
+            },
+            "result_from": "batches"
+          },
+          "when": [
+            {
+              "stage": "find_window",
+              "in": [
+                "none"
+              ]
+            }
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "more_batches",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "more_batches",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "more": {
+              "goto": "plan_batch",
+              "loop": "batches",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "reason": "batches_limit",
+                  "choices": {
+                    "continue": {
+                      "goto": "plan_batch",
+                      "loop": "person",
+                      "reset": [
+                        "batches"
+                      ]
+                    },
+                    "file_so_far": {
+                      "goto": "review_drift"
+                    },
+                    "report": {
+                      "goto": "report"
+                    },
+                    "abort": "escalate"
+                  }
+                }
+              }
+            },
+            "done": "next",
+            "revised": "next"
+          }
+        },
+        {
+          "stage_id": "review_drift",
+          "title": "Check each finding against the docs and the code",
+          "role": "reviewer",
+          "kind": "review_vote",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "review_approved",
+          "max_retries": 2,
+          "brief": "Read the doc line and the code line of every finding, in the checkout at to_commit. Approve only when each finding holds as stated and nothing was left unchecked: with a window, every change of collect_changes; with no record, every document of plan_batch's scope is in detect_drift's checked_docs, unless more_batches still lists documents left (the person chose to file what was found so far). Each issue's owner is `detect_drift`. Reads from `collect_changes`: `changes` (absent when there is no record); from `plan_batch`: `scope` (absent with a window); from `more_batches`: `left` (absent with a window); from `detect_drift`: `findings`, `checked_docs`, `changes_made`, `open_questions`. Reply data: `approved` (true, false or null): true only when every finding holds and nothing was left unchecked; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change; owner is detect_drift; empty when approved is true; `checked` (list of (finding_id, verdict: holds | wrong)): one per finding; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: a line that cannot be opened is an issue. Return `failed` when detect_drift gave no result; that is an execution failure, never the verdict.",
+          "acceptance_checks": [
+            "checked has one entry per finding",
+            "approved is true only when every entry holds",
+            "With no record, approved is true only when checked_docs covers scope or more_batches lists what is left",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "collect_changes",
+            "plan_batch",
+            "more_batches",
+            "detect_drift"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "review_drift",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "review_drift",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "pass": "next",
+            "revise": {
+              "goto": "detect_drift",
+              "loop": "drift_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "reason": "loop_limit",
+                  "choices": {
+                    "retry": {
+                      "goto": "detect_drift",
+                      "loop": "person",
+                      "reset": [
+                        "drift_rounds"
+                      ]
+                    },
+                    "report": {
+                      "goto": "report"
+                    },
+                    "abort": "escalate"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "dedupe",
+          "title": "Leave out drift that already has an issue",
+          "role": "researcher",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "tracker_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Search the tracker's open issues for each finding. Leave out a finding an open issue already covers, and name that issue. Write one issue per remaining finding: a title that names the document and what is wrong, and a body with the doc line, the code line, the change and the fix. Default: the issues get the label docs-drift. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). One run files at most 50 issues: when more are left, keep the 50 most severe (wrong, then outdated, then missing) and list the others in carried_over. Read or found only in part is not none: report unknown, and say in `unknowns` what could not be read. Report `next_step`: file when at least one issue is left to file; nothing_new when every search succeeded and none is; unknown when a search failed or returned only part of its results. Reads from `detect_drift`: `findings`, `open_questions`. Reply data: `issues` (list of (title, body, labels)): one item per finding to file, at most 50; empty unless next_step is file; `covered` (list of (finding_id, issue_url)): each finding an open issue already covers; empty when none is; `carried_over` (list of finding_id): each finding left for the next scan because of the 50-issue limit; empty when none is; `next_step` (file | nothing_new | unknown): the reported result; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the step could not run.",
+          "acceptance_checks": [
+            "Every finding is in issues, covered or carried_over, unless next_step is unknown",
+            "issues has at most 50 items",
+            "Every issue body cites the doc line, the code line and the change",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "detect_drift"
+          ],
+          "result": [
+            "file",
+            "nothing_new",
+            "unknown"
+          ],
+          "output": {
+            "report": {
+              "next_step": {
+                "enum": [
+                  "file",
+                  "nothing_new",
+                  "unknown"
+                ]
+              }
+            },
+            "result_from": "next_step"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "dedupe",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "dedupe",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "file": "next",
+            "nothing_new": "next",
+            "unknown": {
+              "goto": "report"
+            }
+          }
+        },
+        {
+          "stage_id": "prepare_filing",
+          "title": "Prepare the issues and the scan's record",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Prepare everything this scan writes to the tracker, for the person to approve as one. Copy dedupe's issues unchanged into `issues`. Write the record of this scan: the line 'Scanned to <commit> on <date>', the number of changes or documents checked, and the titles of the issues to file and of those already open. With a window, the commit is to_commit, unless dedupe carried findings over or collect_changes left any unknown: then it stays from_commit, so the next scan covers this window again, and the record says why. When find_window found the record issue, write the record as a comment on it. With no record, write the record issue to create, with the line in its body, at to_commit, only when every document in scope was checked (more_batches done) and nothing was carried over; otherwise write no record, so the next run checks every document again, and list in `not_recorded_because` why. Report `record_write`: record when a comment or a new record is prepared; issues_only when no record is written but issues are to be filed; nothing when neither. Reads from `find_window`: `record`, `record_issue`, `window`; from `collect_changes`: `changes`, `found`, `unknowns` (absent when there is no record); from `plan_batch`: `next`, `scope` (absent with a window); from `more_batches`: `batches`, `left` (absent with a window); from `dedupe`: `issues`, `covered`, `carried_over` (absent when nothing was checked). Reply data: `issues` (list of (title, body, labels)): dedupe's issues, unchanged; empty when there is nothing to file; `comment` (list of (issue, body)): one item, the comment on record_issue; empty unless a record is written on a found record issue; `new_record` (list of (title, body, labels)): one item, the record issue to create; empty unless a record is written with no record issue; `record_write` (record | issues_only | nothing): the reported result; always present; `not_recorded_because` (list of string): why no record is written, with the documents left; empty when record; `scanned_to` (string): the commit the record names; empty unless record_write is record; `expected` (object (issue_titles: list of string, record_text)): what the tracker must show afterwards; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Drift filing' with the sections 'Issues to file', 'Already covered', 'Carried over', 'Record'. Return `blocked` when something only the person can supply is missing. Return `failed` when find_window gave no window.",
+          "acceptance_checks": [
+            "issues equals dedupe's issues",
+            "Exactly one of comment and new_record has one item when record_write is record, neither otherwise",
+            "With a window, scanned_to is from_commit when anything was carried over or collect_changes has an unknown, to_commit otherwise",
+            "With no record, scanned_to is to_commit when record_write is record, and no record is written when anything was carried over or a document in scope is unchecked",
+            "record_write is issues_only only when issues has an item, and nothing only when it is empty",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "find_window",
+            "collect_changes",
+            "plan_batch",
+            "more_batches",
+            "dedupe"
+          ],
+          "result": [
+            "record",
+            "issues_only",
+            "nothing"
+          ],
+          "output": {
+            "report": {
+              "record_write": {
+                "enum": [
+                  "record",
+                  "issues_only",
+                  "nothing"
+                ]
+              }
+            },
+            "result_from": "record_write"
+          },
+          "hash": {
+            "lock": "filing"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "prepare_filing",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "prepare_filing",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "record": "next",
+            "issues_only": "next",
+            "nothing": {
+              "goto": "report"
+            }
+          }
+        },
+        {
+          "stage_id": "approve_filing",
+          "title": "Approve the drift issues and the record",
+          "role": "orchestrator",
+          "kind": "gate",
+          "human_approval_action": "tracker.issue.create",
+          "human_approval_question": "File the issues in 'Drift filing' and add its record to the tracker, under your account? Stop writes nothing: the record stays where it was, so the next scan covers this window again.",
+          "timeout": "none",
+          "choices": {
+            "file": "File them and record the scan",
+            "stop": "Stop"
+          },
+          "routes": {
+            "file": "next",
+            "stop": {
+              "goto": "report"
+            }
+          },
+          "max_retries": 0,
+          "binds": "filing",
+          "when": [
+            {
+              "stage": "prepare_filing",
+              "in": [
+                "record",
+                "issues_only"
+              ]
+            }
+          ]
+        },
+        {
+          "stage_id": "file_issues",
+          "title": "File the drift issues",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "call": {
+            "type": "tracker_action",
+            "key": "tracker.issue.create",
+            "params": {
+              "items": {
+                "from": "prepare_filing.issues"
+              }
+            }
+          },
+          "reads_stages": [
+            "prepare_filing"
+          ],
+          "when": [
+            {
+              "stage": "dedupe",
+              "in": [
+                "file"
+              ]
+            }
+          ],
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "goto": "confirm_issues"
+            },
+            "blocked": {
+              "goto": "report"
+            },
+            "hash_changed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "filing_changed_after_approval",
+                "choices": {
+                  "again": {
+                    "goto": "prepare_filing",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "goto": "report"
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          },
+          "hash": {
+            "match": "filing"
+          }
+        },
+        {
+          "stage_id": "confirm_issues",
+          "title": "Confirm every issue is filed before the record moves",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "tracker_read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read the tracker again and find each issue of prepare_filing's issues, by its exact title, created by this run. This step also runs when filing failed, to find out what reached the tracker. Report `filed`: all when every issue is there, some when only some are, none when none is, unknown when the tracker could not be read in full. Only all lets the record move. Change nothing. Reads from `prepare_filing`: `issues`, `expected`. Reply data: `filed` (all | some | none | unknown): the reported result; always present; `found` (list of (title, url)): each issue found; empty when none; `missing` (list of string): each title not found; empty when all; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the step could not run.",
+          "acceptance_checks": [
+            "Every issue of prepare_filing is in found or missing, unless filed is unknown",
+            "filed is all only when missing is empty",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "prepare_filing"
+          ],
+          "result": [
+            "all",
+            "some",
+            "none",
+            "unknown"
+          ],
+          "output": {
+            "report": {
+              "filed": {
+                "enum": [
+                  "all",
+                  "some",
+                  "none",
+                  "unknown"
+                ]
+              }
+            },
+            "result_from": "filed"
+          },
+          "when": [
+            {
+              "stage": "dedupe",
+              "in": [
+                "file"
+              ]
+            }
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "confirm_issues",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "confirm_issues",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "all": "next",
+            "some": {
+              "ask": {
+                "timeout": "none",
+                "reason": "issues_partly_filed",
+                "choices": {
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "none": {
+              "ask": {
+                "timeout": "none",
+                "reason": "issues_not_filed",
+                "choices": {
+                  "file_again": {
+                    "goto": "file_issues",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report"
+                  }
+                }
+              }
+            },
+            "unknown": {
+              "goto": "report"
+            }
+          }
+        },
+        {
+          "stage_id": "add_record",
+          "title": "Add the scan to its record",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "call": {
+            "type": "tracker_action",
+            "key": "tracker.issue.comment",
+            "params": {
+              "items": {
+                "from": "prepare_filing.comment"
+              }
+            }
+          },
+          "reads_stages": [
+            "prepare_filing"
+          ],
+          "when": [
+            {
+              "stage": "find_window",
+              "in": [
+                "found"
+              ]
+            },
+            {
+              "stage": "prepare_filing",
+              "in": [
+                "record"
+              ]
+            }
+          ],
+          "routes": {
+            "pass": {
+              "goto": "confirm_record"
+            },
+            "failed": {
+              "goto": "confirm_record"
+            },
+            "blocked": {
+              "goto": "report"
+            },
+            "hash_changed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "filing_changed_after_filing",
+                "choices": {
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "denied": {
+              "goto": "report"
+            }
+          },
+          "hash": {
+            "match": "filing"
+          }
+        },
+        {
+          "stage_id": "create_record",
+          "title": "Create the scan's record",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "call": {
+            "type": "tracker_action",
+            "key": "tracker.issue.create",
+            "params": {
+              "items": {
+                "from": "prepare_filing.new_record"
+              }
+            }
+          },
+          "reads_stages": [
+            "prepare_filing"
+          ],
+          "when": [
+            {
+              "stage": "find_window",
+              "in": [
+                "none"
+              ]
+            },
+            {
+              "stage": "prepare_filing",
+              "in": [
+                "record"
+              ]
+            }
+          ],
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "goto": "confirm_record"
+            },
+            "blocked": {
+              "goto": "report"
+            },
+            "hash_changed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "filing_changed_after_filing",
+                "choices": {
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "denied": {
+              "goto": "report"
+            }
+          },
+          "hash": {
+            "match": "filing"
+          }
+        },
+        {
+          "stage_id": "confirm_record",
+          "title": "Confirm the record is in the tracker",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "tracker_read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read the tracker again and find the record this run wrote: prepare_filing's comment on find_window's record issue, or its new record issue, with the line naming scanned_to. This step also runs when writing it failed. Report `recorded`: yes when it is there once, no when the tracker was read in full and it is not, unknown when the tracker could not be read in full. Change nothing. Reads from `find_window`: `record_issue`; from `prepare_filing`: `comment`, `new_record`, `expected`, `scanned_to`, `open_questions`. Reply data: `recorded` (yes | no | unknown): the reported result; always present; `record_url` (string): the record comment or issue found; empty unless yes; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the step could not run.",
+          "acceptance_checks": [
+            "record_url is set exactly when recorded is yes",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "find_window",
+            "prepare_filing"
+          ],
+          "result": [
+            "yes",
+            "no",
+            "unknown"
+          ],
+          "output": {
+            "report": {
+              "recorded": {
+                "enum": [
+                  "yes",
+                  "no",
+                  "unknown"
+                ]
+              }
+            },
+            "result_from": "recorded"
+          },
+          "when": [
+            {
+              "stage": "prepare_filing",
+              "in": [
+                "record"
+              ]
+            }
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "confirm_record",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "confirm_record",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "yes": "next",
+            "no": {
+              "ask": {
+                "timeout": "none",
+                "reason": "record_not_written",
+                "choices": {
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "unknown": {
+              "goto": "report"
+            }
+          }
+        },
+        {
+          "stage_id": "report",
+          "title": "Report the scan",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report the scan from the earlier steps' results alone: the window and how it starts, the changes or documents checked, the drift found, the drift filed with links, the drift already covered or carried over, and the record. Say that the record did not move when the person stopped it, filing did not finish, or the record write was refused. When dedupe had issues to file and confirm_issues is absent, the issues were not filed: the person stopped it or the call was refused. When prepare_filing prepared a record and confirm_record is absent, the record was not written. With no record, say how many documents were checked (detect_drift's checked_docs), list those left (prepare_filing's not_recorded_because), and say the record is written only once every document is checked, so a large first scan records only after the person continues it to the end. When a step reported unknown (find_window, collect_changes, plan_batch's scope_unknown, dedupe, confirm_issues or confirm_record), say what could not be read, what was not done because of it, and that the record did not move. Report `ending`: unknown when a step reported unknown; nothing_to_do when the window had no public change, the scope held no document, or dedupe found nothing new, and no step left an unknown, and any record prepared was confirmed; done otherwise. When filing the issues or writing the record was blocked, because this Desktop cannot post to the tracker yet (tracker_action.unsupported), keep each issue exactly as prepare_filing wrote it, and the record's text with the issue it goes on, in the 'Drafts' section, give that reason, say plainly that Tamma posted none of them and that the record did not move, and report `ending` done, never nothing_to_do. Reads from `find_window`: `record`, `window`, `open_questions`; from `collect_changes`: `found`, `changes`, `unknowns`, `open_questions` (absent when there is no record); from `plan_batch`: `next`, `scope`, `unknowns` (absent with a window); from `detect_drift`: `findings`, `checked_docs` (absent when nothing was checked); from `dedupe`: `next_step`, `covered`, `carried_over`, `unknowns` (absent when nothing was checked); from `prepare_filing`: `expected`, `scanned_to`, `record_write`, `not_recorded_because`, `open_questions`, `issues`, `comment`, `new_record` (absent when the run stopped earlier); from `confirm_issues`: `filed`, `found`, `missing`, `unknowns`, `open_questions` (absent when nothing was filed); from `confirm_record`: `recorded`, `record_url`, `unknowns`, `open_questions` (absent when the record was not written). Reply data: `ending` (done | nothing_to_do | unknown): the reported result; always present; `done` (list of string): what the scan did, each with its link; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Window', 'Checked', 'Filed', 'Already covered', 'Record', 'Left', 'Drafts'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
+          "acceptance_checks": [
+            "Every issue found is in done with its link",
+            "Every unknown and open question of the steps it reads is in left or open_questions",
+            "ending is nothing_to_do only when no step it reads reported unknown",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "find_window",
+            "collect_changes",
+            "plan_batch",
+            "detect_drift",
+            "dedupe",
+            "prepare_filing",
+            "confirm_issues",
+            "confirm_record"
+          ],
+          "result": [
+            "done",
+            "nothing_to_do",
+            "unknown"
+          ],
+          "output": {
+            "report": {
+              "ending": {
+                "enum": [
+                  "done",
+                  "nothing_to_do",
+                  "unknown"
+                ]
+              }
+            },
+            "result_from": "ending"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "report",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "report",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "done": "complete",
+            "nothing_to_do": {
+              "end": "nothing_to_do"
+            },
+            "unknown": {
+              "end": "scan_unknown"
+            }
+          }
+        }
+      ]
+    },
+    "tamma:needsEngine": [
+      "calls-and-fill",
+      "hash-lock",
+      "open-wait",
+      "orchestrator-asks",
+      "routes",
+      "step-outputs",
+      "step-report",
+      "subflow-call"
+    ]
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}
