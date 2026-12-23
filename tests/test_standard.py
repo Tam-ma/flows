@@ -27,6 +27,7 @@ MATRIX = a.Matrix({
     "git.read": (0, "source-control-read"),
     "forge.pr.create": (65, "source-control-write"),
     "forge.pr.merge.default": (95, "source-control-write"),
+    "forge.pr.merge.non_default": (80, "source-control-write"),
     "git.push": (60, "source-control-write"),
     "git.merge.local": (40, "source-control-write"),
     "git.commit": (30, "source-control-write"),

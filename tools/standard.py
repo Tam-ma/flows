@@ -188,7 +188,8 @@ def all_actions(stage: dict, m: Matrix) -> set[str]:
     if stage.get("kind") == "bookkeeping":
         if isinstance(stage.get("action_key"), str):
             return {m.canon(stage["action_key"])}
-        return {m.canon(k) for k in call_actions(stage.get("call"))} if delivery_key(stage) else set()
+        # A merge is to the default branch or another; the first is the one named, as approvals.py reports it.
+        return {m.canon(call_actions(stage["call"])[0])} if delivery_key(stage) else set()
     if stage.get("kind") in AI:
         return {k for k in map(m.tool, stage.get("allowed_tools") or []) if k}
     return set()
