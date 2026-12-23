@@ -125,38 +125,6 @@
     }
    }
   },
-  "approve_label #1": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "approve-approve_label-1",
-    "stage_id": "approve_label",
-    "kind": "action_approval",
-    "reason_code": "human_approval_required",
-    "question": "Approve the escalation label: what should happen next?",
-    "question_fill": {
-     "fill": "Add this escalation label?\n{write_update.for_approval}\nThe full list is in the result of write_update."
-    },
-    "reads_stages": [
-     "write_update"
-    ],
-    "options": [
-     {
-      "id": "add",
-      "label": "Add it"
-     },
-     {
-      "id": "none",
-      "label": "Add no label"
-     }
-    ],
-    "action_key": "tracker.issue.label",
-    "expires": "never",
-    "binds": {
-     "name": "update",
-     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
-    }
-   }
-  },
   "label_escalated #1": {
    "kind": "execute",
    "body": {
@@ -179,17 +147,13 @@
     "max_retries": 0,
     "reads_stages": [
      "write_update"
-    ],
-    "hash": {
-     "match": "update",
-     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
-    }
+    ]
    }
   },
   "approve_notice #1": {
    "kind": "await_human",
    "body": {
-    "wait_id": "approve-approve_notice-2",
+    "wait_id": "approve-approve_notice-1",
     "stage_id": "approve_notice",
     "kind": "action_approval",
     "reason_code": "human_approval_required",
@@ -295,7 +259,7 @@
     "stage_id": "report",
     "role": "tech_writer",
     "recommended_tier": "balanced",
-    "brief": "Report the tier, what was due and what was done: the notice comment and label, with the notice in full marked not sent as a message, for a person to send, or the resolution and label (with the comment's text when there was no tracker issue to post it on), what verify_escalation found not as meant, or that it is waiting until due_by. Say that a stopped run stays stopped and who can restart it. Add nothing the steps read do not say. Reads from `read_escalation`: `subject`, `owner`, `stopped_by_person`, `open_questions`; from `classify`: `tier`, `due_by`, `bumped`, `action`, `policy_used`, `open_questions`; from `write_update`: `kind`, `message`, `text`, `open_questions`; from `verify_escalation`: `issue`, `labels_now`, `comment`, `as_meant`, `not_as_meant`, `open_questions`. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
+    "brief": "Report the tier, what was due and what was done: the notice comment and label, with the notice in full marked not sent as a message, for a person to send, or the resolution and label (with the comment's text when there was no tracker issue to post it on), what verify_escalation found not as meant, or that it is waiting until due_by. Say that a stopped run stays stopped and who can restart it. A step this run reached but that gave no result had its action refused: name it in not_done with what it would have done (a label, a comment, a post) and that nothing of it was done. Add nothing the steps read do not say. Reads from `read_escalation`: `subject`, `owner`, `stopped_by_person`, `open_questions`; from `classify`: `tier`, `due_by`, `bumped`, `action`, `policy_used`, `open_questions`; from `write_update`: `kind`, `message`, `text`, `open_questions`; from `verify_escalation`: `issue`, `labels_now`, `comment`, `as_meant`, `not_as_meant`, `open_questions`. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
     "acceptance_checks": [
      "Every item of not_done says why",
      "Every open question of the steps read is in left or open_questions",
@@ -364,37 +328,30 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "label": "Try again"
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "abort",
+      "label": "Stop the run"
      }
     ],
-    "expires": "never"
+    "expires": "after 3600 s"
    }
   },
   "read_escalation #4": {
-   "kind": "await_human",
+   "kind": "escalate",
    "body": {
-    "wait_id": "ask-read_escalation-1",
     "stage_id": "read_escalation",
-    "kind": "escalation",
-    "reason_code": "action_denied",
-    "question": "'Read the escalation' needs a decision (action_denied). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
-     }
-    ],
-    "expires": "never"
+    "reason_code": "aborted_by_person",
+    "message": "A person answered at stage 'read_escalation'."
+   }
+  },
+  "report #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report",
+    "reason_code": "blocked",
+    "message": "The action of stage 'report' was refused."
    }
   },
   "classify #2": {
@@ -458,7 +415,7 @@
   "verify_escalation #2": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-verify_escalation-3",
+    "wait_id": "ask-verify_escalation-2",
     "stage_id": "verify_escalation",
     "kind": "escalation",
     "reason_code": "output_invalid",
@@ -531,7 +488,7 @@
   "verify_escalation #3": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-verify_escalation-3",
+    "wait_id": "ask-verify_escalation-2",
     "stage_id": "verify_escalation",
     "kind": "escalation",
     "reason_code": "stage_failed",
@@ -550,10 +507,10 @@
     "expires": "never"
    }
   },
-  "report #2": {
+  "report #3": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-report-3",
+    "wait_id": "ask-report-2",
     "stage_id": "report",
     "kind": "escalation",
     "reason_code": "stage_failed",
@@ -612,37 +569,21 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "label": "Try again"
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "abort",
+      "label": "Stop the run"
      }
     ],
-    "expires": "never"
+    "expires": "after 3600 s"
    }
   },
-  "read_escalation #7": {
-   "kind": "await_human",
+  "halt #6": {
+   "kind": "halt",
    "body": {
-    "wait_id": "ask-read_escalation-2",
-    "stage_id": "read_escalation",
-    "kind": "escalation",
-    "reason_code": "action_denied",
-    "question": "'Read the escalation' needs a decision (action_denied). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
-     }
-    ],
-    "expires": "never"
+    "code": "wait_expired",
+    "message": "The wait at stage 'read_escalation' was not answered in time."
    }
   },
   "classify #4": {
@@ -692,7 +633,7 @@
   "verify_escalation #4": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-verify_escalation-4",
+    "wait_id": "ask-verify_escalation-3",
     "stage_id": "verify_escalation",
     "kind": "escalation",
     "reason_code": "output_invalid",
@@ -758,7 +699,7 @@
   "verify_escalation #5": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-verify_escalation-4",
+    "wait_id": "ask-verify_escalation-3",
     "stage_id": "verify_escalation",
     "kind": "escalation",
     "reason_code": "stage_failed",
@@ -777,10 +718,10 @@
     "expires": "never"
    }
   },
-  "report #3": {
+  "report #4": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-report-4",
+    "wait_id": "ask-report-3",
     "stage_id": "report",
     "kind": "escalation",
     "reason_code": "stage_failed",
@@ -849,10 +790,7 @@
   "label_escalated succeeded #1": {
    "status": "succeeded",
    "documents": [],
-   "action_outcome": "done",
-   "hashes": {
-    "update": "0000000000000000000000000000000000000000000000000000000000000000"
-   }
+   "action_outcome": "done"
   },
   "post_notice succeeded #1": {
    "status": "succeeded",
@@ -955,6 +893,29 @@
     "untested": 0
    },
    "executed_role": "orchestrator"
+  },
+  "report failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "denied",
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tech_writer"
   },
   "read_escalation needs_revision #1": {
    "status": "needs_revision",
@@ -1092,9 +1053,6 @@
    "review_approved": false,
    "action_outcome": "done",
    "changed": false,
-   "hashes": {
-    "update": "0000000000000000000000000000000000000000000000000000000000000000"
-   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -1192,7 +1150,7 @@
    },
    "executed_role": "tech_writer"
   },
-  "report failed #1": {
+  "report failed #2": {
    "status": "failed",
    "documents": [
     {
@@ -1308,9 +1266,6 @@
    "review_approved": false,
    "action_outcome": "done",
    "changed": false,
-   "hashes": {
-    "update": "0000000000000000000000000000000000000000000000000000000000000000"
-   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -1415,31 +1370,6 @@
     }
    },
    "  -> write_update succeeded #1",
-   "approve_label #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "escalation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "escalation",
-       "stage_id": "approve_label",
-       "stage_label": "Waiting for you",
-       "waiting_for": "human",
-       "decision": "approve_label #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> add",
    "label_escalated #1",
    {
     "bridge.active": {
@@ -1617,33 +1547,8 @@
        "flow_id": "escalation",
        "flow_version": "1.1.0",
        "kind": "stage.changed",
-       "stage_id": "approve_label",
-       "from_stage": "write_update",
-       "to_stage": "approve_label"
-      },
-      {
-       "flow_id": "escalation",
-       "flow_version": "1.1.0",
-       "kind": "run.awaiting_human",
-       "stage_id": "approve_label",
-       "action_key": "tracker.issue.label",
-       "wait_id": "approve-approve_label-1"
-      },
-      {
-       "flow_id": "escalation",
-       "flow_version": "1.1.0",
-       "kind": "run.resumed",
-       "stage_id": "approve_label",
-       "wait_id": "approve-approve_label-1",
-       "choice": "add",
-       "answered_by": "user"
-      },
-      {
-       "flow_id": "escalation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
        "stage_id": "label_escalated",
-       "from_stage": "approve_label",
+       "from_stage": "write_update",
        "to_stage": "label_escalated"
       },
       {
@@ -1667,14 +1572,14 @@
        "kind": "run.awaiting_human",
        "stage_id": "approve_notice",
        "action_key": "tracker.issue.comment",
-       "wait_id": "approve-approve_notice-2"
+       "wait_id": "approve-approve_notice-1"
       },
       {
        "flow_id": "escalation",
        "flow_version": "1.1.0",
        "kind": "run.resumed",
        "stage_id": "approve_notice",
-       "wait_id": "approve-approve_notice-2",
+       "wait_id": "approve-approve_notice-1",
        "choice": "post",
        "answered_by": "user"
       },
@@ -1744,18 +1649,18 @@
    "read_escalation #1",
    "  -> read_escalation blocked #1",
    "read_escalation #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "read_escalation #4",
+   "finished: escalate:aborted_by_person"
   ],
   "v1, denied": [
    "started as v1",
    "read_escalation #1",
    "  -> read_escalation failed #2",
-   "read_escalation #4",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "finished: escalate:blocked"
   ],
   "v1, recover": [
    "started as v1",
@@ -1777,8 +1682,6 @@
    "  -> write_update failed #1",
    "write_update #1",
    "  -> write_update succeeded #1",
-   "approve_label #1",
-   "  -> add",
    "label_escalated #1",
    "  -> label_escalated needs_revision #1",
    "approve_notice #1",
@@ -1794,7 +1697,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -1877,31 +1780,6 @@
     }
    },
    "  -> write_update succeeded #1",
-   "approve_label #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "escalation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "escalation",
-       "stage_id": "approve_label",
-       "stage_label": "Waiting for you",
-       "waiting_for": "human",
-       "decision": "approve_label #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> add",
    "label_escalated #1",
    {
     "bridge.active": {
@@ -2079,33 +1957,8 @@
        "flow_id": "escalation",
        "flow_version": "1.1.0",
        "kind": "stage.changed",
-       "stage_id": "approve_label",
-       "from_stage": "write_update",
-       "to_stage": "approve_label"
-      },
-      {
-       "flow_id": "escalation",
-       "flow_version": "1.1.0",
-       "kind": "run.awaiting_human",
-       "stage_id": "approve_label",
-       "action_key": "tracker.issue.label",
-       "wait_id": "approve-approve_label-1"
-      },
-      {
-       "flow_id": "escalation",
-       "flow_version": "1.1.0",
-       "kind": "run.resumed",
-       "stage_id": "approve_label",
-       "wait_id": "approve-approve_label-1",
-       "choice": "add",
-       "answered_by": "user"
-      },
-      {
-       "flow_id": "escalation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
        "stage_id": "label_escalated",
-       "from_stage": "approve_label",
+       "from_stage": "write_update",
        "to_stage": "label_escalated"
       },
       {
@@ -2129,14 +1982,14 @@
        "kind": "run.awaiting_human",
        "stage_id": "approve_notice",
        "action_key": "tracker.issue.comment",
-       "wait_id": "approve-approve_notice-2"
+       "wait_id": "approve-approve_notice-1"
       },
       {
        "flow_id": "escalation",
        "flow_version": "1.1.0",
        "kind": "run.resumed",
        "stage_id": "approve_notice",
-       "wait_id": "approve-approve_notice-2",
+       "wait_id": "approve-approve_notice-1",
        "choice": "post",
        "answered_by": "user"
       },
@@ -2206,18 +2059,18 @@
    "read_escalation #1",
    "  -> read_escalation blocked #1",
    "read_escalation #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "read_escalation #4",
+   "finished: escalate:aborted_by_person"
   ],
   "v2, denied": [
    "started as v2",
    "read_escalation #1",
    "  -> read_escalation failed #2",
-   "read_escalation #4",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "finished: escalate:blocked"
   ],
   "v2, recover": [
    "started as v2",
@@ -2239,8 +2092,6 @@
    "  -> write_update failed #1",
    "write_update #1",
    "  -> write_update succeeded #1",
-   "approve_label #1",
-   "  -> add",
    "label_escalated #1",
    "  -> label_escalated needs_revision #1",
    "approve_notice #1",
@@ -2256,7 +2107,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -2339,31 +2190,6 @@
     }
    },
    "  -> write_update succeeded #1",
-   "approve_label #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "escalation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "escalation",
-       "stage_id": "approve_label",
-       "stage_label": "Waiting for you",
-       "waiting_for": "human",
-       "decision": "approve_label #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> add",
    "label_escalated #1",
    {
     "bridge.active": {
@@ -2541,33 +2367,8 @@
        "flow_id": "escalation",
        "flow_version": "1.1.0",
        "kind": "stage.changed",
-       "stage_id": "approve_label",
-       "from_stage": "write_update",
-       "to_stage": "approve_label"
-      },
-      {
-       "flow_id": "escalation",
-       "flow_version": "1.1.0",
-       "kind": "run.awaiting_human",
-       "stage_id": "approve_label",
-       "action_key": "tracker.issue.label",
-       "wait_id": "approve-approve_label-1"
-      },
-      {
-       "flow_id": "escalation",
-       "flow_version": "1.1.0",
-       "kind": "run.resumed",
-       "stage_id": "approve_label",
-       "wait_id": "approve-approve_label-1",
-       "choice": "add",
-       "answered_by": "user"
-      },
-      {
-       "flow_id": "escalation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
        "stage_id": "label_escalated",
-       "from_stage": "approve_label",
+       "from_stage": "write_update",
        "to_stage": "label_escalated"
       },
       {
@@ -2591,14 +2392,14 @@
        "kind": "run.awaiting_human",
        "stage_id": "approve_notice",
        "action_key": "tracker.issue.comment",
-       "wait_id": "approve-approve_notice-2"
+       "wait_id": "approve-approve_notice-1"
       },
       {
        "flow_id": "escalation",
        "flow_version": "1.1.0",
        "kind": "run.resumed",
        "stage_id": "approve_notice",
-       "wait_id": "approve-approve_notice-2",
+       "wait_id": "approve-approve_notice-1",
        "choice": "post",
        "answered_by": "user"
       },
@@ -2668,18 +2469,18 @@
    "read_escalation #1",
    "  -> read_escalation blocked #1",
    "read_escalation #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "read_escalation #4",
+   "finished: escalate:aborted_by_person"
   ],
   "v3, denied": [
    "started as v3",
    "read_escalation #1",
    "  -> read_escalation failed #2",
-   "read_escalation #4",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "finished: escalate:blocked"
   ],
   "v3, recover": [
    "started as v3",
@@ -2701,8 +2502,6 @@
    "  -> write_update failed #1",
    "write_update #1",
    "  -> write_update succeeded #1",
-   "approve_label #1",
-   "  -> add",
    "label_escalated #1",
    "  -> label_escalated needs_revision #1",
    "approve_notice #1",
@@ -2718,7 +2517,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -2779,8 +2578,6 @@
    "  -> classify succeeded #1",
    "write_update #1",
    "  -> write_update succeeded #1",
-   "approve_label #1",
-   "  -> add",
    "label_escalated #1",
    "  -> label_escalated succeeded #1",
    "approve_notice #1",
@@ -2900,8 +2697,6 @@
    "  -> classify succeeded #1",
    "write_update #1",
    "  -> write_update succeeded #1",
-   "approve_label #1",
-   "  -> add",
    "label_escalated #1",
    "  -> label_escalated succeeded #1",
    "approve_notice #1",
@@ -3019,8 +2814,6 @@
    "  -> classify succeeded #1",
    "write_update #1",
    "  -> write_update succeeded #1",
-   "approve_label #1",
-   "  -> add",
    "label_escalated #1",
    "  -> label_escalated failed #1",
    "approve_notice #1",
@@ -3042,8 +2835,6 @@
    "  -> classify succeeded #1",
    "write_update #1",
    "  -> write_update succeeded #1",
-   "approve_label #1",
-   "  -> add",
    "label_escalated #1",
    "  -> label_escalated succeeded #1",
    "approve_notice #1",
@@ -3065,8 +2856,6 @@
    "  -> classify succeeded #1",
    "write_update #1",
    "  -> write_update succeeded #1",
-   "approve_label #1",
-   "  -> add",
    "label_escalated #1",
    "  -> label_escalated succeeded #1",
    "approve_notice #1",
@@ -3092,8 +2881,6 @@
    "  -> classify succeeded #1",
    "write_update #1",
    "  -> write_update succeeded #1",
-   "approve_label #1",
-   "  -> add",
    "label_escalated #1",
    "  -> label_escalated succeeded #1",
    "approve_notice #1",
@@ -3103,36 +2890,15 @@
    "verify_escalation #1",
    "  -> verify_escalation succeeded #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
-   "report #2",
+   "  -> report failed #2",
+   "report #3",
    "  -> stop",
    "halt #5",
    "finished: halt:cancelled"
-  ],
-  "v3, pass, approve_label answered none": [
-   "started as v3",
-   "read_escalation #1",
-   "  -> read_escalation succeeded #1",
-   "classify #1",
-   "  -> classify succeeded #1",
-   "write_update #1",
-   "  -> write_update succeeded #1",
-   "approve_label #1",
-   "  -> none",
-   "approve_notice #1",
-   "  -> post",
-   "post_notice #1",
-   "  -> post_notice succeeded #1",
-   "verify_escalation #1",
-   "  -> verify_escalation succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
   ],
   "v3, pass, approve_notice answered keep": [
    "started as v3",
@@ -3142,8 +2908,6 @@
    "  -> classify succeeded #1",
    "write_update #1",
    "  -> write_update succeeded #1",
-   "approve_label #1",
-   "  -> add",
    "label_escalated #1",
    "  -> label_escalated succeeded #1",
    "approve_notice #1",
@@ -3185,63 +2949,18 @@
    "read_escalation #1",
    "  -> read_escalation blocked #1",
    "read_escalation #6",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
-  ],
-  "v3, denied, read_escalation answered retry": [
-   "started as v3",
-   "read_escalation #1",
-   "  -> read_escalation failed #2",
+   "  -> abort",
    "read_escalation #4",
-   "  -> retry",
-   "read_escalation #1",
-   "  -> read_escalation failed #2",
-   "read_escalation #7",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "finished: escalate:aborted_by_person"
   ],
-  "v3, recover, approve_label answered none": [
+  "v3, blocked, read_escalation expired": [
    "started as v3",
    "read_escalation #1",
-   "  -> read_escalation needs_revision #1",
-   "read_escalation #1",
-   "  -> read_escalation failed #1",
-   "read_escalation #1",
-   "  -> read_escalation succeeded #1",
-   "classify #1",
-   "  -> classify needs_revision #1",
-   "classify #1",
-   "  -> classify failed #1",
-   "classify #1",
-   "  -> classify succeeded #1",
-   "write_update #1",
-   "  -> write_update needs_revision #1",
-   "write_update #1",
-   "  -> write_update failed #1",
-   "write_update #1",
-   "  -> write_update succeeded #1",
-   "approve_label #1",
-   "  -> none",
-   "approve_notice #1",
-   "  -> post",
-   "post_notice #1",
-   "  -> post_notice needs_revision #1",
-   "verify_escalation #1",
-   "  -> verify_escalation needs_revision #1",
-   "verify_escalation #1",
-   "  -> verify_escalation failed #1",
-   "verify_escalation #1",
-   "  -> verify_escalation succeeded #1",
-   "report #1",
-   "  -> report needs_revision #1",
-   "report #1",
-   "  -> report failed #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "  -> read_escalation blocked #1",
+   "read_escalation #3",
+   "  -> expired",
+   "halt #6",
+   "finished: halt:wait_expired"
   ],
   "v3, recover, approve_notice answered keep": [
    "started as v3",
@@ -3263,8 +2982,6 @@
    "  -> write_update failed #1",
    "write_update #1",
    "  -> write_update succeeded #1",
-   "approve_label #1",
-   "  -> add",
    "label_escalated #1",
    "  -> label_escalated needs_revision #1",
    "approve_notice #1",
@@ -3278,7 +2995,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -3355,31 +3072,6 @@
    "halt #3",
    "finished: halt:cancelled"
   ],
-  "v3, the label or the notice comment is missing after posting, approve_label answered none": [
-   "started as v3",
-   "read_escalation #1",
-   "  -> read_escalation succeeded #1",
-   "classify #1",
-   "  -> classify succeeded #1",
-   "write_update #1",
-   "  -> write_update succeeded #1",
-   "approve_label #1",
-   "  -> none",
-   "approve_notice #1",
-   "  -> post",
-   "post_notice #1",
-   "  -> post_notice succeeded #1",
-   "verify_escalation #1",
-   "  -> verify_escalation succeeded #2",
-   "verify_escalation #1",
-   "  -> verify_escalation succeeded #2",
-   "verify_escalation #1",
-   "  -> verify_escalation succeeded #2",
-   "verify_escalation #2",
-   "  -> stop",
-   "halt #4",
-   "finished: halt:cancelled"
-  ],
   "v3, the label or the notice comment is missing after posting, approve_notice answered keep": [
    "started as v3",
    "read_escalation #1",
@@ -3388,8 +3080,6 @@
    "  -> classify succeeded #1",
    "write_update #1",
    "  -> write_update succeeded #1",
-   "approve_label #1",
-   "  -> add",
    "label_escalated #1",
    "  -> label_escalated succeeded #1",
    "approve_notice #1",
@@ -3413,8 +3103,6 @@
    "  -> classify succeeded #1",
    "write_update #1",
    "  -> write_update succeeded #1",
-   "approve_label #1",
-   "  -> add",
    "label_escalated #1",
    "  -> label_escalated succeeded #1",
    "approve_notice #1",
@@ -3580,27 +3268,6 @@
    "halt #3",
    "finished: halt:cancelled"
   ],
-  "v3, label_escalated fails, approve_label answered none": [
-   "started as v3",
-   "read_escalation #1",
-   "  -> read_escalation succeeded #1",
-   "classify #1",
-   "  -> classify succeeded #1",
-   "write_update #1",
-   "  -> write_update succeeded #1",
-   "approve_label #1",
-   "  -> none",
-   "approve_notice #1",
-   "  -> post",
-   "post_notice #1",
-   "  -> post_notice succeeded #1",
-   "verify_escalation #1",
-   "  -> verify_escalation succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
   "v3, label_escalated fails, approve_notice answered keep": [
    "started as v3",
    "read_escalation #1",
@@ -3609,33 +3276,10 @@
    "  -> classify succeeded #1",
    "write_update #1",
    "  -> write_update succeeded #1",
-   "approve_label #1",
-   "  -> add",
    "label_escalated #1",
    "  -> label_escalated failed #1",
    "approve_notice #1",
    "  -> keep",
-   "verify_escalation #1",
-   "  -> verify_escalation succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, post_notice fails, approve_label answered none": [
-   "started as v3",
-   "read_escalation #1",
-   "  -> read_escalation succeeded #1",
-   "classify #1",
-   "  -> classify succeeded #1",
-   "write_update #1",
-   "  -> write_update succeeded #1",
-   "approve_label #1",
-   "  -> none",
-   "approve_notice #1",
-   "  -> post",
-   "post_notice #1",
-   "  -> post_notice failed #1",
    "verify_escalation #1",
    "  -> verify_escalation succeeded #1",
    "report #1",
@@ -3651,8 +3295,6 @@
    "  -> classify succeeded #1",
    "write_update #1",
    "  -> write_update succeeded #1",
-   "approve_label #1",
-   "  -> add",
    "label_escalated #1",
    "  -> label_escalated succeeded #1",
    "approve_notice #1",
@@ -3664,31 +3306,6 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, verify_escalation fails, approve_label answered none": [
-   "started as v3",
-   "read_escalation #1",
-   "  -> read_escalation succeeded #1",
-   "classify #1",
-   "  -> classify succeeded #1",
-   "write_update #1",
-   "  -> write_update succeeded #1",
-   "approve_label #1",
-   "  -> none",
-   "approve_notice #1",
-   "  -> post",
-   "post_notice #1",
-   "  -> post_notice succeeded #1",
-   "verify_escalation #1",
-   "  -> verify_escalation failed #1",
-   "verify_escalation #1",
-   "  -> verify_escalation failed #1",
-   "verify_escalation #1",
-   "  -> verify_escalation failed #1",
-   "verify_escalation #3",
-   "  -> stop",
-   "halt #4",
-   "finished: halt:cancelled"
-  ],
   "v3, verify_escalation fails, approve_notice answered keep": [
    "started as v3",
    "read_escalation #1",
@@ -3697,8 +3314,6 @@
    "  -> classify succeeded #1",
    "write_update #1",
    "  -> write_update succeeded #1",
-   "approve_label #1",
-   "  -> add",
    "label_escalated #1",
    "  -> label_escalated succeeded #1",
    "approve_notice #1",
@@ -3722,8 +3337,6 @@
    "  -> classify succeeded #1",
    "write_update #1",
    "  -> write_update succeeded #1",
-   "approve_label #1",
-   "  -> add",
    "label_escalated #1",
    "  -> label_escalated succeeded #1",
    "approve_notice #1",
@@ -3749,33 +3362,6 @@
    "halt #4",
    "finished: halt:cancelled"
   ],
-  "v3, report fails, approve_label answered none": [
-   "started as v3",
-   "read_escalation #1",
-   "  -> read_escalation succeeded #1",
-   "classify #1",
-   "  -> classify succeeded #1",
-   "write_update #1",
-   "  -> write_update succeeded #1",
-   "approve_label #1",
-   "  -> none",
-   "approve_notice #1",
-   "  -> post",
-   "post_notice #1",
-   "  -> post_notice succeeded #1",
-   "verify_escalation #1",
-   "  -> verify_escalation succeeded #1",
-   "report #1",
-   "  -> report failed #1",
-   "report #1",
-   "  -> report failed #1",
-   "report #1",
-   "  -> report failed #1",
-   "report #2",
-   "  -> stop",
-   "halt #5",
-   "finished: halt:cancelled"
-  ],
   "v3, report fails, approve_notice answered keep": [
    "started as v3",
    "read_escalation #1",
@@ -3784,8 +3370,6 @@
    "  -> classify succeeded #1",
    "write_update #1",
    "  -> write_update succeeded #1",
-   "approve_label #1",
-   "  -> add",
    "label_escalated #1",
    "  -> label_escalated succeeded #1",
    "approve_notice #1",
@@ -3793,12 +3377,12 @@
    "verify_escalation #1",
    "  -> verify_escalation succeeded #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
-   "report #2",
+   "  -> report failed #2",
+   "report #3",
    "  -> stop",
    "halt #5",
    "finished: halt:cancelled"
@@ -3811,8 +3395,6 @@
    "  -> classify succeeded #1",
    "write_update #1",
    "  -> write_update succeeded #1",
-   "approve_label #1",
-   "  -> add",
    "label_escalated #1",
    "  -> label_escalated succeeded #1",
    "approve_notice #1",
@@ -3822,20 +3404,20 @@
    "verify_escalation #1",
    "  -> verify_escalation succeeded #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
-   "report #2",
+   "  -> report failed #2",
+   "report #3",
    "  -> retry",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
-   "report #3",
+   "  -> report failed #2",
+   "report #4",
    "  -> stop",
    "halt #5",
    "finished: halt:cancelled"

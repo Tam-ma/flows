@@ -2,7 +2,7 @@
   "$schema": "../../schema/brain-flow.schema.json",
   "definitionId": "escalation",
   "name": "Shared escalation lifecycle",
-  "description": "Escalation lifecycle. Reads what is escalated, its history and owner; gives it a tier and response time by a stated scale; then either writes the notice, reminder or tier bump, and after a person approves each, labels the issue and posts the notice on it, or, once answered, posts the resolution and removes the label after approval; reads the subject back and reports. Never resumes a run a person stopped.",
+  "description": "Escalation lifecycle. Reads what is escalated, its history and owner; gives it a tier and response time by a stated scale; then either writes the notice, reminder or tier bump, labels the issue and, after a person approves it, posts the notice on it, or, once answered, posts the resolution and removes the label after approval; reads the subject back and reports. Never resumes a run a person stopped.",
   "version": 3,
   "requires": {
     "engine": ">=15"
@@ -56,26 +56,8 @@
                 }
               }
             },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
             "denied": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "reason": "action_denied",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
+              "goto": "report"
             }
           }
         },
@@ -107,16 +89,6 @@
           ],
           "routes": {
             "failed": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "blocked": {
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
@@ -188,16 +160,6 @@
                 }
               }
             },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
             "notice_with_label": "next",
             "notice_only": {
               "goto": "approve_notice"
@@ -240,33 +202,6 @@
           }
         },
         {
-          "stage_id": "approve_label",
-          "title": "Approve the escalation label",
-          "role": "orchestrator",
-          "kind": "gate",
-          "human_approval_action": "tracker.issue.label",
-          "human_approval_question": {
-            "fill": "Add this escalation label?\n{write_update.for_approval}\nThe full list is in the result of write_update."
-          },
-          "max_retries": 0,
-          "choices": {
-            "add": "Add it",
-            "none": "Add no label"
-          },
-          "routes": {
-            "add": "next",
-            "none": {
-              "goto": "approve_notice"
-            }
-          },
-          "timeout": "none",
-          "brief": "",
-          "binds": "update",
-          "reads_stages": [
-            "write_update"
-          ]
-        },
-        {
           "stage_id": "label_escalated",
           "title": "Add the escalation label",
           "role": "orchestrator",
@@ -292,33 +227,9 @@
             "failed": {
               "goto": "approve_notice"
             },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "needs_approval": {
-              "ask": {
-                "timeout": "none",
-                "choices": {
-                  "approve": "retry",
-                  "deny": {
-                    "goto": "approve_notice"
-                  }
-                }
-              }
-            },
             "denied": {
               "goto": "approve_notice"
             }
-          },
-          "hash": {
-            "match": "update"
           }
         },
         {
@@ -375,27 +286,6 @@
             },
             "failed": {
               "goto": "verify_escalation"
-            },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "needs_approval": {
-              "ask": {
-                "timeout": "none",
-                "choices": {
-                  "approve": "retry",
-                  "deny": {
-                    "goto": "verify_escalation"
-                  }
-                }
-              }
             },
             "denied": {
               "goto": "verify_escalation"
@@ -458,27 +348,6 @@
             "failed": {
               "goto": "verify_escalation"
             },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "needs_approval": {
-              "ask": {
-                "timeout": "none",
-                "choices": {
-                  "approve": "retry",
-                  "deny": {
-                    "goto": "report"
-                  }
-                }
-              }
-            },
             "denied": {
               "goto": "report"
             }
@@ -514,27 +383,6 @@
             },
             "failed": {
               "goto": "verify_escalation"
-            },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "needs_approval": {
-              "ask": {
-                "timeout": "none",
-                "choices": {
-                  "approve": "retry",
-                  "deny": {
-                    "goto": "verify_escalation"
-                  }
-                }
-              }
             },
             "denied": {
               "goto": "verify_escalation"
@@ -597,27 +445,6 @@
             "failed": {
               "goto": "verify_escalation"
             },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "needs_approval": {
-              "ask": {
-                "timeout": "none",
-                "choices": {
-                  "approve": "retry",
-                  "deny": {
-                    "goto": "report"
-                  }
-                }
-              }
-            },
             "denied": {
               "goto": "report"
             }
@@ -664,26 +491,8 @@
                 }
               }
             },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
             "denied": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "reason": "action_denied",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
+              "goto": "report"
             },
             "as_meant": "next",
             "not_as_meant": {
@@ -722,7 +531,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report the tier, what was due and what was done: the notice comment and label, with the notice in full marked not sent as a message, for a person to send, or the resolution and label (with the comment's text when there was no tracker issue to post it on), what verify_escalation found not as meant, or that it is waiting until due_by. Say that a stopped run stays stopped and who can restart it. Add nothing the steps read do not say. Reads from `read_escalation`: `subject`, `owner`, `stopped_by_person`, `open_questions`; from `classify`: `tier`, `due_by`, `bumped`, `action`, `policy_used`, `open_questions`; from `write_update`: `kind`, `message`, `text`, `open_questions`; from `verify_escalation`: `issue`, `labels_now`, `comment`, `as_meant`, `not_as_meant`, `open_questions`. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
+          "brief": "Report the tier, what was due and what was done: the notice comment and label, with the notice in full marked not sent as a message, for a person to send, or the resolution and label (with the comment's text when there was no tracker issue to post it on), what verify_escalation found not as meant, or that it is waiting until due_by. Say that a stopped run stays stopped and who can restart it. A step this run reached but that gave no result had its action refused: name it in not_done with what it would have done (a label, a comment, a post) and that nothing of it was done. Add nothing the steps read do not say. Reads from `read_escalation`: `subject`, `owner`, `stopped_by_person`, `open_questions`; from `classify`: `tier`, `due_by`, `bumped`, `action`, `policy_used`, `open_questions`; from `write_update`: `kind`, `message`, `text`, `open_questions`; from `verify_escalation`: `issue`, `labels_now`, `comment`, `as_meant`, `not_as_meant`, `open_questions`. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
           "acceptance_checks": [
             "Every item of not_done says why",
             "Every open question of the steps read is in left or open_questions",
@@ -738,16 +547,6 @@
           "routes": {
             "pass": "next",
             "failed": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "blocked": {
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",

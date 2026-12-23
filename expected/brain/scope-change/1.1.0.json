@@ -778,7 +778,7 @@
     "stage_id": "report",
     "role": "tech_writer",
     "recommended_tier": "balanced",
-    "brief": "Report the decision and its record (or that it was deferred), the effect on the milestone, and the team message in full, marked not sent, for a person to send. When there was no issue to record it on, say so and give the document for a person. An accepted change still needs a re-plan: name it as left for the project's planning flow. Add nothing the steps read do not say. Reads from `state_request`: `asked`, `out_of_scope`, `open_questions`; from `write_and_review`: `sections`, `decisions`, `unknowns`, `open_questions` and its files; from `write_decision_records`: `accepted`, `rejected`, `open_questions`; from `verify_record`: `recorded`, `open_questions`; from `write_team_message`: `message`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
+    "brief": "Report the decision and its record (or that it was deferred), the effect on the milestone, and the team message in full, marked not sent, for a person to send. When there was no issue to record it on, say so and give the document for a person. An accepted change still needs a re-plan: name it as left for the project's planning flow. A step this run reached but that gave no result had its action refused: name it in not_done with what it would have done (a label, a comment, a post) and that nothing of it was done. Add nothing the steps read do not say. Reads from `state_request`: `asked`, `out_of_scope`, `open_questions`; from `write_and_review`: `sections`, `decisions`, `unknowns`, `open_questions` and its files; from `write_decision_records`: `accepted`, `rejected`, `open_questions`; from `verify_record`: `recorded`, `open_questions`; from `write_team_message`: `message`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
     "acceptance_checks": [
      "Every item of not_done says why",
      "Every open question of the steps read is in left or open_questions",
@@ -845,37 +845,30 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "label": "Try again"
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "abort",
+      "label": "Stop the run"
      }
     ],
-    "expires": "never"
+    "expires": "after 3600 s"
    }
   },
   "state_request #4": {
-   "kind": "await_human",
+   "kind": "escalate",
    "body": {
-    "wait_id": "ask-state_request-1",
     "stage_id": "state_request",
-    "kind": "escalation",
-    "reason_code": "action_denied",
-    "question": "'State the scope change' needs a decision (action_denied). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
-     }
-    ],
-    "expires": "never"
+    "reason_code": "aborted_by_person",
+    "message": "A person answered at stage 'state_request'."
+   }
+  },
+  "report #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report",
+    "reason_code": "blocked",
+    "message": "The action of stage 'report' was refused."
    }
   },
   "compile_repo_facts #2": {
@@ -1433,7 +1426,7 @@
     "message": "A person stopped the run at stage 'write_team_message'."
    }
   },
-  "report #2": {
+  "report #3": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-2",
@@ -1681,37 +1674,21 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "label": "Try again"
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "abort",
+      "label": "Stop the run"
      }
     ],
-    "expires": "never"
+    "expires": "after 3600 s"
    }
   },
-  "state_request #7": {
-   "kind": "await_human",
+  "halt #11": {
+   "kind": "halt",
    "body": {
-    "wait_id": "ask-state_request-2",
-    "stage_id": "state_request",
-    "kind": "escalation",
-    "reason_code": "action_denied",
-    "question": "'State the scope change' needs a decision (action_denied). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
-     }
-    ],
-    "expires": "never"
+    "code": "wait_expired",
+    "message": "The wait at stage 'state_request' was not answered in time."
    }
   },
   "write_decision_records #4": {
@@ -1934,7 +1911,7 @@
     "expires": "never"
    }
   },
-  "report #3": {
+  "report #4": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-3",
@@ -2233,6 +2210,29 @@
     "untested": 0
    },
    "executed_role": "product_owner"
+  },
+  "report failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "denied",
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tech_writer"
   },
   "state_request needs_revision #1": {
    "status": "needs_revision",
@@ -2946,7 +2946,7 @@
    },
    "executed_role": "tech_writer"
   },
-  "report failed #1": {
+  "report failed #2": {
    "status": "failed",
    "documents": [
     {
@@ -4085,18 +4085,18 @@
    "state_request #1",
    "  -> state_request blocked #1",
    "state_request #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "state_request #4",
+   "finished: escalate:aborted_by_person"
   ],
   "v1, denied": [
    "started as v1",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "finished: escalate:blocked"
   ],
   "v1, recover": [
    "started as v1",
@@ -4234,7 +4234,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -5264,18 +5264,18 @@
    "state_request #1",
    "  -> state_request blocked #1",
    "state_request #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "state_request #4",
+   "finished: escalate:aborted_by_person"
   ],
   "v2, denied": [
    "started as v2",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "finished: escalate:blocked"
   ],
   "v2, recover": [
    "started as v2",
@@ -5413,7 +5413,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -6443,18 +6443,18 @@
    "state_request #1",
    "  -> state_request blocked #1",
    "state_request #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "state_request #4",
+   "finished: escalate:aborted_by_person"
   ],
   "v3, denied": [
    "started as v3",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "finished: escalate:blocked"
   ],
   "v3, recover": [
    "started as v3",
@@ -6592,7 +6592,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -7622,18 +7622,18 @@
    "state_request #1",
    "  -> state_request blocked #1",
    "state_request #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "state_request #4",
+   "finished: escalate:aborted_by_person"
   ],
   "v3, denied, sub-flows": [
    "started as v3",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "finished: escalate:blocked"
   ],
   "v3, recover, sub-flows": [
    "started as v3",
@@ -7771,7 +7771,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -7865,18 +7865,18 @@
    "state_request #1",
    "  -> state_request blocked #1",
    "state_request #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "state_request #4",
+   "finished: escalate:aborted_by_person"
   ],
   "v3, denied, sub-flows, docs": [
    "started as v3",
    "state_request #1",
    "  -> state_request failed #2",
-   "state_request #4",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "finished: escalate:blocked"
   ],
   "v3, recover, sub-flows, docs": [
    "started as v3",
@@ -8014,7 +8014,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -9710,12 +9710,12 @@
    "write_team_message #1",
    "  -> write_team_message succeeded #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
-   "report #2",
+   "  -> report failed #2",
+   "report #3",
    "  -> stop",
    "halt #10",
    "finished: halt:cancelled"
@@ -9984,22 +9984,18 @@
    "state_request #1",
    "  -> state_request blocked #1",
    "state_request #6",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "state_request #4",
+   "finished: escalate:aborted_by_person"
   ],
-  "v3, denied, state_request answered retry": [
+  "v3, blocked, state_request expired": [
    "started as v3",
    "state_request #1",
-   "  -> state_request failed #2",
-   "state_request #4",
-   "  -> retry",
-   "state_request #1",
-   "  -> state_request failed #2",
-   "state_request #7",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> state_request blocked #1",
+   "state_request #3",
+   "  -> expired",
+   "halt #11",
+   "finished: halt:wait_expired"
   ],
   "v3, recover, decide answered reject": [
    "started as v3",
@@ -10137,7 +10133,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -10265,7 +10261,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -10435,22 +10431,18 @@
    "state_request #1",
    "  -> state_request blocked #1",
    "state_request #6",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "state_request #4",
+   "finished: escalate:aborted_by_person"
   ],
-  "v3, denied, sub-flows, state_request answered retry": [
+  "v3, blocked, sub-flows, state_request expired": [
    "started as v3",
    "state_request #1",
-   "  -> state_request failed #2",
-   "state_request #4",
-   "  -> retry",
-   "state_request #1",
-   "  -> state_request failed #2",
-   "state_request #7",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> state_request blocked #1",
+   "state_request #3",
+   "  -> expired",
+   "halt #11",
+   "finished: halt:wait_expired"
   ],
   "v3, recover, sub-flows, decide answered reject": [
    "started as v3",
@@ -10588,7 +10580,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -10716,7 +10708,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -10886,22 +10878,18 @@
    "state_request #1",
    "  -> state_request blocked #1",
    "state_request #6",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "state_request #4",
+   "finished: escalate:aborted_by_person"
   ],
-  "v3, denied, sub-flows, docs, state_request answered retry": [
+  "v3, blocked, sub-flows, docs, state_request expired": [
    "started as v3",
    "state_request #1",
-   "  -> state_request failed #2",
-   "state_request #4",
-   "  -> retry",
-   "state_request #1",
-   "  -> state_request failed #2",
-   "state_request #7",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> state_request blocked #1",
+   "state_request #3",
+   "  -> expired",
+   "halt #11",
+   "finished: halt:wait_expired"
   ],
   "v3, recover, sub-flows, docs, decide answered reject": [
    "started as v3",
@@ -11039,7 +11027,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -11167,7 +11155,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -13493,12 +13481,12 @@
    "write_team_message #1",
    "  -> write_team_message succeeded #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
-   "report #2",
+   "  -> report failed #2",
+   "report #3",
    "  -> stop",
    "halt #10",
    "finished: halt:cancelled"
@@ -13563,12 +13551,12 @@
    "decide #1",
    "  -> defer",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
-   "report #2",
+   "  -> report failed #2",
+   "report #3",
    "  -> stop",
    "halt #10",
    "finished: halt:cancelled"
@@ -13639,20 +13627,20 @@
    "write_team_message #1",
    "  -> write_team_message succeeded #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
-   "report #2",
+   "  -> report failed #2",
+   "report #3",
    "  -> retry",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
-   "report #3",
+   "  -> report failed #2",
+   "report #4",
    "  -> stop",
    "halt #10",
    "finished: halt:cancelled"

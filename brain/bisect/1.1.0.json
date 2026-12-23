@@ -2,7 +2,7 @@
   "$schema": "../../schema/brain-flow.schema.json",
   "definitionId": "bisect",
   "name": "Git bisect culprit search",
-  "description": "Git bisect. States the bug and the good and bad commits by a stated rule, gathers the build and test commands, writes a repro that exits 0, 1 or 125 and proves it flips between the bounds on a clean tree, runs git bisect (skipping commits that cannot be built, always resetting), confirms the culprit fails and its parent passes, posts the result on the bug's issue after a person approves, reads it back, and reports. A repro that does not flip, a bisect that ends among skipped commits and a culprit that does not confirm are reported as findings; when a step fails, the Orchestrator may retry it, and a person may have it restore the checkout and stop.",
+  "description": "Git bisect. States the bug and the good and bad commits by a stated rule, gathers the build and test commands, writes a repro that exits 0, 1 or 125 and proves it flips between the bounds on a clean tree, runs git bisect (skipping commits that cannot be built, always resetting), confirms the culprit fails and its parent passes, posts the result on the bug's issue after a person approves, reads it back, and reports. A repro that does not flip, a bisect that ends among skipped commits and a culprit that does not confirm finish the investigation without a culprit, and the report says so; when a step fails, the Orchestrator may retry it, and a person may have it restore the checkout and stop.",
   "version": 2,
   "requires": {
     "engine": ">=15",
@@ -60,26 +60,8 @@
                 }
               }
             },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
             "denied": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "reason": "action_denied",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
+              "goto": "report"
             }
           }
         },
@@ -186,16 +168,6 @@
                 }
               }
             },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
             "denied": {
               "goto": "restore_checkout"
             },
@@ -264,16 +236,6 @@
                       }
                     }
                   }
-                }
-              }
-            },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
                 }
               }
             },
@@ -348,16 +310,6 @@
                       }
                     }
                   }
-                }
-              }
-            },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
                 }
               }
             },
@@ -446,27 +398,6 @@
             "failed": {
               "goto": "verify_comment"
             },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "needs_approval": {
-              "ask": {
-                "timeout": "none",
-                "choices": {
-                  "approve": "retry",
-                  "deny": {
-                    "goto": "report"
-                  }
-                }
-              }
-            },
             "denied": {
               "goto": "report"
             }
@@ -511,26 +442,8 @@
                 }
               }
             },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
             "denied": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "reason": "action_denied",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
+              "goto": "report"
             },
             "posted": "next",
             "missing": {
@@ -569,8 +482,9 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report what the bisect found: the culprit with its proof, change summary and confidence, and where the result was posted; or the finding that ended it early: a repro that does not flip (with its runs), a bisect that ended among skipped commits (with the candidates), or a culprit that did not confirm (with the failing parent of a merge, for a new bisect). Give the repro to keep. Add nothing the steps read do not say. Reads from `state_bug`: `symptom`, `bounds`, `issue`, `policy_used`, `open_questions`; from `prepare_repro`: `repro`, `runs`, `flips`, `open_questions`; from `run_bisect`: `log`, `culprit`, `skipped`, `candidates`, `open_questions`; from `confirm_culprit`: `culprit`, `confirmed`, `merge_parents`, `confidence`, `open_questions` and its files; from `verify_comment`: `posted`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `culprit` (string): the confirmed SHA; empty when none was confirmed; `ended` (string): culprit_found, no_flip, only_skipped or not_confirmed; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
+          "brief": "Report what the bisect found. Only when confirm_culprit confirmed a culprit: the culprit with its proof, change summary and confidence, and where the result was posted. Otherwise the investigation is finished without a culprit, and the report says exactly that, never that a culprit was found: a repro that does not flip (with its runs), a bisect that ended among skipped commits (unresolved, with the candidates), or a culprit that did not confirm (unconfirmed, with the failing parent of a merge, for a new bisect). Give the repro to keep. A step this run reached but that gave no result had its action refused: name it in not_done with what it would have done (a label, a comment, a post) and that nothing of it was done. Add nothing the steps read do not say. Reads from `state_bug`: `symptom`, `bounds`, `issue`, `policy_used`, `open_questions`; from `prepare_repro`: `repro`, `runs`, `flips`, `open_questions`; from `run_bisect`: `log`, `culprit`, `skipped`, `candidates`, `open_questions`; from `confirm_culprit`: `culprit`, `confirmed`, `merge_parents`, `confidence`, `open_questions` and its files; from `verify_comment`: `posted`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `culprit` (string): the confirmed SHA; empty when none was confirmed; `ended` (string): culprit_confirmed only when confirm_culprit confirmed one; else no_flip, unresolved (only skipped commits left) or unconfirmed; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
           "acceptance_checks": [
+            "ended is culprit_confirmed and culprit is set only when confirm_culprit's confirmed is true",
             "Every item of not_done says why",
             "Every open question of the steps read is in left or open_questions",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -586,16 +500,6 @@
           "routes": {
             "pass": "complete",
             "failed": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "blocked": {
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
