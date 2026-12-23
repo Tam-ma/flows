@@ -6,6 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import approvals as a  # noqa: E402
 import check  # noqa: E402
+import features  # noqa: E402
 
 # A made-up slice of Desktop's action matrix: id -> (level, group).
 MATRIX = a.Matrix({
@@ -24,6 +25,9 @@ MATRIX = a.Matrix({
     "web.fetch": (30, "code-read"),
     "pkg.publish.public": (101, "source-control-write"),
     "secret.rotate": (101, "deploy-control"),
+    "infra.apply": (85, "deploy-control"),
+    "infra.apply.production": (101, "deploy-control"),
+    "dns.apply": (85, "deploy-control"),
 })
 MATRIX.aliases = {"release.publish": "git.release.publish"}
 MATRIX["release.publish"] = MATRIX["git.release.publish"]
@@ -228,6 +232,57 @@ class Calls(unittest.TestCase):
         fail, _ = brain(call("pr", "git_action", "open_pull_request"), gate("pr_gate", "forge.pr.create"))
         self.assertIn("pr: does forge.pr.create before a later step asks to approve it", fail)
 
+    def test_the_engine_18_delivery_calls(self):
+        """merge_pull_request merges the run's pull request on the code host: the merge to the default branch or to
+        another, as merge does. forge.pr.checks.wait only reads the checks."""
+        self.assertEqual(a.called(call("m", "git_action", "merge_pull_request"), MATRIX),
+                         {"forge.pr.merge.default", "forge.pr.merge.non_default"})
+        fail, _ = brain(ai("build"), call("merge", "git_action", "merge_pull_request"))
+        self.assertEqual(fail, ["merge: does forge.pr.merge.default, which Desktop's matrix keeps from running unasked, "
+                                "with no approval for it"])
+        self.assertEqual(brain(ai("build"), gate("g", "forge.pr.merge.default"),
+                               call("merge", "git_action", "merge_pull_request"))[0], [])
+        self.assertEqual(a.called(call("w", "tracker_action", "forge.pr.checks.wait"), MATRIX), set())
+        self.assertEqual(brain(ai("build"), call("w", "tracker_action", "forge.pr.checks.wait"))[0], [])
+        wait = {**call("w", "tracker_action", "forge.pr.checks.wait")}
+        wait["call"] = {**wait["call"], "params": {"pr": {"fill": "{open.pr_number}"}, "deadline_minutes": 60}}
+        self.assertEqual(a.called(wait, MATRIX), set())
+        self.assertEqual(brain(ai("build"), wait), ([], []))
+
+    def test_either_merge_approval_or_the_stages_own_ask_covers_merge_pull_request(self):
+        """Desktop merges by the pull request's base: an approval of either merge covers the call, a gate before it
+        or the stage's own ask. Approving the pull request's opening does not."""
+        for key in ("forge.pr.merge.default", "forge.pr.merge.non_default"):
+            with self.subTest(key):
+                self.assertEqual(brain(ai("build"), gate("g", key), call("merge", "git_action", "merge_pull_request"))[0], [])
+                self.assertEqual(brain(ai("build"), call("merge", "git_action", "merge_pull_request", ask=key))[0], [])
+        fail, _ = brain(ai("build"), gate("g", "forge.pr.create"), bk("open", "forge.pr.create"),
+                        call("merge", "git_action", "merge_pull_request"))
+        self.assertEqual(fail, ["merge: does forge.pr.merge.default, which Desktop's matrix keeps from running unasked, "
+                                "with no approval for it"])
+
+    def test_a_merge_pull_request_in_after_needs_an_approval(self):
+        merge = {"type": "git_action", "key": "merge_pull_request"}
+        work = {**ai("build"), "after": [merge]}
+        self.assertEqual(a.called(work, MATRIX), {"forge.pr.merge.default", "forge.pr.merge.non_default"})
+        fail, _ = brain(work)
+        self.assertEqual(fail, ["build: does forge.pr.merge.default, which Desktop's matrix keeps from running unasked, "
+                                "with no approval for it"])
+        for key in ("forge.pr.merge.default", "forge.pr.merge.non_default"):
+            with self.subTest(key):
+                self.assertEqual(brain(gate("g", key), work)[0], [])
+                self.assertEqual(brain({**work, "human_approval_action": key})[0], [])
+
+    def test_a_git_action_key_desktop_does_not_run_fails(self):
+        """A git_action key outside the ones Desktop runs acts on nothing the check can see, so it would pass unasked:
+        a tracker key sent as a git_action, or a made-up one, fails, as a call and in `after`."""
+        for key in ("forge.pr.checks.wait", "made.up"):
+            with self.subTest(key):
+                fail, _ = brain(ai("build"), call("w", "git_action", key))
+                self.assertEqual(fail, [f"w: git_action {key} is not a call Desktop runs"])
+                fail, _ = brain({**ai("build"), "after": [{"type": "git_action", "key": key}]})
+                self.assertEqual(fail, [f"build: git_action {key} is not a call Desktop runs"])
+
     def test_a_tracker_action_key_is_the_matrix_action_it_does(self):
         self.assertEqual(a.called(call("m", "tracker_action", "triage.mark"), MATRIX), {"tracker.issue.label"})
         self.assertEqual(a.called(call("u", "tracker_action", "triage.unmark"), MATRIX), {"tracker.issue.label"})
@@ -376,6 +431,159 @@ class InTheCheck(unittest.TestCase):
         self.assertIn("BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'HEAD' }}", ci)
         # The shared test setup checks the matrix out for the check step that follows it.
         self.assertIn("/" + a.MATRIX.as_posix(), (root / ".github/actions/tests/action.yml").read_text(encoding="utf-8"))
+
+
+def held_registry(teardown=None, publish=None):
+    """An engine-features.json whose preview-teardown and release-publish the pinned Desktop 0.1.69 has only from
+    the release given (None: none yet)."""
+    def entry(what, desktop):
+        return {"what": what, "desktop": desktop, "detect": {"brain": [], "desktop": []}}
+    return {"schema": features.SCHEMA,
+            "features": {"preview-teardown": entry("Desktop runs a preview.teardown call.", teardown),
+                         "release-publish": entry("Desktop runs a git.release.publish call.", publish)},
+            "targets": {"desktop": {"release": "0.1.69", "engine": "2", "floor": "0.1.69", "floor_engine": "2"},
+                        "brain": {"engine": "16"}, "lite": {"engine": "6", "gateway": "0.6.0"}}}
+
+
+def tracker(sid, key, ask=None):
+    return call(sid, "tracker_action", key, ask=ask)
+
+
+def declaring(*stages, fid="preview", feature="preview-teardown", version="1.0.0"):
+    d = flow(*stages, fid=fid, version=version)
+    if feature:
+        d["customProperties"][features.BRAIN_KEY] = [feature]
+    return d
+
+
+def held_brain(*stages, feature="preview-teardown", reg=None, matrix=MATRIX):
+    d = declaring(*stages, feature=feature)
+    return a.brain_findings(d, matrix, steps={}, held=features.held_calls(d, reg or held_registry()))
+
+
+TD = "preview.teardown"
+UNKNOWN = "teardown: preview.teardown is not an action in Desktop's action matrix"
+HELD = "teardown: preview.teardown waits for the preview-teardown feature, which the pinned Desktop does not have yet, so the version is held"
+NO_APPROVAL = "teardown: does preview.teardown, which the preview-teardown feature brings, with no approval for it"
+# The matrix as Desktop has it once the feature is released.
+RELEASED = a.Matrix({**MATRIX, TD: (101, "deploy-control")})
+RELEASED.aliases = MATRIX.aliases
+
+
+def tree(*flows, reg=None):
+    out = {f"brain/{d['definitionId']}/{d['customProperties']['tamma:flowVersion']}.json": json.dumps(d).encode() for d in flows}
+    if reg is not None:
+        out[features.REGISTRY] = reg if isinstance(reg, bytes) else json.dumps(reg).encode()
+    return out
+
+
+class HeldCalls(unittest.TestCase):
+    """A call whose key a feature brings, sent by a version that declares the feature while the pinned Desktop lacks
+    it: the version is held, so the key's absence from the matrix is a note. Every other approval rule still holds
+    for the call, as for an action Desktop asks approval for."""
+
+    def test_only_a_sent_call_of_a_declared_feature_the_pinned_desktop_lacks_is_held(self):
+        sends = declaring(gate("g", TD), tracker("teardown", TD))
+        self.assertEqual(features.held_calls(sends, held_registry()), {TD: "preview-teardown"})
+        self.assertEqual(features.held_calls(declaring(gate("g", TD), feature=None), held_registry()), {})
+        self.assertEqual(features.held_calls(declaring(tracker("teardown", TD), feature=None), held_registry()), {})
+        self.assertEqual(features.held_calls(declaring(tracker("teardown", TD), feature="routes"), held_registry()), {})
+        self.assertEqual(features.held_calls(declaring(gate("g", TD)), held_registry()), {}, "no call sends it")
+        self.assertEqual(features.held_calls(sends, held_registry(teardown="0.1.60")), {}, "the pinned Desktop has it")
+        self.assertEqual(features.held_calls(sends, {**held_registry(), "features": {}}), {})
+
+    def test_a_held_call_with_its_gate_before_it_passes_with_a_note(self):
+        fail, warn = held_brain(ai("build"), gate("g", TD), tracker("teardown", TD))
+        self.assertEqual(fail, [])
+        self.assertIn(HELD, warn)
+        self.assertEqual(held_brain(ai("build"), tracker("teardown", TD, ask=TD))[0], [], "approved on its own stage")
+
+    def test_a_held_call_with_no_approval_fails(self):
+        fail, warn = held_brain(ai("build"), tracker("teardown", TD))
+        self.assertEqual(fail, [NO_APPROVAL])
+        self.assertIn(HELD, warn)
+
+    def test_a_held_call_before_its_gate_fails_on_the_order(self):
+        fail, _ = held_brain(ai("build"), tracker("teardown", TD), gate("g", TD))
+        self.assertIn("teardown: does preview.teardown before a later step asks to approve it", fail)
+        self.assertIn("g: approves preview.teardown, and no later step does it", fail)
+
+    def test_an_undeclared_feature_still_fails(self):
+        fail, _ = held_brain(ai("build"), gate("g", TD), tracker("teardown", TD), feature=None)
+        self.assertIn(UNKNOWN, fail)
+        self.assertIn("g: preview.teardown is not an action in Desktop's action matrix", fail)
+
+    def test_only_call_positions_are_held(self):
+        # A gate's approval is held only when a call of the version sends the key; an action_key never is.
+        self.assertEqual(held_brain(ai("build"), gate("g", TD))[0], ["g: preview.teardown is not an action in Desktop's action matrix"])
+        fail, _ = held_brain(ai("build"), gate("g", TD), tracker("teardown", TD), bk("book", TD))
+        self.assertIn("book: preview.teardown is not an action in Desktop's action matrix", fail)
+        fail, _ = held_brain(ai("build"), tracker("teardown", TD, ask="made.up"))
+        self.assertIn("teardown: made.up is not an action in Desktop's action matrix", fail)
+
+    def test_a_held_feature_covers_only_its_own_key(self):
+        fail, _ = held_brain(ai("build"), gate("g", TD), tracker("teardown", TD), tracker("other", "made.up"))
+        self.assertEqual(fail, ["other: made.up is not an action in Desktop's action matrix"])
+
+    def test_a_held_call_in_after_is_held_and_needs_its_approval(self):
+        work = {**ai("tear", tools=["read"]), "after": [{"type": "tracker_action", "key": TD}]}
+        fail, warn = held_brain(gate("g", TD), work)
+        self.assertEqual(fail, [])
+        self.assertIn("tear: preview.teardown waits for the preview-teardown feature, which the pinned Desktop does not "
+                      "have yet, so the version is held", warn)
+        self.assertEqual(held_brain(work)[0],
+                         ["tear: does preview.teardown, which the preview-teardown feature brings, with no approval for it"])
+
+    def test_git_release_publish_is_held_by_release_publish(self):
+        lacks = a.Matrix({k: v for k, v in MATRIX.items() if k not in ("git.release.publish", "release.publish")})
+        pub = "git.release.publish"
+        d = declaring(gate("g", pub), tracker("publish", pub), feature="release-publish")
+        self.assertEqual(features.held_calls(d, held_registry()), {pub: "release-publish"})
+        fail, warn = held_brain(gate("g", pub), tracker("publish", pub), feature="release-publish", matrix=lacks)
+        self.assertEqual(fail, [])
+        self.assertTrue(any("waits for the release-publish feature" in w for w in warn), warn)
+        self.assertEqual(held_brain(tracker("publish", pub), feature="release-publish", matrix=lacks)[0],
+                         ["publish: does git.release.publish, which the release-publish feature brings, with no approval for it"])
+
+    def test_every_call_key_names_a_feature_of_the_registry(self):
+        reg = json.loads((Path(__file__).resolve().parent.parent / features.REGISTRY).read_text(encoding="utf-8"))
+        for key, feature in features.CALL_FEATURES.items():
+            with self.subTest(key):
+                self.assertIn(feature, reg["features"])
+
+
+class HeldInTheCheck(unittest.TestCase):
+    def test_the_check_holds_the_call_and_fails_the_undeclared_one(self):
+        held = declaring(gate("g", TD), tracker("teardown", TD), fid="held")
+        undeclared = declaring(gate("g", TD), tracker("teardown", TD), fid="undeclared", feature=None)
+        fail, notes = approval_problems({}, tree(held, undeclared, reg=held_registry()), MATRIX)
+        self.assertEqual(sorted(fail), ["brain/undeclared/1.0.0.json: g: preview.teardown is not an action in Desktop's action matrix",
+                                        f"brain/undeclared/1.0.0.json: {UNKNOWN}"])
+        self.assertIn(f"brain/held/1.0.0.json: warning: {HELD}", notes)
+
+    def test_a_released_feature_whose_key_the_matrix_lacks_fails_again(self):
+        d = declaring(gate("g", TD), tracker("teardown", TD))
+        fail, _ = approval_problems({}, tree(d, reg=held_registry(teardown="0.1.60")), MATRIX)
+        self.assertIn(f"brain/preview/1.0.0.json: {UNKNOWN}", fail)
+
+    def test_a_published_version_fails_when_its_feature_is_released(self):
+        unapproved = declaring(ai("build"), tracker("teardown", TD))
+        base = tree(unapproved, reg=held_registry())
+        _, notes = approval_problems(base, base, RELEASED)  # still held: a note, as for any published version
+        self.assertTrue(any("(published)" in n for n in notes), notes)
+        head = tree(unapproved, reg=held_registry(teardown="0.1.60"))
+        fail, _ = approval_problems(base, head, RELEASED)
+        self.assertEqual(fail, ["brain/preview/1.0.0.json (published): teardown: does preview.teardown, which Desktop's "
+                                "matrix keeps from running unasked, with no approval for it"])
+        # One that does not declare the released feature stays a note.
+        other = declaring(ai("build"), tracker("teardown", TD), feature=None)
+        self.assertEqual(approval_problems(tree(other, reg=held_registry()), tree(other, reg=held_registry(teardown="0.1.60")),
+                                           RELEASED)[0], [])
+
+    def test_an_invalid_registry_holds_nothing(self):
+        d = declaring(gate("g", TD), tracker("teardown", TD))
+        fail, _ = approval_problems({}, tree(d, reg=b'{"schema": "x"}'), MATRIX)
+        self.assertIn(f"brain/preview/1.0.0.json: {UNKNOWN}", fail)
 
 
 RUN = "Run the approved deploy exactly as the plan says."
@@ -581,6 +789,167 @@ class Procedures(unittest.TestCase):
         got = brain(gate("approve", "deploy.production"), run("deploy", title="Deploy the release"),
                     check_live("health", ["deploy"]), back("undo"))
         self.assertEqual(got, ([], []))
+
+
+def plan(sid="plan", removes=None, **more):
+    """A step that reads the machine-readable plan and says `removes` when anything would be deleted or replaced: its
+    removes route is a person-only question by default."""
+    if removes is None:
+        removes = {"ask": {"choices": {"hand_over": {"goto": "report"}, "stop": "halt"}}}
+    st = {**ai(sid, ("read", "bash"), title="Read the plan"), "result": ["no_removes", "removes"], **more}
+    st["routes"] = {**({"removes": removes} if removes != "absent" else {}), **st.get("routes", {})}
+    return st
+
+
+APPLY = "{sid}: runs {key} by the recorded procedure, but "
+
+
+class Removals(unittest.TestCase):
+    """infra.apply, infra.apply.production and dns.apply can delete or replace what is live. A step that does one by
+    the recorded procedure is reachable only through a plan step whose result `removes` is a question for a person,
+    and that question does not lead on to the apply."""
+
+    def flow(self, *before, key="infra.apply", apply=None, rest=None):
+        apply = apply or run("apply", key=key)
+        rest = rest if rest is not None else (check_live("verify", ["apply"], of="apply"), report(), back("undo"))
+        return brain(*before, gate("approve", key), apply, *rest)
+
+    def gap(self, *before, key="infra.apply", sid="apply", **more):
+        fail, _ = self.flow(*before, key=key, **more)
+        off = APPLY.format(sid=sid, key=key)
+        self.assertEqual(len(fail), 1, fail)
+        self.assertTrue(fail[0].startswith(off), fail)
+        return fail[0][len(off):]
+
+    def test_an_apply_after_a_person_only_removes_question_passes(self):
+        for key in ("infra.apply", "infra.apply.production", "dns.apply"):
+            for removes in (None, "ask", {"ask": {"choices": {"again": "retry", "stop": "halt"}}}):
+                with self.subTest(key=key, removes=removes):
+                    self.assertEqual(self.flow(plan(removes=removes), key=key), ([], []))
+
+    def test_an_apply_with_no_plan_step_before_it_fails(self):
+        for key in ("infra.apply", "infra.apply.production", "dns.apply"):
+            with self.subTest(key=key):
+                self.assertEqual(self.gap(key=key),
+                                 "no earlier plan step declares result removes and asks a person about it")
+        # deploy.production removes nothing by itself: it needs no plan step.
+        fail, _ = self.flow(key="deploy.production")
+        self.assertEqual(fail, [])
+
+    def test_a_plan_step_that_does_not_ask_a_person_is_no_plan_step(self):
+        no = "no earlier plan step declares result removes and asks a person about it"
+        orc = {"ask": {"answers": "orchestrator", "choices": {"hand_over": {"goto": "report"}, "fix": {"goto": "plan"}}}}
+        for removes in ("next", {"goto": "approve"}, orc, "absent", "halt"):
+            with self.subTest(removes=removes):
+                self.assertEqual(self.gap(plan(removes=removes)), no)
+        # The result has to be declared: a removes route on a step that never says removes is never taken.
+        quiet = {**plan(), "result": ["no_removes"]}
+        self.assertEqual(self.gap(quiet), no)
+
+    def test_a_removes_question_that_leads_on_to_the_apply_fails(self):
+        for choice in ({"goto": "approve"}, {"goto": "apply"}, "next"):
+            with self.subTest(choice=choice):
+                removes = {"ask": {"choices": {"apply_anyway": choice, "stop": "halt"}}}
+                self.assertEqual(self.gap(plan(removes=removes)),
+                                 "a person's answer to plan's removes question can lead on to it")
+
+    def test_a_way_round_the_plan_step_fails(self):
+        skip = "the run can reach it without passing a plan step that asks a person about removes"
+        around = {**ai("intro", ("read",)), "routes": {"pass": {"goto": "approve"}}}
+        self.assertEqual(self.gap(around, plan()), skip)
+        back_round = {**ai("intro", ("read",)), "routes": {"failed": {"goto": "approve"}}}
+        self.assertEqual(self.gap(back_round, plan()), skip)
+        # A later step that goes back to the apply runs it again on an old plan ...
+        loop = {**report(), "routes": {"pass": {"goto": "apply"}}}
+        for removes in (None, {"ask": {"choices": {"hand_over": "halt"}}}):
+            with self.subTest(removes=removes):
+                self.assertEqual(self.gap(plan(removes=removes),
+                                          rest=(check_live("verify", ["apply"], of="apply"), loop, back("undo"))),
+                                 "the run can come back to it without passing a plan step again")
+        # ... and going back to the plan step does not.
+        again = {**report(), "routes": {"pass": {"goto": "plan"}}}
+        fail, _ = self.flow(plan(), rest=(check_live("verify", ["apply"], of="apply"), again, back("undo")))
+        self.assertEqual(fail, [])
+
+    def test_an_undo_step_does_not_apply_what_can_remove(self):
+        fail, _ = brain(plan(), gate("approve", "infra.apply"), run("apply", key="infra.apply"),
+                        check_live("verify", ["apply"], of="apply"), report(), back("undo"),
+                        run("undo_apply", key="infra.apply", only_on_fail=True),
+                        {**check_live("undo_verify", ["undo_apply"], of="undo_apply"), "only_on_fail": True})
+        self.assertEqual(fail, [APPLY.format(sid="undo_apply", key="infra.apply") + "an undo step runs only after a "
+                               "failure, never through a plan step's removes question"])
+
+    def test_a_plan_steps_own_failures_do_not_lead_on_to_the_apply(self):
+        for route, to in (("failed", {"goto": "approve"}), ("failed", "next"), ("revise", {"goto": "approve"}),
+                          ("needs_approval", {"goto": "approve"}),
+                          ("blocked", {"ask": {"answers": "orchestrator", "choices": {"on": {"goto": "approve"}}}})):
+            with self.subTest(route=route):
+                st = plan()
+                st["routes"] = {**st["routes"], route: to}
+                self.assertEqual(self.gap(st), f"plan's {route} route can lead on to it")
+        # A failure that plans again is fine.
+        st = plan()
+        st["routes"] = {**st["routes"], "failed": {"ask": {"choices": {"again": "retry", "stop": "halt"}}}}
+        self.assertEqual(self.flow(st), ([], []))
+
+    def test_a_plan_step_that_may_be_skipped_is_no_plan_step(self):
+        no = "no earlier plan step declares result removes and asks a person about it"
+        for field, value in (("when", {"stage": "intro", "result": ["go"]}), ("for_each", {"stage": "intro"}),
+                             ("finally", True), ("only_on_fail", True)):
+            with self.subTest(field=field):
+                self.assertEqual(self.gap(plan(**{field: value})), no)
+
+    def test_a_stage_that_may_be_skipped_leads_past_itself(self):
+        # The removes question goes to a stage whose `when` may not hold, and so on to the apply.
+        skip = {**report(), "stage_id": "maybe", "when": {"stage": "plan", "result": ["removes"]}}
+        removes = {"ask": {"choices": {"hand_over": {"goto": "maybe"}, "stop": "halt"}}}
+        self.assertEqual(self.gap(plan(removes=removes), skip),
+                         "a person's answer to plan's removes question can lead on to it")
+
+    def test_a_finally_step_does_not_apply_what_can_remove(self):
+        fail, _ = brain(plan(), gate("approve", "infra.apply"), run("apply", key="infra.apply"),
+                        check_live("verify", ["apply"], of="apply"), report(),
+                        {**run("last", key="dns.apply"), "finally": True}, back("undo"))
+        self.assertIn(APPLY.format(sid="last", key="dns.apply") + "a finally step runs at every ending, never only "
+                      "through a plan step's removes question", fail)
+
+    def test_each_apply_has_a_plan_step_of_its_own(self):
+        fail, _ = brain(plan(), gate("approve", "infra.apply"), run("apply", key="infra.apply"),
+                        check_live("verify", ["apply"], of="apply"), gate("approve_dns", "dns.apply"),
+                        run("apply_dns", key="dns.apply"), check_live("verify_dns", ["apply_dns"], of="apply_dns"),
+                        report(), back("undo"))
+        self.assertEqual(fail, [APPLY.format(sid="apply_dns", key="dns.apply") +
+                                "the run can reach it after apply's infra.apply without passing a plan step again"])
+        # Steps of one change set (lower the TTL, change the record, restore the TTL) share its plan.
+        fail, _ = brain(plan(), gate("approve", "dns.apply"), run("lower", key="dns.apply"),
+                        check_live("verify_lower", ["lower"], of="lower"), run("apply", key="dns.apply"),
+                        check_live("verify", ["apply"], of="apply"), report(), back("undo"))
+        self.assertEqual(fail, [])
+        fail, _ = brain(plan(), gate("approve", "infra.apply"), run("apply", key="infra.apply"),
+                        check_live("verify", ["apply"], of="apply"), plan("plan_dns"), gate("approve_dns", "dns.apply"),
+                        run("apply_dns", key="dns.apply"), check_live("verify_dns", ["apply_dns"], of="apply_dns"),
+                        report(), back("undo"))
+        self.assertEqual(fail, [])
+
+    def test_more_shapes(self):
+        # A plan at stage 0 and the apply right after it; a choice whose goto has an else; a nested ask.
+        self.assertEqual(self.flow(plan()), ([], []))
+        for choice in ({"goto": "report", "else": {"goto": "approve"}},
+                       {"ask": {"choices": {"go": {"goto": "approve"}, "stop": "halt"}}}):
+            with self.subTest(choice=choice):
+                removes = {"ask": {"choices": {"hand_over": choice, "stop": "halt"}}}
+                self.assertEqual(self.gap(plan(removes=removes)),
+                                 "a person's answer to plan's removes question can lead on to it")
+        # Malformed routes or results make no plan step, and never crash.
+        no = "no earlier plan step declares result removes and asks a person about it"
+        for bad in ({"result": "removes"}, {"routes": ["removes"]}, {"routes": {"removes": 7}}):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.gap({**plan(), **bad}), no)
+        deep = "ask"
+        for _ in range(1200):
+            deep = {"goto": "plan", "else": deep}
+        fail, _ = self.flow(plan(removes=deep))
+        self.assertTrue(fail)
 
 
 if __name__ == "__main__":
