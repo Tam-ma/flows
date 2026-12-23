@@ -645,6 +645,15 @@ class Check(unittest.TestCase):
         self.assertFinds(pinned, local, "step-outputs becomes supported only with a Desktop release")
         self.assertEqual(problems(pinned, {**local, "flows.json": flows_json("c" * 40)}), [])
 
+    def test_a_feature_stops_being_supported_only_with_a_desktop_release(self):
+        # A held version waits for its feature, and published ones are checked again when it is released
+        # (tools/check.py approval_problems): taking support back at the same pin would skip that.
+        base = {ft.REGISTRY: reg(plan_approval="0.1.60"), "flows.json": flows_json()}
+        back = {**base, ft.REGISTRY: reg(plan_approval=None)}
+        self.assertFinds(base, back, "plan-approval stops being supported only with a Desktop release")
+        self.assertFinds(base, {**base, ft.REGISTRY: reg(plan_approval="0.1.70")}, "plan-approval stops being supported")
+        self.assertEqual(problems(base, {**back, "flows.json": flows_json("a" * 40)}), [])  # the pin moved too
+
     def test_check_py_runs_it(self):
         head = {ft.REGISTRY: reg(), "brain/alpha/1.0.0.json": brain(needs=["teleport"])}
         found = cr.problems({}, head)
