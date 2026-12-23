@@ -181,14 +181,19 @@ class Activation(unittest.TestCase):
         self.assertEqual(ft.supported(ft.EMPTY, "desktop"), set())
 
     def test_a_stage_prompt_version_waits_for_a_desktop_that_has_it(self):
-        """Engine 13 is pinned, but no Desktop release has stage_prompts: a version that names a prompt stays held."""
+        """Desktop 0.1.70 (343b46f) runs a Brain step's stage prompt (tammad/src/brain_exec.rs:2761-2770). Its own runner
+        takes model steps only under adl.coding and adl.debug (tamma-workflows/src/shared_flows.rs:698-713), so a shared
+        or Local version that names a prompt stays held (desktop_local null). Before 0.1.70 a Brain one is held too."""
         tree = layout.work_tree(ROOT)
         r = json.loads(tree[ft.REGISTRY])
-        self.assertIsNone(r["features"]["stage-prompts"]["desktop"])
+        self.assertEqual(r["features"]["stage-prompts"]["desktop"], "0.1.70")
+        self.assertIsNone(r["features"]["stage-prompts"]["desktop_local"])
         self.assertEqual(r["features"]["stage-prompts"]["detect"], {"brain": [["stages.prompt"]], "desktop": [["prompt"]]})
         doc = json.loads(brain(stages=[{**stage("a"), "prompt": {"role": "r", "action": "a"}}], needs=["stage-prompts"], engine=13))
-        self.assertEqual(ft.held("brain", "brain", "alpha", "1.0.0", doc, r, {}), {"waiting_for": ["stage-prompts"], "requires": {}})
-        # So does a shared or Local one, until a Desktop release (0.1.70) declares stage_prompts.
+        self.assertIsNone(ft.held("brain", "brain", "alpha", "1.0.0", doc, r, {}))
+        before = {**r, "targets": {**r["targets"], "desktop": {**r["targets"]["desktop"], "release": "0.1.69", "engine": "2"}}}
+        self.assertEqual(ft.held("brain", "brain", "alpha", "1.0.0", doc, before, {}), {"waiting_for": ["stage-prompts"], "requires": {}})
+        # A shared or Local one stays held: no Desktop release takes stage prompts outside its coding flows.
         side = {"shared/a.b@1.0.0": ["stage-prompts"]}
         self.assertEqual(ft.held("desktop", "shared", "a.b", "1.0.0", json.loads(shared(prompt={"role": "r", "action": "a"})), r, side),
                          {"waiting_for": ["stage-prompts"], "requires": {}})
