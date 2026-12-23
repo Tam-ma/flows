@@ -324,7 +324,8 @@ def beyond_a_publish(branch: str, base: Tree, head: Tree, modes: dict[str, str])
     own_off = enabled.FILE in changed and review_status.adds_own_flag_off(branch, base, head)
     # And the bookkeeping the checks ask for in the same change: known-findings.json may lose the entries of versions
     # its new ones replace, and procedure-steps.json may gain entries for its own new versions, nothing else.
-    added = {m.group(2, 3) for p in head.keys() - base.keys() if (m := FLOW_PATH.fullmatch(p))}
+    # Both files are kept by Brain flow, so only a Brain version gives a say over them.
+    added = {m.group(2, 3) for p in head.keys() - base.keys() if (m := FLOW_PATH.fullmatch(p)) and m.group(1) == "brain"}
     own_books = {known_findings.FILE: lambda: _only_drops_replaced(base, head, {f for f, _ in added}),
                  procedure_steps.FILE: lambda: _only_adds_own(base, head, added)}
     publish = (FLOW_PATH.fullmatch, results.fullmatch, subflows.SOURCE.fullmatch, subflows.LOCK.__eq__, features.NEEDS.__eq__)
@@ -364,12 +365,14 @@ def _only_drops_replaced(base: Tree, head: Tree, ids: set[str]) -> bool:
 
 
 def _only_adds_own(base: Tree, head: Tree, added: set[tuple[str, str]]) -> bool:
-    """procedure-steps.json only gains entries, each for a version the branch adds."""
+    """procedure-steps.json only gains entries, each for a version the branch adds, and keeps no empty flow key."""
     was, now = _books(base, procedure_steps.FILE), _books(head, procedure_steps.FILE)
     if was is None or now is None or json.loads(base[procedure_steps.FILE])["schema"] != json.loads(head[procedure_steps.FILE])["schema"]:
         return False
     for flow in was.keys() | now.keys():
         old, new = was.get(flow, {}), now.get(flow, {})
+        if flow in now and not new:
+            return False
         for v in old.keys() | new.keys():
             if old.get(v) != new.get(v) and (v in old or (flow, v) not in added):
                 return False

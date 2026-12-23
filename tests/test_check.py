@@ -396,10 +396,17 @@ class CheckRepo(unittest.TestCase):
                          ({"procedure-steps.json": ps({"beta": {"1.0.0": {"t": {"held": "all"}}}})}, "changes an old version's entry"),
                          ({"procedure-steps.json": ps({**steps, "beta": {**steps["beta"], "1.0.1": {"t": {"held": "all"}}}})},
                           "adds an entry for a version the branch does not add"),
+                         ({"procedure-steps.json": ps({**steps, **mine, "zzz": {}})}, "adds an empty flow key"),
                          ({"procedure-steps.json": b"[]"}, "not the file's shape")):
             with self.subTest(why):
                 self.assertEqual(len(cr.beyond_a_publish("flow/brain-alpha-1.0.1", base, {**new, **bad}, {})), 1, why)
                 self.assertEqual(cr.beyond_a_publish("t3/x", base, {**new, **bad}, {}), [])
+        # Both files are kept by Brain flow: a version added in another tier gives no say over a Brain flow's entries.
+        twin = {**base, "lite/beta/1.0.1.json": b"{}"}
+        for bad in ({"known-findings.json": kf({"alpha": old["alpha"]})},
+                    {"procedure-steps.json": ps({"beta": {**steps["beta"], "1.0.1": {"t": {"held": "all"}}}})}):
+            with self.subTest(twin=sorted(bad)):
+                self.assertEqual(len(cr.beyond_a_publish("flow/lite-beta-1.0.1", base, {**twin, **bad}, {})), 1)
         # Taking out a replaced version's entries needs no new version of another flow: removing both is refused.
         both = {"known-findings.json": kf({})}
         self.assertEqual(len(cr.beyond_a_publish("flow/brain-alpha-1.0.1", base, {**new, **both}, {})), 1)
