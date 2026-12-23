@@ -1,0 +1,1632 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "ci-maintenance",
+  "name": "CI speed and reliability optimization",
+  "description": "CI maintenance: names the pipeline and the goal, gathers the repository's CI facts, measures the recent runs on the default branch as the baseline, plans each change with its reason from the CI system's documentation for approval, makes the changes and reviews them against the plan, commits, pushes and opens a pull request, waits for its CI run and fixes failing jobs, compares the run with the baseline job by job, and reports.",
+  "version": 3,
+  "requires": {
+    "engine": ">=15",
+    "flows": {
+      "gather-repo-facts": "1.0.0"
+    }
+  },
+  "customProperties": {
+    "tamma:flowVersion": "1.2.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "ci-maintenance",
+      "max_steps": 500,
+      "hashes": [
+        "plan"
+      ],
+      "loops": {
+        "edit_rounds": {
+          "max": 3
+        },
+        "person": {}
+      },
+      "stages": [
+        {
+          "stage_id": "scope_ci",
+          "title": "State which pipeline to improve and the goal",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "From the request, name the pipelines to improve (each CI configuration file and the workflows or jobs in it) and the goal: duration (the run takes less time), reliability (fewer failed or retried runs) or cost (fewer runner minutes). Name the CI system the configuration is written for. Do not change anything yet. Reply data: `pipelines` (list of (name, config_path, jobs: list of string)): each pipeline to improve; always present; `goal` (duration | reliability | cost): what the change must improve; always present; `ci_system` (string): the CI system the configuration files are written for; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the request names no pipeline and the repository has more than one. Return `failed` when no CI configuration is found in the repository.",
+          "acceptance_checks": [
+            "Every pipeline has a configuration file that exists in the repository",
+            "goal is one of the three values",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "gather_repo_facts",
+          "title": "Gather the repository facts for the CI change",
+          "role": "researcher",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "gather-repo-facts",
+            "version": "1.0.0",
+            "inputs": {
+              "focus": "the CI configuration files, the CI system and its version, the job graph, caches and their keys, runners, the build and test commands, and the project's rules on required checks"
+            },
+            "reads_stages": [
+              "scope_ci"
+            ]
+          },
+          "routes": {
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "child_not_completed",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "halted": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "child_not_completed",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "measure_baseline",
+          "title": "Measure the pipeline as it is now",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "forge_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read on the forge the recent completed runs of each pipeline on the default branch, before anything changes. Default: the last 20 completed runs of each pipeline on the default branch from the last 30 days; at least 5 are needed. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). For each run record its commit, result, total duration and queue wait, and for each job its duration, result and retries, its cache hits and misses as the log shows them, and the number of tests it ran from the log or the test report. From them give, per pipeline and per job, the median and the 90th percentile duration, the failure rate and the retry rate, and for each failure its first real error. Keep every run's link. Change nothing. Reads from `scope_ci`: `pipelines`, `goal`; from `gather_repo_facts`: `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `runs` (list of (pipeline, id, url, commit, result, duration_s, queue_s, jobs: list of (name, result, duration_s, retries, cache_hits, cache_misses, tests_run))): every run read; always present; `baseline` (list of (pipeline, job, median_s, p90_s, failure_rate, retry_rate, tests_run)): per pipeline (job empty) and per job; always present; `failures` (list of (run_id, job, first_error, log_url)): the first real error of each failed run; empty when no run failed; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'CI baseline' with the sections 'Runs read', 'Durations', 'Failures', 'Caches'. Return `blocked` when fewer completed runs exist than the rule needs. Return `failed` when the forge's CI runs cannot be read.",
+          "acceptance_checks": [
+            "Every run has its link",
+            "baseline has an entry for every pipeline and every job of scope_ci",
+            "Every failed run has its first error",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "scope_ci",
+            "gather_repo_facts"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "check_worktree",
+          "title": "Check the worktree before changing it",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read from git the run's branch, its HEAD commit, and every file `git status` shows changed or new, before this run changes anything. Report `worktree`: clean when nothing is changed, so that the run's commit takes only its own work; dirty otherwise, listing what is changed. Change nothing. Reply data: `worktree` (clean | dirty): this step's result; always present; `start_point` (object (branch, commit)): the branch and HEAD before the run changes anything; always present; `changed` (list of (path, status)): every file git shows changed or new; empty when clean; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when git cannot be read in the worktree.",
+          "acceptance_checks": [
+            "start_point gives the branch and HEAD as git gives them",
+            "worktree is clean only when changed is empty",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "result": [
+            "clean",
+            "dirty"
+          ],
+          "output": {
+            "report": {
+              "worktree": {
+                "enum": [
+                  "clean",
+                  "dirty"
+                ]
+              }
+            },
+            "result_from": "worktree"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "clean": "next",
+            "dirty": {
+              "ask": {
+                "timeout": "none",
+                "reason": "worktree_has_changes",
+                "choices": {
+                  "recheck": {
+                    "goto": "check_worktree",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "plan_changes",
+          "title": "Plan each change, with its reason and expected effect",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read the CI system's documentation for the version gather_repo_facts found, for every feature the plan uses (caching, concurrency, job dependencies, matrices, path filters, runners), and cite it. Then plan each change: the job and file, what changes, the number of measure_baseline it answers, the expected effect, the risk and how to undo it. Order the changes by expected effect. No change may remove, skip or weaken a job, a test, a required check, a security scan or a trigger the pipeline has now, and none may let a cache restore content from a different lockfile, toolchain or operating system. A path filter may only skip work that the filtered paths cannot affect, and the plan says why for each. Default: the plan must expect the goal's number to improve by at least 10%: the median duration for duration, the failure and retry rate for reliability, the runner minutes for cost. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Change no file. Act on the person's notes when the plan comes back from approval, and on compare_runs' result when it sends the plan back. Reads from `scope_ci`: `pipelines`, `goal`, `ci_system`; from `gather_repo_facts`: `facts`, `open_questions` and its files; from `measure_baseline`: `baseline`, `failures`, `policy_used` and its files; from `compare_runs`: `effect`, `comparison`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `changes` (list of (id, file, job, change, answers, expected_effect, risk, undo, doc_citation)): each change, ids P1, P2, ..., in order of expected effect; always present; `target` (object (measure, baseline_value, expected_value)): the number the plan expects to move and by how much; always present; `jobs_after` (list of string): every job of the pipelines after the change; it holds every job of now; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'CI change plan' with the sections 'Baseline', 'Changes', 'Expected effect', 'Risks and undo'. Return `blocked` when something only the person can supply is missing. Return `failed` when no change can be planned that meets the rules.",
+          "acceptance_checks": [
+            "Every change cites the baseline number it answers and the documentation it relies on",
+            "jobs_after holds every job the pipelines have now",
+            "No change removes, skips or weakens a job, test, check, scan or trigger",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "scope_ci",
+            "gather_repo_facts",
+            "measure_baseline",
+            "compare_runs"
+          ],
+          "hash": {
+            "lock": "plan"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "approve_plan",
+          "title": "Approve the CI change plan",
+          "role": "orchestrator",
+          "kind": "gate",
+          "human_approval_action": "doc.accept.plan",
+          "human_approval_question": "Make the changes in 'CI change plan', on a branch with a pull request? Change sends it back with your notes; Stop ends the run with nothing changed.",
+          "timeout": "none",
+          "choices": {
+            "go": "Go ahead",
+            "change": "Change the plan",
+            "stop": "Stop"
+          },
+          "routes": {
+            "go": "next",
+            "change": {
+              "goto": "plan_changes",
+              "loop": "person"
+            },
+            "stop": {
+              "goto": "report"
+            }
+          },
+          "max_retries": 0,
+          "binds": "plan"
+        },
+        {
+          "stage_id": "edit_ci",
+          "title": "Make the planned changes to the CI configuration",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "edit",
+            "write",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Make each change of the approved plan in its file, and nothing else. No change may remove, skip or weaken a job, a test, a required check, a security scan or a trigger the pipeline has now, and none may let a cache restore content from a different lockfile, toolchain or operating system. A path filter may only skip work that the filtered paths cannot affect, and the plan says why for each. Check each changed file with the CI system's own validator or linter when gather_repo_facts records one, and run it locally only when it reads the files and changes nothing; otherwise check the file against the documentation the plan cites. Do not commit: the flow commits after the review. When a step sends the work back, act on its issues and record each in changes_made. Reads from `plan_changes`: `changes`, `jobs_after` and its files; from `gather_repo_facts`: `facts` and its files; from `review_change`: `issues`, `open_questions` (absent on the first pass); from `wait_for_ci`: `issues`, `runs`, `open_questions` (absent until the pull request's CI ran). Open the files with read. Reply data: `made` (list of (change_id, files)): one per change of the plan; always present; `changed_files` (list of string): every file written or edited; always present; `validated` (list of (file, command, exit_code)): each check run; empty when the project records no validator; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a planned change cannot be made in its file.",
+          "acceptance_checks": [
+            "Every change of the plan is in made",
+            "Every issue sent back is answered in changes_made",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_changes",
+            "gather_repo_facts",
+            "review_change",
+            "wait_for_ci"
+          ],
+          "hash": {
+            "match": "plan"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "hash_changed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "plan_changed_after_approval",
+                "choices": {
+                  "again": {
+                    "goto": "plan_changes",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "review_change",
+          "title": "Review the change against the plan and the rules",
+          "role": "reviewer",
+          "kind": "review_vote",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "review_approved",
+          "max_retries": 2,
+          "brief": "Read the full diff from git and compare it with the approved plan. Approve only when every change of the plan is there as planned, nothing else changed, every job of jobs_after is still in the configuration with its triggers, and the rules hold: No change may remove, skip or weaken a job, a test, a required check, a security scan or a trigger the pipeline has now, and none may let a cache restore content from a different lockfile, toolchain or operating system. A path filter may only skip work that the filtered paths cannot affect, and the plan says why for each. Each issue's owner is `edit_ci`. Reads from `plan_changes`: `changes`, `jobs_after` and its files; from `edit_ci`: `made`, `changed_files`, `validated`, `open_questions`. Open the files with read. Reply data: `approved` (true, false or null): true only when every rule above holds; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change; owner is edit_ci; empty when approved is true; `checked` (list of (change_id, verdict: as_planned | differs | missing)): one per change of the plan; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be checked is an issue. Return `failed` when edit_ci gave nothing to review; that is an execution failure, never the verdict.",
+          "acceptance_checks": [
+            "checked has one entry per change of the plan",
+            "approved is true only when every entry is as_planned",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_changes",
+            "edit_ci"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "pass": "next",
+            "revise": {
+              "goto": "edit_ci",
+              "loop": "edit_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "answers": "orchestrator",
+                  "reason": "loop_limit",
+                  "choices": {
+                    "retry": {
+                      "goto": "edit_ci",
+                      "loop": "person",
+                      "reset": [
+                        "edit_rounds"
+                      ]
+                    },
+                    "abort": "escalate"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "check_scope",
+          "title": "Check what git shows changed against the plan",
+          "role": "reviewer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read from git itself what the commit would take: the branch, HEAD, and every file `git status` shows changed or new. The branch and HEAD must still be check_worktree's start_point, and every changed file must be one a change of plan_changes names. Report `scope`: in_scope when that holds; out_of_scope when another file changed or the branch or HEAD moved. Change nothing. Reads from `check_worktree`: `start_point`; from `plan_changes`: `changes`. Reply data: `scope` (in_scope | out_of_scope): the reported result; always present; `head` (object (branch, commit)): the branch and HEAD as git gives them; always present; `changed` (list of (path, status, in_plan: boolean, blob)): every file git shows changed or new; blob is the id git gives its content now (`git hash-object`); always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be read is out_of_scope. Return `failed` when git cannot be read in the worktree.",
+          "acceptance_checks": [
+            "changed lists every file git shows changed or new",
+            "scope is in_scope only when every changed file is in the plan and the branch and HEAD have not moved",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "check_worktree",
+            "plan_changes"
+          ],
+          "result": [
+            "in_scope",
+            "out_of_scope"
+          ],
+          "output": {
+            "report": {
+              "scope": {
+                "enum": [
+                  "in_scope",
+                  "out_of_scope"
+                ]
+              }
+            },
+            "result_from": "scope"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "in_scope": "next",
+            "out_of_scope": {
+              "goto": "edit_ci",
+              "loop": "edit_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "answers": "orchestrator",
+                  "reason": "loop_limit",
+                  "choices": {
+                    "retry": {
+                      "goto": "edit_ci",
+                      "loop": "person",
+                      "reset": [
+                        "edit_rounds"
+                      ]
+                    },
+                    "abort": "escalate"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "commit_ci",
+          "title": "Commit the CI change",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "call": {
+            "type": "git_action",
+            "key": "commit"
+          },
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "push_branch",
+          "title": "Push the branch",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "call": {
+            "type": "git_action",
+            "key": "push"
+          },
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "goto": "check_remote"
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "goto": "report_not_delivered"
+            }
+          }
+        },
+        {
+          "stage_id": "check_remote",
+          "title": "Check the remote branch has the commit",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read the push's saved result, then ask the remote itself (`git ls-remote`) for the branch's head. This step also runs when the push failed, to find out whether it reached the remote. Report `remote`: pushed when the remote branch's head is the local HEAD, the commit just made; not_pushed otherwise. Change nothing. Reads from `push_branch`: `commit`, `branch`, `remote` (the push's saved result; absent when it failed). Reply data: `remote` (pushed | not_pushed): the reported result; always present; `local_head` (string): the local HEAD; always present; `remote_head` (object (remote, branch, sha)): the remote branch's head as the remote gives it; empty object when it has none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the remote cannot be read.",
+          "acceptance_checks": [
+            "remote is pushed only when remote_head.sha equals local_head",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "push_branch"
+          ],
+          "result": [
+            "pushed",
+            "not_pushed"
+          ],
+          "output": {
+            "report": {
+              "remote": {
+                "enum": [
+                  "pushed",
+                  "not_pushed"
+                ]
+              }
+            },
+            "result_from": "remote"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "pushed": "next",
+            "not_pushed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "not_pushed",
+                "choices": {
+                  "push_again": {
+                    "goto": "push_branch",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "open_pr",
+          "title": "Open the pull request",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "call": {
+            "type": "git_action",
+            "key": "open_pull_request"
+          },
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "goto": "confirm_delivery"
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "goto": "report_not_delivered"
+            }
+          }
+        },
+        {
+          "stage_id": "confirm_delivery",
+          "title": "Confirm the pull request on the forge",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read",
+            "forge_read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Check the results Desktop saved for the push and the pull request: the push's `commit` must be set and its `remote` must not be null (when the push failed and its result is absent, check_remote's remote_head stands for it), and the pull request's `pull_request` must have its `number` and its `url`. Then ask the forge itself: the pull request is open, its head is this repository's branch that was pushed, and its head commit is the local HEAD. This step also runs when opening the pull request failed: then look on the forge for an open pull request from the branch. Report `pr`: open when one is there as described; missing when none is. Change nothing. Reads from `push_branch`: `commit`, `branch`, `remote` (the push's saved result; absent when it failed); from `check_remote`: `remote`, `local_head`, `remote_head`; from `open_pr`: `commit`, `remote`, `pull_request` (the pull request's saved result; absent when it failed). Reply data: `pr` (open | missing): the reported result; always present; `pushed` (object (commit, branch, remote)): the push's result as saved; always present; `pull_request` (object (number, url, head_repo, head_branch, head_sha, state)): the pull request as the forge gives it now; empty object when missing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the forge cannot be read.",
+          "acceptance_checks": [
+            "pr is open only when the forge's head commit is the local HEAD and the pull request is open",
+            "pull_request has its number and url when pr is open",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "push_branch",
+            "check_remote",
+            "open_pr"
+          ],
+          "result": [
+            "open",
+            "missing"
+          ],
+          "output": {
+            "report": {
+              "pr": {
+                "enum": [
+                  "open",
+                  "missing"
+                ]
+              }
+            },
+            "result_from": "pr"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "open": "next",
+            "missing": {
+              "ask": {
+                "timeout": "none",
+                "reason": "pull_request_missing",
+                "choices": {
+                  "open_again": {
+                    "goto": "open_pr",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "wait_for_ci",
+          "title": "Wait for the pull request's CI run and read its jobs",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read",
+            "forge_read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read on the forge the CI runs of the pull request's head commit, which must be the local HEAD that confirm_delivery found. Default: wait until every run of the head commit has finished, reading them again every 5 minutes, for up to 60 minutes. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Then read every job: its name, result, duration and, for a job that failed, its first real error from the log with the log's link. A job of the plan that did not run, or that the CI system skipped, counts as failing. Report `ci`: passed when every job of the plan ran and passed on the head commit; failing when any failed, was skipped or did not run; pending when a run is still going after the wait. Each issue's owner is `edit_ci`. Change nothing. Reads from `confirm_delivery`: `pull_request`; from `plan_changes`: `jobs_after`; from `edit_ci`: `changed_files`. Reply data: `ci` (passed | failing | pending): the reported result; always present; `runs` (list of (id, url, workflow, commit, status, duration_s, jobs: list of (name, result: passed | failed | skipped | not_run, duration_s, first_error, log_url))): every run of the head commit; always present; `issues` (list of (id, owner, where, problem, change)): one per failing job, with its first error; owner is edit_ci; empty when passed; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: a run that cannot be read is pending. Return `failed` when the forge cannot be read.",
+          "acceptance_checks": [
+            "Every job of the plan is in a run's jobs, or counted as not_run",
+            "ci is passed only when every job of the plan ran and passed on the head commit",
+            "Every failing job has its first error and log link",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "confirm_delivery",
+            "plan_changes",
+            "edit_ci"
+          ],
+          "result": [
+            "passed",
+            "failing",
+            "pending"
+          ],
+          "output": {
+            "report": {
+              "ci": {
+                "enum": [
+                  "passed",
+                  "failing",
+                  "pending"
+                ]
+              }
+            },
+            "result_from": "ci"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "passed": "next",
+            "failing": {
+              "ask": {
+                "timeout": "none",
+                "reason": "ci_failing",
+                "choices": {
+                  "fix": {
+                    "goto": "edit_ci",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report"
+                  }
+                }
+              }
+            },
+            "pending": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "ci_still_running",
+                "choices": {
+                  "wait": {
+                    "goto": "wait_for_ci",
+                    "loop": "person"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "compare_runs",
+          "title": "Compare the pull request's runs with the baseline",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "forge_read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Compare the pull request's runs of the head commit with measure_baseline, job by job: the same jobs ran, each ran as many tests as its baseline, and the goal's number against the plan's target. Count each cache hit and miss from the logs. A pull request has few runs, so say how many runs the comparison rests on, and give the expected number against the baseline's median and 90th percentile. Report `effect`: met when every job and test count holds and the goal's number reaches the target; not_met otherwise, with what fell short. Change nothing. Reads from `measure_baseline`: `baseline`, `policy_used` and its files; from `plan_changes`: `target`, `jobs_after`; from `wait_for_ci`: `runs`, `open_questions`. Open the files with read. Reply data: `effect` (met | not_met): the reported result; always present; `comparison` (list of (job, baseline_median_s, baseline_p90_s, now_s, tests_baseline, tests_now, cache_hits, cache_misses)): one per job; always present; `goal` (object (measure, baseline_value, target_value, now_value, runs_compared)): the goal's number before and now; always present; `missing_jobs` (list of string): each job of the baseline that did not run; empty when every job ran; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be measured falls short. Return `failed` when wait_for_ci gave no runs.",
+          "acceptance_checks": [
+            "comparison has one entry per job of the baseline",
+            "effect is met only when missing_jobs is empty, every test count holds and the goal reaches the target",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "measure_baseline",
+            "plan_changes",
+            "wait_for_ci"
+          ],
+          "result": [
+            "met",
+            "not_met"
+          ],
+          "output": {
+            "report": {
+              "effect": {
+                "enum": [
+                  "met",
+                  "not_met"
+                ]
+              }
+            },
+            "result_from": "effect"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "met": "next",
+            "not_met": {
+              "ask": {
+                "timeout": "none",
+                "reason": "effect_not_met",
+                "choices": {
+                  "replan": {
+                    "goto": "plan_changes",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "report",
+          "title": "Report what was done and what is left",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report the run from the earlier steps' results alone: the baseline, each change made, the pull request's link, the comparison with how many runs it rests on, and that merging is the person's; or why nothing changed (the person stopped the plan). After the merge, the next runs on the default branch show the median: list that check in left. Reads from `scope_ci`: `pipelines`, `goal`, `open_questions`; from `measure_baseline`: `baseline`, `policy_used`, `open_questions`; from `plan_changes`: `changes`, `target`, `open_questions` (absent when the run stopped before the plan); from `confirm_delivery`: `pull_request`, `open_questions` (absent when nothing was delivered); from `compare_runs`: `effect`, `comparison`, `goal`, `open_questions` (absent when nothing was compared). Reply data: `done` (list of string): what the run did, each with its link or commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Baseline', 'Changes', 'Pull request', 'Effect', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
+          "acceptance_checks": [
+            "The pull request's link is in done when one was opened",
+            "Every unknown and open question of the steps it reads is in left or open_questions",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "scope_ci",
+            "measure_baseline",
+            "plan_changes",
+            "confirm_delivery",
+            "compare_runs"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "pass": "complete"
+          }
+        },
+        {
+          "stage_id": "report_not_delivered",
+          "title": "Report that the CI change was not delivered",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "The push or the pull request was refused, so no pull request was opened. Tell the two cases apart from the push's saved result: when it is absent, or its `remote` is null, the CI change is committed on the local branch only; when it has a `remote`, the branch was pushed there and only the pull request is missing. Say which, what was committed, and on which branch. Reads from `edit_ci`: `changed_files`, `open_questions`; from `push_branch`: `commit`, `branch`, `remote` (absent when the push was refused). Reply data: `committed` (list of string): the files of the commit; always present; `where` (local_only | pushed_without_pr): how far the commit got; always present; `branch` (object (name, remote)): the branch that holds the commit; remote is empty when local_only; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Not delivered' with the sections 'Committed', 'Where it is', 'Not done'. Return `failed` when no earlier step gave a result.",
+          "acceptance_checks": [
+            "committed lists every file of edit_ci's changed_files",
+            "where is pushed_without_pr only when the push's saved result has a remote",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "edit_ci",
+            "push_branch"
+          ],
+          "only_on_fail": true
+        }
+      ]
+    },
+    "tamma:needsEngine": [
+      "calls-and-fill",
+      "delivery-result",
+      "hash-lock",
+      "on-fail-route",
+      "open-wait",
+      "orchestrator-asks",
+      "routes",
+      "step-outputs",
+      "step-report",
+      "subflow-call"
+    ]
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}
