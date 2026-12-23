@@ -238,11 +238,17 @@ def offered_flows(spec: dict) -> set[str]:
 
 
 def uses_routes(spec: dict) -> bool:
-    """CatalogFlowSpec.UsesRoutes: a version that follows the routing rules."""
-    return (spec.get("loops") is not None or spec.get("outcomes") is not None
-            or any(isinstance(s, dict) and (s.get("routes") is not None or s.get("result") is not None
-                                            or s.get("choices") is not None or s.get("finally") is True)
+    """CatalogFlowSpec.UsesRoutes (CatalogFlowPolicy.cs:290-294 at b36f4da7): a version that follows the routing
+    rules. A sub_flow or a for_each alone does not make one."""
+    return (any(spec.get(k) is not None for k in USES_ROUTES_SPEC)
+            or any(isinstance(s, dict) and (any(s.get(k) is not None for k in USES_ROUTES_STAGE) or s.get("finally") is True
+                                            or any(isinstance(s.get(k), dict) for k in FILLED))
                    for s in spec.get("stages") or []))
+
+
+USES_ROUTES_SPEC = ("loops", "outcomes", "inputs", "hashes")
+USES_ROUTES_STAGE = ("routes", "result", "choices", "when", "output", "hash", "binds", "timeout", "call", "after",
+                     "questions_from", "seats", "pass")
 
 
 # --- routes (CatalogRoutes.cs, CatalogRouteConverter) ---------------------------------------------------------
@@ -523,9 +529,11 @@ def reach_problems(spec) -> list[str]:
         raw = read(spec)
     except Invalid:
         return []
-    if not raw.get("stages") or not uses_routes(raw):
+    if not raw.get("stages"):
         return []
-    errors = _mixed_reads(raw)
+    errors = _mixed_reads(raw)  # ValidateSubFlows (CatalogFlowPolicy.cs:571) comes before UsesRoutes decides
+    if not uses_routes(raw):
+        return errors
     stages = [Stage(s) for s in raw["stages"]]
     if len({s.id for s in stages}) == len(stages):
         _validate_graph(raw, stages, [], errors)

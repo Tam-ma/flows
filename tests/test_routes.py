@@ -246,6 +246,31 @@ class ReadsThatCanBeSkippedAsTammaRefusesThem(Base):
         found = routes.findings(brain_file(Flow(' "loops": {"p": {}} ', a, S("b", when), c), ">=15"))
         self.assertTrue(any(self.SKIPPED in f for f in found), found)
 
+    def test_a_spec_with_only_newer_fields_follows_the_routing_rules(self):
+        # UsesRoutes (CatalogFlowPolicy.cs:290-294 at b36f4da7) counts inputs, when, calls, fills and the other newer
+        # fields too, so such a spec gets the reach rule with no route, result, choice or loop of its own.
+        top = ' "inputs": {"size": {"values": ["s", "l"]}} '
+        spec = Flow(top, S("a", ' "when": [{"input": "size", "in": ["l"]}] '), S("b", ' "reads_stages": ["a"] ' + EDITS))
+        self.assertTrue(routes.uses_routes(json.loads(spec)))
+        found = routes.findings(brain_file(spec, ">=15"))
+        self.assertTrue(any("reads_stages 1 names stage 1, which can be skipped on the way here" in f for f in found), found)
+        for field in ('"call": {"type": "verify_gate", "checks": ["tests"]}', '"brief": {"fill": "x"}', '"timeout": "none"',
+                      '"output": {}', '"hash": {}', '"binds": "h"', '"after": []', '"seats": {}', '"pass": {}',
+                      '"questions_from": {"stage": "a", "field": "q"}', '"human_approval_question": {"fill": "x"}'):
+            with self.subTest(field):
+                self.assertTrue(routes.uses_routes(json.loads(Flow("", S("a", field)))))
+        for field in ('"sub_flow": {"workflow_id": "c", "version": "1.0.0"}', '"for_each": {"items": "x"}',
+                      '"brief": "plain"', '"finally": false'):
+            with self.subTest(field):
+                self.assertFalse(routes.uses_routes(json.loads(Flow("", S("a", field)))))
+        self.assertTrue(routes.uses_routes(json.loads(Flow(' "hashes": ["h"] ', S("a")))))
+
+    def test_a_sub_flow_without_routes_is_checked_for_mixed_reads(self):
+        # ValidateSubFlows (CatalogFlowPolicy.cs:571) runs before UsesRoutes decides anything else.
+        mixed = S("c", ' "reads_stages": ["a"], "sub_flow": {"workflow_id": "child", "version": "1.0.0", "reads_stages": ["a"]} ')
+        self.assertIn("routes: stage 2: reads_stages cannot be used with sub_flow; use sub_flow.reads_stages",
+                      routes.findings(brain_file(Flow("", S("a"), mixed), ">=15")))
+
     def test_a_sub_flow_reads_what_its_own_reads_stages_names(self):
         # CatalogStageSpec.Reads (CatalogFlowPolicy.cs:244): a sub-flow's reads are sub_flow.reads_stages, and
         # CatalogFlowPolicy.SubFlows.cs:76 refuses reads_stages next to sub_flow.
