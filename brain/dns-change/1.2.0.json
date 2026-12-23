@@ -2,7 +2,7 @@
   "$schema": "../../schema/brain-flow.schema.json",
   "definitionId": "dns-change",
   "name": "Safe DNS record change",
-  "description": "DNS change: states each record to change, identifies the provider and the zone, gathers where the records are defined and the recorded change procedure, reads every authoritative server and checks each new target's health, plans the exact commands, waits and way back from the recorded procedure for approval, checks nothing changed since, lowers the TTL and waits the old one out, makes the change and confirms it on every server and through the service, sets the final TTL and confirms it, and reports; when a command or check fails it puts every record back, confirms it, and reports.",
+  "description": "DNS change: states each record to change, identifies the provider and the zone, gathers where the records are defined and the recorded change procedure, reads every authoritative server and checks each new target's health, plans the exact change set, waits and way back from the recorded procedure for approval (a change set that deletes or replaces a record set goes to the person and is handed over), checks nothing changed since, lowers the TTL and waits the old one out, applies the saved change set and confirms it on every server and through the service, sets the final TTL and confirms it, and reports; when a command or check fails it reports the way back for a person to run.",
   "version": 3,
   "requires": {
     "engine": ">=15",
@@ -407,7 +407,7 @@
           "role": "orchestrator",
           "kind": "gate",
           "human_approval_action": "dns.apply",
-          "human_approval_question": "Make the DNS change in 'DNS change plan' by running exactly its commands, with the waits it gives? Its Before and After sections show every value and TTL. If a check fails after any command, the run puts every record back at once by its way back. Stop changes nothing.",
+          "human_approval_question": "Make the DNS change in 'DNS change plan' by applying exactly its saved change set, with the waits it gives? Its Before and After sections show every value and TTL, and it removes no record set. If a command or a check fails, the run stops and reports the way back for a person to run. Stop changes nothing.",
           "timeout": "none",
           "choices": {
             "go": "Make the change",
@@ -547,7 +547,7 @@
           ],
           "routes": {
             "failed": {
-              "goto": "restore_record"
+              "goto": "report_failed"
             },
             "hash_changed": {
               "ask": {
@@ -569,11 +569,14 @@
                 "timeout": "none",
                 "reason": "action_denied",
                 "choices": {
-                  "retry": "retry",
                   "report": {
                     "goto": "report"
                   },
-                  "abort": "escalate"
+                  "abort": "escalate",
+                  "plan_again": {
+                    "goto": "plan_dns",
+                    "loop": "person"
+                  }
                 }
               }
             }
@@ -612,7 +615,7 @@
           ],
           "routes": {
             "failed": {
-              "goto": "restore_record"
+              "goto": "report_failed"
             },
             "denied": {
               "ask": {
@@ -656,7 +659,7 @@
           },
           "routes": {
             "failed": {
-              "goto": "restore_record"
+              "goto": "report_failed"
             },
             "hash_changed": {
               "ask": {
@@ -678,11 +681,14 @@
                 "timeout": "none",
                 "reason": "action_denied",
                 "choices": {
-                  "retry": "retry",
                   "report": {
                     "goto": "report"
                   },
-                  "abort": "escalate"
+                  "abort": "escalate",
+                  "plan_again": {
+                    "goto": "plan_dns",
+                    "loop": "person"
+                  }
                 }
               }
             }
@@ -714,7 +720,7 @@
           ],
           "routes": {
             "failed": {
-              "goto": "restore_record"
+              "goto": "report_failed"
             },
             "denied": {
               "ask": {
@@ -759,22 +765,8 @@
             "failed": {
               "ask": {
                 "timeout": "none",
-                "reason": "step_failed",
+                "reason": "final_ttl_not_set",
                 "choices": {
-                  "retry": "retry",
-                  "report": {
-                    "goto": "report"
-                  },
-                  "abort": "escalate"
-                }
-              }
-            },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "reason": "step_failed",
-                "choices": {
-                  "retry": "retry",
                   "report": {
                     "goto": "report"
                   },
@@ -802,11 +794,14 @@
                 "timeout": "none",
                 "reason": "action_denied",
                 "choices": {
-                  "retry": "retry",
                   "report": {
                     "goto": "report"
                   },
-                  "abort": "escalate"
+                  "abort": "escalate",
+                  "plan_again": {
+                    "goto": "plan_dns",
+                    "loop": "person"
+                  }
                 }
               }
             }
@@ -844,13 +839,10 @@
                 "timeout": "none",
                 "reason": "final_ttl_not_set",
                 "choices": {
-                  "again": {
-                    "goto": "restore_ttl",
-                    "loop": "recheck"
-                  },
                   "report": {
                     "goto": "report"
-                  }
+                  },
+                  "abort": "escalate"
                 }
               }
             },
@@ -1031,10 +1023,10 @@
                 "timeout": "none",
                 "reason": "ttl_not_put_back",
                 "choices": {
-                  "again": "retry",
                   "report": {
                     "goto": "report"
-                  }
+                  },
+                  "abort": "escalate"
                 }
               }
             },
@@ -1046,11 +1038,14 @@
                 "timeout": "none",
                 "reason": "action_denied",
                 "choices": {
-                  "retry": "retry",
                   "report": {
                     "goto": "report"
                   },
-                  "abort": "escalate"
+                  "abort": "escalate",
+                  "plan_again": {
+                    "goto": "plan_dns",
+                    "loop": "person"
+                  }
                 }
               }
             }
@@ -1092,13 +1087,10 @@
                 "timeout": "none",
                 "reason": "ttl_not_back",
                 "choices": {
-                  "again": {
-                    "goto": "put_ttl_back",
-                    "loop": "recheck"
-                  },
                   "report": {
                     "goto": "report"
-                  }
+                  },
+                  "abort": "escalate"
                 }
               }
             },
@@ -1188,63 +1180,7 @@
           }
         },
         {
-          "stage_id": "restore_record",
-          "title": "Put every record back by the way back",
-          "role": "devops",
-          "kind": "work",
-          "allowed_tools": [
-            "read",
-            "bash"
-          ],
-          "recommended_tier": "balanced",
-          "proof_kind": "action_done",
-          "max_retries": 0,
-          "brief": "This step runs dns.apply by the recorded procedure. A command or a check failed. Run exactly the way_back command of `plan_dns`, as approved, which puts every record back with its values and TTL as before, and nothing else. Stop at the first error and report it: a person takes over then. Reads from `plan_dns`: `commands`, `before`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command of the way back fails.",
-          "acceptance_checks": [
-            "ran holds exactly the approved way back",
-            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
-            "Every open question of the steps it reads is in its own open_questions"
-          ],
-          "reads_stages": [
-            "plan_dns"
-          ],
-          "only_on_fail": true,
-          "routes": {
-            "failed": "escalate",
-            "denied": "escalate"
-          }
-        },
-        {
-          "stage_id": "check_restored",
-          "title": "Confirm the records are back",
-          "role": "sre",
-          "kind": "work",
-          "allowed_tools": [
-            "read",
-            "bash",
-            "web_fetch"
-          ],
-          "recommended_tier": "balanced",
-          "proof_kind": "document",
-          "max_retries": 0,
-          "brief": "A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Ask every authoritative name server for each record and confirm it answers the values and TTL of before. Record each reading with its server and time. Reads from `plan_dns`: `before`; from `restore_record`: `ran`. Reply data: `restored` (boolean): true when every server answers every record as before; always present; `readings` (list of (server, name, values: list of string, ttl, at)): each reading; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when no authoritative server of the zone answers.",
-          "acceptance_checks": [
-            "restored is true only when every reading matches before",
-            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
-            "Every open question of the steps it reads is in its own open_questions"
-          ],
-          "reads_stages": [
-            "plan_dns",
-            "restore_record"
-          ],
-          "only_on_fail": true,
-          "routes": {
-            "failed": "escalate",
-            "denied": "escalate"
-          }
-        },
-        {
-          "stage_id": "report_restored",
+          "stage_id": "report_failed",
           "title": "Report the failed change",
           "role": "tech_writer",
           "kind": "work",
@@ -1254,16 +1190,17 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report what was changed, which command or check failed and its output, what the way back did, whether every record is back as before, and what a person must do now, from the steps' evidence only. Reads from `plan_dns`: `before`, `after`, `open_questions`; from `restore_record`: `ran`, `open_questions`; from `check_restored`: `restored`, `readings`, `open_questions`. Reply data: `changed` (boolean): false: the change did not stay; always present; `restored` (boolean): as check_restored gave it; always present; `left` (list of (item, who)): what still needs a person; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'DNS change failed' with the sections 'What failed', 'Way back', 'Records now', 'Left'. Return `failed` when no earlier step gave a result.",
+          "brief": "Report what was changed, which command or check failed and its output, that the records may now be partly changed, the exact way_back command of plan_dns that puts every record back with its values and TTL as before, for a person to run, and what a person must do now, from the steps' evidence only. This flow changes no record after a failure. Reads from `plan_dns`: `before`, `after`, `commands`, `open_questions`; from `lower_ttl`: `ran`, `old_ttls` (absent unless the TTL was lowered); from `apply_record`: `ran`, `change_id` (absent unless the change ran); from `check_propagation`: `readings`, `health` (absent unless that check ran). Reply data: `changed` (boolean): false: the change did not finish cleanly; always present; `left` (list of (item, who)): what a person must do now, the way back first; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'DNS change failed' with the sections 'What failed', 'Records now', 'Way back', 'Left'. Return `failed` when no earlier step gave a result.",
           "acceptance_checks": [
-            "left names a person's next step when restored is false",
+            "left starts with the way back",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
             "plan_dns",
-            "restore_record",
-            "check_restored"
+            "lower_ttl",
+            "apply_record",
+            "check_propagation"
           ],
           "only_on_fail": true,
           "routes": {
