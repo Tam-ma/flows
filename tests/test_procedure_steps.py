@@ -25,6 +25,46 @@ def tree(flows=GOOD, **files) -> dict:
     return {ps.FILE: facts(flows), "brain/deploy/1.0.0.json": doc(), **files}
 
 
+def results_doc(version="1.0.0"):
+    return json.dumps({"definitionId": "deploy", "customProperties": {
+        "tamma:flowVersion": version, "tamma:catalogSpec": {"stages": [
+            {"stage_id": "plan", "kind": "work"}, {"stage_id": "run", "kind": "work"},
+            {"stage_id": "check", "kind": "work", "result": ["ok", "bad", "unknown"]}]}}}).encode()
+
+
+class HeldMarks(unittest.TestCase):
+    """`held` marks a step as a check, naming the results of it that say the check held."""
+
+    def tree(self, check, base_check=None):
+        flows = {"deploy": {"1.0.0": {"run": {"by_procedure": "deploy.production"}, "check": check}}}
+        return {ps.FILE: facts(flows), "brain/deploy/1.0.0.json": results_doc()}
+
+    def test_held_names_results_of_the_stage_alone_or_beside_confirms(self):
+        for check in ({"held": "ok"}, {"confirms": "run", "held": "ok"}, {"held": "ok bad"}):
+            with self.subTest(check=check):
+                self.assertEqual(ps.problems({}, self.tree(check)), [])
+        for check in ({"held": "fine"}, {"held": " "}, {"held": "ok ok"}):
+            with self.subTest(check=check):
+                self.assertEqual(ps.problems({}, self.tree(check)),
+                                 [f"{ps.FILE}: deploy 1.0.0: check: held names results of the stage, each once, that say its check held"])
+        flows = {"deploy": {"1.0.0": {"run": {"by_procedure": "deploy.production", "held": "ok"}}}}
+        self.assertEqual(ps.problems({}, {ps.FILE: facts(flows), "brain/deploy/1.0.0.json": results_doc()}),
+                         [f"{ps.FILE}: deploy 1.0.0: run is a procedure step or a live check, never both"])
+
+    def test_a_published_version_may_gain_held_marks_and_never_lose_them(self):
+        bare = {ps.FILE: facts({"deploy": {"1.0.0": {"run": {"by_procedure": "deploy.production"}, "check": {"confirms": "run"}}}}),
+                "brain/deploy/1.0.0.json": results_doc()}
+        self.assertEqual(ps.problems(bare, self.tree({"confirms": "run", "held": "ok"})), [])
+        self.assertEqual(ps.problems({"brain/deploy/1.0.0.json": results_doc()}, self.tree({"held": "ok"})),
+                         [f"{ps.FILE}: deploy 1.0.0 is published: its procedure facts must not change; add a new version"])
+        self.assertEqual(ps.problems({ps.FILE: facts({}), "brain/deploy/1.0.0.json": results_doc()},
+                                     {ps.FILE: facts({"deploy": {"1.0.0": {"check": {"held": "ok"}}}}),
+                                      "brain/deploy/1.0.0.json": results_doc()}), [])
+        held = self.tree({"confirms": "run", "held": "ok bad"})
+        self.assertEqual(ps.problems(held, self.tree({"confirms": "run", "held": "ok"})),
+                         [f"{ps.FILE}: deploy 1.0.0 is published: its held marks may be added to, never taken away"])
+
+
 class TheFile(unittest.TestCase):
     """procedure-steps.json keeps the procedure facts of each Brain version, flow → version → stage id, beside the
     flow and never in it: the published flow keeps only fields the engine knows."""

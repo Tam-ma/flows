@@ -81,6 +81,7 @@ from pathlib import Path
 from approvals import DIAL, GIT_ACTIONS, TRACKER_ACTIONS, Matrix, call_actions, called, does, name, said
 import procedure_steps
 import routes
+import walk
 from layout import ROOT
 from features import catalog_specs
 
@@ -520,9 +521,10 @@ def _undo_ids(stages: list[dict]) -> set:
 
 
 def _gotos(r) -> list[str]:
-    """Every stage a routed goto can go to: its own target, then each else branch in turn (routes.py follows both)."""
+    """Every stage a routed goto can go to: its own target, then each else branch in turn (routes.py follows both). A
+    goto with a field a goto does not have, or whose target is not a stage name, ends the chain."""
     out = []
-    while isinstance(r, dict) and "goto" in r and set(r) <= GOTO_FIELDS:
+    while isinstance(r, dict) and "goto" in r and set(r) <= GOTO_FIELDS and isinstance(r["goto"], str):
         out.append(r["goto"])
         r = r.get("else")
     return out
@@ -545,11 +547,45 @@ def fail_route(stages: list[dict], i: int):
     return st.get("on_fail")
 
 
+MAX_ROUTE_NODES = 10_000  # a bound on the routes one walk opens, however they nest
+
+
+def _reached(r) -> list[str]:
+    """Every stage a route can go to: a well-formed goto's target and its else, and the else and each choice of any
+    other route, however deep (walked without recursion, each route once, at most MAX_ROUTE_NODES). This is the
+    reachability tamma checks: ValidateGoto lets failed, denied and timed_out, and an ask's choices under them, go to a
+    later undo stage (CatalogFlowPolicy.Routes.cs:731-741), and the graph walk counts an ask's choices as ways on
+    (:996), so an undo stage they name is reached (:774). UndoOf (:355) is the run-time twin, for failed only. A goto
+    with a field a goto does not have, or whose target is not a stage name, reaches nothing."""
+    out, todo, seen = [], [r], set()
+    while todo and len(seen) < MAX_ROUTE_NODES:
+        x = todo.pop()
+        if not isinstance(x, dict) or id(x) in seen:
+            continue
+        seen.add(id(x))
+        if "goto" in x:
+            if set(x) <= GOTO_FIELDS and isinstance(x["goto"], str):
+                out.append(x["goto"])
+                todo.append(x.get("else"))
+            continue
+        todo.append(x.get("else"))
+        ask = x.get("ask")
+        choices = ask.get("choices") if isinstance(ask, dict) else None
+        if isinstance(choices, dict):
+            todo.extend(reversed(list(choices.values())))
+    return out
+
+
 def undo_routes(stages: list[dict], i: int) -> list[dict]:
-    """Every routed failed, denied or timed_out goto of a stage that leads to an undo stage (engine 5): each one
-    reaches that undo stage, whichever of them the run takes."""
+    """Every failed, denied or timed_out route of a stage that leads to a later undo stage (engine 5), directly or by a
+    choice of an ask under that key: each one reaches that undo stage, whichever of them the run takes. An undo stage
+    is no source: the engine lets it go only to next, escalate or halt (CatalogFlowPolicy.Routes.cs:679-681)."""
+    if stages[i].get("only_on_fail") is True:
+        return []
+    ids = [s.get("stage_id") for s in stages]
     undo = _undo_ids(stages)
-    return [{"goto": to} for key in FAILURE_KEYS for to in _gotos(_route(stages, i, key)) if to in undo]
+    return [{"goto": to} for key in FAILURE_KEYS for to in _reached(_route(stages, i, key))
+            if to in undo and ids.index(to) > i]
 
 
 # A recorded procedure (the owner's ruling): deploy.production, secret.rotate and the like are no action key a
@@ -592,10 +628,7 @@ def by_procedure() -> frozenset:
 
 
 READ_ONLY_TOOLS = {"read", "grep", "glob"}
-# The route keys a step takes when it did not succeed: it failed or was stopped, its approval no longer matches
-# (hash_changed), it waits for one (needs_approval), or a child ran too deep; a sub-flow's escalated and halted.
-FAILURES = {"failed", "blocked", "denied", "timed_out", routes.HASH_CHANGED, routes.DEPTH_LIMIT, routes.NEEDS_APPROVAL,
-            "escalated", "halted"}
+FAILURES = walk.FAILURES  # the route keys a step takes when it did not succeed
 ENDINGS = ("end", "halt", "escalate", "invalid")
 MAX_DEPTH = 64  # nested elses and choices followed; routes.py allows far fewer
 
@@ -688,69 +721,13 @@ def _goes_on(stages: list[dict], j: int) -> bool:
     return _keeps_on(stages, j, _failed_route(stages[j]))
 
 
-END = -1  # the run ends well: a route past the last stage that does work, or an end
+def _success_skips_check(stages: list[dict], i: int, checks: set[int], outcomes=None) -> bool:
+    """A way on from stage i's success to a successful end (tools/walk.py) that passes none of `checks`."""
+    w = walk.Walk(stages, outcomes)
+    return w.reaches(w.after(i), walk.OK, covered={j: None for j in checks})
 
 
-def _targets(stages: list[dict], k: int, raw) -> set[int]:
-    """Where a stage's route `raw` can take the run: stage indices, or END. A halt or an escalation stops the run
-    for a person, and an undo stage undoes it: neither is a successful end. Every else and every choice counts."""
-    try:
-        todo = [routes.parse(raw)]
-    except (ValueError, TypeError, RecursionError):
-        return set()
-    ids, out, seen = _ids(stages), set(), 0
-    while todo and seen < 1000:
-        r, seen = todo.pop(), seen + 1
-        if r.kind == "next":
-            nxt = next((n for n in range(k + 1, len(stages)) if stages[n].get("only_on_fail") is not True
-                        and stages[n].get("finally") is not True), None)
-            out.add(END if nxt is None else nxt)
-        elif r.kind == "goto" and r.target in ids:
-            n = ids.index(r.target)
-            if stages[n].get("only_on_fail") is not True:
-                out.add(n)
-            if r.other is not None:
-                todo.append(r.other)
-        elif r.kind == "end":
-            out.add(END)
-        elif r.kind == "retry":
-            out.add(k)
-        elif r.kind == "ask":
-            todo += list(r.choices.values()) if r.choices else []
-            if r.choices is None:
-                out.add(k)
-    return out
-
-
-def _success_next(stages: list[dict], k: int) -> set[int]:
-    """Where stage k's successful outcomes take the run: every route key but the failing ones, each declared result
-    (a result with no route goes on to the next stage), and pass (by default the next stage)."""
-    rs = stages[k].get("routes") if isinstance(stages[k].get("routes"), dict) else {}
-    results = stages[k].get("result") if isinstance(stages[k].get("result"), list) else []
-    keys = {key for key in rs if key not in FAILURES} | {x for x in results if isinstance(x, str)}
-    if not results:
-        keys.add("pass")
-    out = set()
-    for key in keys:
-        out |= _targets(stages, k, rs.get(key, "next"))
-    return out
-
-
-def _success_skips_check(stages: list[dict], i: int, checks: set[int]) -> bool:
-    """A way on from stage i's success to a successful end that passes none of `checks`."""
-    todo, seen = list(_success_next(stages, i)), set()
-    while todo:
-        n = todo.pop()
-        if n == END:
-            return True
-        if n in seen or n in checks:
-            continue
-        seen.add(n)
-        todo += list(_success_next(stages, n))
-    return False
-
-
-def procedure_gap(stages: list[dict], i: int, key: str, m: Matrix) -> str | None:
+def procedure_gap(stages: list[dict], i: int, key: str, m: Matrix, outcomes=None) -> str | None:
     """Why stage i, which names `key`, does not do it by the recorded procedure; None when it does."""
     st, key = stages[i], m.canon(key)
     if key in CALLED:
@@ -777,19 +754,746 @@ def procedure_gap(stages: list[dict], i: int, key: str, m: Matrix) -> str | None
     checks = [j for j in checks if _goes_on(stages, j)]
     if not checks:
         return "every later step that confirms it ends the run when the check fails"
-    if _success_skips_check(stages, i, set(checks)):
+    if _success_skips_check(stages, i, set(checks), outcomes):
         return "a successful run can end without passing a step that confirms it"
     return None
 
 
-def procedure_runs(stages: list[dict], m: Matrix) -> dict[int, set[str]]:
+# The removes rule's own reading of routes, as #160 wrote it (tools/walk.py reads them for the other rules).
+_REMOVES_END = -1  # the run ends well: a route past the last stage that does work, or an end
+
+
+def _removes_targets(stages: list[dict], k: int, raw) -> set[int]:
+    """Where a stage's route `raw` can take the run: stage indices, or _REMOVES_END. A halt or an escalation stops the run
+    for a person, and an undo stage undoes it: neither is a successful end. Every else and every choice counts."""
+    try:
+        todo = [routes.parse(raw)]
+    except (ValueError, TypeError, RecursionError):
+        return set()
+    ids, out, seen = _ids(stages), set(), 0
+    while todo and seen < 1000:
+        r, seen = todo.pop(), seen + 1
+        if r.kind == "next":
+            nxt = next((n for n in range(k + 1, len(stages)) if stages[n].get("only_on_fail") is not True
+                        and stages[n].get("finally") is not True), None)
+            out.add(_REMOVES_END if nxt is None else nxt)
+        elif r.kind == "goto" and r.target in ids:
+            n = ids.index(r.target)
+            if stages[n].get("only_on_fail") is not True:
+                out.add(n)
+            if r.other is not None:
+                todo.append(r.other)
+        elif r.kind == "end":
+            out.add(_REMOVES_END)
+        elif r.kind == "retry":
+            out.add(k)
+        elif r.kind == "ask":
+            todo += list(r.choices.values()) if r.choices else []
+            if r.choices is None:
+                out.add(k)
+    return out
+
+
+def _removes_success_next(stages: list[dict], k: int) -> set[int]:
+    """Where stage k's successful outcomes take the run: every route key but the failing ones, each declared result
+    (a result with no route goes on to the next stage), and pass (by default the next stage)."""
+    rs = stages[k].get("routes") if isinstance(stages[k].get("routes"), dict) else {}
+    results = stages[k].get("result") if isinstance(stages[k].get("result"), list) else []
+    keys = {key for key in rs if key not in FAILURES} | {x for x in results if isinstance(x, str)}
+    if not results:
+        keys.add("pass")
+    out = set()
+    for key in keys:
+        out |= _removes_targets(stages, k, rs.get(key, "next"))
+    return out
+
+
+# What a recorded procedure can remove: infra.apply, infra.apply.production and dns.apply can delete or replace what
+# is live. The step that runs one is reachable only through a plan step that reads the machine-readable plan and
+# declares the result `removes` when anything would be deleted or replaced (a replacement and an unreadable plan
+# count), and whose removes route is a question for a person (no `answers`) that never leads on to the apply. While
+# infra.destroy is off, a yes there ends with the plan handed over. An undo step never runs one: it is reached by a
+# failure, not through that question.
+REMOVAL_GUARDED = frozenset({"infra.apply", "infra.apply.production", "dns.apply"})
+REMOVES = "removes"
+
+
+def _asks_person_on_removes(stage: dict) -> bool:
+    """A plan step: an AI stage that always runs itself (no undo, finally, `when`, for_each or sub_flow), declares the
+    result removes and routes it to an ask only a person answers."""
+    if stage.get("kind") not in AI or any(stage.get(f) is True for f in ("only_on_fail", "finally")):
+        return False
+    if any(stage.get(f) is not None for f in ("when", "for_each", "sub_flow")):
+        return False
+    results = stage.get("result") if isinstance(stage.get("result"), list) else []
+    rs = stage.get("routes") if isinstance(stage.get("routes"), dict) else {}
+    if REMOVES not in results or REMOVES not in rs:
+        return False
+    try:
+        r = routes.parse(rs[REMOVES])
+    except (ValueError, TypeError, RecursionError):
+        return False
+    return r.kind == "ask" and not r.orchestrator
+
+
+def _guarded(stage: dict, m: Matrix) -> str | None:
+    key = m.canon(_field(stage, "by_procedure"))
+    return key if key in REMOVAL_GUARDED else None
+
+
+def _any_next(stages: list[dict], k: int) -> set[int]:
+    """Where stage k can take the run, its failure routes included (an undo stage is never a target), and past it
+    when its `when` does not hold."""
+    rs = stages[k].get("routes") if isinstance(stages[k].get("routes"), dict) else {}
+    out = _removes_success_next(stages, k)
+    for key in rs:
+        if key in FAILURES:
+            out |= _removes_targets(stages, k, rs[key])
+    if stages[k].get("when") is not None:
+        out |= _removes_targets(stages, k, "next")
+    return out
+
+
+def _reaches(stages: list[dict], starts: set[int], goal: int, blocks: set[int]) -> bool:
+    todo, seen = list(starts), set()
+    while todo:
+        n = todo.pop()
+        if n == goal:
+            return True
+        if n == _REMOVES_END or n in seen or n in blocks:
+            continue
+        seen.add(n)
+        todo += list(_any_next(stages, n))
+    return False
+
+
+def removal_gap(stages: list[dict], i: int, m: Matrix) -> tuple[str, str] | None:
+    """(the action, why) when stage i runs an action that can remove what is live by the recorded procedure and is
+    not reachable only through a plan step's removes question for a person; None otherwise."""
+    key = _guarded(stages[i], m)
+    if key is None:
+        return None
+    if stages[i].get("only_on_fail") is True:
+        return key, "an undo step runs only after a failure, never through a plan step's removes question"
+    if stages[i].get("finally") is True:
+        return key, "a finally step runs at every ending, never only through a plan step's removes question"
+    plans = {p for p in range(i) if _asks_person_on_removes(stages[p])}
+    if not plans:
+        return key, "no earlier plan step declares result removes and asks a person about it"
+    if _reaches(stages, {0}, i, plans):
+        return key, "the run can reach it without passing a plan step that asks a person about removes"
+    if _reaches(stages, _any_next(stages, i), i, plans):
+        return key, "the run can come back to it without passing a plan step again"
+    for k in range(len(stages)):
+        # One plan describes one tool's change: an apply of another action after it needs a plan step of its own.
+        other = _guarded(stages[k], m)
+        if k != i and other and other != key and _reaches(stages, _any_next(stages, k), i, plans):
+            return key, (f"the run can reach it after {_field(stages[k], 'stage_id')}'s {other} without passing a "
+                         "plan step again")
+    for p in sorted(plans):
+        rs, results = stages[p]["routes"], set(stages[p]["result"])
+        # The plan's other results go on to the apply; its removes question, failures and revise do not.
+        for route in sorted(r for r in rs if r == REMOVES or r not in results):
+            if _reaches(stages, _removes_targets(stages, p, rs[route]), i, plans):
+                if route == REMOVES:
+                    return key, f"a person's answer to {_field(stages[p], 'stage_id')}'s removes question can lead on to it"
+                return key, f"{_field(stages[p], 'stage_id')}'s {route} route can lead on to it"
+    return None
+
+
+def procedure_runs(stages: list[dict], m: Matrix, outcomes=None) -> dict[int, set[str]]:
     """The actions each stage does by the recorded procedure, by its index."""
     out = {}
     for i, st in enumerate(stages):
-        keys = {k for k in procedure_names(st, m) if procedure_gap(stages, i, k, m) is None}
+        keys = {k for k in procedure_names(st, m) if procedure_gap(stages, i, k, m, outcomes) is None}
         if keys:
             out[i] = keys
     return out
+
+
+# A step a tool refusal stops (denied: a tool the run may not use) and that does not route it retries once and then
+# escalates (the engine's default). In a flow with an approved action, each step that does or confirms it, and each
+# call stage, says itself where denied goes. An unrouted blocked (a sign-in, a missing tool) waits for the person, and
+# an unrouted needs_approval waits for the approval: both are fine.
+AFTER_CALLS = frozenset({"git_action", "tracker_action"})  # an `after` entry that is a call a person may refuse
+
+
+def _action(st: dict, field: str, m: Matrix):
+    """The matrix action a stage's field names, or None when it names none."""
+    v = st.get(field)
+    return m.canon(v) if isinstance(v, str) else None
+
+
+def _after_changes(st: dict) -> bool:
+    after = st.get("after") if isinstance(st.get("after"), list) else []
+    return any(isinstance(c, dict) and c.get("type") in AFTER_CALLS and routes._call_changes(c) for c in after)
+
+
+def stops_findings(stages: list[dict], m: Matrix) -> list[str]:
+    """Each stage that a person may refuse routes denied itself, and on a way that goes on (to the report, another
+    stage or a person's ask) or stops: an unrouted denied, or one that escalates, hands a refused action back to a
+    person with the run's work undone. Held: a stage with a call, a changing call in its `after` (a commit asks the
+    person itself), an action_key, or an action that acts on the world (tools/approvals.py does); and in a flow with
+    an acting or asking gate, each procedure step and live check too."""
+    gated = any(st.get("kind") == "gate" and _action(st, "human_approval_action", m) in m
+                and (m.acts(_action(st, "human_approval_action", m)) or m.asks(_action(st, "human_approval_action", m)))
+                for st in stages)
+    out = []
+    for st in stages:
+        sid = name(st.get("stage_id"))
+        tools = st.get("allowed_tools")
+        acts = st.get("kind") != "gate" and (tools is None or isinstance(tools, list)) and bool(does(st, m))
+        if not (st.get("call") is not None or _after_changes(st) or _field(st, "action_key") or acts
+                or gated and (_field(st, "by_procedure") or _field(st, "confirms"))):
+            continue
+        rs = st.get("routes") if isinstance(st.get("routes"), dict) else {}
+        if "denied" not in rs:
+            out.append(f"stops: {sid}: routes no denied; in a flow with an approved action it routes a refused tool itself")
+            continue
+        r = routes.parse(rs["denied"])
+        if r.kind == "invalid":
+            out.append(f"stops: {sid}: its denied route is not a route the engine reads")
+        elif r.kind == "escalate":
+            out.append(f"stops: {sid}: its denied route escalates, as an unrouted denied does; a refused action goes on, "
+                       "to the report or a person's ask, or stops the run")
+    return out
+
+
+ACCEPTANCE = "review-and-acceptance"
+DECLINED = frozenset({"declined"})  # the outcome a run ends with when its plan or result is turned down
+NOTHING = "nothing_to_do"  # a declared end for a run that looked and found nothing to do (nothing_findings)
+ELSEWHERE = "cause_elsewhere"  # a declared end for a run whose cause lies outside the repository: never a success
+# The ways on of a step that did not look: it failed, could not run, could not read, or is not sure.
+NOT_LOOKED = walk.FAILURES | {"unknown", "unreadable", "not_run", "unsure"}
+WRITES = frozenset({"write", "edit", "multi_edit", "bash"})
+READ_GROUPS = frozenset({"source-control-read", "code-read", "ci-and-test"})
+
+
+def changes(stage: dict, m: Matrix, subs: dict | None = None) -> bool:
+    """The stage changes something. A sub-flow call does when `subs` (sub_flow_changes) says the version
+    subflows/lock.json pins changes something, or says nothing of it: the engine (routes.Stage.changes) counts every
+    sub-flow, and this repository's rules count only one that does. Otherwise as the engine reads it: an action_key, an
+    approved action, or a call that changes something (its own, or in `after`: a verify_gate or a read-only call
+    such as hygiene-check changes nothing). And by the matrix: a tool that writes or runs commands, or one whose
+    action is no read. A read_only step's tools only read: the client refuses every action above a read in it
+    (engine 17); its calls still count. A gate changes nothing itself."""
+    try:
+        st = routes.Stage(stage)
+    except (ValueError, TypeError, KeyError, AttributeError):
+        st = None
+    if stage.get("kind") == "gate":
+        return False
+    sub = stage.get("sub_flow") if isinstance(stage.get("sub_flow"), dict) else {}
+    if st is not None and st.sub_flow and (subs or {}).get(sub.get("workflow_id"), True) is not False:
+        return True
+    if st is not None and (st.calls_change or _field(stage, "action_key") or _field(stage, "human_approval_action")):
+        return True
+    if stage.get("read_only") is True:
+        return False
+    tools = stage.get("allowed_tools") if isinstance(stage.get("allowed_tools"), list) else []
+    for t in tools:
+        key = m.tool(t) if isinstance(t, str) else None
+        if t in WRITES or (key in m and "read" not in key.split(".") and m[key][1] not in READ_GROUPS):
+            return True
+    return False
+
+
+def sub_flow_changes(tree: dict, path: str, m: Matrix, _seen: frozenset = frozenset()) -> dict[str, bool]:
+    """{sub-flow: whether it changes something} for the sub-flows a Brain version at `path` calls, at the versions
+    subflows/lock.json pins for it: one changes something when a stage of its own does (changes), a sub-flow it calls
+    in turn included. A pin whose file is missing or not JSON is left out (the call then counts as a change), and so
+    is every pin when the lock cannot be read; a sub-flow already on the way (a cycle) changes something."""
+    try:
+        pins = json.loads(tree["subflows/lock.json"])["calls"].get(path) or {}
+    except (KeyError, ValueError, TypeError, AttributeError):
+        return {}
+    out = {}
+    for fid, version in (pins.items() if isinstance(pins, dict) else ()):
+        sub = f"brain/{fid}/{version}.json"
+        if sub in _seen:
+            out[fid] = True
+            continue
+        try:
+            doc = json.loads(tree[sub])
+        except (KeyError, ValueError, TypeError):
+            continue
+        theirs = sub_flow_changes(tree, sub, m, _seen | {path, sub})
+        out[fid] = any(changes(st, m, theirs) for spec in catalog_specs(doc) if isinstance(spec.get("stages"), list)
+                       for st in spec["stages"] if isinstance(st, dict))
+    return out
+
+
+def _approves(stages: list[dict], g: int, key: str) -> bool:
+    """As tamma's Approves (CatalogFlowPolicy.Hashes.cs:93): on a gate with choices, a choice whose route goes to the
+    next or a later stage; on a plain gate, pass. decline (tamma's ChoiceDecline) never passes it, wherever it goes.
+    A route of no shape this reads approves nothing."""
+    st = stages[g]
+    if not isinstance(st.get("choices"), dict):
+        return key == "pass"
+    if key == "decline" or key not in st["choices"]:
+        return False
+    rs = st.get("routes") if isinstance(st.get("routes"), dict) else {}
+    r = rs.get(key)
+    if r == "next":
+        return True
+    ids = [x.get("stage_id") if isinstance(x, dict) else None for x in stages]
+    return isinstance(r, dict) and isinstance(r.get("goto"), str) and r["goto"] in ids and ids.index(r["goto"]) > g
+
+
+DECLINED_END = "declined end"  # walk.Walk's mark for an end as declined
+
+
+def _shown(w: walk.Walk, way, last: str, n: int = 3) -> str:
+    return f"{'… → ' if len(way) > n else ''}{' → '.join(f'{w.ids[k]} ({key})' for k, key in way[-n:])} → {last}"
+
+
+def acceptance_findings(stages: list[dict], m: Matrix, outcomes=None, subs: dict | None = None) -> list[str]:
+    """In a flow with acceptance gates (their action is in the matrix's review-and-acceptance group), no way from the
+    start to a successful end (tools/walk.py) passes none of them. A gate's way on when it is not approved (any key
+    that does not approve it) has not passed it; a gate with `when` may be skipped. A run that ends as stopped or
+    escalated did not end well. One that ends as declined did not either, when a person turned the gate down; on any
+    other way it is held to what nothing_to_do is: no step on the way changed anything."""
+    w, out = walk.Walk(stages, outcomes, {NOTHING}, marks={o: DECLINED_END for o in DECLINED}), []
+    start = w.first()
+    escapes = acceptance_gates(w.stages, m)
+    gates = sorted(escapes)
+    if start is None or not gates:
+        return out
+    way = w.way([start], walk.OK, "all", covered=escapes)
+    if way is not None:
+        out += [f"acceptance: {name(w.ids[g])}: a run can end well without passing it: {_shown(w, way, 'a successful end')}"
+                for g in gates]
+    # A declined end on a way that passes no gate at all, after a step that changed something.
+    blocked = {g: frozenset({walk.WHEN}) for g in gates}
+    for c in range(len(w.stages)):
+        if not changes(w.stages[c], m, subs) or not w.reaches([start], c, "all", covered=blocked):
+            continue
+        way = w.way([c], DECLINED_END, "all", covered={g: frozenset() for g in gates if g != c})
+        if way is not None:
+            out += [f"acceptance: {name(w.ids[g])}: a run can end as declined without passing it, after a step that "
+                    f"changed something: {_shown(w, way, 'declined')}" for g in gates]
+            break
+    return list(dict.fromkeys(out))
+
+
+def _ends_as(raw, outcome: str, depth: int = 0) -> bool:
+    if depth > MAX_DEPTH:
+        return False
+    if isinstance(raw, dict):
+        return raw.get("end") == outcome or any(_ends_as(v, outcome, depth + 1) for v in raw.values())
+    return False
+
+
+def _not_looked(key) -> bool:
+    return isinstance(key, str) and (key in NOT_LOOKED or bool(UNKNOWN.search(key)))
+
+
+def nothing_findings(stages: list[dict], m: Matrix, outcomes=None, subs: dict | None = None) -> list[str]:
+    """A run ends as nothing_to_do only when a step really looked and no step on the way there changed anything (the
+    run looked, found nothing to do and did nothing). A step that failed, could not run, could not read or is not
+    sure (NOT_LOOKED, or a key UNKNOWN matches) never leads there: only a step that decides (it declares results)
+    takes the run on from it, and the walk stops at one even when it is the end itself. Every way to the end passes
+    a step that decides. cause_elsewhere, a cause outside the repository, is its own outcome and never a success."""
+    w, out = walk.Walk(stages, outcomes), []
+    if isinstance(outcomes, dict) and ELSEWHERE in outcomes and outcomes[ELSEWHERE] != "escalate":
+        out.append(f"nothing: {ELSEWHERE}: is declared {outcomes[ELSEWHERE]!r}; a cause outside the repository is "
+                   "reported to a person (escalate), never as done")
+    start = w.first()
+    if start is None:
+        return out
+    ends = [k for k in range(len(w.stages)) if any(_ends_as(raw, NOTHING) for _, raw in w.raws(k, "all"))]
+    deciders = {n for n in range(len(w.stages)) if isinstance(w.stages[n].get("result"), list)}
+
+    def end_key(k: int) -> str:
+        return next(key for key, raw in w.raws(k, "all") if _ends_as(raw, NOTHING))
+
+    def shown(steps) -> str:
+        return " → ".join(f"{w.ids[n]} ({kk})" for n, kk in steps[-4:])
+
+    for c in range(len(w.stages)):
+        if not w.reaches([start], c, "all"):
+            continue
+        for key, raw in w.raws(c, "all"):
+            if not _not_looked(key):
+                continue
+            hit = (c, key, []) if _ends_as(raw, NOTHING) else None
+            # A retry runs the step again: it looks again, or it is the report itself. A step that decides looks
+            # itself: the walk stops there.
+            for t in sorted(x for x in w.targets(c, raw, key) if isinstance(x, int) and x != c):
+                for k in ends if hit is None else []:
+                    if k in deciders:
+                        continue
+                    way = [] if t == k else w.way([t], k, "all", covered={**{d: None for d in deciders}, c: None})
+                    if way is not None:
+                        hit = (k, end_key(k), way)
+                        break
+            if hit:
+                k, ek, way = hit
+                steps = [(c, key)] if k == c else [(c, key), *way, (k, ek)]
+                out.append(f"nothing: {name(w.ids[k])}: a run can end as {NOTHING} from a step that did not look: {shown(steps)}")
+    for k in ends:
+        ek = end_key(k)
+        if _not_looked(ek) or k in deciders and ek in w.stages[k]["result"]:
+            continue
+        way = w.way([start], k, "all", covered={d: None for d in deciders if d != k})
+        if way is not None:
+            out.append(f"nothing: {name(w.ids[k])}: a run can end as {NOTHING} with no step on the way that decided it "
+                       f"(declared results): {shown([*way, (k, ek)])}")
+    changing = [c for c in range(len(w.stages)) if changes(w.stages[c], m, subs) and w.reaches([start], c, "all")]
+    for k in ends:
+        for c in changing:
+            way = w.way([c], k, "all") if c != k else []
+            if way is not None:
+                out.append(f"nothing: {name(w.ids[k])}: a run can end as {NOTHING} after a step that changed "
+                           f"something: {shown([*way, (k, end_key(k))])}")
+                break
+    return list(dict.fromkeys(out))
+
+
+# The results of a step that did not get to a verdict: it could not read, ran into an error, skipped or did not check.
+UNKNOWN = re.compile(r"(?:^|_)(?:unknown|unreadable|error|skipped|not_checked|not_run|unsure)$")
+
+
+def unknown_findings(stages: list[dict]) -> list[str]:
+    """A step that checks something (a live check: its confirms names the step it confirms; or one marked held in
+    procedure-steps.json, naming the results that say the check held) declares an unknown (or unreadable) result and
+    routes it itself, to somewhere a held verdict does not lead alone: a source it could not read is never same,
+    passed or verified. Where routes go (tools/walk.py) counts, not how they are written."""
+    w, out = walk.Walk(stages), []
+    for n, st in enumerate(w.stages):
+        sid = name(st.get("stage_id"))
+        if st.get("kind") not in AI or calls_only(st) or "sub_flow" in st:
+            continue
+        if not (_field(st, "confirms") or _field(st, "held")):
+            continue
+        results = [x for x in st.get("result") or [] if isinstance(x, str)] if isinstance(st.get("result"), list) else []
+        rs = st.get("routes") if isinstance(st.get("routes"), dict) else {}
+        unknown = [x for x in results if UNKNOWN.search(x)]
+        if not unknown:
+            out.append(f"unknown: {sid}: checks something and declares no unknown (or unreadable) result; a source "
+                       "it could not read is never a verdict")
+            continue
+        held = set().union(set(), *(w.targets(n, rs.get(x, "next"), x) for x in procedure_steps.held(st) if x in results))
+        for x in unknown:
+            if x not in rs:
+                out.append(f"unknown: {sid}: does not route {x} itself")
+            elif (t := w.targets(n, rs[x], x)) and t <= held:
+                out.append(f"unknown: {sid}: routes {x} as it routes a verdict that the check held")
+    return out
+
+
+def _loop_capped(loops: dict, loop) -> bool:
+    """The loop has a max: a run goes round it only so often."""
+    spec = loops.get(loop) if isinstance(loop, str) else None
+    return isinstance(spec, dict) and isinstance(spec.get("max"), int) and not isinstance(spec.get("max"), bool)
+
+
+def _decides(st: dict) -> bool:
+    """A step that checks or decides: a gate, a live check (confirms), a step marked as a check (held), or one with
+    declared results. To go to one keeps the run going: it may route the run anywhere."""
+    return (st.get("kind") == "gate" or isinstance(st.get("result"), list) or bool(_field(st, "confirms"))
+            or bool(_field(st, "held")))
+
+
+def _persons_ask(raw) -> bool:
+    """A route that is, or holds, an ask only a person answers."""
+    try:
+        r = routes.parse(raw)
+    except (ValueError, TypeError, RecursionError):
+        return False
+
+    def holds(r, depth=0) -> bool:
+        if r is None or depth > MAX_DEPTH:
+            return False
+        if r.kind == "ask":
+            return not r.orchestrator or any(holds(c, depth + 1) for c in (r.choices or {}).values())
+        return r.kind == "goto" and holds(r.other, depth + 1)
+    return holds(r)
+
+
+def winding_stages(w: walk.Walk, rstages: list) -> set[int]:
+    """The stages whose success only winds the run up: every success way from them reaches the end with no
+    person's ask and no stage that decides on the way, through stages that wind up too. A stage winds up when it
+    decides nothing and either changes nothing and goes straight to the end (a report), or is off the run's own way
+    (a stage only a choice or a failure leads to, such as one that undoes or abandons the work). Read by structure,
+    never by a stage's name or title. A least fixed point: a cycle of stages never winds up."""
+    main, out = w.main(), set()
+    while True:
+        more = set()
+        for n, st in enumerate(w.stages):
+            if n in out or _decides(st) or st.get("only_on_fail") is True:
+                continue
+            raws = w.raws(n)
+            if any(_persons_ask(raw) for _, raw in raws):
+                continue
+            nxt = set().union(set(), *(w.targets(n, raw, key) for key, raw in raws))
+            ends = bool(nxt) and nxt <= {walk.OK, walk.STOP}
+            if not (n not in main and nxt and nxt <= {walk.OK, walk.STOP} | out
+                    or ends and not rstages[n].changes and not rstages[n].for_each):
+                continue
+            more.add(n)
+        if not more:
+            return out
+        out |= more
+
+
+def _orchestrator_asks(r, limit=None, depth=0):
+    """Each (ask the Orchestrator may answer, the capped loop whose limit it is on, or None) a route reaches: through
+    a goto's else (taken once its loop runs out) and an ask's choices that are asks."""
+    if r is None or depth > MAX_DEPTH:
+        return
+    if r.kind == "goto":
+        yield from _orchestrator_asks(r.other, r.loop if r.loop is not None else limit, depth + 1)
+    elif r.kind == "ask":
+        if r.orchestrator:
+            yield r, limit
+        for c in (r.choices or {}).values():
+            yield from _orchestrator_asks(c, None, depth + 1)
+
+
+def acceptance_gates(stages: list[dict], m: Matrix) -> dict[int, frozenset]:
+    """{acceptance gate: the route keys that leave it not approved}: gates whose action is in the matrix's
+    review-and-acceptance group, no undo stage."""
+    out = {}
+    for g, st in enumerate(stages):
+        key = _action(st, "human_approval_action", m)
+        if st.get("kind") != "gate" or st.get("only_on_fail") is True or key not in m or m[key][1] != ACCEPTANCE:
+            continue
+        rs = st.get("routes") if isinstance(st.get("routes"), dict) else {}
+        choices = st.get("choices") if isinstance(st.get("choices"), dict) else {}
+        out[g] = frozenset(k for k in (*rs, *choices, "failed", "revise", "denied") if not _approves(stages, g, k))
+    return out
+
+
+def orchestrator_choice_findings(spec: dict, stages: list[dict], m: Matrix | None = None) -> list[str]:
+    """Only the choices the engine lets the Orchestrator pick are held here. tamma's AskWaitOf
+    (CatalogFlowPolicy.Routes.cs:451-455 at 74cb1fb) marks a choice of an ask with answers: orchestrator, not on
+    needs_approval, only when KeepsGoing (:463-474; routes.keeps_going) holds: an ask, a retry, a next or a goto,
+    never halt, end or escalate, a goto to an only_on_fail stage or to one that may run nothing, or a goto by a
+    capped loop whose else does not keep going. Those are offered to a person only, and never flagged. Of the
+    choices the Orchestrator may pick, a person's alone are:
+      - a goto that resets a capped loop without a capped loop of its own (one it does not reset);
+      - a goto by a loop with no max;
+      - a goto or next, or the else of a goto it picks, to a stage from which the run ends well with no one asked
+        (winding_stages, reaching a successful end) or goes round every acceptance gate to a successful end;
+      - any choice on the ask a capped loop's else leads to: the cap is reached, and a person decides past it;
+      - retry, on an ask with no choices (it offers retry and abort): it goes round with no cap."""
+    try:
+        rstages = [routes.Stage(s) for s in stages]
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return []
+    loops = spec.get("loops") if isinstance(spec.get("loops"), dict) else {}
+    w, out = walk.Walk(stages, spec.get("outcomes")), []
+    winding = winding_stages(w, rstages)
+    gates = acceptance_gates(w.stages, m) if m is not None else {}
+    start = w.first()
+    # A stage the run can reach before it has passed an acceptance gate.
+    before_gate = [bool(gates) and start is not None and w.reaches([start], n, "all", covered=dict(gates))
+                   for n in range(len(w.stages))]
+
+    def where(i: int, r) -> int:
+        return (routes._index(rstages, r.target) if r.kind == "goto"
+                else routes.next_normal(rstages, i) if r.kind == "next" else -1)
+
+    def wrong_way(i: int, to: int) -> str | None:
+        if not (isinstance(to, int) and 0 <= to < len(rstages)):
+            return None
+        # Only a way forward winds up: a choice back to this stage or an earlier one goes round again.
+        if i < to and to in winding and w.reaches([to], walk.OK):
+            return "ends the run"
+        # A choice goes round acceptance when the stage's own way on passes a gate and the choice's does not.
+        own = {t for key, raw in w.raws(i) for t in w.targets(i, raw, key, choices=False)}
+        if (gates and to not in gates and before_gate[i] and not w.reaches(own, walk.OK, covered=dict(gates))
+                and w.reaches([to], walk.OK, covered=dict(gates))):
+            return "goes round the acceptance gate to a successful end"
+        return None
+
+    for i, st in enumerate(rstages):
+        sid = name(st.id)
+        for key, route in (st.routes or {}).items():
+            if key == routes.NEEDS_APPROVAL:
+                continue
+            for ask, limit in _orchestrator_asks(route):
+                head = lambda choice: f"orchestrator: {sid}: the Orchestrator may pick {name(choice)} (routes.{name(key)})"  # noqa: E731
+                on_limit = limit is not None and _loop_capped(loops, limit)
+                choices = ask.choices if ask.choices is not None else {routes.CHOICE_RETRY: routes.Route("retry")}
+                for choice, r in choices.items():
+                    if not routes.keeps_going(spec, rstages, i, r):
+                        continue  # offered to a person only (KeepsGoing)
+                    if on_limit:
+                        out.append(f"{head(choice)} on the ask once loop {name(limit)} has run out; only a person may "
+                                   "decide past a cap")
+                    if ask.choices is None:
+                        out.append(f"{head(choice)}: an ask with no choices offers retry, which goes round with no "
+                                   "cap; only a person may")
+                        continue
+                    chain = r
+                    while chain is not None and chain.kind in ("goto", "next"):
+                        if chain.kind == "goto":
+                            capped_own = _loop_capped(loops, chain.loop) and chain.loop not in (chain.reset or [])
+                            caps = [x for x in chain.reset or [] if _loop_capped(loops, x)]
+                            if caps and not capped_own:
+                                out.append(f"{head(choice)}, which resets {', '.join(map(name, caps))} without a cap of "
+                                           "its own; only a person may reset a cap")
+                            if chain.loop is not None and not _loop_capped(loops, chain.loop):
+                                out.append(f"{head(choice)}, which goes by loop {name(chain.loop)}, which has no max; "
+                                           "only a person may go round a loop with no cap")
+                        to = where(i, chain)
+                        why = wrong_way(i, to)
+                        if why:
+                            out.append(f"{head(choice)}, which goes to {name(rstages[to].id)} and {why}; only a person may")
+                        chain = chain.other if chain.kind == "goto" and chain.loop is not None else None
+    return list(dict.fromkeys(out))
+
+
+MAX_QUESTION = 1000  # the client's cap on a filled gate question (tamma CatalogFlowPolicy.Fill.cs MaxQuestion)
+PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
+
+
+def _cap(field) -> int | None:
+    if not isinstance(field, dict):
+        return None
+    if isinstance(field.get("max_chars"), int) and not isinstance(field.get("max_chars"), bool):
+        return field["max_chars"]
+    enum = field.get("enum")
+    if isinstance(enum, list) and enum and all(isinstance(x, str) for x in enum):
+        return max(map(len, enum))
+    return None
+
+
+def question_findings(spec: dict, stages: list[dict]) -> list[str]:
+    """A gate question fits the client's cap: plain text at most MAX_QUESTION characters; a filled one at most that
+    with each placeholder at its cap (max_chars, or the longest value of a report enum). It fills only a top-level
+    field the step declares in output.local or report, of a step that runs on every way to the question."""
+    w, out = walk.Walk(stages, spec.get("outcomes")), []
+    inputs = spec.get("inputs") if isinstance(spec.get("inputs"), dict) else {}
+    start = w.first()
+    for g, st in enumerate(w.stages):
+        q, sid = st.get("human_approval_question"), name(st.get("stage_id"))
+        if isinstance(q, str):
+            if len(q) > MAX_QUESTION:
+                out.append(f"question: {sid}: is {len(q)} characters; the client shows at most {MAX_QUESTION}")
+            continue
+        if not (isinstance(q, dict) and isinstance(q.get("fill"), str)):
+            continue
+        text, total, ok = q["fill"], len(PLACEHOLDER.sub("", q["fill"])), True
+        for path in PLACEHOLDER.findall(text):
+            src, _, field = path.rpartition(".")
+            if src == "input":
+                cap = _cap(inputs.get(field))
+                if cap is None:
+                    out.append(f"question: {sid}: {{{path}}} has no cap (max_chars)")
+                    ok = False
+                else:
+                    total += cap
+                continue
+            if src not in w.ids:
+                continue  # tools/routes.py and tamma refuse a placeholder of no stage
+            n = w.ids.index(src)
+            output = w.stages[n].get("output") if isinstance(w.stages[n].get("output"), dict) else {}
+            found = [part[field] for part in (output.get("local"), output.get("report"))
+                     if isinstance(part, dict) and field in part and field not in ("sections", "documents")]
+            if not found:
+                out.append(f"question: {sid}: {{{path}}} is no top-level field of {name(src)}'s output.local or report")
+                ok = False
+                continue
+            cap = next((c for c in map(_cap, found) if c is not None), None)
+            if cap is None:
+                out.append(f"question: {sid}: {{{path}}} has no cap (max_chars, or an enum in report)")
+                ok = False
+            else:
+                total += cap
+            if start is not None and st.get("only_on_fail") is not True and w.reaches([start], g, "all", covered={n: None}):
+                out.append(f"question: {sid}: {{{path}}} is filled from {name(src)}, which a way to the question skips")
+        if ok and total > MAX_QUESTION:
+            out.append(f"question: {sid}: filled at its caps it can be {total} characters; the client shows at most {MAX_QUESTION}")
+    return out
+
+
+# A merge waits for the run's own pull request's checks to pass (the engine 18 delivery calls, Tam-ma/tamma#853):
+# Desktop holds a merge to this at run time; the cell does not.
+MERGE = ("git_action", "merge_pull_request")
+OPEN_PR = ("git_action", "open_pull_request")
+CHECKS_WAIT = ("tracker_action", "forge.pr.checks.wait")
+# The tools that only read, for a step without read_only: one that has any other tool may change files.
+READ_TOOLS = frozenset({"read", "grep", "glob", "git_read", "forge_read", "tracker_read", "web_fetch", "web_search"})
+
+
+def _sends(st: dict, call: tuple[str, str], own: bool = False) -> bool:
+    """The stage sends this call: as its call, or after its work unless own (the call alone counts)."""
+    calls = [st["call"]] if isinstance(st.get("call"), dict) else [] if own else routes._calls_of(st)
+    return any((c.get("type"), c.get("key")) == call for c in calls)
+
+
+def _may_change(st: dict) -> bool:
+    """The stage can push or change files: a sub-flow, an approved action, a call that changes something, or a
+    step with a tool that does more than read (read_only holds a step's own turn to reading)."""
+    if st.get("sub_flow") is not None or any(isinstance(st.get(f), str) and st[f].strip()
+                                             for f in ("action_key", "human_approval_action") if st.get("kind") != "gate"):
+        return True
+    if any(c.get("changes") is True or (c.get("changes") is not False and routes._call_changes(c))
+           for c in routes._calls_of(st)):
+        return True
+    tools = st.get("allowed_tools") if isinstance(st.get("allowed_tools"), list) else []
+    return st.get("kind") in AI and st.get("read_only") is not True and any(t not in READ_TOOLS for t in tools)
+
+
+def merge_findings(stages: list[dict]) -> list[str]:
+    """A merge (git_action merge_pull_request) is reached only by the passed route of a wait for checks
+    (tracker_action forge.pr.checks.wait) with no pr, the run's own pull request, which the run opened
+    (open_pull_request: the stage ran) before it; no stage on the way from that wait to the merge can push or change files. Every
+    way into the merge is held to it: checks_failed, failed and still_running lead to it only through a new wait."""
+    w = walk.Walk(stages)
+    merges = {n for n, st in enumerate(w.stages) if _sends(st, MERGE)}
+    start = w.first()
+    if not merges or start is None:
+        return []
+    out: list[str] = []
+    # A state: (stage, why the way so far may not merge, or None when a passed wait cleared it, opened).
+    first = (start, ("none",), False)
+    seen, todo = {first}, [first]
+    while todo:
+        n, why, opened = todo.pop()
+        st = w.stages[n]
+        wait = _sends(st, CHECKS_WAIT, own=True)
+        if wait and not opened:
+            out.append(f"merge: {name(st.get('stage_id'))}: waits for checks on a way that has not opened the pull "
+                       "request (open_pull_request) yet")
+        for key, raw in w.raws(n, "all"):
+            if wait:
+                call = st["call"]
+                params = call.get("params") if isinstance(call.get("params"), dict) else {}
+                after = None if key == "passed" and "pr" not in params else ("pr", n) if "pr" in params else ("key", n, key)
+            elif n in merges:
+                after = ("none",)
+            elif _may_change(st):
+                after = ("change", n) if why is None or why[0] == "change" else why
+            else:
+                after = why
+            now = opened or _sends(st, OPEN_PR)  # it ran: a pull request it could not open may be there already
+            for t in w.targets(n, raw):
+                if not isinstance(t, int):
+                    continue
+                if t in merges and after is not None:
+                    out.append(_merge_why(w, t, after))
+                state = (t, after, now)
+                if state not in seen:
+                    seen.add(state)
+                    todo.append(state)
+    return list(dict.fromkeys(out))
+
+
+def _merge_why(w: walk.Walk, m: int, why: tuple) -> str:
+    sid = lambda n: name(w.stages[n].get("stage_id"))  # noqa: E731
+    head = f"merge: {sid(m)}: "
+    if why[0] == "key":
+        return head + f"{sid(why[1])}'s {why[2]} leads to it with no new wait for checks between: only passed may"
+    if why[0] == "pr":
+        return head + (f"the wait at {sid(why[1])} names a pr; only a wait for the run's own pull request (no pr) "
+                       "may lead to the merge")
+    if why[0] == "change":
+        return head + f"{sid(why[1])} can push or change files after the wait for checks and before the merge"
+    return head + "a way reaches it with no wait for the run's own pull request's checks before it"
 
 
 def brain_route(stages: list[dict], i: int) -> str | None:
@@ -882,16 +1586,17 @@ def calls_only(stage: dict) -> bool:
     return "sub_flow" in stage
 
 
-def brain_findings(doc: dict, m: Matrix, steps: dict | None = None) -> tuple[list[str], list[str]]:
+def brain_findings(doc: dict, m: Matrix, steps: dict | None = None,
+                   subs: dict | None = None) -> tuple[list[str], list[str]]:
     """(failures, warnings) of a Brain catalog flow: every catalog spec it has, in customProperties or on an
     InitCatalogFlow activity (tools/features.py reads both, as tamma does). One that is not valid JSON is left to
-    approvals.py."""
+    approvals.py. `subs`: sub_flow_changes for this version; without it every sub-flow call counts as a change."""
     out, warn, done = [], [], set()
     steps = repository_steps(doc) if steps is None else steps
     for spec in catalog_specs(doc):
         if not isinstance(spec.get("stages"), list):
             continue
-        more, also, did = spec_findings(spec, m, steps)
+        more, also, did = spec_findings(spec, m, steps, subs)
         out += [f for f in more if f not in out]
         warn += [w for w in also if w not in warn]
         done |= did
@@ -903,14 +1608,27 @@ def brain_findings(doc: dict, m: Matrix, steps: dict | None = None) -> tuple[lis
     return out, warn
 
 
-def spec_findings(spec: dict, m: Matrix, steps: dict | None = None) -> tuple[list[str], list[str], set[str]]:
+WALKER_UNREADABLE = "its shape is not one this rule can read"
+
+
+def walker_rule(rule_: str, run) -> list[str]:
+    """A walker rule's findings; one problem of its own, never a crash, when the spec's shape is one it cannot read.
+    Named as of no stage ("spec"), so a published version that has it is listed like any other finding."""
+    try:
+        return run()
+    except (AttributeError, TypeError, KeyError, ValueError, IndexError, RecursionError):
+        return [f"{rule_}: spec: {WALKER_UNREADABLE}"]
+
+
+def spec_findings(spec: dict, m: Matrix, steps: dict | None = None,
+                  subs: dict | None = None) -> tuple[list[str], list[str], set[str]]:
     """(failures, warnings, the actions its success path does) of one catalog spec, with its version's procedure
     facts."""
     stages = marked([s for s in spec["stages"] if isinstance(s, dict)], steps or {})
     ids = [s.get("stage_id") for s in stages]
     out, warn = [], []
     normal = [s.get("only_on_fail") is not True for s in stages]  # an undo stage never runs in a run that went well
-    runs = procedure_runs(stages, m)
+    runs = procedure_runs(stages, m, spec.get("outcomes"))
     for i, st in enumerate(stages):
         sid, kind = name(st.get("stage_id")), st.get("kind")
         before = [s for j, s in enumerate(stages[:i]) if normal[j]]
@@ -938,6 +1656,15 @@ def spec_findings(spec: dict, m: Matrix, steps: dict | None = None) -> tuple[lis
     more, also = undo_findings(stages, m)
     out, warn = out + route_findings(stages) + more, warn + also
     out += brain_reach_findings(stages)
+    outcomes = spec.get("outcomes")
+    for rule_, run in (("stops", lambda: stops_findings(stages, m)),
+                       ("acceptance", lambda: acceptance_findings(stages, m, outcomes, subs)),
+                       ("question", lambda: question_findings(spec, stages)),
+                       ("nothing", lambda: nothing_findings(stages, m, outcomes, subs)),
+                       ("unknown", lambda: unknown_findings(stages)),
+                       ("orchestrator", lambda: orchestrator_choice_findings(spec, stages, m)),
+                       ("merge", lambda: merge_findings(stages))):
+        out += walker_rule(rule_, run)
     for i, st in enumerate(stages):
         if st.get("kind") in AI and not calls_only(st):
             out += read_tool_findings(st.get("brief"), st.get("allowed_tools"), at(i), "brief", given=bool(st.get("reads_stages")))
@@ -1031,11 +1758,12 @@ def lite_findings(doc: dict, m: Matrix) -> tuple[list[str], list[str]]:
     return out, warn
 
 
-def findings(tier: str, doc: dict, m: Matrix, steps: dict | None = None) -> tuple[list[str], list[str]]:
+def findings(tier: str, doc: dict, m: Matrix, steps: dict | None = None,
+             subs: dict | None = None) -> tuple[list[str], list[str]]:
     """(failures, warnings) of one flow file of a tier; a Brain version's with its procedure facts (procedure-steps.json
-    when not given)."""
+    when not given) and what its sub-flows change (sub_flow_changes)."""
     if tier == "brain":
-        return brain_findings(doc, m, steps)
+        return brain_findings(doc, m, steps, subs)
     if tier == "lite":
         return lite_findings(doc, m)
     if tier in ("shared", "local"):
