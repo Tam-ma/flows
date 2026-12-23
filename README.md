@@ -247,7 +247,7 @@ written in that shape: `dba/dry-run-database-change`, `devops/implement-hosting`
 `orchestrator/decide-escalation`, `orchestrator/settle-review`, `orchestrator/summarize-conversation`,
 `researcher/investigate-code`, `reviewer/review-tests`, `sre/verify-service-health`, `support/intake-report` and
 `tester/quarantine-test`, and every action written new for
-`developer`, `senior_developer` and `dba` since. The other actions, copied from
+`developer`, `senior_developer`, `dba`, `devops`, `tester` and `tech_writer` since. The other actions, copied from
 tamma, still carry their inputs and replies in the method part; splitting them comes next.
 
 A Full cell (tamma engine 16) leaves out every flow version that names a prompt it cannot use, and every version
