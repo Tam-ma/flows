@@ -572,8 +572,9 @@ The rules read structure, not words, with these limits:
   on, even when that stage then ends the run.
 - `changes` reads a stage as the engine does for calls, `action_key`, approved actions and sub-flows (a read-only
   call changes nothing), and reads its tools by the matrix: a tool whose action only reads changes nothing.
-- A halt an Orchestrator ask offers is left to the Orchestrator for now; end, complete, escalate and an ask's
-  default abort are a person's.
+- The `orchestrator` rule holds only the choices the engine lets the Orchestrator pick: tamma's AskWaitOf and
+  KeepsGoing (CatalogFlowPolicy.Routes.cs:451-455 and :463-474 at 74cb1fb) offer halt, end, escalate, a goto to an
+  undo stage or to one that may run nothing, and a capped goto whose else does not keep going to a person only.
 
 ## Calling other flows
 

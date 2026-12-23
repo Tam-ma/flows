@@ -914,7 +914,9 @@ class NothingLooked(unittest.TestCase):
 class OnMain(unittest.TestCase):
     """The newest version of each flow on this branch, as the checks read it."""
 
-    FIVE = ["api-migration/1.1.0", "ci-health/1.2.0", "feature-flag/1.1.0", "golden-update/1.1.0", "refactor/1.1.0"]
+    # container-image 1.1.0, published since, is listed in known-findings.json too.
+    FIVE = ["api-migration/1.1.0", "ci-health/1.2.0", "container-image/1.1.0", "feature-flag/1.1.0", "golden-update/1.1.0",
+            "refactor/1.1.0"]
 
     def test_the_acceptance_findings_are_the_five_flows_being_rewritten(self):
         # Each can end well round its acceptance gate: a decline or a "no change" result that reports as done. New
@@ -1062,8 +1064,8 @@ def limit_(sid, choice, loop="rounds"):
 
 
 def reset_(sid, choice, loops, key="revise"):
-    return (f"orchestrator: {sid}: the Orchestrator may pick {choice} (routes.{key}), which resets {loops}; only a "
-            "person may reset a loop")
+    return (f"orchestrator: {sid}: the Orchestrator may pick {choice} (routes.{key}), which resets {loops} without a "
+            "cap of its own; only a person may reset a cap")
 
 
 def no_max_(sid, choice, loop, key="revise"):
@@ -1071,24 +1073,21 @@ def no_max_(sid, choice, loop, key="revise"):
             "has no max; only a person may go round a loop with no cap")
 
 
-def else_(sid, choice, loop, key="revise"):
-    return (f"orchestrator: {sid}: the Orchestrator may pick {choice} (routes.{key}), whose else once loop {loop} runs "
-            "out is not a person's ask")
-
-
 def ends_(sid, choice, to, key):
     return f"orchestrator: {sid}: the Orchestrator may pick {choice} (routes.{key}), which goes to {to} and ends the run; only a person may"
 
 
-def abort_(sid, key):
-    return (f"orchestrator: {sid}: the Orchestrator may pick abort (routes.{key}): an ask with no choices offers retry "
-            "and abort, and abort ends the run; only a person may")
+def retry_(sid, key):
+    return (f"orchestrator: {sid}: the Orchestrator may pick retry (routes.{key}): an ask with no choices offers retry, "
+            "which goes round with no cap; only a person may")
 
 
 class OrchestratorChoices(unittest.TestCase):
-    """An ask choice that ends the run, goes round a loop with no cap, resets a loop or decides past a cap is the
-    person's: the Orchestrator may not pick it. The engine already keeps end, halt, escalate and a goto to an undo
-    stage from it; a goto to a stage that only winds the run up, by structure, is ours to catch."""
+    """Only what the engine lets the Orchestrator pick is held: AskWaitOf (CatalogFlowPolicy.Routes.cs:451-455 at
+    74cb1fb) marks a choice only when KeepsGoing (:463-474) holds, which leaves halt, end, escalate, a goto to an
+    undo stage or one that may run nothing, and a capped goto whose else does not keep going to a person. Of the
+    rest, a person's are a reset of a cap without a cap of its own, a loop with no max, a goto or next that ends
+    well or goes round acceptance, any choice past a cap, and a plain ask's retry."""
 
     @staticmethod
     def report_():
@@ -1151,24 +1150,28 @@ class OrchestratorChoices(unittest.TestCase):
                                       "stop": "halt"}, "timeout": "none"}}
         limit["ask"]["choices"]["retry"] = {"goto": "resolve", "loop": "again", "reset": ["rounds"], "else": person}
         fail, _ = brain(*self.LIMIT_STAGES(limit), loops={"rounds": {"max": 3}, "again": {"max": 2}, "person": {}})
-        self.assertEqual(picks(fail), [limit_("run_checks", "retry"), reset_("run_checks", "retry", "rounds")])
+        self.assertEqual(picks(fail), [limit_("run_checks", "retry")])
         # A person-only ask may reset a cap by any loop: a person decides each time.
         fail, _ = brain(*self.LIMIT_STAGES(person), loops={"rounds": {"max": 3}, "again": {"max": 2}, "person": {}})
         self.assertEqual(picks(fail), [])
 
-    def test_a_choice_whose_else_is_not_a_persons_ask_is_refused(self):
-        # keeps_going holds this one: its else goes on to the report. The else is the Orchestrator's to take too.
+    def test_the_else_of_a_capped_goto_is_the_orchestrators_too(self):
+        # keeps_going holds this one: its else goes on to the report, and the run ends with no one asked.
         check = ai("check", result=["ok", "bad"], routes={"bad": {"ask": {**ORC, "choices": {
             "retry": {"goto": "apply", "loop": "extra", "else": {"goto": "report"}}, "stop": "halt"}}}})
-        fail, _ = brain(ai("apply", ["read", "edit"]), check, self.report_(), loops={"extra": {"max": 2}})
-        self.assertEqual(picks(fail), [else_("check", "retry", "extra", "bad")])
-        for other in ({"ask": {**ORC, "choices": {"stop": "halt"}}}, "next"):
+        stages = lambda: (ai("apply", ["read", "edit"]), check, self.report_())  # noqa: E731
+        self.assertEqual(picks(brain(*stages(), loops={"extra": {"max": 2}})[0]), [ends_("check", "retry", "report", "bad")])
+        check["routes"]["bad"]["ask"]["choices"]["retry"]["else"] = "next"
+        self.assertEqual(picks(brain(*stages(), loops={"extra": {"max": 2}})[0]), [ends_("check", "retry", "report", "bad")])
+        # An else the Orchestrator answers is on the cap's limit: its choices it may pick are refused.
+        check["routes"]["bad"]["ask"]["choices"]["retry"]["else"] = {"ask": {**ORC, "choices": {"again": {"goto": "apply"}}}}
+        self.assertEqual(picks(brain(*stages(), loops={"extra": {"max": 2}})[0]),
+                         [limit_("check", "again", "extra").replace("routes.revise", "routes.bad")])
+        # Its else a person's ask, or one that stops (not the Orchestrator's to pick at all), passes.
+        for other in ({"ask": {"timeout": "none", "choices": {"stop": "halt"}}}, "escalate", {"ask": {**ORC, "choices": {"stop": "halt"}}}):
             with self.subTest(other=other):
                 check["routes"]["bad"]["ask"]["choices"]["retry"]["else"] = other
-                self.assertIn(else_("check", "retry", "extra", "bad"),
-                              picks(brain(ai("apply", ["read", "edit"]), check, self.report_(), loops={"extra": {"max": 2}})[0]))
-        check["routes"]["bad"]["ask"]["choices"]["retry"]["else"] = {"ask": {"timeout": "none", "choices": {"stop": "halt"}}}
-        self.assertEqual(picks(brain(ai("apply", ["read", "edit"]), check, self.report_(), loops={"extra": {"max": 2}})[0]), [])
+                self.assertEqual(picks(brain(*stages(), loops={"extra": {"max": 2}})[0]), [])
 
     def test_a_nested_orchestrator_ask_is_held_too(self):
         inner = {"ask": {**ORC, "choices": {"stop": {"goto": "report"}, "again": "retry"}}}
@@ -1176,28 +1179,43 @@ class OrchestratorChoices(unittest.TestCase):
         fail, _ = brain(check, ai("work", ["read", "edit"]), self.report_())
         self.assertEqual(picks(fail), [ends_("check", "stop", "report", "bad")])
 
-    def test_a_plain_orchestrator_ask_offers_abort(self):
+    def test_a_plain_orchestrator_ask_offers_an_uncapped_retry(self):
+        # It offers retry and abort; abort escalates, which KeepsGoing leaves to a person.
         plain = ai("check", result=["ok", "bad"], routes={"bad": {"ask": dict(ORC)}})
-        self.assertEqual(picks(brain(plain, ai("work", ["read", "edit"]), self.report_())[0]), [abort_("check", "bad")])
+        self.assertEqual(picks(brain(plain, ai("work", ["read", "edit"]), self.report_())[0]), [retry_("check", "bad")])
         person = ai("check", result=["ok", "bad"], routes={"bad": {"ask": {"timeout": "none"}}})
         self.assertEqual(picks(brain(person, ai("work", ["read", "edit"]), self.report_())[0]), [])
         # With choices, only those are judged.
         chosen = ai("check", result=["ok", "bad"], routes={"bad": {"ask": {**ORC, "choices": {"again": "retry", "stop": "halt"}}}})
         self.assertEqual(picks(brain(chosen, ai("work", ["read", "edit"]), self.report_())[0]), [])
 
-    def test_a_choice_that_ends_or_escalates_is_refused(self):
-        for raw, kind in (("escalate", "escalate"), ("complete", "end"), ({"end": "completed"}, "end"),
-                          ({"end": "unfinished"}, "end")):
+    def test_a_choice_the_engine_offers_a_person_only_passes(self):
+        # KeepsGoing (Routes.cs:463-474 at 74cb1fb) is false for these: the Orchestrator cannot pick them.
+        undo_ = undo("back", ["read", "bash"], routes={"pass": "next"})
+        for raw in ("escalate", "complete", {"end": "completed"}, {"end": "unfinished"}, {"goto": "back"},
+                    {"goto": "report", "loop": "l", "else": "escalate"}):
             with self.subTest(raw=raw):
-                check = ai("check", result=["ok", "bad"], routes={"bad": {"ask": {**ORC, "choices": {"again": "retry", "give_up": raw}}}})
-                fail, _ = brain(check, ai("work", ["read", "edit"]), self.report_(), outcomes={"unfinished": "escalate"})
-                self.assertEqual(picks(fail), [f"orchestrator: check: the Orchestrator may pick give_up (routes.bad), "
-                                               f"which ends the run ({kind}); only a person may"])
+                check = ai("check", result=["ok", "bad"], routes={"bad": {"ask": {**ORC, "choices": {"again": "retry", "give_up": raw}}},
+                                                              "failed": {"goto": "back"}})
+                fail, _ = brain(check, ai("work", ["read", "edit"]), self.report_(), undo_, outcomes={"unfinished": "escalate"},
+                                loops={"l": {"max": 2}})
+                self.assertEqual(picks(fail), [])
 
     def test_a_choice_that_halts_passes(self):
-        # Whether the Orchestrator may stop a run (halt) is still open: until then it may.
+        # The Orchestrator cannot pick a halt (KeepsGoing); the flow offers it to a person.
         check = ai("check", result=["ok", "bad"], routes={"bad": {"ask": {**ORC, "choices": {"again": "retry", "stop": "halt"}}}})
         self.assertEqual(picks(brain(check, ai("work", ["read", "edit"]), self.report_())[0]), [])
+
+    def test_a_choice_round_the_acceptance_gate_is_refused(self):
+        check = ai("check", result=["ok", "bad"], routes={"bad": {"ask": {**ORC, "choices": {"skip": {"goto": "ship"}, "stop": "halt"}}}})
+        stages = (ai("plan"), check, gate("accept", "doc.accept.plan"), ai("ship", ["read", "write"]), ai("tidy", ["read", "write"]),
+                  self.report_())
+        self.assertEqual(picks(brain(*stages)[0]), ["orchestrator: check: the Orchestrator may pick skip (routes.bad), which "
+                                                    "goes to ship and goes round the acceptance gate to a successful end; only a person may"])
+        # Past the gate, a choice forward that goes on is no finding.
+        after = ai("after", result=["ok", "bad"], routes={"bad": {"ask": {**ORC, "choices": {"skip": {"goto": "tidy"}, "stop": "halt"}}}})
+        self.assertEqual(picks(brain(ai("plan"), gate("accept", "doc.accept.plan"), after, ai("ship", ["read", "write"]),
+                                     ai("tidy", ["read", "write"]), self.report_())[0]), [])
 
     def callers_delivery(self, verify, deliver_routes, extra=()):
         """The tail of revert, dependency-updates and toolchain-upgrade: deliver through the shared sub-flow, fix
