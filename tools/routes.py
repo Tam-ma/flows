@@ -49,6 +49,11 @@ TIERS = ("fast", "balanced", "frontier")
 ROLES = frozenset({"orchestrator", "product_owner", "developer", "devops", "sre", "tester", "architect", "reviewer",
                    "pentester", "tech_writer", "ux_designer", "researcher", "dba", "scrum_master", "support"})
 READ_ONLY_TOOLS = ("read", "grep", "glob")  # s_defaultAiTools
+# The calls that change nothing (CatalogCalls.cs at Tam-ma/tamma b36f4da7, `Changes: false`, exported as
+# changes_something in the activity catalog): a verify_gate, these keys, and every project_probe. Any other call,
+# a key nobody knows included, changes something (CatalogCall.Changes: Known?.Changes ?? true).
+CALLS_THAT_CHANGE_NOTHING = {"git_action": {"hygiene-check", "propose"}, "hygiene_action": {"propose", "scan"}}
+PLACEHOLDER = re.compile(r"\{([^{}]*)\}")  # CatalogPlaceholders.Pattern (CatalogFill.cs:86)
 REPLACED_STAGE_FIELDS = ("on_revise_stage", "on_pass", "on_revise", "on_exhausted", "on_denied", "on_depth_limit")
 INIT_CATALOG_FLOW = "Tamma.BrainCell.InitCatalogFlow"
 
@@ -360,11 +365,14 @@ class Stage:
         self.max_retries = raw.get("max_retries", DEFAULT_MAX_RETRIES)
         self.reads = raw.get("reads_stages")
         self.requires_approval = self.gate or not _blank(raw.get("human_approval_action"))
-        self.changes = (any(t not in READ_ONLY_TOOLS for t in raw.get("allowed_tools") or [])
-                        or not _blank(raw.get("action_key")) or not _blank(raw.get("human_approval_action")))
+        self.sub_flow = raw.get("sub_flow") is not None
+        self.calls_change = any(_call_changes(c) for c in _calls_of(raw))
+        # ChangesSomething (CatalogFlowPolicy.Routes.cs:899-903 at b36f4da7)
+        self.changes = (self.sub_flow or any(t not in READ_ONLY_TOOLS for t in raw.get("allowed_tools") or [])
+                        or not _blank(raw.get("action_key")) or not _blank(raw.get("human_approval_action"))
+                        or self.calls_change)
         self.when = raw.get("when") is not None
         self.hash_match = isinstance(raw.get("hash"), dict) and raw["hash"].get("match") is not None
-        self.sub_flow = raw.get("sub_flow") is not None
         self.for_each = raw.get("for_each") is not None
         # Engine 9's calls and filled texts are tamma's to read (findings() leaves such a spec to it). Here any call
         # counts as one that changes something, and any filled text as one that needs every stage it reads.
@@ -372,13 +380,14 @@ class Stage:
         self.fills = any(isinstance(raw.get(k), dict) for k in FILLED)
         self.questions_from = _stage_of(raw.get("questions_from"))
         self.asks_questions = raw.get("questions_from") is not None  # as tamma's QuestionsFrom is not null
+        self.needed = _needed_by(raw)
 
     def reads_when_sent_back(self, at: int, read: int, rid) -> bool:
         """Tam-ma/tamma#821: a step a model works on may read a later stage, which tells it why it was sent back;
         the first time round that stage has not run, and the run leaves it out. Not a stage that needs its output
         (a fill or questions from it), cleanup, an undo, a sub-flow, a loop over items or a changing call."""
         return (read > at and self.ai and not (self.sub_flow or self.for_each or self.only_on_fail or self.final)
-                and not self.calls and not self.fills and self.questions_from != rid
+                and not self.calls_change and rid not in self.needed
                 and not any(_asks_from(r, rid) for r in (self.raw.get("routes") or {}).values()))
 
     def route_for(self, key: str) -> Route | None:
@@ -387,6 +396,44 @@ class Stage:
         if r is None and key == FAILED and self.has_on_fail:
             r = Route("goto", target=self.on_fail)
         return r
+
+
+def _calls_of(raw: dict) -> list:
+    """CallsOf (CatalogFlowPolicy.Calls.cs:16-17): the call, else the calls of after."""
+    if isinstance(raw.get("call"), dict):
+        return [raw["call"]]
+    return [c for c in raw.get("after") or [] if isinstance(c, dict)] if isinstance(raw.get("after"), list) else []
+
+
+def _call_changes(call: dict) -> bool:
+    kind, key = call.get("type"), call.get("key")
+    if kind in ("verify_gate", "project_probe"):
+        return False
+    return key not in CALLS_THAT_CHANGE_NOTHING.get(kind, ())
+
+
+def _fills(raw: dict) -> list[str]:
+    """TemplatesOf (CatalogFlowPolicy.Fill.cs:20-28): the brief, the question, and each fill among the calls' params."""
+    out = [raw[k]["fill"] for k in FILLED if isinstance(raw.get(k), dict) and isinstance(raw[k].get("fill"), str)]
+    for c in _calls_of(raw):
+        for v in (c.get("params") or {}).values() if isinstance(c.get("params"), dict) else []:
+            for e in v if isinstance(v, list) else [v]:
+                if isinstance(e, dict) and isinstance(e.get("fill"), str):
+                    out.append(e["fill"])
+    return out
+
+
+def _needed_by(raw: dict) -> set:
+    """NeededBy (CatalogFlowPolicy.Fill.cs:31-33): the stages a filled text or the questions cannot do without."""
+    found = set()
+    for text in _fills(raw):
+        for m in PLACEHOLDER.finditer(text):
+            dot = m[1].rfind(".")
+            if dot > 0 and m[1][:dot] != "input":
+                found.add(m[1][:dot])
+    if _stage_of(raw.get("questions_from")) is not None:
+        found.add(_stage_of(raw.get("questions_from")))
+    return found
 
 
 def _stage_of(source):
@@ -803,9 +850,12 @@ def _validate_graph(raw: dict, stages: list[Stage], errors: list[str]) -> None:
     split = [edges_of(stages, i) for i in range(len(stages))]
     edges = [ran | not_ran for ran, not_ran in split]
     entry = next_normal(stages, -1)
+    # StageGraph._skips (CatalogFlowPolicy.Routes.cs:846): where a run goes on when a stage's `when` does not hold.
+    # Walk (:886-898) takes them from every stage it passes.
+    skips = [{next_normal(stages, i)} if s.when else set() for i, s in enumerate(stages)]
 
     def reach(start: int) -> set:
-        return _walk(start, lambda at: edges[at])
+        return _walk(start, lambda at: edges[at] | skips[at])
 
     reached = reach(entry)
     for i, s in enumerate(stages):
@@ -829,22 +879,26 @@ def _validate_graph(raw: dict, stages: list[Stage], errors: list[str]) -> None:
         if stages[read].final:  # finally stages all run in turn; only an approval of its own stops one
             return stages[read].requires_approval
         # The budget can send a run from a gate to the undo of its failed route.
-        seen = _walk(entry, lambda at: split[at][1] if at == read
-                     else edges[at] | {undo_of(stages, stages[at])} if stages[at].gate else edges[at])
+        seen = _walk(entry, lambda at: (split[at][1] if at == read
+                     else edges[at] | {undo_of(stages, stages[at])} if stages[at].gate else edges[at]) | skips[at])
         # The budget can end a run after any step, and then the finally stages come next.
         if stages[reader].final:
             return any(at == END or (at != read and not stages[at].gate) for at in seen)
         return reader in seen
 
+    # CatalogFlowPolicy.Routes.cs:795-809 at b36f4da7: what a stage that changes something reads, and what any stage's
+    # texts or questions need, must not be skippable on the way to it.
     for i, s in enumerate(stages):
-        if not s.changes:
-            continue
-        for k, r in enumerate(s.reads or [], 1):
+        reads = s.reads if isinstance(s.reads, list) else []
+        for k, r in enumerate(reads, 1):
+            if not (s.changes or r in s.needed):
+                continue
             j = _index(stages, r)
-            if s.reads_when_sent_back(i, j, r):
+            if r not in s.needed and s.reads_when_sent_back(i, j, r):
                 continue
             if j >= 0 and j != i and can_skip(j, i):
-                errors.append(f"stage {i + 1}: reads_stages {k} names stage {j + 1}, which can be skipped on the way here, and this stage changes something")
+                why = "this stage changes something" if s.changes else "a text of this stage needs it"
+                errors.append(f"stage {i + 1}: reads_stages {k} names stage {j + 1}, which can be skipped on the way here, and {why}")
 
 
 def _validate_reads(stages: list[Stage], errors: list[str], can_run_before) -> None:

@@ -339,7 +339,9 @@ shows before the product check, without .NET: closed route keys, a route for eve
 that exist, a `loop` on every way back (a person's choice too), `reset` and `retry` only on a person's choice, undo
 stages reached only by `failed`, `denied` or `timed_out`, every stage reachable and able to end the run, no
 `failed`, `blocked` or the like completing the run unless a person picks it, no stage that changes something
-reading a stage the run can skip or whose approval can be refused (undo and `finally` stages too), no named
+(a tool beyond read, grep and glob, a sub-flow, or a call other than a verify_gate, a project_probe and the few keys
+that change nothing) reading a stage the run can skip, a `when` included, or whose approval can be refused (undo
+and `finally` stages too), no stage's questions needing such a stage, no named
 choices on an undo gate, no `max_retries` above 0 next to `on_fail` (leaving it out means 2, so write `0`; tamma
 takes `-1` too), and no `hash_changed`, `depth_limit` or `next_flow` yet. A route object, an `ask`, its `choices`
 and a `retry` may not name a field twice; elsewhere the last of two counts, as in tamma. A spec tamma cannot read

@@ -193,6 +193,52 @@ class AStageThatChangesSomethingReadsOnlyWhatAlwaysRan(Base):
                       S("t", ' "finally": true, "reads_stages": ["a"] ' + EDITS))
 
 
+class ReadsThatCanBeSkippedAsTammaRefusesThem(Base):
+    """CatalogFlowPolicy.Routes.cs:795-809 at Tam-ma/tamma b36f4da7: a stage that changes something (ChangesSomething,
+    :899-903: a tool beyond read, grep and glob, a sub-flow, an action_key, a human_approval_action, or a call that
+    changes something) may not read a stage that can be skipped on the way to it, and no stage may need one in a
+    filled text or its questions. A stage with a `when` can be skipped too (StageGraph's _skips, :846, and Walk,
+    :886-898)."""
+    SKIPPED = "reads_stages 1 names stage 2, which can be skipped on the way here"
+
+    def test_a_stage_with_when_can_be_skipped(self):
+        when = ' "when": [{"stage": "a", "in": ["x"]}] '
+        a = S("a", ' "result": ["x", "y"], "routes": {"x": "next", "y": "next"} ')
+        self.refused("stage 3: " + self.SKIPPED + ", and this stage changes something", "", a, S("b", when), S("c", ' "reads_stages": ["b"] ' + EDITS))
+        self.accepted("", a, S("b", when), S("c", ' "reads_stages": ["b"] '))
+        self.accepted("", a, S("b"), S("c", ' "reads_stages": ["b"] ' + EDITS))
+
+    def test_a_sub_flow_or_a_changing_call_changes_something(self):
+        branch = S("a", ' "result": ["x", "y"], "routes": {"x": "next", "y": {"goto": "c"}} ')
+        for name, fields in (("a sub-flow", ' "sub_flow": {"workflow_id": "child", "version": "1.0.0", "reads_stages": ["b"]} '),
+                             ("a changing call", ' "call": {"type": "git_action", "key": "push"} '),
+                             ("an unknown call", ' "call": {"type": "tracker_action", "key": "made.up"} ')):
+            with self.subTest(name):
+                self.assertTrue(any(self.SKIPPED in e for e in problems("", branch, S("b"), S("c", ' "reads_stages": ["b"], ' + fields.strip()))))
+
+    def test_a_call_that_changes_nothing_may_read_it(self):
+        branch = S("a", ' "result": ["x", "y"], "routes": {"x": "next", "y": {"goto": "c"}} ')
+        for call in ('{"type": "verify_gate", "checks": ["tests"]}', '{"type": "project_probe", "key": "git_status"}',
+                     '{"type": "git_action", "key": "propose"}', '{"type": "hygiene_action", "key": "scan"}'):
+            with self.subTest(call):
+                found = problems("", branch, S("b"), S("c", f' "reads_stages": ["b"], "call": {call} '))
+                self.assertFalse(any(self.SKIPPED in e for e in found), found)
+
+    def test_questions_that_need_a_stage_that_can_be_skipped(self):
+        branch = S("a", ' "result": ["x", "y"], "routes": {"x": "next", "y": {"goto": "c"}} ')
+        self.refused("stage 3: " + self.SKIPPED + ", and a text of this stage needs it", "", branch, S("b"),
+                     Gate("c", ' "reads_stages": ["b"], "questions_from": {"stage": "b", "field": "q"}, "routes": {"pass": "next"} '))
+        self.accepted("", branch, S("b"), Gate("c", ' "reads_stages": ["a"], "questions_from": {"stage": "a", "field": "q"}, "routes": {"pass": "next"} '))
+
+    def test_what_a_filled_text_needs(self):
+        # validate() leaves a filled text to tamma (read() refuses it), so NeededBy is checked on its own here.
+        self.assertEqual(routes._needed_by({"brief": {"fill": "Use {b.items} and {input.goal} for {plan.v2.files}"}}), {"b", "plan.v2"})
+        self.assertEqual(routes._needed_by({"call": {"type": "tracker_action", "key": "k", "params": {"title": {"fill": "{d.title}"},
+                                                                                                      "labels": [{"fill": "{e.label}"}]}}}), {"d", "e"})
+        self.assertEqual(routes._needed_by({"questions_from": {"stage": "q", "field": "f"}}), {"q"})
+        self.assertEqual(routes._needed_by({"brief": "Use {b.items}"}), set(), "a plain text fills nothing")
+
+
 class AStepThatEditsReadsWhyItWasSentBack(Base):
     """Tam-ma/tamma#821: a work or review_vote stage that edits may read a later stage, which the run leaves out
     until it has returned something. Cleanup, undo, sub-flows, loops over items, changing calls and questions taken
