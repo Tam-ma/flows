@@ -314,7 +314,7 @@
     "stage_id": "check_clean",
     "role": "tester",
     "recommended_tier": "balanced",
-    "brief": "Compare git status and every tracked file with frame_question's commit and worktree_before. Report clean when nothing outside the spike folder differs from how the run found it, dirty otherwise with each path. Reads from `frame_question`: `commit`, `worktree_before`, `open_questions`; from `prototype`: `files_written`, `open_questions`. Reply data: `changed` (list of (path, status)): what differs from how the run found it; empty when clean; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Compare git status and every tracked file with frame_question's commit and worktree_before. Report clean when nothing outside the spike folder differs from how the run found it, dirty otherwise with each path. Reads from `frame_question`: `commit`, `worktree_before`, `open_questions`; from `prototype`: `files_written`, `open_questions`. Reply data: `tree_result` (string): clean when the working tree is as the run found it; dirty when something the prototype left is still there; always present; `changed` (list of (path, status)): what differs from how the run found it; empty when clean; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
@@ -334,71 +334,82 @@
     "reads_stages": [
      "frame_question",
      "prototype"
-    ]
+    ],
+    "output": {
+     "report": {
+      "tree_result": {
+       "enum": [
+        "clean",
+        "dirty"
+       ]
+      }
+     },
+     "result_from": "tree_result"
+    }
    }
   },
-  "restore_tree #1": {
+  "record_answer #1": {
    "kind": "execute",
    "body": {
-    "stage_id": "restore_tree",
-    "role": "developer",
+    "stage_id": "record_answer",
+    "role": "researcher",
     "recommended_tier": "balanced",
-    "brief": "Restore each path of check_clean's changed list that is not in worktree_before to its content at frame_question's commit, and delete each untracked file this run made outside the spike folder. A path of worktree_before the run touched is not changed again: list it. Reads from `check_clean`: `changed`, `open_questions`; from `frame_question`: `commit`, `worktree_before`, `open_questions`. Reply data: `restored` (list of path): always present; `not_restored` (list of (path, why)): empty when none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Answer the question from the commands' output against the criteria: yes, no or inconclusive, each claim citing the command ids that show it. Give the constraints and risks found, what was not tried, and the next flow to run with the reason (for example planning or implementing the feature, or another spike). Reads from `frame_question`: `question`, `criteria`, `technology`, `open_questions`; from `read_docs`: `docs`, `limits`, `open_questions`; from `prototype`: `commands`, `files_written`, `timebox_used`, `open_questions`; from `check_clean`: `changed`, `open_questions`. Reply data: `answer` (string): yes, no or inconclusive; always present; `evidence` (list of (claim, command_ids)): always present; `risks` (list of string): empty when none; `not_tried` (list of string): empty when none; `next_flow` (object (flow, reason)): always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Spike result' with the sections 'Question', 'Answer', 'Evidence', 'Risks', 'Not tried', 'Next'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
+     "Every claim cites a command id",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
     ],
     "exact_calls": [
      {
       "type": "provider_turn",
-      "role": "developer",
+      "role": "researcher",
       "tier": "balanced",
       "allowed_tools": [
        "read",
-       "write",
-       "git_read"
+       "write"
       ]
      }
     ],
     "max_retries": 2,
     "reads_stages": [
-     "check_clean",
-     "frame_question"
+     "frame_question",
+     "read_docs",
+     "prototype",
+     "check_clean"
     ]
    }
   },
-  "restore_tree #2": {
-   "kind": "await_human",
+  "report #1": {
+   "kind": "execute",
    "body": {
-    "wait_id": "ask-restore_tree-1",
-    "stage_id": "restore_tree",
-    "kind": "escalation",
-    "reason_code": "asked_by_flow",
-    "question": "'Put the repository back' needs a decision (asked_by_flow). What should happen next?",
-    "options": [
+    "stage_id": "report",
+    "role": "tech_writer",
+    "recommended_tier": "balanced",
+    "brief": "Report the run. Nothing was committed, pushed or merged; the prototype stays in the run's folder. Give the answer with its evidence and the next flow, and whether the repository is as the run found it. A step the run did not reach gives nothing: say so in not_done. Add nothing the steps read do not say. Reads from `frame_question`: `question`, `open_questions`; from `prototype`: `files_written`, `timebox_used`, `open_questions`; from `check_clean`: `changed`, `open_questions`; from `restore_tree`: `restored`, `not_restored`, `open_questions`; from `record_answer`: `answer`, `evidence`, `next_flow`, `open_questions` and its files. Open the files with read. Reply data: `done` (list of string): what changed or was found, one line each, with the files or evidence; always present; `not_done` (list of (item, why)): what was out of scope, failed, was skipped or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave anything it can use.",
+    "acceptance_checks": [
+     "Every unknown and open question of the run is in left",
+     "Every item of not_done says why",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
      {
-      "id": "restore_again",
-      "label": "Restore again",
-      "orchestrator": true
-     },
-     {
-      "id": "go_on",
-      "label": "Go on",
-      "orchestrator": true
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
+      "type": "provider_turn",
+      "role": "tech_writer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read"
+      ]
      }
     ],
-    "expires": "never"
-   }
-  },
-  "halt #1": {
-   "kind": "halt",
-   "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'restore_tree'."
+    "max_retries": 2,
+    "reads_stages": [
+     "frame_question",
+     "prototype",
+     "check_clean",
+     "record_answer"
+    ]
    }
   },
   "frame_question #2": {
@@ -423,7 +434,7 @@
     "expires": "never"
    }
   },
-  "halt #2": {
+  "halt #1": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
@@ -453,11 +464,25 @@
    }
   },
   "frame_question #4": {
-   "kind": "escalate",
+   "kind": "await_human",
    "body": {
+    "wait_id": "ask-frame_question-1",
     "stage_id": "frame_question",
-    "reason_code": "blocked",
-    "message": "The action of stage 'frame_question' was refused."
+    "kind": "escalation",
+    "reason_code": "action_denied",
+    "question": "'Frame the question' needs a decision (action_denied). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
    }
   },
   "compile_repo_facts #2": {
@@ -558,71 +583,6 @@
     ]
    }
   },
-  "record_answer #1": {
-   "kind": "execute",
-   "body": {
-    "stage_id": "record_answer",
-    "role": "researcher",
-    "recommended_tier": "balanced",
-    "brief": "Answer the question from the commands' output against the criteria: yes, no or inconclusive, each claim citing the command ids that show it. Give the constraints and risks found, what was not tried, and the next flow to run with the reason (for example planning or implementing the feature, or another spike). Reads from `frame_question`: `question`, `criteria`, `technology`, `open_questions`; from `read_docs`: `docs`, `limits`, `open_questions`; from `prototype`: `commands`, `files_written`, `timebox_used`, `open_questions`; from `check_clean`: `changed`, `open_questions`. Reply data: `answer` (string): yes, no or inconclusive; always present; `evidence` (list of (claim, command_ids)): always present; `risks` (list of string): empty when none; `not_tried` (list of string): empty when none; `next_flow` (object (flow, reason)): always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Spike result' with the sections 'Question', 'Answer', 'Evidence', 'Risks', 'Not tried', 'Next'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
-    "acceptance_checks": [
-     "Every claim cites a command id",
-     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
-     "Every open question of the steps it reads is in its own open_questions"
-    ],
-    "exact_calls": [
-     {
-      "type": "provider_turn",
-      "role": "researcher",
-      "tier": "balanced",
-      "allowed_tools": [
-       "read",
-       "write"
-      ]
-     }
-    ],
-    "max_retries": 2,
-    "reads_stages": [
-     "frame_question",
-     "read_docs",
-     "prototype",
-     "check_clean"
-    ]
-   }
-  },
-  "report #1": {
-   "kind": "execute",
-   "body": {
-    "stage_id": "report",
-    "role": "tech_writer",
-    "recommended_tier": "balanced",
-    "brief": "Report the run. Nothing was committed, pushed or merged; the prototype stays in the run's folder. Give the answer with its evidence and the next flow, and whether the repository is as the run found it. A step the run did not reach gives nothing: say so in not_done. Add nothing the steps read do not say. Reads from `frame_question`: `question`, `open_questions`; from `prototype`: `files_written`, `timebox_used`, `open_questions`; from `check_clean`: `changed`, `open_questions`; from `restore_tree`: `restored`, `not_restored`, `open_questions`; from `record_answer`: `answer`, `evidence`, `next_flow`, `open_questions` and its files. Open the files with read. Reply data: `done` (list of string): what changed or was found, one line each, with the files or evidence; always present; `not_done` (list of (item, why)): what was out of scope, failed, was skipped or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave anything it can use.",
-    "acceptance_checks": [
-     "Every unknown and open question of the run is in left",
-     "Every item of not_done says why",
-     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
-     "Every open question of the steps it reads is in its own open_questions"
-    ],
-    "exact_calls": [
-     {
-      "type": "provider_turn",
-      "role": "tech_writer",
-      "tier": "balanced",
-      "allowed_tools": [
-       "read"
-      ]
-     }
-    ],
-    "max_retries": 2,
-    "reads_stages": [
-     "frame_question",
-     "prototype",
-     "check_clean",
-     "restore_tree",
-     "record_answer"
-    ]
-   }
-  },
   "inventory_repository #2": {
    "kind": "escalate",
    "body": {
@@ -653,7 +613,7 @@
     "expires": "never"
    }
   },
-  "halt #3": {
+  "halt #2": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
@@ -714,7 +674,7 @@
     "expires": "never"
    }
   },
-  "halt #4": {
+  "halt #3": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
@@ -743,7 +703,7 @@
     "expires": "never"
    }
   },
-  "halt #5": {
+  "halt #4": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
@@ -772,21 +732,21 @@
     "expires": "never"
    }
   },
-  "halt #6": {
+  "halt #5": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
     "message": "A person stopped the run at stage 'check_clean'."
    }
   },
-  "restore_tree #3": {
+  "record_answer #2": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-restore_tree-1",
-    "stage_id": "restore_tree",
+    "wait_id": "ask-record_answer-1",
+    "stage_id": "record_answer",
     "kind": "escalation",
     "reason_code": "stage_failed",
-    "question": "'Put the repository back' needs a decision (stage_failed). What should happen next?",
+    "question": "'Record the answer' needs a decision (stage_failed). What should happen next?",
     "options": [
      {
       "id": "retry",
@@ -799,6 +759,42 @@
      }
     ],
     "expires": "never"
+   }
+  },
+  "halt #6": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'record_answer'."
+   }
+  },
+  "report #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-1",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Report what was done and what is left' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #7": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'report'."
    }
   },
   "compile_repo_facts #4": {
@@ -878,33 +874,6 @@
     "message": "Stage 'review_repo_facts' exceeded max revise rounds (2)."
    }
   },
-  "restore_tree #4": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-restore_tree-2",
-    "stage_id": "restore_tree",
-    "kind": "escalation",
-    "reason_code": "asked_by_flow",
-    "question": "'Put the repository back' needs a decision (asked_by_flow). What should happen next?",
-    "options": [
-     {
-      "id": "restore_again",
-      "label": "Restore again",
-      "orchestrator": true
-     },
-     {
-      "id": "go_on",
-      "label": "Go on",
-      "orchestrator": true
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
-     }
-    ],
-    "expires": "never"
-   }
-  },
   "frame_question #5": {
    "kind": "await_human",
    "body": {
@@ -935,6 +904,28 @@
     "kind": "escalation",
     "reason_code": "blocked",
     "question": "'Frame the question' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "frame_question #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-frame_question-2",
+    "stage_id": "frame_question",
+    "kind": "escalation",
+    "reason_code": "action_denied",
+    "question": "'Frame the question' needs a decision (action_denied). What should happen next?",
     "options": [
      {
       "id": "retry",
@@ -1037,14 +1028,36 @@
     "expires": "never"
    }
   },
-  "restore_tree #5": {
+  "record_answer #3": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-restore_tree-2",
-    "stage_id": "restore_tree",
+    "wait_id": "ask-record_answer-2",
+    "stage_id": "record_answer",
     "kind": "escalation",
     "reason_code": "stage_failed",
-    "question": "'Put the repository back' needs a decision (stage_failed). What should happen next?",
+    "question": "'Record the answer' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-2",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Report what was done and what is left' needs a decision (stage_failed). What should happen next?",
     "options": [
      {
       "id": "retry",
@@ -1161,10 +1174,12 @@
      "summary": "stub"
     }
    ],
-   "result": "dirty",
+   "report": {
+    "tree_result": "clean"
+   },
    "executed_role": "tester"
   },
-  "restore_tree succeeded #1": {
+  "record_answer succeeded #1": {
    "status": "succeeded",
    "documents": [
     {
@@ -1174,7 +1189,19 @@
      "summary": "stub"
     }
    ],
-   "executed_role": "developer"
+   "executed_role": "researcher"
+  },
+  "report succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "tech_writer"
   },
   "frame_question failed #1": {
    "status": "failed",
@@ -1573,7 +1600,9 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
-   "result": "dirty",
+   "report": {
+    "tree_result": "clean"
+   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -1596,7 +1625,9 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
-   "result": "dirty",
+   "report": {
+    "tree_result": "clean"
+   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -1604,106 +1635,6 @@
     "untested": 0
    },
    "executed_role": "tester"
-  },
-  "restore_tree needs_revision #1": {
-   "status": "needs_revision",
-   "documents": [
-    {
-     "kind": "summary",
-     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-     "byte_len": 1,
-     "summary": "stub"
-    }
-   ],
-   "tests_passed": false,
-   "lint_passed": false,
-   "review_approved": false,
-   "changed": false,
-   "acceptance": {
-    "criteria": 2,
-    "met": 1,
-    "unmet": 1,
-    "untested": 0
-   },
-   "executed_role": "developer"
-  },
-  "restore_tree failed #1": {
-   "status": "failed",
-   "documents": [
-    {
-     "kind": "summary",
-     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-     "byte_len": 1,
-     "summary": "stub"
-    }
-   ],
-   "tests_passed": false,
-   "lint_passed": false,
-   "review_approved": false,
-   "changed": false,
-   "acceptance": {
-    "criteria": 2,
-    "met": 1,
-    "unmet": 1,
-    "untested": 0
-   },
-   "executed_role": "developer"
-  },
-  "check_clean succeeded #2": {
-   "status": "succeeded",
-   "documents": [
-    {
-     "kind": "summary",
-     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-     "byte_len": 1,
-     "summary": "one tracked file changed"
-    }
-   ],
-   "result": "dirty",
-   "executed_role": "tester"
-  },
-  "check_clean succeeded #3": {
-   "status": "succeeded",
-   "documents": [
-    {
-     "kind": "summary",
-     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-     "byte_len": 1,
-     "summary": "as the run found it"
-    }
-   ],
-   "result": "clean",
-   "executed_role": "tester"
-  },
-  "record_answer succeeded #1": {
-   "status": "succeeded",
-   "documents": [
-    {
-     "kind": "summary",
-     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-     "byte_len": 1,
-     "summary": "stub"
-    }
-   ],
-   "executed_role": "researcher"
-  },
-  "report succeeded #1": {
-   "status": "succeeded",
-   "documents": [
-    {
-     "kind": "summary",
-     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-     "byte_len": 1,
-     "summary": "stub"
-    }
-   ],
-   "executed_role": "tech_writer"
-  },
-  "review_repo_facts succeeded #2": {
-   "status": "succeeded",
-   "documents": [],
-   "review_approved": false,
-   "executed_role": "reviewer"
   },
   "record_answer needs_revision #1": {
    "status": "needs_revision",
@@ -1792,6 +1723,44 @@
     "untested": 0
    },
    "executed_role": "tech_writer"
+  },
+  "check_clean succeeded #2": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "one tracked file changed"
+    }
+   ],
+   "result": "dirty",
+   "report": {
+    "tree_result": "clean"
+   },
+   "executed_role": "tester"
+  },
+  "check_clean succeeded #3": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "as the run found it"
+    }
+   ],
+   "result": "clean",
+   "report": {
+    "tree_result": "clean"
+   },
+   "executed_role": "tester"
+  },
+  "review_repo_facts succeeded #2": {
+   "status": "succeeded",
+   "documents": [],
+   "review_approved": false,
+   "executed_role": "reviewer"
   }
  },
  "runs": {
@@ -2188,7 +2157,7 @@
     }
    },
    "  -> check_clean succeeded #1",
-   "restore_tree #1",
+   "record_answer #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -2198,10 +2167,10 @@
        "flow_version": "1.1.0",
        "elsa_instance_id": "<id 1>",
        "workflow_id": "spike",
-       "stage_id": "restore_tree",
-       "stage_label": "restore_tree",
+       "stage_id": "record_answer",
+       "stage_label": "record_answer",
        "waiting_for": "step",
-       "decision": "restore_tree #1",
+       "decision": "record_answer #1",
        "round": 0,
        "run_context": {
         "device_id": "runner-device",
@@ -2212,8 +2181,8 @@
      ]
     }
    },
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
+   "  -> record_answer succeeded #1",
+   "report #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -2223,10 +2192,10 @@
        "flow_version": "1.1.0",
        "elsa_instance_id": "<id 1>",
        "workflow_id": "spike",
-       "stage_id": "check_clean",
-       "stage_label": "check_clean",
+       "stage_id": "report",
+       "stage_label": "report",
        "waiting_for": "step",
-       "decision": "check_clean #1",
+       "decision": "report #1",
        "round": 0,
        "run_context": {
         "device_id": "runner-device",
@@ -2237,108 +2206,8 @@
      ]
     }
    },
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "spike",
-       "stage_id": "restore_tree",
-       "stage_label": "restore_tree",
-       "waiting_for": "step",
-       "decision": "restore_tree #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "spike",
-       "stage_id": "check_clean",
-       "stage_label": "check_clean",
-       "waiting_for": "step",
-       "decision": "check_clean #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "spike",
-       "stage_id": "restore_tree",
-       "stage_label": "restore_tree",
-       "waiting_for": "step",
-       "decision": "restore_tree #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> restore_tree succeeded #1",
-   "restore_tree #2",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "spike",
-       "stage_id": "restore_tree",
-       "stage_label": "Waiting for you",
-       "waiting_for": "human",
-       "decision": "restore_tree #2",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> stop",
-   "halt #1",
+   "  -> report succeeded #1",
+   "complete #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -2406,65 +2275,24 @@
        "flow_id": "spike",
        "flow_version": "1.1.0",
        "kind": "stage.changed",
-       "stage_id": "restore_tree",
+       "stage_id": "record_answer",
        "from_stage": "check_clean",
-       "to_stage": "restore_tree"
+       "to_stage": "record_answer"
       },
       {
        "flow_id": "spike",
        "flow_version": "1.1.0",
        "kind": "stage.changed",
-       "stage_id": "check_clean",
-       "from_stage": "restore_tree",
-       "to_stage": "check_clean"
-      },
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "restore_tree",
-       "from_stage": "check_clean",
-       "to_stage": "restore_tree"
-      },
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "check_clean",
-       "from_stage": "restore_tree",
-       "to_stage": "check_clean"
-      },
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "restore_tree",
-       "from_stage": "check_clean",
-       "to_stage": "restore_tree"
-      },
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "kind": "run.awaiting_human",
-       "stage_id": "restore_tree",
-       "wait_id": "ask-restore_tree-1"
-      },
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "kind": "run.resumed",
-       "stage_id": "restore_tree",
-       "wait_id": "ask-restore_tree-1",
-       "choice": "stop",
-       "answered_by": "user"
+       "stage_id": "report",
+       "from_stage": "record_answer",
+       "to_stage": "report"
       },
       {
        "flow_id": "spike",
        "flow_version": "1.1.0",
        "kind": "run.finished",
-       "stage_id": "restore_tree",
-       "outcome": "halted",
-       "reason_code": "cancelled"
+       "stage_id": "report",
+       "outcome": "completed"
       }
      ],
      "run_context": {
@@ -2474,7 +2302,7 @@
      }
     }
    },
-   "finished: halt:cancelled"
+   "finished: complete"
   ],
   "v1, fail": [
    "started as v1",
@@ -2486,7 +2314,7 @@
    "  -> frame_question failed #1",
    "frame_question #2",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v1, blocked": [
@@ -2495,7 +2323,7 @@
    "  -> frame_question blocked #1",
    "frame_question #3",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v1, denied": [
@@ -2503,7 +2331,9 @@
    "frame_question #1",
    "  -> frame_question failed #2",
    "frame_question #4",
-   "finished: escalate:blocked"
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v1, recover": [
    "started as v1",
@@ -2572,24 +2402,20 @@
    "  -> check_clean failed #1",
    "check_clean #1",
    "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree needs_revision #1",
-   "restore_tree #1",
-   "  -> restore_tree failed #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "restore_tree #2",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "record_answer #1",
+   "  -> record_answer needs_revision #1",
+   "record_answer #1",
+   "  -> record_answer failed #1",
+   "record_answer #1",
+   "  -> record_answer succeeded #1",
+   "report #1",
+   "  -> report needs_revision #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v2, pass": [
    "started as v2",
@@ -2984,7 +2810,7 @@
     }
    },
    "  -> check_clean succeeded #1",
-   "restore_tree #1",
+   "record_answer #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -2994,10 +2820,10 @@
        "flow_version": "1.1.0",
        "elsa_instance_id": "<id 1>",
        "workflow_id": "spike",
-       "stage_id": "restore_tree",
-       "stage_label": "restore_tree",
+       "stage_id": "record_answer",
+       "stage_label": "record_answer",
        "waiting_for": "step",
-       "decision": "restore_tree #1",
+       "decision": "record_answer #1",
        "round": 0,
        "run_context": {
         "device_id": "runner-device",
@@ -3008,8 +2834,8 @@
      ]
     }
    },
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
+   "  -> record_answer succeeded #1",
+   "report #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -3019,10 +2845,10 @@
        "flow_version": "1.1.0",
        "elsa_instance_id": "<id 1>",
        "workflow_id": "spike",
-       "stage_id": "check_clean",
-       "stage_label": "check_clean",
+       "stage_id": "report",
+       "stage_label": "report",
        "waiting_for": "step",
-       "decision": "check_clean #1",
+       "decision": "report #1",
        "round": 0,
        "run_context": {
         "device_id": "runner-device",
@@ -3033,108 +2859,8 @@
      ]
     }
    },
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "spike",
-       "stage_id": "restore_tree",
-       "stage_label": "restore_tree",
-       "waiting_for": "step",
-       "decision": "restore_tree #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "spike",
-       "stage_id": "check_clean",
-       "stage_label": "check_clean",
-       "waiting_for": "step",
-       "decision": "check_clean #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "spike",
-       "stage_id": "restore_tree",
-       "stage_label": "restore_tree",
-       "waiting_for": "step",
-       "decision": "restore_tree #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> restore_tree succeeded #1",
-   "restore_tree #2",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "spike",
-       "stage_id": "restore_tree",
-       "stage_label": "Waiting for you",
-       "waiting_for": "human",
-       "decision": "restore_tree #2",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> stop",
-   "halt #1",
+   "  -> report succeeded #1",
+   "complete #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -3202,65 +2928,24 @@
        "flow_id": "spike",
        "flow_version": "1.1.0",
        "kind": "stage.changed",
-       "stage_id": "restore_tree",
+       "stage_id": "record_answer",
        "from_stage": "check_clean",
-       "to_stage": "restore_tree"
+       "to_stage": "record_answer"
       },
       {
        "flow_id": "spike",
        "flow_version": "1.1.0",
        "kind": "stage.changed",
-       "stage_id": "check_clean",
-       "from_stage": "restore_tree",
-       "to_stage": "check_clean"
-      },
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "restore_tree",
-       "from_stage": "check_clean",
-       "to_stage": "restore_tree"
-      },
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "check_clean",
-       "from_stage": "restore_tree",
-       "to_stage": "check_clean"
-      },
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "restore_tree",
-       "from_stage": "check_clean",
-       "to_stage": "restore_tree"
-      },
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "kind": "run.awaiting_human",
-       "stage_id": "restore_tree",
-       "wait_id": "ask-restore_tree-1"
-      },
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "kind": "run.resumed",
-       "stage_id": "restore_tree",
-       "wait_id": "ask-restore_tree-1",
-       "choice": "stop",
-       "answered_by": "user"
+       "stage_id": "report",
+       "from_stage": "record_answer",
+       "to_stage": "report"
       },
       {
        "flow_id": "spike",
        "flow_version": "1.1.0",
        "kind": "run.finished",
-       "stage_id": "restore_tree",
-       "outcome": "halted",
-       "reason_code": "cancelled"
+       "stage_id": "report",
+       "outcome": "completed"
       }
      ],
      "run_context": {
@@ -3270,7 +2955,7 @@
      }
     }
    },
-   "finished: halt:cancelled"
+   "finished: complete"
   ],
   "v2, fail": [
    "started as v2",
@@ -3282,7 +2967,7 @@
    "  -> frame_question failed #1",
    "frame_question #2",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v2, blocked": [
@@ -3291,7 +2976,7 @@
    "  -> frame_question blocked #1",
    "frame_question #3",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v2, denied": [
@@ -3299,7 +2984,9 @@
    "frame_question #1",
    "  -> frame_question failed #2",
    "frame_question #4",
-   "finished: escalate:blocked"
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v2, recover": [
    "started as v2",
@@ -3368,24 +3055,20 @@
    "  -> check_clean failed #1",
    "check_clean #1",
    "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree needs_revision #1",
-   "restore_tree #1",
-   "  -> restore_tree failed #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "restore_tree #2",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "record_answer #1",
+   "  -> record_answer needs_revision #1",
+   "record_answer #1",
+   "  -> record_answer failed #1",
+   "record_answer #1",
+   "  -> record_answer succeeded #1",
+   "report #1",
+   "  -> report needs_revision #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, pass": [
    "started as v3",
@@ -3780,7 +3463,7 @@
     }
    },
    "  -> check_clean succeeded #1",
-   "restore_tree #1",
+   "record_answer #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -3790,10 +3473,10 @@
        "flow_version": "1.1.0",
        "elsa_instance_id": "<id 1>",
        "workflow_id": "spike",
-       "stage_id": "restore_tree",
-       "stage_label": "restore_tree",
+       "stage_id": "record_answer",
+       "stage_label": "record_answer",
        "waiting_for": "step",
-       "decision": "restore_tree #1",
+       "decision": "record_answer #1",
        "round": 0,
        "run_context": {
         "device_id": "runner-device",
@@ -3804,8 +3487,8 @@
      ]
     }
    },
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
+   "  -> record_answer succeeded #1",
+   "report #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -3815,10 +3498,10 @@
        "flow_version": "1.1.0",
        "elsa_instance_id": "<id 1>",
        "workflow_id": "spike",
-       "stage_id": "check_clean",
-       "stage_label": "check_clean",
+       "stage_id": "report",
+       "stage_label": "report",
        "waiting_for": "step",
-       "decision": "check_clean #1",
+       "decision": "report #1",
        "round": 0,
        "run_context": {
         "device_id": "runner-device",
@@ -3829,108 +3512,8 @@
      ]
     }
    },
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "spike",
-       "stage_id": "restore_tree",
-       "stage_label": "restore_tree",
-       "waiting_for": "step",
-       "decision": "restore_tree #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "spike",
-       "stage_id": "check_clean",
-       "stage_label": "check_clean",
-       "waiting_for": "step",
-       "decision": "check_clean #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "spike",
-       "stage_id": "restore_tree",
-       "stage_label": "restore_tree",
-       "waiting_for": "step",
-       "decision": "restore_tree #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> restore_tree succeeded #1",
-   "restore_tree #2",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "spike",
-       "stage_id": "restore_tree",
-       "stage_label": "Waiting for you",
-       "waiting_for": "human",
-       "decision": "restore_tree #2",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> stop",
-   "halt #1",
+   "  -> report succeeded #1",
+   "complete #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -3998,65 +3581,24 @@
        "flow_id": "spike",
        "flow_version": "1.1.0",
        "kind": "stage.changed",
-       "stage_id": "restore_tree",
+       "stage_id": "record_answer",
        "from_stage": "check_clean",
-       "to_stage": "restore_tree"
+       "to_stage": "record_answer"
       },
       {
        "flow_id": "spike",
        "flow_version": "1.1.0",
        "kind": "stage.changed",
-       "stage_id": "check_clean",
-       "from_stage": "restore_tree",
-       "to_stage": "check_clean"
-      },
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "restore_tree",
-       "from_stage": "check_clean",
-       "to_stage": "restore_tree"
-      },
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "check_clean",
-       "from_stage": "restore_tree",
-       "to_stage": "check_clean"
-      },
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "restore_tree",
-       "from_stage": "check_clean",
-       "to_stage": "restore_tree"
-      },
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "kind": "run.awaiting_human",
-       "stage_id": "restore_tree",
-       "wait_id": "ask-restore_tree-1"
-      },
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "kind": "run.resumed",
-       "stage_id": "restore_tree",
-       "wait_id": "ask-restore_tree-1",
-       "choice": "stop",
-       "answered_by": "user"
+       "stage_id": "report",
+       "from_stage": "record_answer",
+       "to_stage": "report"
       },
       {
        "flow_id": "spike",
        "flow_version": "1.1.0",
        "kind": "run.finished",
-       "stage_id": "restore_tree",
-       "outcome": "halted",
-       "reason_code": "cancelled"
+       "stage_id": "report",
+       "outcome": "completed"
       }
      ],
      "run_context": {
@@ -4066,7 +3608,7 @@
      }
     }
    },
-   "finished: halt:cancelled"
+   "finished: complete"
   ],
   "v3, fail": [
    "started as v3",
@@ -4078,7 +3620,7 @@
    "  -> frame_question failed #1",
    "frame_question #2",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v3, blocked": [
@@ -4087,7 +3629,7 @@
    "  -> frame_question blocked #1",
    "frame_question #3",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v3, denied": [
@@ -4095,7 +3637,9 @@
    "frame_question #1",
    "  -> frame_question failed #2",
    "frame_question #4",
-   "finished: escalate:blocked"
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v3, recover": [
    "started as v3",
@@ -4164,24 +3708,20 @@
    "  -> check_clean failed #1",
    "check_clean #1",
    "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree needs_revision #1",
-   "restore_tree #1",
-   "  -> restore_tree failed #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "restore_tree #2",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "record_answer #1",
+   "  -> record_answer needs_revision #1",
+   "record_answer #1",
+   "  -> record_answer failed #1",
+   "record_answer #1",
+   "  -> record_answer succeeded #1",
+   "report #1",
+   "  -> report needs_revision #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, pass, sub-flows": [
    "started as v3",
@@ -4576,7 +4116,7 @@
     }
    },
    "  -> check_clean succeeded #1",
-   "restore_tree #1",
+   "record_answer #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -4586,10 +4126,10 @@
        "flow_version": "1.1.0",
        "elsa_instance_id": "<id 1>",
        "workflow_id": "spike",
-       "stage_id": "restore_tree",
-       "stage_label": "restore_tree",
+       "stage_id": "record_answer",
+       "stage_label": "record_answer",
        "waiting_for": "step",
-       "decision": "restore_tree #1",
+       "decision": "record_answer #1",
        "round": 0,
        "run_context": {
         "device_id": "runner-device",
@@ -4600,8 +4140,8 @@
      ]
     }
    },
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
+   "  -> record_answer succeeded #1",
+   "report #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -4611,10 +4151,10 @@
        "flow_version": "1.1.0",
        "elsa_instance_id": "<id 1>",
        "workflow_id": "spike",
-       "stage_id": "check_clean",
-       "stage_label": "check_clean",
+       "stage_id": "report",
+       "stage_label": "report",
        "waiting_for": "step",
-       "decision": "check_clean #1",
+       "decision": "report #1",
        "round": 0,
        "run_context": {
         "device_id": "runner-device",
@@ -4625,108 +4165,8 @@
      ]
     }
    },
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "spike",
-       "stage_id": "restore_tree",
-       "stage_label": "restore_tree",
-       "waiting_for": "step",
-       "decision": "restore_tree #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "spike",
-       "stage_id": "check_clean",
-       "stage_label": "check_clean",
-       "waiting_for": "step",
-       "decision": "check_clean #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "spike",
-       "stage_id": "restore_tree",
-       "stage_label": "restore_tree",
-       "waiting_for": "step",
-       "decision": "restore_tree #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> restore_tree succeeded #1",
-   "restore_tree #2",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "spike",
-       "stage_id": "restore_tree",
-       "stage_label": "Waiting for you",
-       "waiting_for": "human",
-       "decision": "restore_tree #2",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> stop",
-   "halt #1",
+   "  -> report succeeded #1",
+   "complete #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -4794,65 +4234,24 @@
        "flow_id": "spike",
        "flow_version": "1.1.0",
        "kind": "stage.changed",
-       "stage_id": "restore_tree",
+       "stage_id": "record_answer",
        "from_stage": "check_clean",
-       "to_stage": "restore_tree"
+       "to_stage": "record_answer"
       },
       {
        "flow_id": "spike",
        "flow_version": "1.1.0",
        "kind": "stage.changed",
-       "stage_id": "check_clean",
-       "from_stage": "restore_tree",
-       "to_stage": "check_clean"
-      },
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "restore_tree",
-       "from_stage": "check_clean",
-       "to_stage": "restore_tree"
-      },
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "check_clean",
-       "from_stage": "restore_tree",
-       "to_stage": "check_clean"
-      },
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "restore_tree",
-       "from_stage": "check_clean",
-       "to_stage": "restore_tree"
-      },
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "kind": "run.awaiting_human",
-       "stage_id": "restore_tree",
-       "wait_id": "ask-restore_tree-1"
-      },
-      {
-       "flow_id": "spike",
-       "flow_version": "1.1.0",
-       "kind": "run.resumed",
-       "stage_id": "restore_tree",
-       "wait_id": "ask-restore_tree-1",
-       "choice": "stop",
-       "answered_by": "user"
+       "stage_id": "report",
+       "from_stage": "record_answer",
+       "to_stage": "report"
       },
       {
        "flow_id": "spike",
        "flow_version": "1.1.0",
        "kind": "run.finished",
-       "stage_id": "restore_tree",
-       "outcome": "halted",
-       "reason_code": "cancelled"
+       "stage_id": "report",
+       "outcome": "completed"
       }
      ],
      "run_context": {
@@ -4862,7 +4261,7 @@
      }
     }
    },
-   "finished: halt:cancelled"
+   "finished: complete"
   ],
   "v3, fail, sub-flows": [
    "started as v3",
@@ -4874,7 +4273,7 @@
    "  -> frame_question failed #1",
    "frame_question #2",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v3, blocked, sub-flows": [
@@ -4883,7 +4282,7 @@
    "  -> frame_question blocked #1",
    "frame_question #3",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v3, denied, sub-flows": [
@@ -4891,7 +4290,9 @@
    "frame_question #1",
    "  -> frame_question failed #2",
    "frame_question #4",
-   "finished: escalate:blocked"
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v3, recover, sub-flows": [
    "started as v3",
@@ -4960,24 +4361,20 @@
    "  -> check_clean failed #1",
    "check_clean #1",
    "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree needs_revision #1",
-   "restore_tree #1",
-   "  -> restore_tree failed #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "restore_tree #2",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "record_answer #1",
+   "  -> record_answer needs_revision #1",
+   "record_answer #1",
+   "  -> record_answer failed #1",
+   "record_answer #1",
+   "  -> record_answer succeeded #1",
+   "report #1",
+   "  -> report needs_revision #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, pass, sub-flows, docs": [
    "started as v3",
@@ -5008,20 +4405,12 @@
    "  -> prototype succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "restore_tree #2",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "record_answer #1",
+   "  -> record_answer succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, fail, sub-flows, docs": [
    "started as v3",
@@ -5033,7 +4422,7 @@
    "  -> frame_question failed #1",
    "frame_question #2",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v3, blocked, sub-flows, docs": [
@@ -5042,7 +4431,7 @@
    "  -> frame_question blocked #1",
    "frame_question #3",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v3, denied, sub-flows, docs": [
@@ -5050,7 +4439,9 @@
    "frame_question #1",
    "  -> frame_question failed #2",
    "frame_question #4",
-   "finished: escalate:blocked"
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v3, recover, sub-flows, docs": [
    "started as v3",
@@ -5119,24 +4510,20 @@
    "  -> check_clean failed #1",
    "check_clean #1",
    "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree needs_revision #1",
-   "restore_tree #1",
-   "  -> restore_tree failed #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "restore_tree #2",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "record_answer #1",
+   "  -> record_answer needs_revision #1",
+   "record_answer #1",
+   "  -> record_answer failed #1",
+   "record_answer #1",
+   "  -> record_answer succeeded #1",
+   "report #1",
+   "  -> report needs_revision #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v1, the prototype changed a tracked file": [
    "started as v1",
@@ -5167,8 +4554,6 @@
    "  -> prototype succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #2",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #3",
    "record_answer #1",
@@ -5207,8 +4592,6 @@
    "  -> prototype succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #2",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #3",
    "record_answer #1",
@@ -5247,8 +4630,6 @@
    "  -> prototype succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #2",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #3",
    "record_answer #1",
@@ -5287,8 +4668,6 @@
    "  -> prototype succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #2",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #3",
    "record_answer #1",
@@ -5327,8 +4706,6 @@
    "  -> prototype succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #2",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #3",
    "record_answer #1",
@@ -5367,8 +4744,6 @@
    "  -> prototype succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #2",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #3",
    "record_answer #1",
@@ -5388,7 +4763,7 @@
    "  -> frame_question failed #1",
    "frame_question #2",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v3, inventory_repository fails": [
@@ -5412,7 +4787,7 @@
    },
    "gather_repo_facts #2",
    "  -> stop",
-   "halt #3",
+   "halt #2",
    "finished: halt:cancelled"
   ],
   "v3, read_notes_and_docs fails": [
@@ -5438,7 +4813,7 @@
    },
    "gather_repo_facts #2",
    "  -> stop",
-   "halt #3",
+   "halt #2",
    "finished: halt:cancelled"
   ],
   "v3, compile_repo_facts fails": [
@@ -5466,7 +4841,7 @@
    },
    "gather_repo_facts #2",
    "  -> stop",
-   "halt #3",
+   "halt #2",
    "finished: halt:cancelled"
   ],
   "v3, review_repo_facts fails": [
@@ -5496,7 +4871,7 @@
    },
    "gather_repo_facts #2",
    "  -> stop",
-   "halt #3",
+   "halt #2",
    "finished: halt:cancelled"
   ],
   "v3, return_repo_facts fails": [
@@ -5528,7 +4903,7 @@
    },
    "gather_repo_facts #2",
    "  -> stop",
-   "halt #3",
+   "halt #2",
    "finished: halt:cancelled"
   ],
   "v3, read_docs fails": [
@@ -5562,7 +4937,7 @@
    "  -> read_docs failed #1",
    "read_docs #2",
    "  -> stop",
-   "halt #4",
+   "halt #3",
    "finished: halt:cancelled"
   ],
   "v3, prototype fails": [
@@ -5598,7 +4973,7 @@
    "  -> prototype failed #1",
    "prototype #2",
    "  -> stop",
-   "halt #5",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, check_clean fails": [
@@ -5636,10 +5011,10 @@
    "  -> check_clean failed #1",
    "check_clean #2",
    "  -> stop",
-   "halt #6",
+   "halt #5",
    "finished: halt:cancelled"
   ],
-  "v3, restore_tree fails": [
+  "v3, record_answer fails": [
    "started as v3",
    "frame_question #1",
    "  -> frame_question succeeded #1",
@@ -5668,15 +5043,57 @@
    "  -> prototype succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree failed #1",
-   "restore_tree #1",
-   "  -> restore_tree failed #1",
-   "restore_tree #1",
-   "  -> restore_tree failed #1",
-   "restore_tree #3",
+   "record_answer #1",
+   "  -> record_answer failed #1",
+   "record_answer #1",
+   "  -> record_answer failed #1",
+   "record_answer #1",
+   "  -> record_answer failed #1",
+   "record_answer #2",
    "  -> stop",
-   "halt #1",
+   "halt #6",
+   "finished: halt:cancelled"
+  ],
+  "v3, report fails": [
+   "started as v3",
+   "frame_question #1",
+   "  -> frame_question succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "read_docs #1",
+   "  -> read_docs succeeded #1",
+   "prototype #1",
+   "  -> prototype succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #1",
+   "record_answer #1",
+   "  -> record_answer succeeded #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "  -> stop",
+   "halt #7",
    "finished: halt:cancelled"
   ],
   "v3, review_repo_facts rejects": [
@@ -5710,104 +5127,8 @@
    },
    "gather_repo_facts #2",
    "  -> stop",
-   "halt #3",
+   "halt #2",
    "finished: halt:cancelled"
-  ],
-  "v3, pass, restore_tree answered restore_again": [
-   "started as v3",
-   "frame_question #1",
-   "  -> frame_question succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "read_docs #1",
-   "  -> read_docs succeeded #1",
-   "prototype #1",
-   "  -> prototype succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "restore_tree #2",
-   "  -> restore_again",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "restore_tree #4",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
-  ],
-  "v3, pass, restore_tree answered go_on": [
-   "started as v3",
-   "frame_question #1",
-   "  -> frame_question succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "read_docs #1",
-   "  -> read_docs succeeded #1",
-   "prototype #1",
-   "  -> prototype succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "restore_tree #2",
-   "  -> go_on",
-   "record_answer #1",
-   "  -> record_answer succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
   ],
   "v3, fail, frame_question answered retry": [
    "started as v3",
@@ -5827,7 +5148,7 @@
    "  -> frame_question failed #1",
    "frame_question #5",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v3, blocked, frame_question answered retry": [
@@ -5840,292 +5161,21 @@
    "  -> frame_question blocked #1",
    "frame_question #6",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
-  ],
-  "v3, recover, restore_tree answered restore_again": [
-   "started as v3",
-   "frame_question #1",
-   "  -> frame_question needs_revision #1",
-   "frame_question #1",
-   "  -> frame_question failed #1",
-   "frame_question #1",
-   "  -> frame_question succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository needs_revision #1",
-   "gather-repo-facts@1.0.0: inventory_repository #1",
-   "  -> inventory_repository failed #1",
-   "gather-repo-facts@1.0.0: inventory_repository #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs needs_revision #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs failed #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts needs_revision #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts failed #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts needs_revision #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #2",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #2",
-   "  -> review_repo_facts failed #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #2",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #2",
-   "  -> return_repo_facts needs_revision #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #2",
-   "  -> return_repo_facts failed #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #2",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "read_docs #1",
-   "  -> read_docs needs_revision #1",
-   "read_docs #1",
-   "  -> read_docs failed #1",
-   "read_docs #1",
-   "  -> read_docs succeeded #1",
-   "prototype #1",
-   "  -> prototype needs_revision #1",
-   "prototype #1",
-   "  -> prototype failed #1",
-   "prototype #1",
-   "  -> prototype succeeded #1",
-   "check_clean #1",
-   "  -> check_clean needs_revision #1",
-   "check_clean #1",
-   "  -> check_clean failed #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree needs_revision #1",
-   "restore_tree #1",
-   "  -> restore_tree failed #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "restore_tree #2",
-   "  -> restore_again",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "restore_tree #4",
-   "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
   ],
-  "v3, recover, restore_tree answered go_on": [
+  "v3, denied, frame_question answered retry": [
    "started as v3",
    "frame_question #1",
-   "  -> frame_question needs_revision #1",
+   "  -> frame_question failed #2",
+   "frame_question #4",
+   "  -> retry",
    "frame_question #1",
-   "  -> frame_question failed #1",
-   "frame_question #1",
-   "  -> frame_question succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository needs_revision #1",
-   "gather-repo-facts@1.0.0: inventory_repository #1",
-   "  -> inventory_repository failed #1",
-   "gather-repo-facts@1.0.0: inventory_repository #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs needs_revision #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs failed #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts needs_revision #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts failed #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts needs_revision #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #2",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #2",
-   "  -> review_repo_facts failed #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #2",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #2",
-   "  -> return_repo_facts needs_revision #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #2",
-   "  -> return_repo_facts failed #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #2",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "read_docs #1",
-   "  -> read_docs needs_revision #1",
-   "read_docs #1",
-   "  -> read_docs failed #1",
-   "read_docs #1",
-   "  -> read_docs succeeded #1",
-   "prototype #1",
-   "  -> prototype needs_revision #1",
-   "prototype #1",
-   "  -> prototype failed #1",
-   "prototype #1",
-   "  -> prototype succeeded #1",
-   "check_clean #1",
-   "  -> check_clean needs_revision #1",
-   "check_clean #1",
-   "  -> check_clean failed #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree needs_revision #1",
-   "restore_tree #1",
-   "  -> restore_tree failed #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "restore_tree #2",
-   "  -> go_on",
-   "record_answer #1",
-   "  -> record_answer needs_revision #1",
-   "record_answer #1",
-   "  -> record_answer failed #1",
-   "record_answer #1",
-   "  -> record_answer succeeded #1",
-   "report #1",
-   "  -> report needs_revision #1",
-   "report #1",
-   "  -> report failed #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, pass, sub-flows, restore_tree answered restore_again": [
-   "started as v3",
-   "frame_question #1",
-   "  -> frame_question succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "read_docs #1",
-   "  -> read_docs succeeded #1",
-   "prototype #1",
-   "  -> prototype succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "restore_tree #2",
-   "  -> restore_again",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "restore_tree #4",
+   "  -> frame_question failed #2",
+   "frame_question #7",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
-  ],
-  "v3, pass, sub-flows, restore_tree answered go_on": [
-   "started as v3",
-   "frame_question #1",
-   "  -> frame_question succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "read_docs #1",
-   "  -> read_docs succeeded #1",
-   "prototype #1",
-   "  -> prototype succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "restore_tree #2",
-   "  -> go_on",
-   "record_answer #1",
-   "  -> record_answer succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
   ],
   "v3, fail, sub-flows, frame_question answered retry": [
    "started as v3",
@@ -6145,7 +5195,7 @@
    "  -> frame_question failed #1",
    "frame_question #5",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v3, blocked, sub-flows, frame_question answered retry": [
@@ -6158,292 +5208,21 @@
    "  -> frame_question blocked #1",
    "frame_question #6",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
-  ],
-  "v3, recover, sub-flows, restore_tree answered restore_again": [
-   "started as v3",
-   "frame_question #1",
-   "  -> frame_question needs_revision #1",
-   "frame_question #1",
-   "  -> frame_question failed #1",
-   "frame_question #1",
-   "  -> frame_question succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository needs_revision #1",
-   "gather-repo-facts@1.0.0: inventory_repository #1",
-   "  -> inventory_repository failed #1",
-   "gather-repo-facts@1.0.0: inventory_repository #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs needs_revision #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs failed #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts needs_revision #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts failed #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts needs_revision #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #2",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #2",
-   "  -> review_repo_facts failed #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #2",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #2",
-   "  -> return_repo_facts needs_revision #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #2",
-   "  -> return_repo_facts failed #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #2",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "read_docs #1",
-   "  -> read_docs needs_revision #1",
-   "read_docs #1",
-   "  -> read_docs failed #1",
-   "read_docs #1",
-   "  -> read_docs succeeded #1",
-   "prototype #1",
-   "  -> prototype needs_revision #1",
-   "prototype #1",
-   "  -> prototype failed #1",
-   "prototype #1",
-   "  -> prototype succeeded #1",
-   "check_clean #1",
-   "  -> check_clean needs_revision #1",
-   "check_clean #1",
-   "  -> check_clean failed #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree needs_revision #1",
-   "restore_tree #1",
-   "  -> restore_tree failed #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "restore_tree #2",
-   "  -> restore_again",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "restore_tree #4",
-   "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
   ],
-  "v3, recover, sub-flows, restore_tree answered go_on": [
+  "v3, denied, sub-flows, frame_question answered retry": [
    "started as v3",
    "frame_question #1",
-   "  -> frame_question needs_revision #1",
+   "  -> frame_question failed #2",
+   "frame_question #4",
+   "  -> retry",
    "frame_question #1",
-   "  -> frame_question failed #1",
-   "frame_question #1",
-   "  -> frame_question succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository needs_revision #1",
-   "gather-repo-facts@1.0.0: inventory_repository #1",
-   "  -> inventory_repository failed #1",
-   "gather-repo-facts@1.0.0: inventory_repository #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs needs_revision #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs failed #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts needs_revision #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts failed #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts needs_revision #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #2",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #2",
-   "  -> review_repo_facts failed #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #2",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #2",
-   "  -> return_repo_facts needs_revision #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #2",
-   "  -> return_repo_facts failed #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #2",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "read_docs #1",
-   "  -> read_docs needs_revision #1",
-   "read_docs #1",
-   "  -> read_docs failed #1",
-   "read_docs #1",
-   "  -> read_docs succeeded #1",
-   "prototype #1",
-   "  -> prototype needs_revision #1",
-   "prototype #1",
-   "  -> prototype failed #1",
-   "prototype #1",
-   "  -> prototype succeeded #1",
-   "check_clean #1",
-   "  -> check_clean needs_revision #1",
-   "check_clean #1",
-   "  -> check_clean failed #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree needs_revision #1",
-   "restore_tree #1",
-   "  -> restore_tree failed #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "restore_tree #2",
-   "  -> go_on",
-   "record_answer #1",
-   "  -> record_answer needs_revision #1",
-   "record_answer #1",
-   "  -> record_answer failed #1",
-   "record_answer #1",
-   "  -> record_answer succeeded #1",
-   "report #1",
-   "  -> report needs_revision #1",
-   "report #1",
-   "  -> report failed #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, pass, sub-flows, docs, restore_tree answered restore_again": [
-   "started as v3",
-   "frame_question #1",
-   "  -> frame_question succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "read_docs #1",
-   "  -> read_docs succeeded #1",
-   "prototype #1",
-   "  -> prototype succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "restore_tree #2",
-   "  -> restore_again",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "restore_tree #4",
+   "  -> frame_question failed #2",
+   "frame_question #7",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
-  ],
-  "v3, pass, sub-flows, docs, restore_tree answered go_on": [
-   "started as v3",
-   "frame_question #1",
-   "  -> frame_question succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "read_docs #1",
-   "  -> read_docs succeeded #1",
-   "prototype #1",
-   "  -> prototype succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "restore_tree #2",
-   "  -> go_on",
-   "record_answer #1",
-   "  -> record_answer succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
   ],
   "v3, fail, sub-flows, docs, frame_question answered retry": [
    "started as v3",
@@ -6463,7 +5242,7 @@
    "  -> frame_question failed #1",
    "frame_question #5",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v3, blocked, sub-flows, docs, frame_question answered retry": [
@@ -6476,196 +5255,21 @@
    "  -> frame_question blocked #1",
    "frame_question #6",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
-  ],
-  "v3, recover, sub-flows, docs, restore_tree answered restore_again": [
-   "started as v3",
-   "frame_question #1",
-   "  -> frame_question needs_revision #1",
-   "frame_question #1",
-   "  -> frame_question failed #1",
-   "frame_question #1",
-   "  -> frame_question succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository needs_revision #1",
-   "gather-repo-facts@1.0.0: inventory_repository #1",
-   "  -> inventory_repository failed #1",
-   "gather-repo-facts@1.0.0: inventory_repository #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs needs_revision #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs failed #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts needs_revision #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts failed #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts needs_revision #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #2",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #2",
-   "  -> review_repo_facts failed #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #2",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #2",
-   "  -> return_repo_facts needs_revision #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #2",
-   "  -> return_repo_facts failed #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #2",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "read_docs #1",
-   "  -> read_docs needs_revision #1",
-   "read_docs #1",
-   "  -> read_docs failed #1",
-   "read_docs #1",
-   "  -> read_docs succeeded #1",
-   "prototype #1",
-   "  -> prototype needs_revision #1",
-   "prototype #1",
-   "  -> prototype failed #1",
-   "prototype #1",
-   "  -> prototype succeeded #1",
-   "check_clean #1",
-   "  -> check_clean needs_revision #1",
-   "check_clean #1",
-   "  -> check_clean failed #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree needs_revision #1",
-   "restore_tree #1",
-   "  -> restore_tree failed #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "restore_tree #2",
-   "  -> restore_again",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "restore_tree #4",
-   "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
   ],
-  "v3, recover, sub-flows, docs, restore_tree answered go_on": [
+  "v3, denied, sub-flows, docs, frame_question answered retry": [
    "started as v3",
    "frame_question #1",
-   "  -> frame_question needs_revision #1",
+   "  -> frame_question failed #2",
+   "frame_question #4",
+   "  -> retry",
    "frame_question #1",
-   "  -> frame_question failed #1",
-   "frame_question #1",
-   "  -> frame_question succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository needs_revision #1",
-   "gather-repo-facts@1.0.0: inventory_repository #1",
-   "  -> inventory_repository failed #1",
-   "gather-repo-facts@1.0.0: inventory_repository #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs needs_revision #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs failed #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts needs_revision #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts failed #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts needs_revision #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #2",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #2",
-   "  -> review_repo_facts failed #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #2",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #2",
-   "  -> return_repo_facts needs_revision #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #2",
-   "  -> return_repo_facts failed #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #2",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "read_docs #1",
-   "  -> read_docs needs_revision #1",
-   "read_docs #1",
-   "  -> read_docs failed #1",
-   "read_docs #1",
-   "  -> read_docs succeeded #1",
-   "prototype #1",
-   "  -> prototype needs_revision #1",
-   "prototype #1",
-   "  -> prototype failed #1",
-   "prototype #1",
-   "  -> prototype succeeded #1",
-   "check_clean #1",
-   "  -> check_clean needs_revision #1",
-   "check_clean #1",
-   "  -> check_clean failed #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree needs_revision #1",
-   "restore_tree #1",
-   "  -> restore_tree failed #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree succeeded #1",
-   "restore_tree #2",
-   "  -> go_on",
-   "record_answer #1",
-   "  -> record_answer needs_revision #1",
-   "record_answer #1",
-   "  -> record_answer failed #1",
-   "record_answer #1",
-   "  -> record_answer succeeded #1",
-   "report #1",
-   "  -> report needs_revision #1",
-   "report #1",
-   "  -> report failed #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "  -> frame_question failed #2",
+   "frame_question #7",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v3, frame_question fails, frame_question answered retry": [
    "started as v3",
@@ -6685,7 +5289,7 @@
    "  -> frame_question failed #1",
    "frame_question #5",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v3, inventory_repository fails, gather_repo_facts answered retry": [
@@ -6726,7 +5330,7 @@
    },
    "gather_repo_facts #3",
    "  -> stop",
-   "halt #3",
+   "halt #2",
    "finished: halt:cancelled"
   ],
   "v3, read_notes_and_docs fails, gather_repo_facts answered retry": [
@@ -6771,7 +5375,7 @@
    },
    "gather_repo_facts #3",
    "  -> stop",
-   "halt #3",
+   "halt #2",
    "finished: halt:cancelled"
   ],
   "v3, compile_repo_facts fails, gather_repo_facts answered retry": [
@@ -6820,7 +5424,7 @@
    },
    "gather_repo_facts #3",
    "  -> stop",
-   "halt #3",
+   "halt #2",
    "finished: halt:cancelled"
   ],
   "v3, review_repo_facts fails, gather_repo_facts answered retry": [
@@ -6873,7 +5477,7 @@
    },
    "gather_repo_facts #3",
    "  -> stop",
-   "halt #3",
+   "halt #2",
    "finished: halt:cancelled"
   ],
   "v3, return_repo_facts fails, gather_repo_facts answered retry": [
@@ -6930,7 +5534,7 @@
    },
    "gather_repo_facts #3",
    "  -> stop",
-   "halt #3",
+   "halt #2",
    "finished: halt:cancelled"
   ],
   "v3, read_docs fails, read_docs answered retry": [
@@ -6972,7 +5576,7 @@
    "  -> read_docs failed #1",
    "read_docs #3",
    "  -> stop",
-   "halt #4",
+   "halt #3",
    "finished: halt:cancelled"
   ],
   "v3, prototype fails, prototype answered retry": [
@@ -7016,7 +5620,7 @@
    "  -> prototype failed #1",
    "prototype #3",
    "  -> stop",
-   "halt #5",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, check_clean fails, check_clean answered retry": [
@@ -7062,10 +5666,10 @@
    "  -> check_clean failed #1",
    "check_clean #3",
    "  -> stop",
-   "halt #6",
+   "halt #5",
    "finished: halt:cancelled"
   ],
-  "v3, restore_tree fails, restore_tree answered retry": [
+  "v3, record_answer fails, record_answer answered retry": [
    "started as v3",
    "frame_question #1",
    "  -> frame_question succeeded #1",
@@ -7094,23 +5698,73 @@
    "  -> prototype succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #1",
-   "restore_tree #1",
-   "  -> restore_tree failed #1",
-   "restore_tree #1",
-   "  -> restore_tree failed #1",
-   "restore_tree #1",
-   "  -> restore_tree failed #1",
-   "restore_tree #3",
+   "record_answer #1",
+   "  -> record_answer failed #1",
+   "record_answer #1",
+   "  -> record_answer failed #1",
+   "record_answer #1",
+   "  -> record_answer failed #1",
+   "record_answer #2",
    "  -> retry",
-   "restore_tree #1",
-   "  -> restore_tree failed #1",
-   "restore_tree #1",
-   "  -> restore_tree failed #1",
-   "restore_tree #1",
-   "  -> restore_tree failed #1",
-   "restore_tree #5",
+   "record_answer #1",
+   "  -> record_answer failed #1",
+   "record_answer #1",
+   "  -> record_answer failed #1",
+   "record_answer #1",
+   "  -> record_answer failed #1",
+   "record_answer #3",
    "  -> stop",
-   "halt #1",
+   "halt #6",
+   "finished: halt:cancelled"
+  ],
+  "v3, report fails, report answered retry": [
+   "started as v3",
+   "frame_question #1",
+   "  -> frame_question succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "read_docs #1",
+   "  -> read_docs succeeded #1",
+   "prototype #1",
+   "  -> prototype succeeded #1",
+   "check_clean #1",
+   "  -> check_clean succeeded #1",
+   "record_answer #1",
+   "  -> record_answer succeeded #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "  -> retry",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #3",
+   "  -> stop",
+   "halt #7",
    "finished: halt:cancelled"
   ],
   "v3, review_repo_facts rejects, gather_repo_facts answered retry": [
@@ -7171,7 +5825,7 @@
    },
    "gather_repo_facts #3",
    "  -> stop",
-   "halt #3",
+   "halt #2",
    "finished: halt:cancelled"
   ]
  }

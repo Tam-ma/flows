@@ -19,9 +19,11 @@
     ],
     "tamma:catalogSpec": {
       "workflow_id": "backend-test",
-      "max_steps": 200,
+      "max_steps": 500,
       "loops": {
-        "extra": {},
+        "extra": {
+          "max": 2
+        },
         "rounds": {
           "max": 2
         }
@@ -71,6 +73,17 @@
                   "stop": "halt"
                 }
               }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
             }
           }
         },
@@ -110,7 +123,18 @@
                   "stop": "halt"
                 }
               }
-            }
+            },
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "depth_limit": "halt"
           }
         },
         {
@@ -128,7 +152,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Find which of three surfaces the code in scope has, each with the files that show it, and mark one it lacks n/a with the reason: contracts (API description files, consumer contract files, and the provider verification the project runs), database (the engine and version, the migration tool and its migrations, and how the tests get a clean database), and queues (the broker and client library, the workers, and their retry, dead-letter and idempotency settings). Then run the existing backend tests once with the commands the repository facts name, so later runs can be compared. Tests run only against what the project's test setup starts for itself: a setting that points them at a shared or live database, broker or service is not used. Change no file. Reads from `state_request`: `targets`, `constraints`, `out_of_scope`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `surfaces` (list of (surface: contract | database | queue, present, evidence: list of path, versions, how_tests_run, reason)): all three surfaces; reason is empty when present; always present; `suite` (list of (check, command, passed, counts, failing_tests)): each check the repository facts name for this code (tests, lint, type check, build), run once before any change; always present; `not_run` (list of (check, command, reason)): checks the repository facts name that could not run; empty when every check ran; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the only database, broker or service the tests could use is shared or live, and the project starts none for its tests. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Find which of three surfaces the code in scope has, each with the files that show it, and mark one it lacks n/a with the reason: contracts (API description files, consumer contract files, and the provider verification the project runs), database (the engine and version, the migration tool and its migrations, and how the tests get a clean database), and queues (the broker and client library, the workers, and their retry, dead-letter and idempotency settings). Then run the existing backend tests once with the commands the repository facts name, so later runs can be compared. Tests run only against what the project's test setup starts for itself: a setting that points them at a shared or live database, broker or service is not used. Change no file. Reads from `state_request`: `targets`, `constraints`, `out_of_scope`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `surfaces_result` (string): some when at least one surface to test is found; none when the scope has no surface to test; always present; `surfaces` (list of (surface: contract | database | queue, present, evidence: list of path, versions, how_tests_run, reason)): all three surfaces; reason is empty when present; always present; `suite` (list of (check, command, passed, counts, failing_tests)): each check the repository facts name for this code (tests, lint, type check, build), run once before any change; always present; `not_run` (list of (check, command, reason)): checks the repository facts name that could not run; empty when every check ran; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the only database, broker or service the tests could use is shared or live, and the project starts none for its tests. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "Every surface is present with evidence, or n/a with the reason",
             "No test ran against a shared or live database, broker or service",
@@ -168,6 +192,7 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -178,6 +203,17 @@
             "none": {
               "goto": "report"
             }
+          },
+          "output": {
+            "report": {
+              "surfaces_result": {
+                "enum": [
+                  "some",
+                  "none"
+                ]
+              }
+            },
+            "result_from": "surfaces_result"
           }
         },
         {
@@ -227,6 +263,17 @@
                   "stop": "halt"
                 }
               }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
             }
           }
         },
@@ -269,6 +316,17 @@
                 }
               }
             },
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "depth_limit": "halt",
             "nothing_to_test": {
               "goto": "report"
             }
@@ -289,7 +347,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Run every check the repository facts name for this code, the new tests included, and compare with the run of discover_surfaces: a test that passed then and fails now is a regression of this run, with its output. Change no file. Report clean when no check regressed, regressed otherwise. Reads from `discover_surfaces`: `suite`, `open_questions`; from `write_and_prove`: `tests`, `defects`, `faults`, `invalid`, `manifest`, `unknowns`, `open_questions` and its files; from `state_request`: `commit`, `worktree_before`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `suite` (list of (check, command, passed, counts, failing_tests)): each check the repository facts name for this code (tests, lint, type check, build), run once; always present; `not_run` (list of (check, command, reason)): checks the repository facts name that could not run; empty when every check ran; `regressions` (list of (check, test, output)): tests that passed before and fail now; empty when none; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from state_request.commit, untracked files included; made_by is before_run for a file of state_request.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when no check can run at all.",
+          "brief": "Run every check the repository facts name for this code, the new tests included, and compare with the run of discover_surfaces: a test that passed then and fails now is a regression of this run, with its output. Change no file. Report clean when no check regressed, regressed otherwise. Reads from `discover_surfaces`: `suite`, `open_questions`; from `write_and_prove`: `tests`, `defects`, `faults`, `invalid`, `manifest`, `unknowns`, `open_questions` and its files; from `state_request`: `commit`, `worktree_before`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `suite_result` (string): clean when no check regressed; regressed when a check that passed before fails now; always present; `suite` (list of (check, command, passed, counts, failing_tests)): each check the repository facts name for this code (tests, lint, type check, build), run once; always present; `not_run` (list of (check, command, reason)): checks the repository facts name that could not run; empty when every check ran; `regressions` (list of (check, test, output)): tests that passed before and fail now; empty when none; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from state_request.commit, untracked files included; made_by is before_run for a file of state_request.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when no check can run at all.",
           "acceptance_checks": [
             "Every check of discover_surfaces' suite was run again, or is in not_run",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -330,6 +388,7 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -354,6 +413,17 @@
                 }
               }
             }
+          },
+          "output": {
+            "report": {
+              "suite_result": {
+                "enum": [
+                  "clean",
+                  "regressed"
+                ]
+              }
+            },
+            "result_from": "suite_result"
           }
         },
         {
@@ -411,6 +481,7 @@
       "orchestrator-asks",
       "routes",
       "step-outputs",
+      "step-report",
       "subflow-call"
     ]
   },

@@ -19,9 +19,11 @@
     ],
     "tamma:catalogSpec": {
       "workflow_id": "ui-test",
-      "max_steps": 200,
+      "max_steps": 500,
       "loops": {
-        "extra": {},
+        "extra": {
+          "max": 2
+        },
         "rounds": {
           "max": 2
         }
@@ -71,6 +73,17 @@
                   "stop": "halt"
                 }
               }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
             }
           }
         },
@@ -110,7 +123,18 @@
                   "stop": "halt"
                 }
               }
-            }
+            },
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "depth_limit": "halt"
           }
         },
         {
@@ -158,6 +182,17 @@
                   "stop": "halt"
                 }
               }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
             }
           }
         },
@@ -178,7 +213,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "When state_request has no base_ref, take none and return no_base. Otherwise the worktree must be as state_request found it with no tracked change: switch to base_ref, then serve the app with the serve command, open each page in scope at each viewport with the project's end-to-end tool, wait for its ready check, and save a full-page screenshot under 'screens/base' in the run's folder, named by page and viewport. Stop the server afterwards. Then switch back to state_request's commit and show HEAD equals it. Write nothing outside the run's folder. Reads from `state_request`: `commit`, `base_ref`, `worktree_before`, `open_questions`; from `discover_ui`: `pages`, `serve`, `tooling`, `viewports`, `open_questions`. Reply data: `screenshots` (list of (page_id, viewport, path)): one per page and viewport; empty when no_base; `head_after` (string): the HEAD SHA after switching back; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the worktree has tracked changes, so the base cannot be checked out without touching them. Return `failed` when the worktree cannot be switched back to state_request's commit; say which ref it is at.",
+          "brief": "When state_request has no base_ref, take none and return no_base. Otherwise the worktree must be as state_request found it with no tracked change: switch to base_ref, then serve the app with the serve command, open each page in scope at each viewport with the project's end-to-end tool, wait for its ready check, and save a full-page screenshot under 'screens/base' in the run's folder, named by page and viewport. Stop the server afterwards. Then switch back to state_request's commit and show HEAD equals it. Write nothing outside the run's folder. Reads from `state_request`: `commit`, `base_ref`, `worktree_before`, `open_questions`; from `discover_ui`: `pages`, `serve`, `tooling`, `viewports`, `open_questions`. Reply data: `base_result` (string): taken when the base screens were captured; no_base when the base cannot be built or shown, so only the head is captured; always present; `screenshots` (list of (page_id, viewport, path)): one per page and viewport; empty when no_base; `head_after` (string): the HEAD SHA after switching back; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the worktree has tracked changes, so the base cannot be checked out without touching them. Return `failed` when the worktree cannot be switched back to state_request's commit; say which ref it is at.",
           "acceptance_checks": [
             "head_after equals state_request's commit",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -217,6 +252,7 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -225,6 +261,17 @@
             },
             "taken": "next",
             "no_base": "next"
+          },
+          "output": {
+            "report": {
+              "base_result": {
+                "enum": [
+                  "taken",
+                  "no_base"
+                ]
+              }
+            },
+            "result_from": "base_result"
           }
         },
         {
@@ -243,7 +290,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Serve the app at the current worktree and run the project's accessibility checker on each page at each viewport, rendered in the browser through the end-to-end tool. Then check what a checker cannot: tabbing reaches every interactive element in visual order, focus is always visible, and no keyboard trap. Default: WCAG 2.2 level AA. Every finding the checker rates serious or critical, and every keyboard failure, must be fixed; the others are listed. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of state_request. Write only the audit's output, under 'a11y' in the run's folder. Reads from `state_request`: `constraints`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `discover_ui`: `pages`, `serve`, `tooling`, `viewports`, `open_questions`; from `fix_a11y`: `fixed`, `not_fixed`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `findings` (list of (id, page_id, viewport, rule, criterion, impact, element, evidence, must_fix)): ids A1, A2, ...; empty when there are none; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Serve the app at the current worktree and run the project's accessibility checker on each page at each viewport, rendered in the browser through the end-to-end tool. Then check what a checker cannot: tabbing reaches every interactive element in visual order, focus is always visible, and no keyboard trap. Default: WCAG 2.2 level AA. Every finding the checker rates serious or critical, and every keyboard failure, must be fixed; the others are listed. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of state_request. Write only the audit's output, under 'a11y' in the run's folder. Reads from `state_request`: `constraints`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `discover_ui`: `pages`, `serve`, `tooling`, `viewports`, `open_questions`; from `fix_a11y`: `fixed`, `not_fixed`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `a11y_result` (string): clean when no accessibility finding must be fixed; must_fix when at least one finding at the must-fix level is open; always present; `findings` (list of (id, page_id, viewport, rule, criterion, impact, element, evidence, must_fix)): ids A1, A2, ...; empty when there are none; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "Every page and viewport was audited in the browser",
             "must_fix follows the rule in policy_used",
@@ -285,96 +332,28 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
                 }
               }
             },
-            "clean": {
-              "goto": "capture_head"
-            },
-            "must_fix": "next"
-          }
-        },
-        {
-          "stage_id": "fix_a11y",
-          "title": "Fix the accessibility findings",
-          "role": "developer",
-          "kind": "work",
-          "allowed_tools": [
-            "read",
-            "grep",
-            "glob",
-            "write",
-            "test_run",
-            "git_read"
-          ],
-          "recommended_tier": "balanced",
-          "proof_kind": "document",
-          "max_retries": 2,
-          "brief": "Fix each must_fix finding with the smallest change in the code of the page it is on. Hide nothing from assistive technology to silence a rule, and change nothing outside the pages in scope. Stay inside the request's constraints and out_of_scope: a change they rule out is not made, and no test is deleted, skipped or weakened unless an approval names it. Change only the managed worktree; make no commit and leave the remote untouched. Reads from `audit_a11y`: `findings`, `open_questions`; from `state_request`: `constraints`, `out_of_scope`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `fixed` (list of (finding_id, path, change)): one per finding fixed; empty when none; `not_fixed` (list of (finding_id, why)): must_fix findings left, with the reason; empty when none; `files_changed` (list of (path, why)): every file this step changed in the worktree; empty when it changed none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
-          "acceptance_checks": [
-            "Every must_fix finding is in fixed or not_fixed",
-            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
-            "Every open question of the steps it reads is in its own open_questions"
-          ],
-          "reads_stages": [
-            "audit_a11y",
-            "state_request",
-            "gather_repo_facts"
-          ],
-          "routes": {
-            "failed": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "denied": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "pass": {
-              "goto": "audit_a11y",
-              "loop": "rounds",
-              "else": {
-                "ask": {
-                  "answers": "orchestrator",
-                  "timeout": "none",
-                  "choices": {
-                    "fix_again": {
-                      "goto": "fix_a11y",
-                      "loop": "extra"
-                    },
-                    "go_on": {
-                      "goto": "capture_head"
-                    },
-                    "stop": "halt"
-                  }
-                }
-              }
+            "clean": "next",
+            "must_fix": {
+              "goto": "fix_a11y"
             }
+          },
+          "output": {
+            "report": {
+              "a11y_result": {
+                "enum": [
+                  "clean",
+                  "must_fix"
+                ]
+              }
+            },
+            "result_from": "a11y_result"
           }
         },
         {
@@ -427,6 +406,7 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -488,6 +468,7 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -542,6 +523,17 @@
                   "stop": "halt"
                 }
               }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
             }
           }
         },
@@ -584,6 +576,17 @@
                 }
               }
             },
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "depth_limit": "halt",
             "nothing_to_test": {
               "goto": "report"
             }
@@ -616,7 +619,6 @@
             "write_and_prove"
           ],
           "routes": {
-            "pass": "next",
             "failed": {
               "ask": {
                 "answers": "orchestrator",
@@ -636,6 +638,89 @@
                   "stop": "halt"
                 }
               }
+            },
+            "pass": "complete"
+          }
+        },
+        {
+          "stage_id": "fix_a11y",
+          "title": "Fix the accessibility findings",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "write",
+            "test_run",
+            "git_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Fix each must_fix finding with the smallest change in the code of the page it is on. Hide nothing from assistive technology to silence a rule, and change nothing outside the pages in scope. Stay inside the request's constraints and out_of_scope: a change they rule out is not made, and no test is deleted, skipped or weakened unless an approval names it. Change only the managed worktree; make no commit and leave the remote untouched. Reads from `audit_a11y`: `findings`, `open_questions`; from `state_request`: `constraints`, `out_of_scope`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `fixed` (list of (finding_id, path, change)): one per finding fixed; empty when none; `not_fixed` (list of (finding_id, why)): must_fix findings left, with the reason; empty when none; `files_changed` (list of (path, why)): every file this step changed in the worktree; empty when it changed none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "Every must_fix finding is in fixed or not_fixed",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "audit_a11y",
+            "state_request",
+            "gather_repo_facts"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "pass": {
+              "goto": "audit_a11y",
+              "loop": "rounds",
+              "else": {
+                "ask": {
+                  "answers": "orchestrator",
+                  "timeout": "none",
+                  "choices": {
+                    "fix_again": {
+                      "goto": "fix_a11y",
+                      "loop": "extra"
+                    },
+                    "go_on": {
+                      "goto": "capture_head",
+                      "loop": "extra"
+                    },
+                    "stop": "halt"
+                  }
+                }
+              }
             }
           }
         }
@@ -645,6 +730,7 @@
       "orchestrator-asks",
       "routes",
       "step-outputs",
+      "step-report",
       "subflow-call"
     ]
   },

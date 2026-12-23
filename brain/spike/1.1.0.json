@@ -18,9 +18,11 @@
     ],
     "tamma:catalogSpec": {
       "workflow_id": "spike",
-      "max_steps": 200,
+      "max_steps": 500,
       "loops": {
-        "extra": {},
+        "extra": {
+          "max": 2
+        },
         "rounds": {
           "max": 2
         }
@@ -68,6 +70,17 @@
                   "stop": "halt"
                 }
               }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
             }
           }
         },
@@ -107,7 +120,18 @@
                   "stop": "halt"
                 }
               }
-            }
+            },
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "depth_limit": "halt"
           }
         },
         {
@@ -148,6 +172,17 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -210,6 +245,7 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -230,7 +266,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Compare git status and every tracked file with frame_question's commit and worktree_before. Report clean when nothing outside the spike folder differs from how the run found it, dirty otherwise with each path. Reads from `frame_question`: `commit`, `worktree_before`, `open_questions`; from `prototype`: `files_written`, `open_questions`. Reply data: `changed` (list of (path, status)): what differs from how the run found it; empty when clean; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Compare git status and every tracked file with frame_question's commit and worktree_before. Report clean when nothing outside the spike folder differs from how the run found it, dirty otherwise with each path. Reads from `frame_question`: `commit`, `worktree_before`, `open_questions`; from `prototype`: `files_written`, `open_questions`. Reply data: `tree_result` (string): clean when the working tree is as the run found it; dirty when something the prototype left is still there; always present; `changed` (list of (path, status)): what differs from how the run found it; empty when clean; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
@@ -264,85 +300,32 @@
                 }
               }
             },
-            "clean": {
-              "goto": "record_answer"
-            },
-            "dirty": "next"
-          }
-        },
-        {
-          "stage_id": "restore_tree",
-          "title": "Put the repository back",
-          "role": "developer",
-          "kind": "work",
-          "allowed_tools": [
-            "read",
-            "write",
-            "git_read"
-          ],
-          "recommended_tier": "balanced",
-          "proof_kind": "document",
-          "max_retries": 2,
-          "brief": "Restore each path of check_clean's changed list that is not in worktree_before to its content at frame_question's commit, and delete each untracked file this run made outside the spike folder. A path of worktree_before the run touched is not changed again: list it. Reads from `check_clean`: `changed`, `open_questions`; from `frame_question`: `commit`, `worktree_before`, `open_questions`. Reply data: `restored` (list of path): always present; `not_restored` (list of (path, why)): empty when none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
-          "acceptance_checks": [
-            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
-            "Every open question of the steps it reads is in its own open_questions"
-          ],
-          "reads_stages": [
-            "check_clean",
-            "frame_question"
-          ],
-          "routes": {
-            "failed": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
             "denied": {
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
                 }
               }
             },
-            "pass": {
-              "goto": "check_clean",
-              "loop": "rounds",
-              "else": {
-                "ask": {
-                  "answers": "orchestrator",
-                  "timeout": "none",
-                  "choices": {
-                    "restore_again": {
-                      "goto": "restore_tree",
-                      "loop": "extra"
-                    },
-                    "go_on": {
-                      "goto": "record_answer"
-                    },
-                    "stop": "halt"
-                  }
-                }
-              }
+            "clean": "next",
+            "dirty": {
+              "goto": "restore_tree"
             }
+          },
+          "output": {
+            "report": {
+              "tree_result": {
+                "enum": [
+                  "clean",
+                  "dirty"
+                ]
+              }
+            },
+            "result_from": "tree_result"
           }
         },
         {
@@ -395,6 +378,7 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -429,7 +413,6 @@
             "record_answer"
           ],
           "routes": {
-            "pass": "next",
             "failed": {
               "ask": {
                 "answers": "orchestrator",
@@ -449,6 +432,84 @@
                   "stop": "halt"
                 }
               }
+            },
+            "pass": "complete"
+          }
+        },
+        {
+          "stage_id": "restore_tree",
+          "title": "Put the repository back",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "write",
+            "git_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Restore each path of check_clean's changed list that is not in worktree_before to its content at frame_question's commit, and delete each untracked file this run made outside the spike folder. A path of worktree_before the run touched is not changed again: list it. Reads from `check_clean`: `changed`, `open_questions`; from `frame_question`: `commit`, `worktree_before`, `open_questions`. Reply data: `restored` (list of path): always present; `not_restored` (list of (path, why)): empty when none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "check_clean",
+            "frame_question"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "pass": {
+              "goto": "check_clean",
+              "loop": "rounds",
+              "else": {
+                "ask": {
+                  "answers": "orchestrator",
+                  "timeout": "none",
+                  "choices": {
+                    "restore_again": {
+                      "goto": "restore_tree",
+                      "loop": "extra"
+                    },
+                    "go_on": {
+                      "goto": "record_answer",
+                      "loop": "extra"
+                    },
+                    "stop": "halt"
+                  }
+                }
+              }
             }
           }
         }
@@ -458,6 +519,7 @@
       "orchestrator-asks",
       "routes",
       "step-outputs",
+      "step-report",
       "subflow-call"
     ]
   },
