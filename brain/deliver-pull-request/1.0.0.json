@@ -2,7 +2,7 @@
   "$schema": "../../schema/brain-flow.schema.json",
   "definitionId": "deliver-pull-request",
   "name": "Deliver a pull request",
-  "description": "Shared sub-flow. Takes the change the caller committed on the run's branch, pushes it and confirms that the push landed, has a pull request opened for it, waits for its checks in one step and reads them and its reviews, asks a person to approve the merge of that exact pull request and head commit into the base it reads from the pull request (the branch the run's working copy was made from), has it merged on the code host at that head, confirms the merge, and returns the pull request and merge commit. A delivery that was refused, declined or stopped ends as not_delivered, with a report of where the work is. Failing checks end as checks_failing, for the caller to fix.",
+  "description": "Shared sub-flow. Takes the change the caller committed on the run's branch, pushes it and confirms that the push landed, has a pull request opened for it, waits for its checks in one step and reads them and its reviews, asks a person to approve the merge of that exact pull request and head commit into the base it reads from the pull request (the branch the run's working copy was made from), has it merged on the code host at that head, confirms the merge, and returns the pull request and merge commit. A delivery that a person declined or stopped ends as not_delivered, and a refused push, pull request or merge ends escalated, each with a report of where the work is. Failing checks end as checks_failing, for the caller to fix.",
   "version": 1,
   "requires": {
     "engine": ">=18"
@@ -44,6 +44,7 @@
     "tamma:needsEngine": [
       "calls-and-fill",
       "hash-lock",
+      "on-fail-route",
       "open-wait",
       "orchestrator-asks",
       "pr-delivery",
@@ -126,7 +127,7 @@
           },
           "routes": {
             "denied": {
-              "goto": "report_not_delivered"
+              "goto": "report_refused"
             },
             "failed": {
               "goto": "confirm_push"
@@ -214,7 +215,7 @@
           },
           "routes": {
             "denied": {
-              "goto": "report_not_delivered"
+              "goto": "report_refused"
             },
             "failed": {
               "goto": "wait_for_checks"
@@ -442,7 +443,7 @@
           "binds": "merge",
           "choices": {
             "approve": "Merge it",
-            "decline": "Do not merge: leave the pull request open"
+            "decline": "Do not merge; leave it open"
           },
           "routes": {
             "approve": "next",
@@ -465,31 +466,40 @@
           },
           "routes": {
             "denied": {
-              "goto": "report_not_delivered"
+              "goto": "report_refused"
             },
             "failed": {
               "goto": "confirm_merged"
             },
             "hash_changed": {
-              "goto": "wait_for_checks",
-              "loop": "redeliver",
-              "else": {
-                "ask": {
-                  "choices": {
-                    "check": {
-                      "goto": "wait_for_checks",
-                      "loop": "person",
-                      "reset": [
-                        "redeliver"
-                      ]
-                    },
-                    "report": {
-                      "goto": "report_not_delivered"
-                    },
-                    "stop": "halt"
+              "ask": {
+                "choices": {
+                  "check": {
+                    "goto": "wait_for_checks",
+                    "loop": "redeliver",
+                    "else": {
+                      "ask": {
+                        "choices": {
+                          "check": {
+                            "goto": "wait_for_checks",
+                            "loop": "person",
+                            "reset": [
+                              "redeliver"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report_not_delivered"
+                          },
+                          "stop": "halt"
+                        },
+                        "timeout": "none"
+                      }
+                    }
                   },
-                  "timeout": "none"
-                }
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
               }
             }
           },
@@ -693,6 +703,33 @@
                 "answers": "orchestrator"
               }
             }
+          }
+        },
+        {
+          "stage_id": "report_refused",
+          "title": "Report the refused delivery",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "A push, the pull request or the merge was refused. Say that the work itself is done and committed, where it is (the branch and the working folder), which call was refused, and what a person does to deliver it. Read the branch's state. Change nothing. Reads from `receive_change`: `branch`, `base`, `worktree`, `head_commit`, `commits`, `open_questions`. Reply data: `delivered` (boolean): false; always present; `branch` (string): as receive_change gave it; always present; `worktree` (string): as receive_change gave it; always present; `head_commit` (string): as receive_change gave it; always present; `stopped_at` (push | pull_request | merge): the call that was refused; always present; `why` (string): the refusal, as the run recorded it; always present; `next_steps` (list of string): what a person does to deliver the change; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Not delivered' with the sections 'Where the work is', 'What was refused', 'Next steps'.",
+          "acceptance_checks": [
+            "branch, worktree and head_commit are those of receive_change",
+            "stopped_at names the call that was refused",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "receive_change"
+          ],
+          "only_on_fail": true,
+          "routes": {
+            "pass": "escalate"
           }
         }
       ]
