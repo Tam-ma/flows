@@ -1,0 +1,1011 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "bisect",
+  "name": "Git bisect culprit search",
+  "description": "Git bisect. States the bug and the good and bad commits by a stated rule, gathers the build and test commands, writes a repro that exits 0, 1 or 125 and proves it flips between the bounds on a clean tree, runs git bisect (skipping commits that cannot be built, always resetting), confirms the culprit fails and its parent passes, posts the result on the bug's issue after a person approves, reads it back, and reports. On failure it restores the checkout.",
+  "version": 2,
+  "requires": {
+    "engine": ">=15",
+    "flows": {
+      "gather-repo-facts": "1.0.0"
+    }
+  },
+  "customProperties": {
+    "tamma:flowVersion": "1.1.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "bisect",
+      "max_steps": 200,
+      "loops": {
+        "rounds": {
+          "max": 2
+        },
+        "extra": {},
+        "repost": {}
+      },
+      "hashes": [
+        "result"
+      ],
+      "stages": [
+        {
+          "stage_id": "state_bug",
+          "title": "State the bug and the bounds",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "tracker_read",
+            "forge_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read the bug this run was started for and state the symptom, how to see it, and the good and bad commits. Default: bad is the head of the branch the issue names, else the default branch; good is the newest release tag older than bad where the issue says it worked, else the newest release tag older than bad; the repro is run 2 times at each bound and must give the same answer both times; one repro run that takes more than 20 minutes is stopped and counts as 125 (cannot test). A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Check that good is an ancestor of bad and that no bisect is already in progress in the checkout, and record the ref checked out now, which every later step returns to. Name an existing test or command that shows the bug, if one exists. Reply data: `symptom` (string): what goes wrong, in one sentence; always present; `bounds` (object (good, good_ref, bad, bad_ref)): full SHAs and the refs they came from; always present; `existing_check` (object (command, path)): a test or command that shows it; empty when there is none; `issue` (string): the tracker issue id; empty when the bug has none; `start_ref` (string): the branch, or the full SHA when detached, checked out at the start; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the symptom cannot be stated from the bug and no good commit can be found, or a bisect is already in progress. Return `failed` when no bug text can be read.",
+          "acceptance_checks": [
+            "good and bad are full SHAs and good is an ancestor of bad",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "gather_repo_facts",
+          "title": "Gather the repository facts",
+          "role": "researcher",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "gather-repo-facts",
+            "version": "1.0.0",
+            "inputs": {
+              "focus": "the build and test commands and the code the bug is in"
+            },
+            "reads_stages": [
+              "state_bug"
+            ]
+          },
+          "routes": {
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "halted": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "prepare_repro",
+          "title": "Write and prove the repro",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "write",
+            "test_run",
+            "git_switch_ref"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Write a repro script in the run's folder, outside the tracked files, that builds what it needs and exits 0 when the bug is absent, 1 when it is present, and 125 when the commit cannot be built or tested. Use the existing check when there is one, and the time limit of state_bug's policy_used. First check the working tree is clean and at state_bug's start_ref; stop if it is not. Run the repro at good and at bad the number of times state_bug's policy_used gives; return to the recorded ref after, also when a run fails. Reads from `state_bug`: `symptom`, `bounds`, `existing_check`, `start_ref`, `policy_used`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `open_questions` and its files. Open the files with read. Reply data: `repro` (object (path, command)): the script; always present; `start_ref` (string): the ref checked out before; always present; `runs` (list of (sha, attempt, exit)): every run; always present; `flips` (bool): true when every run at good exits 0 and every run at bad exits 1; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Repro' with the sections 'Script', 'Runs at the bounds'. Return `blocked` when the working tree has uncommitted changes: list them. Return `failed` when the repro does not flip between the bounds, or gives different answers at one bound.",
+          "acceptance_checks": [
+            "flips is true only with every run listed",
+            "The checkout is back at start_ref",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_bug",
+            "gather_repo_facts"
+          ],
+          "routes": {
+            "failed": {
+              "goto": "restore_checkout"
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "pass": "next"
+          }
+        },
+        {
+          "stage_id": "run_bisect",
+          "title": "Run the bisect",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read",
+            "test_run",
+            "git_switch_ref"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 0,
+          "brief": "Run git bisect between the bounds with the repro: start, mark good and bad, run the repro at each step (125 skips a commit), and record each step. When it ends with only skipped commits between the last good and the first bad, record them as the candidates. Always end with git bisect reset and return to start_ref, also after an error. Reads from `state_bug`: `bounds`, `open_questions`; from `prepare_repro`: `repro`, `start_ref`, `flips`, `open_questions` and its files. Open the files with read. Reply data: `log` (list of (sha, verdict: good | bad | skip)): every step; always present; `culprit` (string): the first bad SHA; empty when bisect ended without one; `skipped` (list of string): SHAs skipped; empty when none was; `candidates` (list of string): the SHAs the culprit is among when skips left more than one; empty otherwise; `reset` (bool): true when the bisect was reset and start_ref checked out; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when git bisect ends without a first bad commit, or with only skipped commits between the last good and the first bad.",
+          "acceptance_checks": [
+            "reset is true",
+            "Every step of log has a verdict from the repro's exit code",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_bug",
+            "prepare_repro"
+          ],
+          "routes": {
+            "failed": {
+              "goto": "restore_checkout"
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "pass": "next"
+          }
+        },
+        {
+          "stage_id": "confirm_culprit",
+          "title": "Confirm the culprit",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read",
+            "test_run",
+            "git_switch_ref"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Run the repro at the culprit and at its parent the number of times state_bug's policy_used gives: the culprit must fail and its parent pass every time. When the culprit is a merge, run the repro at each of its parents and record which pass and which fail: when one parent fails, the bug came from that side and the bisect is narrowed there in the summary; when every parent passes, the merge itself brought the bug. Summarise the culprit's change: files, what it does and how it can cause the symptom. Return to start_ref after, also when a run fails. Reads from `state_bug`: `symptom`, `policy_used`, `open_questions`; from `prepare_repro`: `repro`, `start_ref`, `open_questions`; from `run_bisect`: `log`, `culprit`, `skipped`, `open_questions`. Reply data: `culprit` (object (sha, parent, subject, author_date, link, files)): always present; `proof` (list of (sha, attempt, exit)): every run at the culprit and its parent; always present; `confirmed` (bool): true when the culprit fails on every run and, for a merge, every parent result is recorded; for any other commit, its parent passes on every run; always present; `merge_parents` (list of (sha, passes)): for a merge culprit, each parent's result; empty otherwise; `confidence` (string): high when confirmed and nothing was skipped next to it, else medium, with the reason; always present; `comments` (list of (issue, body)): tracker.issue.comment's item fields, one for the bug's issue with the culprit, proof and log; empty when the bug has no issue; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Bisect result' with the sections 'Culprit', 'Proof', 'Change summary', 'Log'. Return `blocked` when something only the person can supply is missing. Return `failed` when the culprit does not fail or its parent does not pass on every run.",
+          "acceptance_checks": [
+            "confirmed only with every run in proof",
+            "The checkout is back at start_ref",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_bug",
+            "prepare_repro",
+            "run_bisect"
+          ],
+          "result": [
+            "with_issue",
+            "no_issue"
+          ],
+          "routes": {
+            "failed": {
+              "goto": "restore_checkout"
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "with_issue": "next",
+            "no_issue": {
+              "goto": "report"
+            }
+          },
+          "hash": {
+            "lock": "result"
+          }
+        },
+        {
+          "stage_id": "approve_comment",
+          "title": "Approve the comment on the issue",
+          "role": "tester",
+          "kind": "gate",
+          "human_approval_action": "tracker.issue.comment",
+          "human_approval_question": "Post the bisect result in 'Bisect result' on the bug's issue?",
+          "choices": {
+            "post": "Post it",
+            "skip": "Don't post it"
+          },
+          "routes": {
+            "post": "next",
+            "skip": {
+              "goto": "report"
+            }
+          },
+          "timeout": "none",
+          "brief": "",
+          "binds": "result"
+        },
+        {
+          "stage_id": "post_result",
+          "title": "Post the result",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "proof_kind": "action_done",
+          "max_retries": 0,
+          "reads_stages": [
+            "confirm_culprit"
+          ],
+          "call": {
+            "type": "tracker_action",
+            "key": "tracker.issue.comment",
+            "params": {
+              "items": {
+                "from": "confirm_culprit.comments"
+              }
+            }
+          },
+          "brief": "Run tracker.issue.comment once for each item of `confirm_culprit`.comments; nothing else.",
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "goto": "verify_comment"
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "denied": {
+              "goto": "report"
+            }
+          },
+          "hash": {
+            "match": "result"
+          }
+        },
+        {
+          "stage_id": "verify_comment",
+          "title": "Read the comment back",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "tracker_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Find the comment on the bug's issue and check its text is the one approved. Reads from `confirm_culprit`: `comments`, `open_questions` and its files. Open the files with read. Reply data: `posted` (object (link, matches)): link is empty when not found; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "matches is true only when the text read is the approved one",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "confirm_culprit"
+          ],
+          "result": [
+            "posted",
+            "missing"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "posted": "next",
+            "missing": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "repost": {
+                    "goto": "approve_comment",
+                    "loop": "repost"
+                  },
+                  "leave": "next"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "report",
+          "title": "Report what was done and what is left",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report the culprit with its proof, change summary and confidence, the repro to keep, and where the result was posted. Add nothing the steps read do not say. Reads from `state_bug`: `symptom`, `bounds`, `issue`, `policy_used`, `open_questions`; from `prepare_repro`: `repro`, `flips`, `open_questions`; from `confirm_culprit`: `culprit`, `confirmed`, `confidence`, `open_questions` and its files; from `verify_comment`: `posted`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `culprit` (string): the confirmed SHA; empty when none was confirmed; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
+          "acceptance_checks": [
+            "Every item of not_done says why",
+            "Every open question of the steps read is in left or open_questions",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_bug",
+            "prepare_repro",
+            "confirm_culprit",
+            "verify_comment"
+          ],
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "restore_checkout",
+          "title": "Restore the checkout",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read",
+            "git_switch_ref"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "A step that switches the checkout failed. When a bisect is in progress, save its log first, then run git bisect reset; check out state_bug's start_ref, and confirm the working tree is clean and at start_ref. Report what the bisect log shows was found before the failure. Reads from `state_bug`: `start_ref`, `open_questions`. Reply data: `restored` (bool): true when no bisect is in progress and HEAD is at start_ref; always present; `log` (list of (sha, verdict)): the bisect log saved before the reset; empty when no bisect was in progress; `candidates` (list of string): the commits the log left the culprit among; empty when it names none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "restored is read from git, not assumed",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_bug"
+          ],
+          "routes": {
+            "pass": "next"
+          },
+          "only_on_fail": true
+        }
+      ]
+    },
+    "tamma:needsEngine": [
+      "calls-and-fill",
+      "hash-lock",
+      "on-fail-route",
+      "open-wait",
+      "orchestrator-asks",
+      "routes",
+      "step-outputs",
+      "subflow-call"
+    ]
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}

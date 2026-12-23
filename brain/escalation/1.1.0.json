@@ -1,0 +1,1073 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "escalation",
+  "name": "Shared escalation lifecycle",
+  "description": "Escalation lifecycle. Reads what is escalated, its history and owner; gives it a tier and response time by a stated scale; then either writes the notice, reminder or tier bump for a person to send to the owner and labels the subject, or, once answered, posts the resolution and removes the label after approval; reads the subject back and reports. Never resumes a run a person stopped.",
+  "version": 3,
+  "requires": {
+    "engine": ">=15"
+  },
+  "customProperties": {
+    "tamma:flowVersion": "1.1.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "escalation",
+      "max_steps": 200,
+      "loops": {
+        "redo": {}
+      },
+      "hashes": [
+        "resolution"
+      ],
+      "stages": [
+        {
+          "stage_id": "read_escalation",
+          "title": "Read the escalation",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "tracker_read",
+            "forge_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read what is escalated: the issue, pull request or run this run was started for, why it needs a person, its labels, its comments and every earlier notice and reminder, and who owns it. When it is not a tracker issue, find the tracker issue linked to it, with that issue's labels. Note whether a person stopped the run; this flow never resumes or restarts a run. Reply data: `subject` (object (kind: issue | pull_request | run, id, link, reason)): what is escalated; always present; `history` (list of (at, event, by, link)): opened, notices, reminders, tier changes, answers; always present; `labels` (list of string): its labels now; empty when it has none; `linked_issue` (object (id, link, labels)): the tracker issue linked to a pull request or run; empty when the subject is a tracker issue or none is linked; `owner` (object (name, source)): who owns it and where that is recorded; name is empty when nobody can be found; `stopped_by_person` (bool): true when a person stopped the run; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when nothing escalated can be identified.",
+          "acceptance_checks": [
+            "Every history entry has a link",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "classify",
+          "title": "Classify and decide the next action",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Give the escalation its tier and response time, and decide what is due now: a first notice, a reminder or a tier bump (notice), clearing it because the question was answered or the blocker removed (resolved), or nothing until the response time passes (waiting). Default: tiers S1 production down or data at risk, S2 a release or a team blocked, S3 one person's work blocked, S4 a question that can wait; first response within 1 hour, 4 hours, 1 working day and 3 working days; an escalation unanswered past its response time goes up one tier, once per response time, and gets one reminder each time it passes; the clock runs from the latest notice, reminder or tier change in the history, else from when it was raised, in working days of the team's working hours when the notes record them (else 9:00 to 17:00, Monday to Friday, UTC); S1 is the top tier and is never raised, only reminded each hour; the label is `tamma:needs-human`; the owner is the issue's assignee, else the code owner of the area, else the team. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Reads from `read_escalation`: `subject`, `history`, `labels`, `owner`, `stopped_by_person`, `open_questions`. Reply data: `tier` (string): S1 to S4; always present; `due_by` (string): when a response is due, ISO 8601; always present; `bumped` (bool): true when this run raises the tier; always present; `action` (string): notice, resolved or waiting, with the reason; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "The tier, response time, bump and label rules are in policy_used",
+            "resolved only with a history entry that answers the reason",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "read_escalation"
+          ],
+          "result": [
+            "notice",
+            "resolved",
+            "waiting"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "notice": "next",
+            "resolved": "next",
+            "waiting": {
+              "goto": "report"
+            }
+          }
+        },
+        {
+          "stage_id": "write_update",
+          "title": "Write the notice or the resolution",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Write what classify decided is due. For a notice: the notice to the owner (or the team when there is no owner): what is escalated, why, its tier, the response time, what has been tried, and the link; a reminder says how long it has waited, a bump says the new tier; and the label change that adds the label when the subject, or the tracker issue linked to it, lacks it: the label marks it as waiting on a person. No step of this flow can send a message: the text goes in the result for a person to send, and the result says it was not sent. For a resolution: the comment that closes the escalation (what answered it, by whom, with the link, and that any stopped run stays stopped until a person restarts it) and the label change that removes the label. The comment goes on the subject when it is a tracker issue, else on the tracker issue linked to it; when there is none, nothing can be posted and the comment's text goes to the report for a person. Reads from `read_escalation`: `subject`, `history`, `labels`, `linked_issue`, `owner`, `stopped_by_person`, `open_questions`; from `classify`: `tier`, `due_by`, `bumped`, `action`, `policy_used`, `open_questions`. Reply data: `kind` (string): notice or resolution, as classify decided; always present; `message` (object (text, destination)): the notice; destination is the owner's or the team's channel when the project's notes record one, else empty; empty on a resolution; `labels` (list of (issue, add, remove)): tracker.issue.label's item fields, adding the label on a notice or removing it on a resolution; empty when there is nothing to change; `comments` (list of (issue, body)): tracker.issue.comment's item fields, one entry on a resolution; empty on a notice or when there is no tracker issue; `text` (string): the resolution comment's text; empty on a notice; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Escalation update' with the sections 'Notice', 'Comment', 'Label change'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "A notice links the subject and states tier and response time",
+            "A resolution's comment links what answered the escalation; comments is empty only when no tracker issue is the subject or linked to it",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "read_escalation",
+            "classify"
+          ],
+          "result": [
+            "notice_with_label",
+            "notice_only",
+            "resolve_with_label",
+            "resolve_comment_only",
+            "no_issue"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "notice_with_label": "next",
+            "notice_only": {
+              "goto": "verify_escalation"
+            },
+            "resolve_with_label": {
+              "goto": "approve_resolution"
+            },
+            "resolve_comment_only": {
+              "goto": "approve_comment_only"
+            },
+            "no_issue": {
+              "goto": "report"
+            }
+          },
+          "hash": {
+            "lock": "resolution"
+          }
+        },
+        {
+          "stage_id": "label_escalated",
+          "title": "Add the escalation label",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "proof_kind": "action_done",
+          "max_retries": 0,
+          "reads_stages": [
+            "write_update"
+          ],
+          "call": {
+            "type": "tracker_action",
+            "key": "tracker.issue.label",
+            "params": {
+              "items": {
+                "from": "write_update.labels"
+              }
+            }
+          },
+          "brief": "Run tracker.issue.label once for each item of `write_update`.labels; nothing else.",
+          "routes": {
+            "pass": {
+              "goto": "verify_escalation"
+            },
+            "failed": {
+              "goto": "verify_escalation"
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "denied": {
+              "goto": "verify_escalation"
+            }
+          }
+        },
+        {
+          "stage_id": "approve_resolution",
+          "title": "Approve closing the escalation",
+          "role": "orchestrator",
+          "kind": "gate",
+          "human_approval_action": "tracker.issue.comment",
+          "human_approval_question": "Post the comment and remove the label exactly as 'Escalation update' shows them?",
+          "choices": {
+            "post": "Close it",
+            "keep": "Keep it open"
+          },
+          "routes": {
+            "post": "next",
+            "keep": {
+              "goto": "report"
+            }
+          },
+          "timeout": "none",
+          "brief": "",
+          "binds": "resolution"
+        },
+        {
+          "stage_id": "post_resolution",
+          "title": "Post the resolution",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "proof_kind": "action_done",
+          "max_retries": 0,
+          "reads_stages": [
+            "write_update"
+          ],
+          "call": {
+            "type": "tracker_action",
+            "key": "tracker.issue.comment",
+            "params": {
+              "items": {
+                "from": "write_update.comments"
+              }
+            }
+          },
+          "brief": "Run tracker.issue.comment once for each item of `write_update`.comments; nothing else.",
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "goto": "verify_escalation"
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "denied": {
+              "goto": "report"
+            }
+          },
+          "hash": {
+            "match": "resolution"
+          }
+        },
+        {
+          "stage_id": "clear_label",
+          "title": "Remove the escalation label",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "proof_kind": "action_done",
+          "max_retries": 0,
+          "reads_stages": [
+            "write_update"
+          ],
+          "call": {
+            "type": "tracker_action",
+            "key": "tracker.issue.label",
+            "params": {
+              "items": {
+                "from": "write_update.labels"
+              }
+            }
+          },
+          "brief": "Run tracker.issue.label once for each item of `write_update`.labels; nothing else.",
+          "routes": {
+            "pass": {
+              "goto": "verify_escalation"
+            },
+            "failed": {
+              "goto": "verify_escalation"
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "denied": {
+              "goto": "verify_escalation"
+            }
+          },
+          "hash": {
+            "match": "resolution"
+          }
+        },
+        {
+          "stage_id": "approve_comment_only",
+          "title": "Approve the closing comment",
+          "role": "orchestrator",
+          "kind": "gate",
+          "human_approval_action": "tracker.issue.comment",
+          "human_approval_question": "Post the comment exactly as 'Escalation update' shows it? The issue has no escalation label to remove.",
+          "choices": {
+            "post": "Close it",
+            "keep": "Keep it open"
+          },
+          "routes": {
+            "post": "next",
+            "keep": {
+              "goto": "report"
+            }
+          },
+          "timeout": "none",
+          "brief": "",
+          "binds": "resolution"
+        },
+        {
+          "stage_id": "post_resolution_only",
+          "title": "Post the resolution",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "proof_kind": "action_done",
+          "max_retries": 0,
+          "reads_stages": [
+            "write_update"
+          ],
+          "call": {
+            "type": "tracker_action",
+            "key": "tracker.issue.comment",
+            "params": {
+              "items": {
+                "from": "write_update.comments"
+              }
+            }
+          },
+          "brief": "Run tracker.issue.comment once for each item of `write_update`.comments; nothing else.",
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "goto": "verify_escalation"
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "denied": {
+              "goto": "report"
+            }
+          },
+          "hash": {
+            "match": "resolution"
+          }
+        },
+        {
+          "stage_id": "verify_escalation",
+          "title": "Read the subject back",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "tracker_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read the tracker issue this run changed (the subject, or the issue linked to it) now and check what this run meant to change: on a notice, the label of write_update is there; on a resolution, its comment is posted word for word and its label is gone. Change nothing: what is not as meant goes in the report for a person. Reads from `read_escalation`: `subject`, `labels`, `linked_issue`, `open_questions`; from `classify`: `action`, `open_questions`; from `write_update`: `kind`, `comments`, `labels`, `open_questions`. Reply data: `labels_now` (list of string): the subject's labels as read; always present; `comment` (object (link, matches)): the resolution comment found; link is empty when none was or on a notice; `as_meant` (bool): true when the subject is as this run meant; always present; `not_as_meant` (list of (what, expected, found)): each difference; empty when as_meant is true; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "as_meant is true only with the labels and comment read now",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "read_escalation",
+            "classify",
+            "write_update"
+          ],
+          "result": [
+            "as_meant",
+            "not_as_meant"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "as_meant": "next",
+            "not_as_meant": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "redo": {
+                    "goto": "read_escalation",
+                    "loop": "redo"
+                  },
+                  "leave": "next"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "report",
+          "title": "Report what was done and what is left",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report the tier, what was due and what was done: the notice in full, marked not sent, for a person to send, or the resolution and label (with the comment's text when there was no tracker issue to post it on), what verify_escalation found not as meant, or that it is waiting until due_by. Say that a stopped run stays stopped and who can restart it. Add nothing the steps read do not say. Reads from `read_escalation`: `subject`, `owner`, `stopped_by_person`, `open_questions`; from `classify`: `tier`, `due_by`, `bumped`, `action`, `policy_used`, `open_questions`; from `write_update`: `kind`, `message`, `text`, `open_questions`; from `verify_escalation`: `labels_now`, `comment`, `as_meant`, `not_as_meant`, `open_questions`. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
+          "acceptance_checks": [
+            "Every item of not_done says why",
+            "Every open question of the steps read is in left or open_questions",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "read_escalation",
+            "classify",
+            "write_update",
+            "verify_escalation"
+          ],
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "tamma:needsEngine": [
+      "calls-and-fill",
+      "hash-lock",
+      "open-wait",
+      "orchestrator-asks",
+      "routes",
+      "step-outputs"
+    ]
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}
