@@ -160,6 +160,32 @@ class CheckRepo(unittest.TestCase):
         self.assertEqual(cr.runs("a", "a"), [("main", "a")])
         self.assertEqual(cr.runs("a", "b"), [("released", "a"), ("main", "b")])
 
+    def test_a_main_older_than_the_released_pin_is_not_checked(self):
+        """A PR's main is the one the last run of main saw: when that is an ancestor of the released pin, it can tell
+        nothing the pin does not. The pin is checked once, as main is: every version, and the expected results."""
+        self.assertEqual(cr.runs("a", "b", main_older=True), [("main", "a")])
+        self.assertEqual(cr.runs("a", "a", main_older=True), [("main", "a")])
+        self.assertEqual(cr.runs("a", "b", main_older=False), [("released", "a"), ("main", "b")])
+
+    def test_whether_main_is_older_than_the_pin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+                   "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+            def commit(msg):
+                subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", msg], cwd=repo, check=True, env=env)
+                return subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True,
+                                      text=True).stdout.strip()
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            old, pin = commit("old main"), commit("the pin")
+            subprocess.run(["git", "checkout", "-q", "-b", "side", old], cwd=repo, check=True)
+            side = commit("a main the pin does not contain")
+            self.assertTrue(cr.main_older(repo, old, pin))       # the cache is older than the pin
+            self.assertFalse(cr.main_older(repo, pin, old))      # main is newer: it is checked as before
+            self.assertFalse(cr.main_older(repo, pin, pin))      # the same commit has its one run
+            self.assertFalse(cr.main_older(repo, side, pin))     # main has work the pin lacks
+            self.assertFalse(cr.main_older(repo, "0" * 40, pin)) # a commit the clone does not have: checked as before
+
     def test_dry_runs_cover_every_new_version_or_the_newest_of_each_flow(self):
         a, b, c = (f"brain/alpha/1.{n}.0.json" for n in (0, 9, 10))
         tree = dict.fromkeys((a, b, c, "brain/beta/1.0.0.json", "lite/pack/1.0.0.json"), b"")
@@ -539,6 +565,19 @@ class CheckRepo(unittest.TestCase):
             self.assertEqual(cr.main(["--only", "local", "--product", "released", "--tooling", "local=x", "--main", "m"]), 0)
             self.assertEqual(pc.call_args[0][0], "local")
 
+
+    def test_review_118_an_older_main_checks_the_pin_as_main(self):
+        """The pin is checked in main's place: as main (released=False), so the expected results are still compared."""
+        released = cr.load_layout(cr.ROOT)["sources"]["local"]["tooling"]["released"]
+        with unittest.mock.patch.object(cr, "changed_tiers", return_value=["shared"]), \
+             unittest.mock.patch.object(cr, "main_older", return_value=True), \
+             unittest.mock.patch.object(cr, "product_check", return_value={"status": "passed", "only_results_differ": False}) as pc, \
+             unittest.mock.patch.object(cr, "problems", return_value=[]), unittest.mock.patch.object(cr, "changed_modes", return_value={}):
+            self.assertEqual(cr.main(["--only", "local", "--tooling", "local=x", "--main", "m"]), 0)
+            self.assertEqual(len(pc.call_args_list), 1)
+            tier, _, commit, is_released = pc.call_args[0][:4]
+            self.assertEqual((tier, is_released), ("local", False))
+            self.assertEqual(commit, released)
 
 class BrainShards(unittest.TestCase):
     """CI splits Brain's check into its tests and shards of its versions. Together they are the one check."""
