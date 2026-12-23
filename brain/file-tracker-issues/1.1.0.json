@@ -2,7 +2,7 @@
   "$schema": "../../schema/brain-flow.schema.json",
   "definitionId": "file-tracker-issues",
   "name": "File tracker issues",
-  "description": "Shared sub-flow. Takes up to 50 issue drafts from a caller, checks them, leaves out duplicates of existing issues and rewrites links to them, has a person approve the exact list (each draft's source names its run, so each issue is found again by its own line), creates the issues with tracker.issue.create, reads every one back and returns the links, the duplicates and what was not filed.",
+  "description": "Shared sub-flow. Takes up to 50 issue drafts from a caller, checks them, leaves out duplicates of existing issues and rewrites links to them, has a person approve the exact list (each draft's source names the item it came from, so a rerun finds its own issues), creates the issues with tracker.issue.create, reads every one back and returns the links, the duplicates and what was not filed.",
   "version": 2,
   "requires": {
     "engine": ">=15"
@@ -61,13 +61,12 @@
           "role": "orchestrator",
           "kind": "work",
           "allowed_tools": [
-            "read",
-            "tracker_read"
+            "read"
           ],
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Copy what the caller handed over into from_caller, then take the drafts: the `drafts` field of the caller step that has one, each (ref, title, body, labels, assignees, parent, blocked_by, source), and the caller's `filing_notes` (what the person should know when approving, such as criteria no draft covers or a ranking cutoff) when a step has them. Check each draft: a unique ref, a title of 1 to 200 characters, a body of 1 to 19,000 (room is kept for the line that finds it again), and parent and blocked_by naming only refs of this list or existing issues. One filing takes at most 50 issues: past that, the drafts after the 50th in the order received are left out as over_limit, for another run. Change no draft's meaning; a draft that fails a check is left out and listed. Each draft's source must name this run's own work, so that no other run files the same 'Filed from' line: for example the meeting with its date and the item, or the scan's commit and the rank. The caller makes it so; a draft with an empty source, or with the same source and ref as another draft, is left out as invalid. Then read the tracker once and record the newest issue there now, with its creation time, as the baseline: the read-back counts only issues created after it, which are this run's. Reply data: `drafts_result` (string): some when at least one draft passes the checks; none when no draft passes them; always present; `from_caller` (object (inputs, steps: list of (step, summary, data, files))): what the caller handed to this flow, copied as received: this flow's inputs (purpose, duplicate_rule) and each caller step result it received. Later steps of this flow read only this copy; always present; `baseline` (object (issue, link, created_at)): the newest issue in the tracker when this step read it, created_at in ISO 8601 as the tracker gives it; all empty when the tracker has no issue yet; always present; `drafts` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): the drafts that pass the checks, as received; empty when none does; `invalid` (list of (ref, problem)): each draft left out and why (problem over_limit past the 50th); empty when all pass; `filing_notes` (list of string): as the caller gave them; empty when it gave none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when no caller step handed over a `drafts` field (name the steps received in open_questions).",
+          "brief": "Copy what the caller handed over into from_caller, then take the drafts: the `drafts` field of the caller step that has one, each (ref, title, body, labels, assignees, parent, blocked_by, source), and the caller's `filing_notes` (what the person should know when approving, such as criteria no draft covers or a ranking cutoff) when a step has them. Check each draft: a unique ref, a title of 1 to 200 characters, a body of 1 to 19,000 (room is kept for the line that finds it again), and parent and blocked_by naming only refs of this list or existing issues. One filing takes at most 50 issues: past that, the drafts after the 50th in the order received are left out as over_limit, for another run. Change no draft's meaning; a draft that fails a check is left out and listed. Each draft's source names what it came from: the own id of the meeting, document, issue or report, plus the item, never a flow's name. The same item gives the same source on every run, so a rerun finds the issues it filed before, and an item of another meeting or document never matches. The caller makes it so; a draft with an empty source, or with the same source and ref as another draft, is left out as invalid. Reply data: `drafts_result` (string): some when at least one draft passes the checks; none when no draft passes them; always present; `from_caller` (object (inputs, steps: list of (step, summary, data, files))): what the caller handed to this flow, copied as received: this flow's inputs (purpose, duplicate_rule) and each caller step result it received. Later steps of this flow read only this copy; always present; `drafts` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): the drafts that pass the checks, as received; empty when none does; `invalid` (list of (ref, problem)): each draft left out and why (problem over_limit past the 50th); empty when all pass; `filing_notes` (list of string): as the caller gave them; empty when it gave none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when no caller step handed over a `drafts` field (name the steps received in open_questions).",
           "acceptance_checks": [
             "Every draft received is in drafts or in invalid, none in both",
             "No two drafts share a source and ref",
@@ -83,27 +82,6 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "denied": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -139,7 +117,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Search the tracker for each draft and leave out every duplicate, naming the issue it duplicates. Default: an existing issue is a duplicate when it is open, or was closed in the last 90 days, and its title or body describes the same work as the draft; search by the draft's key terms and by its source link. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the duplicate_rule input in from_caller, then the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Then fix the links: a parent or blocked_by naming a draft left out as a duplicate now names the existing issue it duplicates; one naming a draft left out as invalid is removed and listed in link_changes and unknowns; then every parent and blocked_by names a ref of issues or an existing issue, and blocked_by has no cycle. Keep only labels the tracker has and assignees it knows; move any other to unknowns. End each body with the line 'Filed from: ' followed by the draft's source and ref, so the issue can be found again; an issue that already carries that line, from an earlier run, is a duplicate. When the person asked for a change at approve_issues, the client hands it over: apply the person's change exactly as asked and list it in changes_made. On a pass after verify_issues, keep only the refs it lists as missing: an issue it found created or mismatched is already filed, never a duplicate and never filed again, and links to it name that issue. Write the list the person will approve, with the filing notes. Reads from `receive_drafts`: `from_caller`, `baseline`, `drafts`, `invalid`, `filing_notes`, `open_questions`; from `verify_issues`: `created`, `missing`, `mismatched`, `open_questions` (absent on the first pass). The app locks this step's saved reply as `issues` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `issues_result` (string): some when at least one issue is left to create; none when nothing is left to create; always present; `issues` (list of (ref, title, body, labels, assignees, parent, blocked_by)): the issues to create, in tracker.issue.create's item fields exactly; empty when nothing is left; `duplicates` (list of (ref, issue, link, why)): each draft left out as a duplicate; empty when there is none; `link_changes` (list of (ref, field, was, now)): each parent or blocked_by rewritten or removed; empty when none was; `already_filed` (list of (ref, issue, link, state: created | mismatched)): on a pass after verify_issues, the refs it found created or mismatched; empty otherwise; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `changes_made` (list of (change, applied)): each change the person asked for; empty on the first pass; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Issues to create' with the sections 'To create', 'Links', 'Duplicates left out', 'Filing notes', 'Unknowns'. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Search the tracker for each draft and leave out every duplicate, naming the issue it duplicates. Default: an existing issue is a duplicate when it is open, or was closed in the last 90 days, and its title or body describes the same work as the draft; search by the draft's key terms and by its source link. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the duplicate_rule input in from_caller, then the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Then fix the links: a parent or blocked_by naming a draft left out as a duplicate now names the existing issue it duplicates; one naming a draft left out as invalid is removed and listed in link_changes and unknowns; then every parent and blocked_by names a ref of issues or an existing issue, and blocked_by has no cycle. Keep only labels the tracker has and assignees it knows; move any other to unknowns. End each body with the line 'Filed from: ' followed by the draft's source and ref, so the issue can be found again. An issue that already carries that line was filed from the same item by an earlier run: list it in already_filed (created, or mismatched when its fields differ from the draft) and never file it again. When the person asked for a change at approve_issues, the client hands it over: apply the person's change exactly as asked and list it in changes_made. On a pass after verify_issues, keep only the refs it lists as missing: an issue it found created or mismatched is already filed, never a duplicate and never filed again, and links to it name that issue. Write the list the person will approve, with the filing notes. Reads from `receive_drafts`: `from_caller`, `drafts`, `invalid`, `filing_notes`, `open_questions`; from `verify_issues`: `created`, `missing`, `mismatched`, `open_questions` (absent on the first pass). The app locks this step's saved reply as `issues` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `issues_result` (string): some when at least one issue is left to create; none when nothing is left to create; always present; `issues` (list of (ref, title, body, labels, assignees, parent, blocked_by)): the issues to create, in tracker.issue.create's item fields exactly; empty when nothing is left; `duplicates` (list of (ref, issue, link, why)): each draft left out as a duplicate; empty when there is none; `link_changes` (list of (ref, field, was, now)): each parent or blocked_by rewritten or removed; empty when none was; `already_filed` (list of (ref, issue, link, state: created | mismatched)): the refs an issue already carries the 'Filed from' line of, from an earlier run or from verify_issues on an earlier pass; empty when there are none; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `changes_made` (list of (change, applied)): each change the person asked for; empty on the first pass; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Issues to create' with the sections 'To create', 'Links', 'Duplicates left out', 'Filing notes', 'Unknowns'. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "Every duplicate names an existing issue with a link",
             "issues holds only tracker.issue.create's item fields, and every body ends with its 'Filed from' line",
@@ -168,26 +146,8 @@
                 }
               }
             },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
             "denied": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "reason": "action_denied",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
+              "goto": "return_issues"
             },
             "some": "next",
             "none": {
@@ -272,27 +232,6 @@
             "failed": {
               "goto": "verify_issues"
             },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "needs_approval": {
-              "ask": {
-                "timeout": "none",
-                "choices": {
-                  "approve": "retry",
-                  "deny": {
-                    "goto": "return_issues"
-                  }
-                }
-              }
-            },
             "denied": {
               "goto": "return_issues"
             }
@@ -313,7 +252,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Read the tracker and look for every draft of receive_drafts that this run meant to file, on every pass, by the 'Filed from' line that ends its body, counting only issues created after receive_drafts' baseline issue: an older issue with the line was not made by this run. An issue found with that line exists and is never missing: it is created when its title, body, labels, assignees, parent and blocked-by links match the list, else mismatched, with each field that differs, for a person to fix; two issues with the same line are both mismatched. Missing holds only drafts of find_duplicates' list for which no issue has the line. Reads from `receive_drafts`: `baseline`, `drafts`, `open_questions`; from `find_duplicates`: `issues`, `duplicates`, `open_questions` and its files. Open the files with read. Reply data: `verify_result` (string): all when every issue of find_duplicates' list is created or mismatched; some_missing when at least one issue of the list is missing; always present; `created` (list of (ref, issue, link, title)): each issue found; empty when none was found; `missing` (list of (ref, title, why)): each issue of the list not found; empty when all were found; `mismatched` (list of (ref, issue, link, field, expected, found)): each issue found with a field that differs; it exists and is never refiled; empty when all match; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Read the tracker and look for every draft of receive_drafts that this run meant to file, on every pass, by the 'Filed from' line that ends its body, so the issues filed on an earlier pass or an earlier run are found again with their links and carried forward. An issue found with that line exists and is never missing: it is created when its title, body, labels, assignees, parent and blocked-by links match the list, else mismatched, with each field that differs, for a person to fix; two issues with the same line are both mismatched. Missing holds only drafts of find_duplicates' list for which no issue has the line. Reads from `receive_drafts`: `drafts`, `open_questions`; from `find_duplicates`: `issues`, `duplicates`, `open_questions` and its files. Open the files with read. Reply data: `verify_result` (string): all when every issue of find_duplicates' list is created or mismatched; some_missing when at least one issue of the list is missing; always present; `created` (list of (ref, issue, link, title)): each issue found; empty when none was found; `missing` (list of (ref, title, why)): each issue of the list not found; empty when all were found; `mismatched` (list of (ref, issue, link, field, expected, found)): each issue found with a field that differs; it exists and is never refiled; empty when all match; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "Every issue of the list is in exactly one of created, mismatched and missing",
             "Every created or mismatched issue has a link read from the tracker",
@@ -339,26 +278,8 @@
                 }
               }
             },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
             "denied": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "reason": "action_denied",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
+              "goto": "return_issues"
             },
             "all": "next",
             "some_missing": {
@@ -397,7 +318,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Return what was filed to the caller, one line per draft: the issue it became, the issue it became with fields that differ from the approved list (mismatched, in its own section with each field that differs, for a person to fix), the issue it duplicates, or why it was not filed. Add nothing the steps read do not say. Reads from `receive_drafts`: `drafts`, `invalid`, `open_questions`; from `find_duplicates`: `issues`, `duplicates`, `link_changes`, `already_filed`, `unknowns`, `policy_used`, `open_questions`; from `verify_issues`: `created`, `missing`, `mismatched`, `open_questions`. Reply data: `filing_result` (string): filed when at least one issue was created or found mismatched; nothing_filed when no issue was created; always present; `created` (list of (ref, issue, link, title)): as verify_issues gave them; empty when nothing was created; `mismatched` (list of (ref, issue, link, field, expected, found)): as verify_issues gave them; these issues exist; empty when there are none; `duplicates` (list of (ref, issue, link, why)): as find_duplicates gave them; empty when there is none; `not_filed` (list of (ref, why)): every other draft (invalid, over_limit, missing, declined or none to create); empty when every draft was filed or is a duplicate; `link_changes` (list): as find_duplicates gave them; empty when it did not run; `policy_used` (list): as find_duplicates gave it; empty when it did not run; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Filed issues' with the sections 'Created', 'Mismatched', 'Duplicates', 'Not filed'. Return `blocked` when something only the person can supply is missing. Return `failed` when receive_drafts gave no result.",
+          "brief": "Return what was filed to the caller, one line per draft: the issue it became, the issue it became with fields that differ from the approved list (mismatched, in its own section with each field that differs, for a person to fix; never counted as filed), the issue it duplicates, or why it was not filed. A step that gave no result had its action refused: say which, and that nothing of it was done. Add nothing the steps read do not say. Reads from `receive_drafts`: `drafts`, `invalid`, `open_questions`; from `find_duplicates`: `issues`, `duplicates`, `link_changes`, `already_filed`, `unknowns`, `policy_used`, `open_questions`; from `verify_issues`: `created`, `missing`, `mismatched`, `open_questions`. Reply data: `filing_result` (string): filed when at least one issue was created as approved; a mismatched issue is not counted; nothing_filed when no issue was created as approved; always present; `created` (list of (ref, issue, link, title)): as verify_issues gave them; empty when nothing was created; `mismatched` (list of (ref, issue, link, field, expected, found)): as verify_issues gave them; these issues exist; empty when there are none; `duplicates` (list of (ref, issue, link, why)): as find_duplicates gave them; empty when there is none; `not_filed` (list of (ref, why)): every other draft (invalid, over_limit, missing, declined or none to create); empty when every draft was filed or is a duplicate; `link_changes` (list): as find_duplicates gave them; empty when it did not run; `policy_used` (list): as find_duplicates gave it; empty when it did not run; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Filed issues' with the sections 'Created', 'Mismatched', 'Duplicates', 'Not filed'. Return `blocked` when something only the person can supply is missing. Return `failed` when receive_drafts gave no result.",
           "acceptance_checks": [
             "Every draft received appears once: created, mismatched, duplicate or not filed",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -414,16 +335,6 @@
           ],
           "routes": {
             "failed": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "blocked": {
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
