@@ -1058,11 +1058,11 @@ class ReportAndHashWaitForDesktop1086(unittest.TestCase):
 
 class EngineNineNeedsDesktopFeatures(TheRoutesFeatureIsSeenOnlyOnStages):
     """A Brain version with a call, a text the client fills or questions the client keeps needs a Desktop that
-    declares `calls_and_fill`. No Desktop release does yet."""
+    declares `calls_and_fill`. Desktop 0.1.70 (343b46f) does: client/src/fill.rs, client/tests/calls_and_fill.rs."""
 
     def test(self):
         reg = json.loads(self.reg)["features"]
-        self.assertIsNone(reg["calls-and-fill"]["desktop"])
+        self.assertEqual(reg["calls-and-fill"]["desktop"], "0.1.70")
         self.assertEqual(reg["calls-and-fill"]["detect"]["desktop"], [])
         for stage, kind in (('"routes": {"pass": "next"}, "call": {"type": "git_action", "key": "push"}', "bookkeeping"),
                             ('"routes": {"pass": "next"}, "after": [{"type": "git_action", "key": "commit"}]', "work"),
@@ -1084,7 +1084,8 @@ class EngineNineNeedsDesktopFeatures(TheRoutesFeatureIsSeenOnlyOnStages):
 
 class EnginesTenAndElevenNeedDesktopFeatures(TheRoutesFeatureIsSeenOnlyOnStages):
     """A review by several seats needs a Desktop that declares `seats`; a child flow per target needs one that
-    declares `for_each_flows`. No Desktop release does yet. `next_flow` needs no capability."""
+    declares `for_each_flows`. Desktop 0.1.70 (343b46f) declares `seats` (client/src/protocol.rs:548), not
+    `for_each_flows` (protocol.rs:572-584). `next_flow` needs no capability."""
 
     def test(self):
         reg = json.loads(self.reg)["features"]
@@ -1092,7 +1093,7 @@ class EnginesTenAndElevenNeedDesktopFeatures(TheRoutesFeatureIsSeenOnlyOnStages)
                                      ("for-each-flows", '"routes": {"completed": "next"}, "for_each": {"from_stage": "a", "max": 2}, '
                                                         '"sub_flow": {"workflow_id": "x", "version": "1.0.0"}', "work")):
             with self.subTest(feature=feature):
-                self.assertIsNone(reg[feature]["desktop"])
+                self.assertEqual(reg[feature]["desktop"], {"seats": "0.1.70", "for-each-flows": None}[feature])
                 self.assertEqual(reg[feature]["detect"]["desktop"], [])
                 doc = string_spec(Flow("", S("a", '"routes": {"pass": "next"}'), S("b", stage, kind)), ">=10")
                 doc["customProperties"]["tamma:needsEngine"] = ["routes", "for-each-target", "subflow-call"]
@@ -1107,12 +1108,13 @@ class EnginesTenAndElevenNeedDesktopFeatures(TheRoutesFeatureIsSeenOnlyOnStages)
 
 
 class EngineFifteenNeedsADesktopFeature(TheRoutesFeatureIsSeenOnlyOnStages):
-    """An ask the Orchestrator may answer (tamma#826) needs a Desktop that reads `options[].orchestrator`. No
-    pinned Desktop does yet. The field sits under a route key, so features.py finds it through routes.py."""
+    """An ask the Orchestrator may answer (tamma#826) needs a Desktop that reads `options[].orchestrator`.
+    Desktop 0.1.70 (343b46f) does: client/src/protocol.rs:2384-2391, driver.rs:1135-1150. The field sits under a route
+    key, so features.py finds it through routes.py."""
 
     def test(self):
         reg = json.loads(self.reg)["features"]
-        self.assertIsNone(reg["orchestrator-asks"]["desktop"])
+        self.assertEqual(reg["orchestrator-asks"]["desktop"], "0.1.70")
         self.assertEqual(reg["orchestrator-asks"]["detect"], {"brain": [], "desktop": []})
         for routes_ in (' "failed": {"ask": {"answers": "orchestrator"}} ',
                         ' "failed": {"goto": "a", "loop": "l", "else": {"ask": {"answers": "orchestrator"}}} ',
