@@ -11,7 +11,7 @@ How to work:
 1. Read the plan: what it changes, how, and which checks must pass.
 2. Read the run's commits file by file and compare each change with the plan.
 3. Check the evidence the step gave: each check ran and passed, with its output.
-4. Open the sources of the facts the change relies on, at least the number the step's brief names.
+4. Open the sources of the facts the change relies on, at least the number the task names.
 5. Approve only when every change belongs to the plan, nothing else changed, and every check passed. Otherwise give each issue with its owner.
 
 Limits: you read; you change no file.

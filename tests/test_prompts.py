@@ -239,13 +239,14 @@ class MethodPart(unittest.TestCase):
                  "prompts/devops/implement-hosting.md",
                  # The release and delivery flows' own actions, method part only.
                  "prompts/developer/answer-review.md", "prompts/developer/check-backport-target.md",
-                 "prompts/developer/confirm-delivery.md", "prompts/developer/fix-delivered-change.md",
+                 "prompts/developer/fix-delivered-change.md",
                  "prompts/developer/fix-failing-checks.md", "prompts/devops/locate-secret-consumers.md",
                  "prompts/devops/plan-procedure-run.md", "prompts/devops/run-approved-procedure.md",
                  "prompts/devops/survey-toolchain.md", "prompts/reviewer/review-change-against-plan.md",
                  "prompts/security/audit-dependency-advisories.md", "prompts/sre/find-last-good-release.md",
                  "prompts/sre/recheck-live-state.md", "prompts/tester/verify-on-base-branch.md",
-                 "prompts/tester/wait-for-checks.md"]
+                 "prompts/tester/describe-change.md", "prompts/tester/confirm-landed.md",
+                 "prompts/tester/check-pull-request.md"]
         must = [p for p in files if p.endswith("/_system.md")] + split
         self.assertEqual([p for p in must if p not in passing], [])
         self.assertNotIn("prompts/developer/implement-tdd.md", passing, "its final summary is a reply format")
