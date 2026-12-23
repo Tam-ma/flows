@@ -236,18 +236,39 @@ class MethodPart(unittest.TestCase):
                  "prompts/sre/verify-service-health.md", "prompts/support/intake-report.md",
                  "prompts/orchestrator/decide-acceptance.md", "prompts/orchestrator/summarize-conversation.md",
                  "prompts/orchestrator/decide-escalation.md", "prompts/tester/quarantine-test.md",
-                 "prompts/devops/implement-hosting.md",
-                 # The release and delivery flows' own actions, method part only.
-                 "prompts/developer/answer-review.md", "prompts/developer/check-backport-target.md",
-                 "prompts/developer/fix-delivered-change.md",
-                 "prompts/developer/fix-failing-checks.md", "prompts/devops/locate-secret-consumers.md",
-                 "prompts/devops/plan-procedure-run.md", "prompts/devops/run-approved-procedure.md",
-                 "prompts/devops/survey-toolchain.md", "prompts/reviewer/review-change-against-plan.md",
-                 "prompts/security/audit-dependency-advisories.md", "prompts/sre/find-last-good-release.md",
-                 "prompts/sre/recheck-live-state.md", "prompts/tester/verify-on-base-branch.md",
-                 "prompts/tester/describe-change.md", "prompts/tester/confirm-landed.md",
-                 "prompts/tester/check-pull-request.md"]
-        must = [p for p in files if p.endswith("/_system.md")] + split
+                 "prompts/devops/implement-hosting.md"]
+        # The actions of the CI/CD and infrastructure flows, method part only.
+        infrastructure_flows = ["prompts/developer/scope-onboarding.md", "prompts/devops/build-and-scan-image.md",
+                                "prompts/devops/edit-ci-config.md", "prompts/devops/inventory-ci.md",
+                                "prompts/devops/measure-ci-baseline.md", "prompts/devops/plan-pipeline-change.md",
+                                "prompts/devops/scope-infrastructure-work.md", "prompts/devops/write-build-file.md",
+                                "prompts/tech_writer/prepare-issue-filing.md", "prompts/tester/check-run-against-request.md",
+                                "prompts/tester/verify-image.md", "prompts/devops/back-up-state.md",
+                                "prompts/devops/check-deploy-window.md", "prompts/devops/design-infrastructure-change.md",
+                                "prompts/devops/find-preview.md", "prompts/devops/read-infrastructure-state.md",
+                                "prompts/devops/verify-infrastructure-plan.md", "prompts/devops/write-infrastructure-code.md",
+                                "prompts/tech_writer/write-preview-comment.md"]
+        # The actions of the pull request, docs and repository flows, method part only.
+        repository_flows = ["prompts/architect/find-related-adrs.md", "prompts/architect/locate-diagram.md",
+                            "prompts/developer/abandon-sync.md", "prompts/developer/draft-review-replies.md",
+                            "prompts/developer/render-diagram.md", "prompts/developer/sync-branch.md",
+                            "prompts/devops/pin-checkout.md", "prompts/devops/remove-worktrees.md",
+                            "prompts/researcher/set-scan-window.md", "prompts/reviewer/check-approved-change.md",
+                            "prompts/reviewer/check-change-scope.md", "prompts/reviewer/compose-pr-review.md",
+                            "prompts/reviewer/verify-merge.md", "prompts/tech_writer/mark-adr-accepted.md",
+                            "prompts/tech_writer/prepare-drift-filing.md", "prompts/tech_writer/scope-docs.md",
+                            "prompts/tester/verify-docs-build.md"]
+        # The actions of the release and delivery flows, method part only.
+        release_flows = ["prompts/developer/answer-review.md", "prompts/developer/check-backport-target.md",
+                         "prompts/developer/fix-delivered-change.md", "prompts/developer/fix-failing-checks.md",
+                         "prompts/devops/locate-secret-consumers.md", "prompts/devops/plan-procedure-run.md",
+                         "prompts/devops/run-approved-procedure.md", "prompts/devops/survey-toolchain.md",
+                         "prompts/reviewer/review-change-against-plan.md",
+                         "prompts/security/audit-dependency-advisories.md", "prompts/sre/find-last-good-release.md",
+                         "prompts/sre/recheck-live-state.md", "prompts/tester/verify-on-base-branch.md",
+                         "prompts/tester/describe-change.md", "prompts/tester/confirm-landed.md",
+                         "prompts/tester/check-pull-request.md"]
+        must = [p for p in files if p.endswith("/_system.md")] + split + infrastructure_flows + repository_flows + release_flows
         self.assertEqual([p for p in must if p not in passing], [])
         self.assertNotIn("prompts/developer/implement-tdd.md", passing, "its final summary is a reply format")
 
