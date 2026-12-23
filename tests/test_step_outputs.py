@@ -190,22 +190,72 @@ class Flows(unittest.TestCase):
     def test_a_call_gets_the_list_its_items_name_from_the_client(self):
         """Engine 14: a call's items come from the client's own output of the stage `from` names, which the stage also
         declares in reads_stages. The client reads that list itself; no turn is passed it."""
-        def flow(params, reads):
-            return {"customProperties": {"tamma:catalogSpec": {"stages": [
-                {"stage_id": "draft_issues", "role": "product_owner", "kind": "work", "brief": "Draft."},
-                {"stage_id": "rate", "role": "orchestrator", "kind": "work", "brief": "Rate."},
-                {"stage_id": "create", "role": "orchestrator", "kind": "bookkeeping", "reads_stages": reads,
-                 "call": {"type": "tracker_action", "key": "tracker.issue.create", "params": params}}]}}}
         items = {"items": {"from": "draft_issues.issues"}}
         self.assertEqual(so.fills(items), ("draft_issues",))
         self.assertEqual(so.fills({"type": "tracker_action", "action": "tracker.issue.create", "params": items}),
                          ("draft_issues",), "the wire step's call has the same params")
-        self.assertEqual(so.findings("brain", flow(items, ["draft_issues"])), [])
-        self.assertEqual(so.findings("brain", flow(items, ["draft_issues", "rate"])),
+        self.assertEqual(so.findings("brain", self.items_flow(items, ["draft_issues"])), [])
+        self.assertEqual(so.findings("brain", self.items_flow(items, ["draft_issues", "rate"])),
                          ["step create (orchestrator) reads the output of rate; a real Desktop passes it draft_issues"],
                          "a stage it declares but takes no list from is not passed")
-        self.assertEqual(so.fills({"items": {"from": "draft_issues"}}), (), "a from without a field names nothing")
         self.assertEqual(so.fills({"items": ["draft_issues.issues"]}), (), "only the object form names a stage")
+
+    @staticmethod
+    def items_flow(params, reads, first="draft_issues", after=None):
+        stages = [{"stage_id": first, "role": "product_owner", "kind": "work", "brief": "Draft."},
+                  {"stage_id": "rate", "role": "orchestrator", "kind": "work", "brief": "Rate."},
+                  {"stage_id": "create", "role": "orchestrator", "kind": "bookkeeping",
+                   "call": {"type": "tracker_action", "key": "tracker.issue.create", "params": params}}]
+        if reads is not None:
+            stages[2]["reads_stages"] = reads
+        if after:
+            stages.append(after)
+        return {"customProperties": {"tamma:catalogSpec": {"stages": stages}}}
+
+    def test_an_items_source_is_split_at_its_last_dot_as_tamma_does(self):
+        """CatalogPlaceholders.Split (tamma 5444175a): the field is after the last dot and is an id; the stage is all
+        before it, dots and all, and is never empty."""
+        self.assertEqual(so.fills({"items": {"from": "draft.missing.issues"}}), ("draft.missing",))
+        self.assertEqual(so.fills({"items": {"from": "draft.missing.issues"}}, ("draft",)), ("draft.missing",),
+                         "a shorter known id does not win: the split is at the last dot")
+        for bad in ("draft.", "draft", ".issues", "draft.Issues", "draft.1st"):
+            with self.subTest(bad=bad):
+                self.assertEqual(so.fills({"items": {"from": bad}}), ())
+
+    def test_an_items_source_the_engine_refuses_is_a_finding(self):
+        """CatalogFlowPolicy.Calls.cs ValidateParam: the source is stage.field, its stage is in the call stage's
+        reads_stages and is no gate. The stage also has to exist and run before the call."""
+        def found(params, reads, **kw):
+            return so.findings("brain", self.items_flow(params, reads, **kw))
+        # A source that names no stage.field gives no list, so the stage it declares is not passed either.
+        bad = ["step create: its call's items name no stage.field",
+               "step create (orchestrator) reads the output of draft_issues; a real Desktop passes it nothing"]
+        self.assertEqual(found({"items": {"from": "draft_issues"}}, ["draft_issues"]), bad, "no field")
+        self.assertEqual(found({"items": {"from": "draft_issues."}}, ["draft_issues"]), bad, "a trailing dot")
+        self.assertEqual(found({"items": {"from": "draft_issues.issues"}}, None),
+                         ["step create: its call's items name draft_issues, which is not in its reads_stages"], "not declared")
+        self.assertEqual(found({"items": {"from": "draft_issues.issues"}}, ["rate"]),
+                         ["step create: its call's items name draft_issues, which is not in its reads_stages",
+                          "step create (orchestrator) reads the output of rate; a real Desktop passes it draft_issues"])
+        self.assertEqual(found({"items": {"from": "draft.missing.issues"}}, ["draft.missing"]),
+                         ["step create: its call's items name draft.missing, a stage the flow does not have"],
+                         "a dotted stage name that is no stage")
+        self.assertEqual(found({"items": {"from": "draft.v2.issues"}}, ["draft.v2"], first="draft.v2"), [],
+                         "a stage id may hold dots")
+        self.assertEqual(found({"items": {"from": "nowhere.issues"}}, ["nowhere"]),
+                         ["step create: its call's items name nowhere, a stage the flow does not have"])
+        later = {"stage_id": "later", "role": "orchestrator", "kind": "work", "brief": "Later."}
+        self.assertEqual(found({"items": {"from": "later.issues"}}, ["later"], after=later),
+                         ["step create: its call's items name later, which runs after it"])
+        gate = {"stage_id": "ok", "role": "orchestrator", "kind": "gate"}
+        doc = self.items_flow({"items": {"from": "ok.issues"}}, ["ok"])
+        doc["customProperties"]["tamma:catalogSpec"]["stages"].insert(0, gate)
+        self.assertEqual(so.findings("brain", doc), ["step create: its call's items name ok, a gate, which has no list"])
+        after = {"stage_id": "work", "role": "developer", "kind": "work", "brief": "Do it.", "reads_stages": ["rate"],
+                 "after": [{"type": "tracker_action", "key": "tracker.issue.label", "params": {"items": {"from": "draft_issues.labels"}}}]}
+        doc = self.items_flow({"items": {"from": "draft_issues.issues"}}, ["draft_issues"], after=after)
+        self.assertEqual(so.findings("brain", doc), ["step work: its call's items name draft_issues, which is not in its reads_stages"],
+                         "an after call is held to the same rules")
 
     def test_a_fill_names_any_stage_id_the_flow_can_have(self):
         """Stage ids are letters, digits and . _ : - (features.STAGE_ID); a dotted id is the longest one known."""

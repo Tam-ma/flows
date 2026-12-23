@@ -102,10 +102,21 @@ def load_readings(path: Path = READINGS) -> dict[str, dict[str, list[str]]]:
 
 
 
+FIELD = re.compile(r"[a-z][a-z0-9_-]{0,31}")  # CatalogIds.IsValid
+
+
+def split(path) -> tuple[str, str] | None:
+    """tamma's CatalogPlaceholders.Split (5444175a): (stage, field) of "stage.field", split at the last dot. A stage id
+    may hold dots; a field is an id; neither is empty. None for anything else."""
+    if not isinstance(path, str) or path.rfind(".") <= 0 or not FIELD.fullmatch(path[path.rfind(".") + 1:]):
+        return None
+    return path[:path.rfind(".")], path[path.rfind(".") + 1:]
+
+
 def fills(value, ids: Iterable[str] = ()) -> tuple[str, ...]:
     """The stages the `fill` texts and the `items` lists anywhere in `value` (a stage, or part of one) name. A
-    placeholder or a `from` names the longest of the flow's stage `ids` it starts with; without one, what comes
-    before its first dot."""
+    placeholder names the longest of the flow's stage `ids` it starts with; without one, what comes before its
+    first dot. An `items` list's `from` is split at its last dot, as tamma does (split)."""
     ids = tuple(ids)
     found: list[str] = []
 
@@ -118,8 +129,8 @@ def fills(value, ids: Iterable[str] = ()) -> tuple[str, ...]:
             for k, x in v.items():
                 if k == "fill" and isinstance(x, str):
                     found.extend(source(m.group(0)[1:-1]) for m in re.finditer(r"\{[A-Za-z0-9._:-]+\.[A-Za-z0-9_]+\}", x))
-                elif k == "items" and isinstance(x, dict) and isinstance(x.get("from"), str) and "." in x["from"]:
-                    found.append(source(x["from"]))
+                elif k == "items" and isinstance(x, dict) and (path := split(x.get("from"))):
+                    found.append(path[0])
                 else:
                     walk(x)
         elif isinstance(v, list):
@@ -230,11 +241,47 @@ def lite_paths(playbook: dict, limit: int = 500) -> list[list[str]]:
     return out
 
 
+def item_sources(stage: dict) -> list:
+    """The `from` of each `items` param of a stage's calls (`call` and `after`), as written."""
+    calls = [stage.get("call"), *(stage.get("after") if isinstance(stage.get("after"), list) else [])]
+    return [c["params"]["items"].get("from") for c in calls
+            if isinstance(c, dict) and isinstance(c.get("params"), dict) and isinstance(c["params"].get("items"), dict)]
+
+
+def item_findings(doc: dict) -> list[str]:
+    """What tamma refuses in a call's items (CatalogFlowPolicy.Calls.cs ValidateParam, 5444175a): a source that is not
+    stage.field, or whose stage is not in the calling stage's reads_stages or is a gate; and, which the engine leaves
+    to its reads_stages rules, a stage the flow does not have or one that runs after the call. Stage ids only."""
+    spec = (doc.get("customProperties") or {}).get("tamma:catalogSpec")
+    stages = [s for s in (spec.get("stages") or []) if isinstance(s, dict)] if isinstance(spec, dict) else []
+    ids = [s.get("stage_id") for s in stages]
+    out = []
+    for i, s in enumerate(stages):
+        reads = s.get("reads_stages") if isinstance(s.get("reads_stages"), list) else []
+        for source in item_sources(s):
+            path = split(source)
+            at = f"step {s.get('stage_id')}: its call's items name"
+            if path is None:
+                out.append(f"{at} no stage.field")
+            elif path[0] not in ids:
+                out.append(f"{at} {path[0]}, a stage the flow does not have")
+            elif path[0] not in reads:
+                out.append(f"{at} {path[0]}, which is not in its reads_stages")
+            elif stages[ids.index(path[0])].get("kind") == "gate":
+                out.append(f"{at} {path[0]}, a gate, which has no list")
+            elif ids.index(path[0]) >= i:
+                out.append(f"{at} {path[0]}, which runs after it")
+    return out
+
+
 def findings(tier: str, doc: dict, readings: dict[str, dict] | None = None, name: str = "") -> list[str]:
-    """The step-output findings of a Brain flow version (`name` is '<id>/<version>') or a Lite pack, as text."""
+    """The step-output findings of a Brain flow version (`name` is '<id>/<version>') or a Lite pack, as text: with a
+    Brain version, first what is wrong with its calls' items (item_findings)."""
     readings = readings or {}
     seen: dict[str, None] = {}
     if tier == "brain":
+        for f in item_findings(doc):
+            seen[f] = None
         for f in run_findings(brain_steps(doc, readings.get(f"brain/{name}")) or []):
             seen[text(f)] = None
     elif tier == "lite":

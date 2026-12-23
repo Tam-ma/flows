@@ -321,6 +321,13 @@ def can_run_before(spec: dict, stages: list[dict], start: int, to: int) -> bool:
     return earliest <= to
 
 
+def reads_allowed(s: dict) -> bool:
+    """Which stages may have reads_stages (CatalogFlowPolicy.ValidateReadsStages, tamma 5444175a): work and review_vote
+    stages, a stage with a call or a sub-flow, and a gate that shows a filled text or questions (AsksLocalText)."""
+    return (s.get("kind") in AI_KINDS or s.get("sub_flow") is not None or s.get("call") is not None
+            or isinstance(s.get("human_approval_question"), dict) or s.get("questions_from") is not None)
+
+
 def reads_stages_problems(spec: dict) -> list[str]:
     """Stages are named by their place (1 = first): a message never holds a value from the file. A version that uses
     routes (engine 5) follows tools/routes.py instead: its graph decides which stage can run before which."""
@@ -337,8 +344,8 @@ def reads_stages_problems(spec: dict) -> list[str]:
         if not isinstance(reads, list):
             out.append(f"{at}: reads_stages is a list of stage ids")
             continue
-        if s.get("kind") not in AI_KINDS:
-            out.append(f"{at}: reads_stages is only allowed on work and review_vote stages")
+        if not reads_allowed(s):
+            out.append(f"{at}: reads_stages is only allowed on work and review_vote stages, a stage with call, and a gate that shows a filled text or questions")
         if len(reads) > MAX_READS:
             out.append(f"{at}: reads_stages names more than {MAX_READS} stages")
             continue

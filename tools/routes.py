@@ -852,8 +852,10 @@ def _validate_reads(stages: list[Stage], errors: list[str], can_run_before) -> N
         reads = s.reads
         if not reads:
             continue
-        if not s.ai:
-            errors.append(f"stage {i + 1}: reads_stages is only allowed on work and review_vote stages")
+        # ValidateReadsStages: a stage with a call or a sub-flow, and a gate that shows a filled text or questions.
+        if not (s.ai or s.sub_flow or s.raw.get("call") is not None
+                or isinstance(s.raw.get("human_approval_question"), dict) or s.questions_from is not None):
+            errors.append(f"stage {i + 1}: reads_stages is only allowed on work and review_vote stages, a stage with call, and a gate that shows a filled text or questions")
         if len(reads) > MAX_READS:
             errors.append(f"stage {i + 1}: reads_stages names more than {MAX_READS} stages")
             continue

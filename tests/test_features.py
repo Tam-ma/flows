@@ -589,8 +589,18 @@ class Check(unittest.TestCase):
         self.assertEqual(found(stage("a"), stage("b", reads=["a", "a"])), ["stage 2: reads_stages repeats a stage"])
         many = [stage(f"s{i}") for i in range(9)]
         self.assertEqual(found(*many, stage("last", reads=[s["stage_id"] for s in many] + ["nope"])), ["stage 10: reads_stages names more than 8 stages"])
-        self.assertEqual(found(stage("a"), stage("ok", "gate", ["a"])), ["stage 2: reads_stages is only allowed on work and review_vote stages"])
-        self.assertEqual(found(stage("a"), stage("b", "bookkeeping", ["a"])), ["stage 2: reads_stages is only allowed on work and review_vote stages"])
+        only = ("stage 2: reads_stages is only allowed on work and review_vote stages, a stage with call, and a gate that "
+                "shows a filled text or questions")
+        self.assertEqual(found(stage("a"), stage("ok", "gate", ["a"])), [only])
+        self.assertEqual(found(stage("a"), stage("b", "bookkeeping", ["a"])), [only])
+        # What tamma 5444175a also takes (CatalogFlowPolicy.ValidateReadsStages): a call, a sub-flow, a gate that shows
+        # a filled text or questions from a stage.
+        for more in ({"kind": "bookkeeping", "call": {"type": "git_action", "key": "push"}},
+                     {"kind": "work", "sub_flow": {"workflow_id": "x", "version": "1.0.0"}},
+                     {"kind": "gate", "human_approval_question": {"fill": "Go on with {a.n}?"}},
+                     {"kind": "gate", "questions_from": {"stage": "a", "field": "q"}}):
+            with self.subTest(more=more):
+                self.assertEqual(found(stage("a"), {**stage("b", reads=["a"]), **more}), [])
         self.assertEqual(found(stage("a", reads="b")), ["stage 1: reads_stages is a list of stage ids"])
         for bad in ("", " a", "a/b", "x" * 65, 3):
             self.assertEqual(found(stage("a"), stage("b", reads=[bad])), ["stage 2: reads_stages holds a value that is not a stage id (letters, digits, . _ - :, at most 64)"])

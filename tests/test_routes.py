@@ -642,6 +642,22 @@ class TheEngineFeatureTooling(Base):
             self.assertIsNone(self.ft.held("brain", "brain", "sample", "1.0.0", json.loads(head["brain/sample/1.0.0.json"]), at, {}))
             self.assertIn("routes", self.ft.held("brain", "brain", "sample", "1.0.0", json.loads(head["brain/sample/1.0.0.json"]), new_pin, {})["waiting_for"])
 
+    def test_reads_stages_on_a_stage_without_a_turn(self):
+        """CatalogFlowPolicy.ValidateReadsStages (tamma 5444175a): besides work and review_vote stages, a stage with a
+        call, a sub-flow, and a gate that shows a filled text or questions may read earlier stages."""
+        only = ("stage 2: reads_stages is only allowed on work and review_vote stages, a stage with call, and a gate that "
+                "shows a filled text or questions")
+        self.assertIn(only, routes.validate(Flow(LOOPS, S("a"), S("b", ' "reads_stages": ["a"] ', "bookkeeping"))))
+        self.assertIn(only, routes.validate(Flow(LOOPS, S("a"), Gate("b", ' "reads_stages": ["a"] '))))
+        for fields, kind in ((' "reads_stages": ["a"], "call": {"type": "git_action", "key": "push"} ', "bookkeeping"),
+                             (' "reads_stages": ["a"], "sub_flow": {"workflow_id": "x", "version": "1.0.0"} ', "work")):
+            with self.subTest(fields=fields):
+                self.assertNotIn(only, routes.validate(Flow(LOOPS, S("a"), S("b", fields, kind))))
+        for fields in (' "reads_stages": ["a"], "human_approval_question": {"fill": "Go on with {a.n}?"} ',
+                       ' "reads_stages": ["a"], "questions_from": {"stage": "a", "field": "q"} '):
+            with self.subTest(fields=fields):
+                self.assertNotIn(only, routes.validate(Flow(LOOPS, S("a"), Gate("b", fields))))
+
     def test_the_reads_rules_of_a_version_without_routes_do_not_apply(self):
         # Reading a later stage the run loops back from: fine with routes, refused by #791's rules without them.
         spec = Flow(LOOPS, S("a"), S("b", ' "reads_stages": ["c"] '), R("c", ' "revise": {"goto": "b", "loop": "l"} '))
