@@ -18,9 +18,11 @@
     ],
     "tamma:catalogSpec": {
       "workflow_id": "coverage-policy",
-      "max_steps": 200,
+      "max_steps": 500,
       "loops": {
-        "extra": {},
+        "extra": {
+          "max": 2
+        },
         "rounds": {
           "max": 2
         }
@@ -73,6 +75,17 @@
                   "stop": "halt"
                 }
               }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
             }
           }
         },
@@ -112,7 +125,18 @@
                   "stop": "halt"
                 }
               }
-            }
+            },
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "depth_limit": "halt"
           }
         },
         {
@@ -165,6 +189,7 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -188,7 +213,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Propose the thresholds and where they are enforced. Default: the line and branch thresholds are the measured baseline rounded down to the whole percent, so today's code passes and coverage cannot fall; an existing threshold is never lowered: when the baseline is below it, the policy keeps it and says the gap. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of state_request. Name the coverage tool setting that fails a run below each threshold, and the CI job that runs it. Write the policy the person accepts. Reads from `measure_baseline`: `baseline`, `existing`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `state_request`: `constraints`, `out_of_scope`, `open_questions`. Open the files with read. Reply data: `thresholds` (list of (kind: line | branch, scope, value, basis)): always present; `enforcement` (object (setting, file, ci_job)): always present; `gaps` (list of (kind, existing, measured)): an existing threshold above the baseline; empty when none; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Coverage policy' with the sections 'Baseline', 'Thresholds', 'Scope and exclusions', 'How CI enforces it'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Propose the thresholds and where they are enforced. Default: the line and branch thresholds are the measured baseline rounded down to the whole percent, so today's code passes and coverage cannot fall; an existing threshold is never lowered: when the baseline is below it, the policy keeps it and says the gap. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of state_request. Name the coverage tool setting that fails a run below each threshold, and the CI job that runs it. Write the policy the person accepts. Reads from `measure_baseline`: `baseline`, `existing`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `state_request`: `constraints`, `out_of_scope`, `open_questions`. Open the files with read. The app locks this step's saved reply as `policy` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `thresholds` (list of (kind: line | branch, scope, value, basis)): always present; `enforcement` (object (setting, file, ci_job)): always present; `gaps` (list of (kind, existing, measured)): an existing threshold above the baseline; empty when none; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Coverage policy' with the sections 'Baseline', 'Thresholds', 'Scope and exclusions', 'How CI enforces it'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
@@ -224,10 +249,18 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
                 }
+              }
+            }
+          },
+          "output": {
+            "local": {
+              "for_approval": {
+                "max_chars": 700
               }
             }
           },
@@ -241,7 +274,10 @@
           "role": "orchestrator",
           "kind": "gate",
           "human_approval_action": "doc.accept.plan",
-          "human_approval_question": "Accept the thresholds and scope in 'Coverage policy'?",
+          "human_approval_question": {
+            "fill": "Accept these coverage thresholds and scope? Accepting lets the run change the managed worktree as listed; it makes no commit and leaves the remote untouched.\n{propose_policy.for_approval}\nThe full list is in the result of propose_policy."
+          },
+          "max_retries": 0,
           "choices": {
             "accept": "Accept",
             "decline": "Decline"
@@ -254,7 +290,10 @@
           },
           "timeout": "none",
           "brief": "",
-          "binds": "policy"
+          "binds": "policy",
+          "reads_stages": [
+            "propose_policy"
+          ]
         },
         {
           "stage_id": "configure_gate",
@@ -308,6 +347,7 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -338,7 +378,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 0,
-          "brief": "Run the job's commands here exactly as the CI file writes them: once as they are, which must pass, and once with a scratch source file inside the scope holding enough uncovered code to bring coverage below a threshold, which must fail naming coverage. Delete the scratch file and show the worktree matches its state before the drop. Check the CI file with the CI system's own validator when the project has one. Report proven only when both runs behave so. This step is not retried: a measured result stands. Reads from `configure_gate`: `job`, `files_changed`, `open_questions`; from `propose_policy`: `thresholds`, `open_questions`; from `state_request`: `commit`, `worktree_before`, `open_questions`. Reply data: `runs` (list of (case: unchanged | drop, command, passed, line_pct, branch_pct, message)): always present; `validated` (object (command, passed)): empty when there is no validator; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from state_request.commit, untracked files included; made_by is before_run for a file of state_request.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Run the job's commands here exactly as the CI file writes them: once as they are, which must pass, and once with a scratch source file inside the scope holding enough uncovered code to bring coverage below a threshold, which must fail naming coverage. Delete the scratch file and show the worktree matches its state before the drop. Check the CI file with the CI system's own validator when the project has one. Report proven only when both runs behave so. This step is not retried: a measured result stands. Reads from `configure_gate`: `job`, `files_changed`, `open_questions`; from `propose_policy`: `thresholds`, `open_questions`; from `state_request`: `commit`, `worktree_before`, `open_questions`. Reply data: `gate_proof` (string): proven when the unchanged run passes and the run with the scratch file fails naming coverage; not_proven when either run behaves otherwise; always present; `runs` (list of (case: unchanged | drop, command, passed, line_pct, branch_pct, message)): always present; `validated` (object (command, passed)): empty when there is no validator; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from state_request.commit, untracked files included; made_by is before_run for a file of state_request.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
@@ -377,6 +417,7 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -401,6 +442,17 @@
                 }
               }
             }
+          },
+          "output": {
+            "report": {
+              "gate_proof": {
+                "enum": [
+                  "proven",
+                  "not_proven"
+                ]
+              }
+            },
+            "result_from": "gate_proof"
           }
         },
         {
@@ -468,6 +520,17 @@
                   "stop": "halt"
                 }
               }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
             }
           }
         },
@@ -524,11 +587,13 @@
       ]
     },
     "tamma:needsEngine": [
+      "calls-and-fill",
       "hash-lock",
       "open-wait",
       "orchestrator-asks",
       "routes",
       "step-outputs",
+      "step-report",
       "subflow-call"
     ]
   },

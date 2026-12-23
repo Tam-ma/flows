@@ -18,9 +18,11 @@
     ],
     "tamma:catalogSpec": {
       "workflow_id": "regression-management",
-      "max_steps": 200,
+      "max_steps": 500,
       "loops": {
-        "extra": {},
+        "extra": {
+          "max": 2
+        },
         "person": {},
         "rounds": {
           "max": 2
@@ -43,7 +45,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Find every quarantined test by the project's quarantine convention (a skip marker with a quarantine reason, a quarantine list file, or a CI setting that runs them apart), each with where it is marked, when (from git history), its linked issue and its recorded reason, and choose the test for this run. Default: one test per run: the one the request names, else the one quarantined longest; the others are listed in that order for later runs. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Record HEAD and the files already changed. Change nothing. Reply data: `quarantined` (list of (test_id, path, marker, since, issue, reason)): oldest first; empty when none; `test` (object (test_id, path, marker, issue)): the chosen test; empty when none; `constraints` (list of (text, source)): limits the request or the project states; empty when none; `commit` (string): the full HEAD SHA; always present; `worktree_before` (list of (path, status)): files already changed or untracked when the run started; empty when the worktree was clean; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the project records no quarantine convention and none can be found in the tests or CI. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Find every quarantined test by the project's quarantine convention (a skip marker with a quarantine reason, a quarantine list file, or a CI setting that runs them apart), each with where it is marked, when (from git history), its linked issue and its recorded reason, and choose the test for this run. Default: one test per run: the one the request names, else the one quarantined longest; the others are listed in that order for later runs. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Record HEAD and the files already changed. Change nothing. Reply data: `quarantine_result` (string): chosen when at least one quarantined test is chosen; none when no test is quarantined; always present; `quarantined` (list of (test_id, path, marker, since, issue, reason)): oldest first; empty when none; `test` (object (test_id, path, marker, issue)): the chosen test; empty when none; `constraints` (list of (text, source)): limits the request or the project states; empty when none; `commit` (string): the full HEAD SHA; always present; `worktree_before` (list of (path, status)): files already changed or untracked when the run started; empty when the worktree was clean; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the project records no quarantine convention and none can be found in the tests or CI. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "worktree_before matches git status at the start",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -74,10 +76,32 @@
                 }
               }
             },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
             "chosen": "next",
             "none": {
               "goto": "report"
             }
+          },
+          "output": {
+            "report": {
+              "quarantine_result": {
+                "enum": [
+                  "chosen",
+                  "none"
+                ]
+              }
+            },
+            "result_from": "quarantine_result"
           }
         },
         {
@@ -116,7 +140,18 @@
                   "stop": "halt"
                 }
               }
-            }
+            },
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "depth_limit": "halt"
           }
         },
         {
@@ -135,7 +170,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Run the chosen test under the matrix with its quarantine lifted for these runs only (the framework's option to run it, or the marker removed and put back to its exact bytes afterwards), with a command that can be replayed exactly, and classify the result: flaky when it both passed and failed, with the cause found; cause_unknown when it both passed and failed and no cause could be shown; deterministic when it failed every run, with the failing assertion; not_reproduced when it never failed. Every run executes the test: a skip, a retry or a timeout counts against executed. Default: the matrix is 6 cells: random order with seeds 1, 2 and 3, each with parallel on and off. Runs per cell N = 3 divided by the CI failure rate, rounded up, then held between 10 and 200; N = 200 when the test has no CI history or a CI failure rate of 0. The total is 6 times N. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of list_quarantined. Reads from `list_quarantined`: `test`, `constraints`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `runs` (object (test_id, command, schedule: list of (order, seed, parallel), n_per_cell, total, executed, passes, failures, skipped, failing_cells)): the schedule and its result; always present; `ci_failure_rate` (object (failed, runs)): from CI history; empty when the test has no CI history; `cause` (object (class, location, evidence)): the cause class (order, time, shared state, network, resource, other, or for a deterministic failure the failing assertion) with file:line; empty when outcome is cause_unknown or not_reproduced; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the test cannot run at all.",
+          "brief": "Run the chosen test under the matrix with its quarantine lifted for these runs only (the framework's option to run it, or the marker removed and put back to its exact bytes afterwards), with a command that can be replayed exactly, and classify the result: flaky when it both passed and failed, with the cause found; cause_unknown when it both passed and failed and no cause could be shown; deterministic when it failed every run, with the failing assertion; not_reproduced when it never failed. Every run executes the test: a skip, a retry or a timeout counts against executed. Default: the matrix is 6 cells: random order with seeds 1, 2 and 3, each with parallel on and off. Runs per cell N = 3 divided by the CI failure rate, rounded up, then held between 10 and 200; N = 200 when the test has no CI history or a CI failure rate of 0. The total is 6 times N. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of list_quarantined. Reads from `list_quarantined`: `test`, `constraints`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `cause_kind` (string): flaky when the test fails only sometimes on unchanged code; deterministic when it fails every time on unchanged code; not_reproduced when it passes on every rerun; cause_unknown when the reruns cannot tell; always present; `runs` (object (test_id, command, schedule: list of (order, seed, parallel), n_per_cell, total, executed, passes, failures, skipped, failing_cells)): the schedule and its result; always present; `ci_failure_rate` (object (failed, runs)): from CI history; empty when the test has no CI history; `cause` (object (class, location, evidence)): the cause class (order, time, shared state, network, resource, other, or for a deterministic failure the failing assertion) with file:line; empty when outcome is cause_unknown or not_reproduced; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the test cannot run at all.",
           "acceptance_checks": [
             "runs names the command, the schedule, N per cell, the total and executed",
             "executed equals total, or the shortfall is explained",
@@ -178,6 +213,7 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -203,6 +239,19 @@
                 }
               }
             }
+          },
+          "output": {
+            "report": {
+              "cause_kind": {
+                "enum": [
+                  "flaky",
+                  "deterministic",
+                  "not_reproduced",
+                  "cause_unknown"
+                ]
+              }
+            },
+            "result_from": "cause_kind"
           }
         },
         {
@@ -259,6 +308,7 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -318,6 +368,7 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -341,7 +392,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 0,
-          "brief": "Replay the same command and schedule, with the same N per cell, now without any quarantine, then the test's own suite with the commands the repository facts name. Report proven only when executed equals the total with 0 failures, 0 skips and no timeout, and the suite passes; not_proven otherwise. Keep every failing run in the reply. This step is not retried: a measured failure stands, and only a changed fix earns a new proof. Reads from `rerun_and_classify`: `runs`, `policy_used`, `open_questions`; from `unquarantine`: `files_changed`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `list_quarantined`: `commit`, `worktree_before`, `open_questions`. Open the files with read. Reply data: `runs` (object (test_id, command, schedule, n_per_cell, total, executed, passes, failures, skipped, failing_cells)): the replay; always present; `suite` (list of (check, command, passed, counts, failing_tests)): each check the repository facts name for this code (tests, lint, type check, build), run once; always present; `not_run` (list of (check, command, reason)): checks the repository facts name that could not run; empty when every check ran; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from list_quarantined.commit, untracked files included; made_by is before_run for a file of list_quarantined.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Replay the same command and schedule, with the same N per cell, now without any quarantine, then the test's own suite with the commands the repository facts name. Report proven only when executed equals the total with 0 failures, 0 skips and no timeout, and the suite passes; not_proven otherwise. Keep every failing run in the reply. This step is not retried: a measured failure stands, and only a changed fix earns a new proof. Reads from `rerun_and_classify`: `runs`, `policy_used`, `open_questions`; from `unquarantine`: `files_changed`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `list_quarantined`: `commit`, `worktree_before`, `open_questions`. Open the files with read. Reply data: `green_proof` (string): proven when every test ran and none failed on every run; not_proven when a test failed or did not run; always present; `runs` (object (test_id, command, schedule, n_per_cell, total, executed, passes, failures, skipped, failing_cells)): the replay; always present; `suite` (list of (check, command, passed, counts, failing_tests)): each check the repository facts name for this code (tests, lint, type check, build), run once; always present; `not_run` (list of (check, command, reason)): checks the repository facts name that could not run; empty when every check ran; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from list_quarantined.commit, untracked files included; made_by is before_run for a file of list_quarantined.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "runs has the same command, schedule and N per cell as rerun_and_classify",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -382,6 +433,7 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -406,6 +458,17 @@
                 }
               }
             }
+          },
+          "output": {
+            "report": {
+              "green_proof": {
+                "enum": [
+                  "proven",
+                  "not_proven"
+                ]
+              }
+            },
+            "result_from": "green_proof"
           }
         },
         {
@@ -474,6 +537,17 @@
                   "stop": "halt"
                 }
               }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
             }
           }
         },
@@ -533,6 +607,7 @@
       "orchestrator-asks",
       "routes",
       "step-outputs",
+      "step-report",
       "subflow-call"
     ]
   },

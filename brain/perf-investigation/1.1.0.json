@@ -18,9 +18,11 @@
     ],
     "tamma:catalogSpec": {
       "workflow_id": "perf-investigation",
-      "max_steps": 200,
+      "max_steps": 500,
       "loops": {
-        "extra": {},
+        "extra": {
+          "max": 2
+        },
         "rounds": {
           "max": 2
         }
@@ -73,6 +75,17 @@
                   "stop": "halt"
                 }
               }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
             }
           }
         },
@@ -112,7 +125,18 @@
                   "stop": "halt"
                 }
               }
-            }
+            },
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "depth_limit": "halt"
           }
         },
         {
@@ -155,6 +179,17 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -214,6 +249,7 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -238,7 +274,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Profile the same workload with the project's profiler, or the platform's own, with the reason, and save its output under 'perf/profile' in the run's folder. Name each hotspot with file:line and its share of the metric, from the profile. Change no tracked file. Report found when a hotspot explains at least a fifth of the metric, none otherwise. Reads from `set_budget`: `metric`, `open_questions`; from `measure_before`: `before`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `profiler` (object (name, version, command, reason, output)): always present; `hotspots` (list of (id, path, line, symbol, share_pct, evidence)): ids H1, H2, ...; empty when none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Profile the same workload with the project's profiler, or the platform's own, with the reason, and save its output under 'perf/profile' in the run's folder. Name each hotspot with file:line and its share of the metric, from the profile. Change no tracked file. Report found when a hotspot explains at least a fifth of the metric, none otherwise. Reads from `set_budget`: `metric`, `open_questions`; from `measure_before`: `before`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `profile_result` (string): found when a hotspot explains at least a fifth of the metric; none when no hotspot does; always present; `profiler` (object (name, version, command, reason, output)): always present; `hotspots` (list of (id, path, line, symbol, share_pct, evidence)): ids H1, H2, ...; empty when none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
@@ -277,6 +313,7 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -287,6 +324,17 @@
             "none": {
               "goto": "report"
             }
+          },
+          "output": {
+            "report": {
+              "profile_result": {
+                "enum": [
+                  "found",
+                  "none"
+                ]
+              }
+            },
+            "result_from": "profile_result"
           }
         },
         {
@@ -304,7 +352,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Give the options for the hotspots, each with its expected gain, its risk and how behaviour stays the same, and choose one with the reason. Write the plan the person accepts: the budget, the before measurement, the hotspots, the change and how the gain is proven. When the after measurement showed no gain, plan a different change and say why. Reads from `set_budget`: `metric`, `budget`, `policy_used`, `open_questions`; from `measure_before`: `before`, `open_questions`; from `profile`: `hotspots`, `profiler`, `open_questions`; from `state_request`: `constraints`, `out_of_scope`, `open_questions`; from `measure_after`: `comparison`, `open_questions` (absent on the first pass). Reply data: `options` (list of (id, hotspot, change, expected_gain, risk, behaviour_kept)): always present; `chosen` (object (option_id, reason, files)): always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Performance plan' with the sections 'Budget', 'Before', 'Hotspots', 'Change', 'How the gain is proven'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Give the options for the hotspots, each with its expected gain, its risk and how behaviour stays the same, and choose one with the reason. Write the plan the person accepts: the budget, the before measurement, the hotspots, the change and how the gain is proven. When the after measurement showed no gain, plan a different change and say why. Reads from `set_budget`: `metric`, `budget`, `policy_used`, `open_questions`; from `measure_before`: `before`, `open_questions`; from `profile`: `hotspots`, `profiler`, `open_questions`; from `state_request`: `constraints`, `out_of_scope`, `open_questions`; from `measure_after`: `comparison`, `open_questions` (absent on the first pass). The app locks this step's saved reply as `plan` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `options` (list of (id, hotspot, change, expected_gain, risk, behaviour_kept)): always present; `chosen` (object (option_id, reason, files)): always present; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Performance plan' with the sections 'Budget', 'Before', 'Hotspots', 'Change', 'How the gain is proven'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
@@ -342,10 +390,18 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
                 }
+              }
+            }
+          },
+          "output": {
+            "local": {
+              "for_approval": {
+                "max_chars": 700
               }
             }
           },
@@ -359,7 +415,10 @@
           "role": "orchestrator",
           "kind": "gate",
           "human_approval_action": "doc.accept.plan",
-          "human_approval_question": "Accept the budget and the change in 'Performance plan'?",
+          "human_approval_question": {
+            "fill": "Accept this budget and change? Accepting lets the run change the managed worktree as listed; it makes no commit and leaves the remote untouched.\n{plan_change.for_approval}\nThe full list is in the result of plan_change."
+          },
+          "max_retries": 0,
           "choices": {
             "accept": "Accept",
             "decline": "Decline"
@@ -372,7 +431,10 @@
           },
           "timeout": "none",
           "brief": "",
-          "binds": "plan"
+          "binds": "plan",
+          "reads_stages": [
+            "plan_change"
+          ]
         },
         {
           "stage_id": "optimize",
@@ -428,6 +490,7 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -458,7 +521,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 0,
-          "brief": "Measure again with the same command, workload, environment and run count as measure_before, save the raw runs under 'perf/after', and compare with the rule in set_budget's policy_used. Then run the checks the repository facts name. Report gain only when the comparison shows a gain and the checks pass; no_gain otherwise. This step is not retried: a measured result stands. Reads from `set_budget`: `metric`, `budget`, `policy_used`, `open_questions`; from `measure_before`: `before`, `open_questions`; from `optimize`: `files_changed`, `open_questions`; from `state_request`: `commit`, `worktree_before`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `after` (object (command, workload, unit, warmups, runs: list of number, mean, stdev, environment)): always present; `comparison` (object (delta, delta_pct, combined_se, gain, meets_budget)): always present; `suite` (list of (check, command, passed, counts, failing_tests)): each check the repository facts name for this code (tests, lint, type check, build), run once; always present; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from state_request.commit, untracked files included; made_by is before_run for a file of state_request.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Measure again with the same command, workload, environment and run count as measure_before, save the raw runs under 'perf/after', and compare with the rule in set_budget's policy_used. Then run the checks the repository facts name. Report gain only when the comparison shows a gain and the checks pass; no_gain otherwise. This step is not retried: a measured result stands. Reads from `set_budget`: `metric`, `budget`, `policy_used`, `open_questions`; from `measure_before`: `before`, `open_questions`; from `optimize`: `files_changed`, `open_questions`; from `state_request`: `commit`, `worktree_before`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `gain_result` (string): gain when the comparison shows a gain and the checks pass; no_gain when it does not, or a check fails; always present; `after` (object (command, workload, unit, warmups, runs: list of number, mean, stdev, environment)): always present; `comparison` (object (delta, delta_pct, combined_se, gain, meets_budget)): always present; `suite` (list of (check, command, passed, counts, failing_tests)): each check the repository facts name for this code (tests, lint, type check, build), run once; always present; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from state_request.commit, untracked files included; made_by is before_run for a file of state_request.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
@@ -499,6 +562,7 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -523,6 +587,17 @@
                 }
               }
             }
+          },
+          "output": {
+            "report": {
+              "gain_result": {
+                "enum": [
+                  "gain",
+                  "no_gain"
+                ]
+              }
+            },
+            "result_from": "gain_result"
           }
         },
         {
@@ -591,6 +666,17 @@
                   "stop": "halt"
                 }
               }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
             }
           }
         },
@@ -648,11 +734,13 @@
       ]
     },
     "tamma:needsEngine": [
+      "calls-and-fill",
       "hash-lock",
       "open-wait",
       "orchestrator-asks",
       "routes",
       "step-outputs",
+      "step-report",
       "subflow-call"
     ]
   },

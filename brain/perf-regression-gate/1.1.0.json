@@ -18,9 +18,11 @@
     ],
     "tamma:catalogSpec": {
       "workflow_id": "perf-regression-gate",
-      "max_steps": 200,
+      "max_steps": 500,
       "loops": {
-        "extra": {},
+        "extra": {
+          "max": 2
+        },
         "rounds": {
           "max": 2
         }
@@ -70,6 +72,17 @@
                   "stop": "halt"
                 }
               }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
             }
           }
         },
@@ -109,7 +122,18 @@
                   "stop": "halt"
                 }
               }
-            }
+            },
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "depth_limit": "halt"
           }
         },
         {
@@ -127,7 +151,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Find the CI configuration file and the runners its jobs use, the benchmarks in scope with the command, metric and unit of each, and any performance job that exists. Report none when the code in scope has no benchmark: the gate needs one first. Change no file. Reads from `state_request`: `targets`, `constraints`, `out_of_scope`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `ci` (object (system, file, runners, existing_jobs)): always present; `benchmarks` (list of (id, command, metric, unit, path)): empty when there are none; `history` (list of (benchmark, runs, link)): CI runs of each benchmark; empty when there are none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Find the CI configuration file and the runners its jobs use, the benchmarks in scope with the command, metric and unit of each, and any performance job that exists. Report none when the code in scope has no benchmark: the gate needs one first. Change no file. Reads from `state_request`: `targets`, `constraints`, `out_of_scope`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `benchmarks_result` (string): some when the code in scope has at least one benchmark; none when it has none; always present; `ci` (object (system, file, runners, existing_jobs)): always present; `benchmarks` (list of (id, command, metric, unit, path)): empty when there are none; `history` (list of (benchmark, runs, link)): CI runs of each benchmark; empty when there are none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
@@ -161,10 +185,32 @@
                 }
               }
             },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
             "some": "next",
             "none": {
               "goto": "report"
             }
+          },
+          "output": {
+            "report": {
+              "benchmarks_result": {
+                "enum": [
+                  "some",
+                  "none"
+                ]
+              }
+            },
+            "result_from": "benchmarks_result"
           }
         },
         {
@@ -219,6 +265,7 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -280,6 +327,7 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -305,7 +353,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 0,
-          "brief": "Run the job's commands here exactly as the CI file writes them: once as they are, which must pass, and once with a slowdown of twice the threshold seeded in one benchmarked function, which must fail with the benchmark named. Restore the seeded file to its exact bytes and show its git blob id matches the one before. Check the CI file with the CI system's own validator when the project has one. Report proven only when both runs behave so and the file is restored. This step is not retried: a measured result stands. Reads from `configure_gate`: `job`, `files_changed`, `open_questions`; from `measure_noise`: `thresholds`, `open_questions`; from `state_request`: `commit`, `worktree_before`, `open_questions`. Reply data: `runs` (list of (case: unchanged | slowdown, command, passed, message)): always present; `restored` (bool): always present; `validated` (object (command, passed)): empty when there is no validator; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from state_request.commit, untracked files included; made_by is before_run for a file of state_request.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the seeded file cannot be restored to its exact bytes.",
+          "brief": "Run the job's commands here exactly as the CI file writes them: once as they are, which must pass, and once with a slowdown of twice the threshold seeded in one benchmarked function, which must fail with the benchmark named. Restore the seeded file to its exact bytes and show its git blob id matches the one before. Check the CI file with the CI system's own validator when the project has one. Report proven only when both runs behave so and the file is restored. This step is not retried: a measured result stands. Reads from `configure_gate`: `job`, `files_changed`, `open_questions`; from `measure_noise`: `thresholds`, `open_questions`; from `state_request`: `commit`, `worktree_before`, `open_questions`. Reply data: `gate_proof` (string): proven when the unchanged run passes, the run with the seeded slowdown fails naming the benchmark, and the seeded file is restored; not_proven when either run behaves otherwise, or the file is not restored; always present; `runs` (list of (case: unchanged | slowdown, command, passed, message)): always present; `restored` (bool): always present; `validated` (object (command, passed)): empty when there is no validator; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from state_request.commit, untracked files included; made_by is before_run for a file of state_request.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the seeded file cannot be restored to its exact bytes.",
           "acceptance_checks": [
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
@@ -344,6 +392,7 @@
               "ask": {
                 "answers": "orchestrator",
                 "timeout": "none",
+                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "stop": "halt"
@@ -368,6 +417,17 @@
                 }
               }
             }
+          },
+          "output": {
+            "report": {
+              "gate_proof": {
+                "enum": [
+                  "proven",
+                  "not_proven"
+                ]
+              }
+            },
+            "result_from": "gate_proof"
           }
         },
         {
@@ -435,6 +495,17 @@
                   "stop": "halt"
                 }
               }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
             }
           }
         },
@@ -494,6 +565,7 @@
       "orchestrator-asks",
       "routes",
       "step-outputs",
+      "step-report",
       "subflow-call"
     ]
   },

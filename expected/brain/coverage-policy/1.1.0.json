@@ -282,7 +282,7 @@
     "stage_id": "propose_policy",
     "role": "tester",
     "recommended_tier": "balanced",
-    "brief": "Propose the thresholds and where they are enforced. Default: the line and branch thresholds are the measured baseline rounded down to the whole percent, so today's code passes and coverage cannot fall; an existing threshold is never lowered: when the baseline is below it, the policy keeps it and says the gap. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of state_request. Name the coverage tool setting that fails a run below each threshold, and the CI job that runs it. Write the policy the person accepts. Reads from `measure_baseline`: `baseline`, `existing`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `state_request`: `constraints`, `out_of_scope`, `open_questions`. Open the files with read. Reply data: `thresholds` (list of (kind: line | branch, scope, value, basis)): always present; `enforcement` (object (setting, file, ci_job)): always present; `gaps` (list of (kind, existing, measured)): an existing threshold above the baseline; empty when none; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Coverage policy' with the sections 'Baseline', 'Thresholds', 'Scope and exclusions', 'How CI enforces it'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Propose the thresholds and where they are enforced. Default: the line and branch thresholds are the measured baseline rounded down to the whole percent, so today's code passes and coverage cannot fall; an existing threshold is never lowered: when the baseline is below it, the policy keeps it and says the gap. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of state_request. Name the coverage tool setting that fails a run below each threshold, and the CI job that runs it. Write the policy the person accepts. Reads from `measure_baseline`: `baseline`, `existing`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `state_request`: `constraints`, `out_of_scope`, `open_questions`. Open the files with read. The app locks this step's saved reply as `policy` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `thresholds` (list of (kind: line | branch, scope, value, basis)): always present; `enforcement` (object (setting, file, ci_job)): always present; `gaps` (list of (kind, existing, measured)): an existing threshold above the baseline; empty when none; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Coverage policy' with the sections 'Baseline', 'Thresholds', 'Scope and exclusions', 'How CI enforces it'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
@@ -307,6 +307,13 @@
      "gather_repo_facts",
      "state_request"
     ],
+    "output": {
+     "local": {
+      "for_approval": {
+       "max_chars": 700
+      }
+     }
+    },
     "hash": {
      "lock": "policy"
     }
@@ -319,7 +326,13 @@
     "stage_id": "approve_policy",
     "kind": "action_approval",
     "reason_code": "human_approval_required",
-    "question": "Accept the thresholds and scope in 'Coverage policy'?",
+    "question": "Accept the coverage policy: what should happen next?",
+    "question_fill": {
+     "fill": "Accept these coverage thresholds and scope? Accepting lets the run change the managed worktree as listed; it makes no commit and leaves the remote untouched.\n{propose_policy.for_approval}\nThe full list is in the result of propose_policy."
+    },
+    "reads_stages": [
+     "propose_policy"
+    ],
     "options": [
      {
       "id": "accept",
@@ -380,7 +393,7 @@
     "stage_id": "prove_gate",
     "role": "tester",
     "recommended_tier": "balanced",
-    "brief": "Run the job's commands here exactly as the CI file writes them: once as they are, which must pass, and once with a scratch source file inside the scope holding enough uncovered code to bring coverage below a threshold, which must fail naming coverage. Delete the scratch file and show the worktree matches its state before the drop. Check the CI file with the CI system's own validator when the project has one. Report proven only when both runs behave so. This step is not retried: a measured result stands. Reads from `configure_gate`: `job`, `files_changed`, `open_questions`; from `propose_policy`: `thresholds`, `open_questions`; from `state_request`: `commit`, `worktree_before`, `open_questions`. Reply data: `runs` (list of (case: unchanged | drop, command, passed, line_pct, branch_pct, message)): always present; `validated` (object (command, passed)): empty when there is no validator; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from state_request.commit, untracked files included; made_by is before_run for a file of state_request.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Run the job's commands here exactly as the CI file writes them: once as they are, which must pass, and once with a scratch source file inside the scope holding enough uncovered code to bring coverage below a threshold, which must fail naming coverage. Delete the scratch file and show the worktree matches its state before the drop. Check the CI file with the CI system's own validator when the project has one. Report proven only when both runs behave so. This step is not retried: a measured result stands. Reads from `configure_gate`: `job`, `files_changed`, `open_questions`; from `propose_policy`: `thresholds`, `open_questions`; from `state_request`: `commit`, `worktree_before`, `open_questions`. Reply data: `gate_proof` (string): proven when the unchanged run passes and the run with the scratch file fails naming coverage; not_proven when either run behaves otherwise; always present; `runs` (list of (case: unchanged | drop, command, passed, line_pct, branch_pct, message)): always present; `validated` (object (command, passed)): empty when there is no validator; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from state_request.commit, untracked files included; made_by is before_run for a file of state_request.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
@@ -405,7 +418,18 @@
      "configure_gate",
      "propose_policy",
      "state_request"
-    ]
+    ],
+    "output": {
+     "report": {
+      "gate_proof": {
+       "enum": [
+        "proven",
+        "not_proven"
+       ]
+      }
+     },
+     "result_from": "gate_proof"
+    }
    }
   },
   "review_gate #1": {
@@ -531,11 +555,25 @@
    }
   },
   "state_request #4": {
-   "kind": "escalate",
+   "kind": "await_human",
    "body": {
+    "wait_id": "ask-state_request-1",
     "stage_id": "state_request",
-    "reason_code": "blocked",
-    "message": "The action of stage 'state_request' was refused."
+    "kind": "escalation",
+    "reason_code": "action_denied",
+    "question": "'State the request' needs a decision (action_denied). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
    }
   },
   "compile_repo_facts #2": {
@@ -665,44 +703,29 @@
     "message": "A person stopped the run at stage 'prove_gate'."
    }
   },
-  "configure_gate #2": {
-   "kind": "execute",
+  "prove_gate #3": {
+   "kind": "await_human",
    "body": {
-    "stage_id": "configure_gate",
-    "role": "devops",
-    "recommended_tier": "balanced",
-    "brief": "Set the accepted thresholds in the coverage tool's own configuration, so a run below them fails, and make the CI job run the coverage command so that failure fails the job. Add or change no exclusion unless the policy names it, and use no secret. Change only the managed worktree; make no commit and leave the remote untouched. Act on the issues of `review_gate` whose owner is `configure_gate`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `propose_policy`: `thresholds`, `enforcement`, `open_questions` and its files; from `review_gate`: `issues`, `open_questions` (absent on the first pass); from `prove_gate`: `runs`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `job` (object (file, name, commands)): always present; `files_changed` (list of (path, why)): every file this step changed in the worktree; empty when it changed none; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
-    "acceptance_checks": [
-     "The thresholds set are the accepted ones",
-     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
-     "Every open question of the steps it reads is in its own open_questions"
-    ],
-    "exact_calls": [
+    "wait_id": "ask-prove_gate-2",
+    "stage_id": "prove_gate",
+    "kind": "escalation",
+    "reason_code": "output_invalid",
+    "question": "'Prove the gate fails on a drop' needs a decision (output_invalid). What should happen next?",
+    "options": [
      {
-      "type": "provider_turn",
-      "role": "devops",
-      "tier": "balanced",
-      "allowed_tools": [
-       "read",
-       "grep",
-       "glob",
-       "write",
-       "git_read"
-      ]
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
      }
     ],
-    "max_retries": 2,
-    "reads_stages": [
-     "propose_policy",
-     "prove_gate"
-    ],
-    "hash": {
-     "match": "policy",
-     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
-    }
+    "expires": "never"
    }
   },
-  "configure_gate #3": {
+  "configure_gate #2": {
    "kind": "execute",
    "body": {
     "stage_id": "configure_gate",
@@ -867,7 +890,7 @@
     "message": "A person stopped the run at stage 'propose_policy'."
    }
   },
-  "configure_gate #4": {
+  "configure_gate #3": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-configure_gate-2",
@@ -896,7 +919,7 @@
     "message": "A person stopped the run at stage 'configure_gate'."
    }
   },
-  "prove_gate #3": {
+  "prove_gate #4": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-prove_gate-2",
@@ -1064,8 +1087,7 @@
     "options": [
      {
       "id": "rework",
-      "label": "Rework",
-      "orchestrator": true
+      "label": "Rework"
      },
      {
       "id": "stop",
@@ -1119,7 +1141,29 @@
     "expires": "never"
    }
   },
-  "prove_gate #4": {
+  "state_request #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-state_request-2",
+    "stage_id": "state_request",
+    "kind": "escalation",
+    "reason_code": "action_denied",
+    "question": "'State the request' needs a decision (action_denied). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "prove_gate #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-prove_gate-3",
@@ -1207,7 +1251,7 @@
     "expires": "never"
    }
   },
-  "configure_gate #5": {
+  "configure_gate #4": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-configure_gate-3",
@@ -1284,8 +1328,7 @@
     "options": [
      {
       "id": "rework",
-      "label": "Rework",
-      "orchestrator": true
+      "label": "Rework"
      },
      {
       "id": "stop",
@@ -1415,7 +1458,9 @@
      "summary": "stub"
     }
    ],
-   "result": "proven",
+   "report": {
+    "gate_proof": "proven"
+   },
    "executed_role": "tester"
   },
   "review_gate succeeded #1": {
@@ -1889,7 +1934,9 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
-   "result": "proven",
+   "report": {
+    "gate_proof": "proven"
+   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -1909,6 +1956,9 @@
     }
    ],
    "result": "not_proven",
+   "report": {
+    "gate_proof": "proven"
+   },
    "executed_role": "tester"
   },
   "review_gate succeeded #2": {
@@ -1938,7 +1988,9 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
-   "result": "proven",
+   "report": {
+    "gate_proof": "proven"
+   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -2670,7 +2722,9 @@
    "state_request #1",
    "  -> state_request failed #2",
    "state_request #4",
-   "finished: escalate:blocked"
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v1, recover": [
    "started as v1",
@@ -3398,7 +3452,9 @@
    "state_request #1",
    "  -> state_request failed #2",
    "state_request #4",
-   "finished: escalate:blocked"
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v2, recover": [
    "started as v2",
@@ -4126,7 +4182,9 @@
    "state_request #1",
    "  -> state_request failed #2",
    "state_request #4",
-   "finished: escalate:blocked"
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v3, recover": [
    "started as v3",
@@ -4854,7 +4912,9 @@
    "state_request #1",
    "  -> state_request failed #2",
    "state_request #4",
-   "finished: escalate:blocked"
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v3, recover, sub-flows": [
    "started as v3",
@@ -4999,7 +5059,9 @@
    "state_request #1",
    "  -> state_request failed #2",
    "state_request #4",
-   "finished: escalate:blocked"
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v3, recover, sub-flows, docs": [
    "started as v3",
@@ -5110,16 +5172,10 @@
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate succeeded #2",
-   "configure_gate #2",
-   "  -> configure_gate succeeded #1",
-   "prove_gate #1",
-   "  -> prove_gate succeeded #1",
-   "review_gate #1",
-   "  -> review_gate succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "prove_gate #3",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v1, routing only: the gate review asks for changes once": [
    "started as v1",
@@ -5156,7 +5212,7 @@
    "  -> prove_gate succeeded #1",
    "review_gate #1",
    "  -> review_gate succeeded #2",
-   "configure_gate #3",
+   "configure_gate #2",
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate succeeded #1",
@@ -5200,16 +5256,10 @@
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate succeeded #2",
-   "configure_gate #2",
-   "  -> configure_gate succeeded #1",
-   "prove_gate #1",
-   "  -> prove_gate succeeded #1",
-   "review_gate #1",
-   "  -> review_gate succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "prove_gate #3",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v3, routing only: the gate review asks for changes once": [
    "started as v3",
@@ -5246,7 +5296,7 @@
    "  -> prove_gate succeeded #1",
    "review_gate #1",
    "  -> review_gate succeeded #2",
-   "configure_gate #3",
+   "configure_gate #2",
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate succeeded #1",
@@ -5290,16 +5340,10 @@
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate succeeded #2",
-   "configure_gate #2",
-   "  -> configure_gate succeeded #1",
-   "prove_gate #1",
-   "  -> prove_gate succeeded #1",
-   "review_gate #1",
-   "  -> review_gate succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "prove_gate #3",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v1, routing only: the gate review asks for changes once, sub-flows": [
    "started as v1",
@@ -5336,7 +5380,7 @@
    "  -> prove_gate succeeded #1",
    "review_gate #1",
    "  -> review_gate succeeded #2",
-   "configure_gate #3",
+   "configure_gate #2",
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate succeeded #1",
@@ -5380,16 +5424,10 @@
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate succeeded #2",
-   "configure_gate #2",
-   "  -> configure_gate succeeded #1",
-   "prove_gate #1",
-   "  -> prove_gate succeeded #1",
-   "review_gate #1",
-   "  -> review_gate succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "prove_gate #3",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v1, routing only: the gate review asks for changes once, sub-flows, docs": [
    "started as v1",
@@ -5426,7 +5464,7 @@
    "  -> prove_gate succeeded #1",
    "review_gate #1",
    "  -> review_gate succeeded #2",
-   "configure_gate #3",
+   "configure_gate #2",
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate succeeded #1",
@@ -5470,16 +5508,10 @@
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate succeeded #2",
-   "configure_gate #2",
-   "  -> configure_gate succeeded #1",
-   "prove_gate #1",
-   "  -> prove_gate succeeded #1",
-   "review_gate #1",
-   "  -> review_gate succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "prove_gate #3",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v3, routing only: the gate review asks for changes once, sub-flows": [
    "started as v3",
@@ -5516,7 +5548,7 @@
    "  -> prove_gate succeeded #1",
    "review_gate #1",
    "  -> review_gate succeeded #2",
-   "configure_gate #3",
+   "configure_gate #2",
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate succeeded #1",
@@ -5560,16 +5592,10 @@
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate succeeded #2",
-   "configure_gate #2",
-   "  -> configure_gate succeeded #1",
-   "prove_gate #1",
-   "  -> prove_gate succeeded #1",
-   "review_gate #1",
-   "  -> review_gate succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "prove_gate #3",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v3, routing only: the gate review asks for changes once, sub-flows, docs": [
    "started as v3",
@@ -5606,7 +5632,7 @@
    "  -> prove_gate succeeded #1",
    "review_gate #1",
    "  -> review_gate succeeded #2",
-   "configure_gate #3",
+   "configure_gate #2",
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate succeeded #1",
@@ -5875,7 +5901,7 @@
    "  -> configure_gate failed #1",
    "configure_gate #1",
    "  -> configure_gate failed #1",
-   "configure_gate #4",
+   "configure_gate #3",
    "  -> stop",
    "halt #6",
    "finished: halt:cancelled"
@@ -5913,7 +5939,7 @@
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate failed #1",
-   "prove_gate #3",
+   "prove_gate #4",
    "  -> stop",
    "halt #2",
    "finished: halt:cancelled"
@@ -6077,13 +6103,13 @@
    "  -> prove_gate succeeded #1",
    "review_gate #1",
    "  -> review_gate succeeded #3",
-   "configure_gate #3",
+   "configure_gate #2",
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate succeeded #1",
    "review_gate #1",
    "  -> review_gate succeeded #3",
-   "configure_gate #3",
+   "configure_gate #2",
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate succeeded #1",
@@ -6158,6 +6184,19 @@
    "state_request #1",
    "  -> state_request blocked #1",
    "state_request #6",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, denied, state_request answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #4",
+   "  -> retry",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #7",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -6309,7 +6348,7 @@
    "  -> retry",
    "prove_gate #1",
    "  -> prove_gate failed #1",
-   "prove_gate #4",
+   "prove_gate #5",
    "  -> stop",
    "halt #2",
    "finished: halt:cancelled"
@@ -6378,6 +6417,19 @@
    "state_request #1",
    "  -> state_request blocked #1",
    "state_request #6",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, denied, sub-flows, state_request answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #4",
+   "  -> retry",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #7",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -6529,7 +6581,7 @@
    "  -> retry",
    "prove_gate #1",
    "  -> prove_gate failed #1",
-   "prove_gate #4",
+   "prove_gate #5",
    "  -> stop",
    "halt #2",
    "finished: halt:cancelled"
@@ -6598,6 +6650,19 @@
    "state_request #1",
    "  -> state_request blocked #1",
    "state_request #6",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, denied, sub-flows, docs, state_request answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #4",
+   "  -> retry",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #7",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -6749,7 +6814,7 @@
    "  -> retry",
    "prove_gate #1",
    "  -> prove_gate failed #1",
-   "prove_gate #4",
+   "prove_gate #5",
    "  -> stop",
    "halt #2",
    "finished: halt:cancelled"
@@ -6783,6 +6848,50 @@
    "  -> propose_policy succeeded #1",
    "approve_policy #1",
    "  -> decline",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the gate does not fail on the drop once, prove_gate answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "measure_baseline #1",
+   "  -> measure_baseline succeeded #1",
+   "propose_policy #1",
+   "  -> propose_policy succeeded #1",
+   "approve_policy #1",
+   "  -> accept",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #2",
+   "prove_gate #3",
+   "  -> retry",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #1",
+   "review_gate #1",
+   "  -> review_gate succeeded #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -6856,6 +6965,50 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the gate does not fail on the drop once, sub-flows, prove_gate answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "measure_baseline #1",
+   "  -> measure_baseline succeeded #1",
+   "propose_policy #1",
+   "  -> propose_policy succeeded #1",
+   "approve_policy #1",
+   "  -> accept",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #2",
+   "prove_gate #3",
+   "  -> retry",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #1",
+   "review_gate #1",
+   "  -> review_gate succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, routing only: the gate review asks for changes once, sub-flows, approve_policy answered decline": [
    "started as v3",
    "state_request #1",
@@ -6919,6 +7072,50 @@
    "  -> propose_policy succeeded #1",
    "approve_policy #1",
    "  -> decline",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the gate does not fail on the drop once, sub-flows, docs, prove_gate answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "measure_baseline #1",
+   "  -> measure_baseline succeeded #1",
+   "propose_policy #1",
+   "  -> propose_policy succeeded #1",
+   "approve_policy #1",
+   "  -> accept",
+   "configure_gate #1",
+   "  -> configure_gate succeeded #1",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #2",
+   "prove_gate #3",
+   "  -> retry",
+   "prove_gate #1",
+   "  -> prove_gate succeeded #1",
+   "review_gate #1",
+   "  -> review_gate succeeded #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -7379,7 +7576,7 @@
    "  -> configure_gate failed #1",
    "configure_gate #1",
    "  -> configure_gate failed #1",
-   "configure_gate #4",
+   "configure_gate #3",
    "  -> retry",
    "configure_gate #1",
    "  -> configure_gate failed #1",
@@ -7387,7 +7584,7 @@
    "  -> configure_gate failed #1",
    "configure_gate #1",
    "  -> configure_gate failed #1",
-   "configure_gate #5",
+   "configure_gate #4",
    "  -> stop",
    "halt #6",
    "finished: halt:cancelled"
@@ -7459,11 +7656,11 @@
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate failed #1",
-   "prove_gate #3",
+   "prove_gate #4",
    "  -> retry",
    "prove_gate #1",
    "  -> prove_gate failed #1",
-   "prove_gate #4",
+   "prove_gate #5",
    "  -> stop",
    "halt #2",
    "finished: halt:cancelled"
@@ -7778,13 +7975,13 @@
    "  -> prove_gate succeeded #1",
    "review_gate #1",
    "  -> review_gate succeeded #3",
-   "configure_gate #3",
+   "configure_gate #2",
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate succeeded #1",
    "review_gate #1",
    "  -> review_gate succeeded #3",
-   "configure_gate #3",
+   "configure_gate #2",
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate succeeded #1",
@@ -7792,7 +7989,7 @@
    "  -> review_gate succeeded #3",
    "review_gate #3",
    "  -> rework",
-   "configure_gate #3",
+   "configure_gate #2",
    "  -> configure_gate succeeded #1",
    "prove_gate #1",
    "  -> prove_gate succeeded #1",

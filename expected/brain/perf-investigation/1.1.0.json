@@ -315,7 +315,7 @@
     "stage_id": "profile",
     "role": "developer",
     "recommended_tier": "balanced",
-    "brief": "Profile the same workload with the project's profiler, or the platform's own, with the reason, and save its output under 'perf/profile' in the run's folder. Name each hotspot with file:line and its share of the metric, from the profile. Change no tracked file. Report found when a hotspot explains at least a fifth of the metric, none otherwise. Reads from `set_budget`: `metric`, `open_questions`; from `measure_before`: `before`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `profiler` (object (name, version, command, reason, output)): always present; `hotspots` (list of (id, path, line, symbol, share_pct, evidence)): ids H1, H2, ...; empty when none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Profile the same workload with the project's profiler, or the platform's own, with the reason, and save its output under 'perf/profile' in the run's folder. Name each hotspot with file:line and its share of the metric, from the profile. Change no tracked file. Report found when a hotspot explains at least a fifth of the metric, none otherwise. Reads from `set_budget`: `metric`, `open_questions`; from `measure_before`: `before`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `profile_result` (string): found when a hotspot explains at least a fifth of the metric; none when no hotspot does; always present; `profiler` (object (name, version, command, reason, output)): always present; `hotspots` (list of (id, path, line, symbol, share_pct, evidence)): ids H1, H2, ...; empty when none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
@@ -340,7 +340,18 @@
      "set_budget",
      "measure_before",
      "gather_repo_facts"
-    ]
+    ],
+    "output": {
+     "report": {
+      "profile_result": {
+       "enum": [
+        "found",
+        "none"
+       ]
+      }
+     },
+     "result_from": "profile_result"
+    }
    }
   },
   "plan_change #1": {
@@ -349,7 +360,7 @@
     "stage_id": "plan_change",
     "role": "developer",
     "recommended_tier": "balanced",
-    "brief": "Give the options for the hotspots, each with its expected gain, its risk and how behaviour stays the same, and choose one with the reason. Write the plan the person accepts: the budget, the before measurement, the hotspots, the change and how the gain is proven. When the after measurement showed no gain, plan a different change and say why. Reads from `set_budget`: `metric`, `budget`, `policy_used`, `open_questions`; from `measure_before`: `before`, `open_questions`; from `profile`: `hotspots`, `profiler`, `open_questions`; from `state_request`: `constraints`, `out_of_scope`, `open_questions`; from `measure_after`: `comparison`, `open_questions` (absent on the first pass). Reply data: `options` (list of (id, hotspot, change, expected_gain, risk, behaviour_kept)): always present; `chosen` (object (option_id, reason, files)): always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Performance plan' with the sections 'Budget', 'Before', 'Hotspots', 'Change', 'How the gain is proven'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Give the options for the hotspots, each with its expected gain, its risk and how behaviour stays the same, and choose one with the reason. Write the plan the person accepts: the budget, the before measurement, the hotspots, the change and how the gain is proven. When the after measurement showed no gain, plan a different change and say why. Reads from `set_budget`: `metric`, `budget`, `policy_used`, `open_questions`; from `measure_before`: `before`, `open_questions`; from `profile`: `hotspots`, `profiler`, `open_questions`; from `state_request`: `constraints`, `out_of_scope`, `open_questions`; from `measure_after`: `comparison`, `open_questions` (absent on the first pass). The app locks this step's saved reply as `plan` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `options` (list of (id, hotspot, change, expected_gain, risk, behaviour_kept)): always present; `chosen` (object (option_id, reason, files)): always present; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Performance plan' with the sections 'Budget', 'Before', 'Hotspots', 'Change', 'How the gain is proven'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
@@ -375,6 +386,13 @@
      "profile",
      "state_request"
     ],
+    "output": {
+     "local": {
+      "for_approval": {
+       "max_chars": 700
+      }
+     }
+    },
     "hash": {
      "lock": "plan"
     }
@@ -387,7 +405,13 @@
     "stage_id": "approve_plan",
     "kind": "action_approval",
     "reason_code": "human_approval_required",
-    "question": "Accept the budget and the change in 'Performance plan'?",
+    "question": "Accept the budget and the change: what should happen next?",
+    "question_fill": {
+     "fill": "Accept this budget and change? Accepting lets the run change the managed worktree as listed; it makes no commit and leaves the remote untouched.\n{plan_change.for_approval}\nThe full list is in the result of plan_change."
+    },
+    "reads_stages": [
+     "plan_change"
+    ],
     "options": [
      {
       "id": "accept",
@@ -451,7 +475,7 @@
     "stage_id": "measure_after",
     "role": "tester",
     "recommended_tier": "balanced",
-    "brief": "Measure again with the same command, workload, environment and run count as measure_before, save the raw runs under 'perf/after', and compare with the rule in set_budget's policy_used. Then run the checks the repository facts name. Report gain only when the comparison shows a gain and the checks pass; no_gain otherwise. This step is not retried: a measured result stands. Reads from `set_budget`: `metric`, `budget`, `policy_used`, `open_questions`; from `measure_before`: `before`, `open_questions`; from `optimize`: `files_changed`, `open_questions`; from `state_request`: `commit`, `worktree_before`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `after` (object (command, workload, unit, warmups, runs: list of number, mean, stdev, environment)): always present; `comparison` (object (delta, delta_pct, combined_se, gain, meets_budget)): always present; `suite` (list of (check, command, passed, counts, failing_tests)): each check the repository facts name for this code (tests, lint, type check, build), run once; always present; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from state_request.commit, untracked files included; made_by is before_run for a file of state_request.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Measure again with the same command, workload, environment and run count as measure_before, save the raw runs under 'perf/after', and compare with the rule in set_budget's policy_used. Then run the checks the repository facts name. Report gain only when the comparison shows a gain and the checks pass; no_gain otherwise. This step is not retried: a measured result stands. Reads from `set_budget`: `metric`, `budget`, `policy_used`, `open_questions`; from `measure_before`: `before`, `open_questions`; from `optimize`: `files_changed`, `open_questions`; from `state_request`: `commit`, `worktree_before`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `gain_result` (string): gain when the comparison shows a gain and the checks pass; no_gain when it does not, or a check fails; always present; `after` (object (command, workload, unit, warmups, runs: list of number, mean, stdev, environment)): always present; `comparison` (object (delta, delta_pct, combined_se, gain, meets_budget)): always present; `suite` (list of (check, command, passed, counts, failing_tests)): each check the repository facts name for this code (tests, lint, type check, build), run once; always present; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from state_request.commit, untracked files included; made_by is before_run for a file of state_request.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
@@ -478,7 +502,18 @@
      "optimize",
      "state_request",
      "gather_repo_facts"
-    ]
+    ],
+    "output": {
+     "report": {
+      "gain_result": {
+       "enum": [
+        "gain",
+        "no_gain"
+       ]
+      }
+     },
+     "result_from": "gain_result"
+    }
    }
   },
   "review_change #1": {
@@ -606,11 +641,25 @@
    }
   },
   "state_request #4": {
-   "kind": "escalate",
+   "kind": "await_human",
    "body": {
+    "wait_id": "ask-state_request-1",
     "stage_id": "state_request",
-    "reason_code": "blocked",
-    "message": "The action of stage 'state_request' was refused."
+    "kind": "escalation",
+    "reason_code": "action_denied",
+    "question": "'State the request' needs a decision (action_denied). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
    }
   },
   "compile_repo_facts #2": {
@@ -740,68 +789,55 @@
     "message": "A person stopped the run at stage 'measure_after'."
    }
   },
-  "plan_change #2": {
-   "kind": "execute",
-   "body": {
-    "stage_id": "plan_change",
-    "role": "developer",
-    "recommended_tier": "balanced",
-    "brief": "Give the options for the hotspots, each with its expected gain, its risk and how behaviour stays the same, and choose one with the reason. Write the plan the person accepts: the budget, the before measurement, the hotspots, the change and how the gain is proven. When the after measurement showed no gain, plan a different change and say why. Reads from `set_budget`: `metric`, `budget`, `policy_used`, `open_questions`; from `measure_before`: `before`, `open_questions`; from `profile`: `hotspots`, `profiler`, `open_questions`; from `state_request`: `constraints`, `out_of_scope`, `open_questions`; from `measure_after`: `comparison`, `open_questions` (absent on the first pass). Reply data: `options` (list of (id, hotspot, change, expected_gain, risk, behaviour_kept)): always present; `chosen` (object (option_id, reason, files)): always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Performance plan' with the sections 'Budget', 'Before', 'Hotspots', 'Change', 'How the gain is proven'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
-    "acceptance_checks": [
-     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
-     "Every open question of the steps it reads is in its own open_questions"
-    ],
-    "exact_calls": [
-     {
-      "type": "provider_turn",
-      "role": "developer",
-      "tier": "balanced",
-      "allowed_tools": [
-       "read",
-       "grep",
-       "glob",
-       "write",
-       "git_read"
-      ]
-     }
-    ],
-    "max_retries": 2,
-    "reads_stages": [
-     "set_budget",
-     "measure_before",
-     "profile",
-     "state_request",
-     "measure_after"
-    ],
-    "hash": {
-     "lock": "plan"
-    }
-   }
-  },
-  "approve_plan #2": {
+  "profile #2": {
    "kind": "await_human",
    "body": {
-    "wait_id": "approve-approve_plan-2",
-    "stage_id": "approve_plan",
-    "kind": "action_approval",
-    "reason_code": "human_approval_required",
-    "question": "Accept the budget and the change in 'Performance plan'?",
+    "wait_id": "ask-profile-1",
+    "stage_id": "profile",
+    "kind": "escalation",
+    "reason_code": "output_invalid",
+    "question": "'Profile and find the hotspots' needs a decision (output_invalid). What should happen next?",
     "options": [
      {
-      "id": "accept",
-      "label": "Accept"
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
      },
      {
-      "id": "decline",
-      "label": "Decline"
+      "id": "stop",
+      "label": "Stop"
      }
     ],
-    "action_key": "doc.accept.plan",
-    "expires": "never",
-    "binds": {
-     "name": "plan",
-     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
-    }
+    "expires": "never"
+   }
+  },
+  "halt #3": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'profile'."
+   }
+  },
+  "measure_after #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-measure_after-2",
+    "stage_id": "measure_after",
+    "kind": "escalation",
+    "reason_code": "output_invalid",
+    "question": "'Measure after' needs a decision (output_invalid). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
    }
   },
   "optimize #2": {
@@ -874,7 +910,7 @@
     "expires": "never"
    }
   },
-  "halt #3": {
+  "halt #4": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
@@ -935,7 +971,7 @@
     "expires": "never"
    }
   },
-  "halt #4": {
+  "halt #5": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
@@ -964,14 +1000,14 @@
     "expires": "never"
    }
   },
-  "halt #5": {
+  "halt #6": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
     "message": "A person stopped the run at stage 'measure_before'."
    }
   },
-  "profile #2": {
+  "profile #3": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-profile-1",
@@ -993,14 +1029,7 @@
     "expires": "never"
    }
   },
-  "halt #6": {
-   "kind": "halt",
-   "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'profile'."
-   }
-  },
-  "plan_change #3": {
+  "plan_change #2": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-plan_change-1",
@@ -1058,7 +1087,7 @@
     "message": "A person stopped the run at stage 'optimize'."
    }
   },
-  "measure_after #3": {
+  "measure_after #4": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-measure_after-2",
@@ -1226,8 +1255,7 @@
     "options": [
      {
       "id": "rework",
-      "label": "Rework",
-      "orchestrator": true
+      "label": "Rework"
      },
      {
       "id": "stop",
@@ -1281,7 +1309,29 @@
     "expires": "never"
    }
   },
-  "measure_after #4": {
+  "state_request #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-state_request-2",
+    "stage_id": "state_request",
+    "kind": "escalation",
+    "reason_code": "action_denied",
+    "question": "'State the request' needs a decision (action_denied). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "measure_after #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-measure_after-3",
@@ -1289,6 +1339,28 @@
     "kind": "escalation",
     "reason_code": "stage_failed",
     "question": "'Measure after' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "profile #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-profile-2",
+    "stage_id": "profile",
+    "kind": "escalation",
+    "reason_code": "output_invalid",
+    "question": "'Profile and find the hotspots' needs a decision (output_invalid). What should happen next?",
     "options": [
      {
       "id": "retry",
@@ -1369,7 +1441,7 @@
     "expires": "never"
    }
   },
-  "profile #3": {
+  "profile #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-profile-2",
@@ -1391,7 +1463,7 @@
     "expires": "never"
    }
   },
-  "plan_change #4": {
+  "plan_change #3": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-plan_change-2",
@@ -1490,8 +1562,7 @@
     "options": [
      {
       "id": "rework",
-      "label": "Rework",
-      "orchestrator": true
+      "label": "Rework"
      },
      {
       "id": "stop",
@@ -1603,7 +1674,9 @@
      "summary": "stub"
     }
    ],
-   "result": "found",
+   "report": {
+    "profile_result": "found"
+   },
    "executed_role": "developer"
   },
   "plan_change succeeded #1": {
@@ -1646,7 +1719,9 @@
      "summary": "stub"
     }
    ],
-   "result": "gain",
+   "report": {
+    "gain_result": "gain"
+   },
    "executed_role": "tester"
   },
   "review_change succeeded #1": {
@@ -2064,7 +2139,9 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
-   "result": "found",
+   "report": {
+    "profile_result": "found"
+   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -2087,7 +2164,9 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
-   "result": "found",
+   "report": {
+    "profile_result": "found"
+   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -2210,7 +2289,9 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
-   "result": "gain",
+   "report": {
+    "gain_result": "gain"
+   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -2230,6 +2311,9 @@
     }
    ],
    "result": "none",
+   "report": {
+    "profile_result": "found"
+   },
    "executed_role": "developer"
   },
   "measure_after succeeded #2": {
@@ -2243,6 +2327,9 @@
     }
    ],
    "result": "no_gain",
+   "report": {
+    "gain_result": "gain"
+   },
    "executed_role": "tester"
   },
   "review_change succeeded #2": {
@@ -2272,7 +2359,9 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
-   "result": "gain",
+   "report": {
+    "gain_result": "gain"
+   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -3070,7 +3159,9 @@
    "state_request #1",
    "  -> state_request failed #2",
    "state_request #4",
-   "finished: escalate:blocked"
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v1, recover": [
    "started as v1",
@@ -3876,7 +3967,9 @@
    "state_request #1",
    "  -> state_request failed #2",
    "state_request #4",
-   "finished: escalate:blocked"
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v2, recover": [
    "started as v2",
@@ -4682,7 +4775,9 @@
    "state_request #1",
    "  -> state_request failed #2",
    "state_request #4",
-   "finished: escalate:blocked"
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v3, recover": [
    "started as v3",
@@ -5488,7 +5583,9 @@
    "state_request #1",
    "  -> state_request failed #2",
    "state_request #4",
-   "finished: escalate:blocked"
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v3, recover, sub-flows": [
    "started as v3",
@@ -5649,7 +5746,9 @@
    "state_request #1",
    "  -> state_request failed #2",
    "state_request #4",
-   "finished: escalate:blocked"
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
   ],
   "v3, recover, sub-flows, docs": [
    "started as v3",
@@ -5768,10 +5867,14 @@
    "  -> measure_before succeeded #1",
    "profile #1",
    "  -> profile succeeded #2",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #2",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
   ],
   "v1, the first change shows no gain": [
    "started as v1",
@@ -5810,20 +5913,10 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #2",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "review_change #1",
-   "  -> review_change succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "measure_after #3",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v1, routing only: the change review asks for changes once": [
    "started as v1",
@@ -5904,10 +5997,14 @@
    "  -> measure_before succeeded #1",
    "profile #1",
    "  -> profile succeeded #2",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #2",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
   ],
   "v3, the first change shows no gain": [
    "started as v3",
@@ -5946,20 +6043,10 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #2",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "review_change #1",
-   "  -> review_change succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "measure_after #3",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v3, routing only: the change review asks for changes once": [
    "started as v3",
@@ -6040,10 +6127,14 @@
    "  -> measure_before succeeded #1",
    "profile #1",
    "  -> profile succeeded #2",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #2",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
   ],
   "v1, the first change shows no gain, sub-flows": [
    "started as v1",
@@ -6082,20 +6173,10 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #2",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "review_change #1",
-   "  -> review_change succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "measure_after #3",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v1, routing only: the change review asks for changes once, sub-flows": [
    "started as v1",
@@ -6176,10 +6257,14 @@
    "  -> measure_before succeeded #1",
    "profile #1",
    "  -> profile succeeded #2",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #2",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
   ],
   "v1, the first change shows no gain, sub-flows, docs": [
    "started as v1",
@@ -6218,20 +6303,10 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #2",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "review_change #1",
-   "  -> review_change succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "measure_after #3",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v1, routing only: the change review asks for changes once, sub-flows, docs": [
    "started as v1",
@@ -6312,10 +6387,14 @@
    "  -> measure_before succeeded #1",
    "profile #1",
    "  -> profile succeeded #2",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #2",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
   ],
   "v3, the first change shows no gain, sub-flows": [
    "started as v3",
@@ -6354,20 +6433,10 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #2",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "review_change #1",
-   "  -> review_change succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "measure_after #3",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v3, routing only: the change review asks for changes once, sub-flows": [
    "started as v3",
@@ -6448,10 +6517,14 @@
    "  -> measure_before succeeded #1",
    "profile #1",
    "  -> profile succeeded #2",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #2",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
   ],
   "v3, the first change shows no gain, sub-flows, docs": [
    "started as v3",
@@ -6490,20 +6563,10 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #2",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "review_change #1",
-   "  -> review_change succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "measure_after #3",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
   ],
   "v3, routing only: the change review asks for changes once, sub-flows, docs": [
    "started as v3",
@@ -6589,7 +6652,7 @@
    },
    "gather_repo_facts #2",
    "  -> stop",
-   "halt #3",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, read_notes_and_docs fails": [
@@ -6615,7 +6678,7 @@
    },
    "gather_repo_facts #2",
    "  -> stop",
-   "halt #3",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, compile_repo_facts fails": [
@@ -6643,7 +6706,7 @@
    },
    "gather_repo_facts #2",
    "  -> stop",
-   "halt #3",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, review_repo_facts fails": [
@@ -6673,7 +6736,7 @@
    },
    "gather_repo_facts #2",
    "  -> stop",
-   "halt #3",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, return_repo_facts fails": [
@@ -6705,7 +6768,7 @@
    },
    "gather_repo_facts #2",
    "  -> stop",
-   "halt #3",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, set_budget fails": [
@@ -6739,7 +6802,7 @@
    "  -> set_budget failed #1",
    "set_budget #2",
    "  -> stop",
-   "halt #4",
+   "halt #5",
    "finished: halt:cancelled"
   ],
   "v3, measure_before fails": [
@@ -6775,7 +6838,7 @@
    "  -> measure_before failed #1",
    "measure_before #2",
    "  -> stop",
-   "halt #5",
+   "halt #6",
    "finished: halt:cancelled"
   ],
   "v3, profile fails": [
@@ -6811,9 +6874,9 @@
    "  -> profile failed #1",
    "profile #1",
    "  -> profile failed #1",
-   "profile #2",
+   "profile #3",
    "  -> stop",
-   "halt #6",
+   "halt #3",
    "finished: halt:cancelled"
   ],
   "v3, plan_change fails": [
@@ -6851,7 +6914,7 @@
    "  -> plan_change failed #1",
    "plan_change #1",
    "  -> plan_change failed #1",
-   "plan_change #3",
+   "plan_change #2",
    "  -> stop",
    "halt #7",
    "finished: halt:cancelled"
@@ -6937,7 +7000,7 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after failed #1",
-   "measure_after #3",
+   "measure_after #4",
    "  -> stop",
    "halt #2",
    "finished: halt:cancelled"
@@ -7071,7 +7134,7 @@
    },
    "gather_repo_facts #2",
    "  -> stop",
-   "halt #3",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, review_change rejects": [
@@ -7198,6 +7261,19 @@
    "state_request #1",
    "  -> state_request blocked #1",
    "state_request #6",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, denied, state_request answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #4",
+   "  -> retry",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #7",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -7373,7 +7449,7 @@
    "  -> retry",
    "measure_after #1",
    "  -> measure_after failed #1",
-   "measure_after #4",
+   "measure_after #5",
    "  -> stop",
    "halt #2",
    "finished: halt:cancelled"
@@ -7446,6 +7522,19 @@
    "state_request #1",
    "  -> state_request blocked #1",
    "state_request #6",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, denied, sub-flows, state_request answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #4",
+   "  -> retry",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #7",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -7621,7 +7710,7 @@
    "  -> retry",
    "measure_after #1",
    "  -> measure_after failed #1",
-   "measure_after #4",
+   "measure_after #5",
    "  -> stop",
    "halt #2",
    "finished: halt:cancelled"
@@ -7694,6 +7783,19 @@
    "state_request #1",
    "  -> state_request blocked #1",
    "state_request #6",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, denied, sub-flows, docs, state_request answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #4",
+   "  -> retry",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #7",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -7869,9 +7971,55 @@
    "  -> retry",
    "measure_after #1",
    "  -> measure_after failed #1",
-   "measure_after #4",
+   "measure_after #5",
    "  -> stop",
    "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, no hotspot explains the metric, profile answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "set_budget #1",
+   "  -> set_budget succeeded #1",
+   "measure_before #1",
+   "  -> measure_before succeeded #1",
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #2",
+   "  -> retry",
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #4",
+   "  -> stop",
+   "halt #3",
    "finished: halt:cancelled"
   ],
   "v3, the first change shows no gain, approve_plan answered decline": [
@@ -7912,7 +8060,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, the first change shows no gain, approve_plan (time 2) answered decline": [
+  "v3, the first change shows no gain, measure_after answered retry": [
    "started as v3",
    "state_request #1",
    "  -> state_request succeeded #1",
@@ -7949,10 +8097,12 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #2",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> decline",
+   "measure_after #3",
+   "  -> retry",
+   "measure_after #1",
+   "  -> measure_after succeeded #1",
+   "review_change #1",
+   "  -> review_change succeeded #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -7996,6 +8146,52 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, no hotspot explains the metric, sub-flows, profile answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "set_budget #1",
+   "  -> set_budget succeeded #1",
+   "measure_before #1",
+   "  -> measure_before succeeded #1",
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #2",
+   "  -> retry",
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #4",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
   "v3, the first change shows no gain, sub-flows, approve_plan answered decline": [
    "started as v3",
    "state_request #1",
@@ -8034,7 +8230,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, the first change shows no gain, sub-flows, approve_plan (time 2) answered decline": [
+  "v3, the first change shows no gain, sub-flows, measure_after answered retry": [
    "started as v3",
    "state_request #1",
    "  -> state_request succeeded #1",
@@ -8071,10 +8267,12 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #2",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> decline",
+   "measure_after #3",
+   "  -> retry",
+   "measure_after #1",
+   "  -> measure_after succeeded #1",
+   "review_change #1",
+   "  -> review_change succeeded #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -8118,6 +8316,52 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, no hotspot explains the metric, sub-flows, docs, profile answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "set_budget #1",
+   "  -> set_budget succeeded #1",
+   "measure_before #1",
+   "  -> measure_before succeeded #1",
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #2",
+   "  -> retry",
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #1",
+   "  -> profile succeeded #2",
+   "profile #4",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
   "v3, the first change shows no gain, sub-flows, docs, approve_plan answered decline": [
    "started as v3",
    "state_request #1",
@@ -8156,7 +8400,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, the first change shows no gain, sub-flows, docs, approve_plan (time 2) answered decline": [
+  "v3, the first change shows no gain, sub-flows, docs, measure_after answered retry": [
    "started as v3",
    "state_request #1",
    "  -> state_request succeeded #1",
@@ -8193,10 +8437,12 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #2",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> decline",
+   "measure_after #3",
+   "  -> retry",
+   "measure_after #1",
+   "  -> measure_after succeeded #1",
+   "review_change #1",
+   "  -> review_change succeeded #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -8299,7 +8545,7 @@
    },
    "gather_repo_facts #3",
    "  -> stop",
-   "halt #3",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, read_notes_and_docs fails, gather_repo_facts answered retry": [
@@ -8344,7 +8590,7 @@
    },
    "gather_repo_facts #3",
    "  -> stop",
-   "halt #3",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, compile_repo_facts fails, gather_repo_facts answered retry": [
@@ -8393,7 +8639,7 @@
    },
    "gather_repo_facts #3",
    "  -> stop",
-   "halt #3",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, review_repo_facts fails, gather_repo_facts answered retry": [
@@ -8446,7 +8692,7 @@
    },
    "gather_repo_facts #3",
    "  -> stop",
-   "halt #3",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, return_repo_facts fails, gather_repo_facts answered retry": [
@@ -8503,7 +8749,7 @@
    },
    "gather_repo_facts #3",
    "  -> stop",
-   "halt #3",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, set_budget fails, set_budget answered retry": [
@@ -8545,7 +8791,7 @@
    "  -> set_budget failed #1",
    "set_budget #3",
    "  -> stop",
-   "halt #4",
+   "halt #5",
    "finished: halt:cancelled"
   ],
   "v3, measure_before fails, measure_before answered retry": [
@@ -8589,7 +8835,7 @@
    "  -> measure_before failed #1",
    "measure_before #3",
    "  -> stop",
-   "halt #5",
+   "halt #6",
    "finished: halt:cancelled"
   ],
   "v3, profile fails, profile answered retry": [
@@ -8625,7 +8871,7 @@
    "  -> profile failed #1",
    "profile #1",
    "  -> profile failed #1",
-   "profile #2",
+   "profile #3",
    "  -> retry",
    "profile #1",
    "  -> profile failed #1",
@@ -8633,9 +8879,9 @@
    "  -> profile failed #1",
    "profile #1",
    "  -> profile failed #1",
-   "profile #3",
+   "profile #5",
    "  -> stop",
-   "halt #6",
+   "halt #3",
    "finished: halt:cancelled"
   ],
   "v3, plan_change fails, plan_change answered retry": [
@@ -8673,7 +8919,7 @@
    "  -> plan_change failed #1",
    "plan_change #1",
    "  -> plan_change failed #1",
-   "plan_change #3",
+   "plan_change #2",
    "  -> retry",
    "plan_change #1",
    "  -> plan_change failed #1",
@@ -8681,7 +8927,7 @@
    "  -> plan_change failed #1",
    "plan_change #1",
    "  -> plan_change failed #1",
-   "plan_change #4",
+   "plan_change #3",
    "  -> stop",
    "halt #7",
    "finished: halt:cancelled"
@@ -8851,11 +9097,11 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after failed #1",
-   "measure_after #3",
+   "measure_after #4",
    "  -> retry",
    "measure_after #1",
    "  -> measure_after failed #1",
-   "measure_after #4",
+   "measure_after #5",
    "  -> stop",
    "halt #2",
    "finished: halt:cancelled"
@@ -9114,7 +9360,7 @@
    },
    "gather_repo_facts #3",
    "  -> stop",
-   "halt #3",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, review_change rejects, approve_plan answered decline": [
