@@ -24,6 +24,10 @@
         "plan",
         "ttl"
       ],
+      "outcomes": {
+        "completed": "complete",
+        "person_must_act": "escalate"
+      },
       "loops": {
         "recheck": {},
         "replan": {},
@@ -535,7 +539,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "action_done",
           "max_retries": 0,
-          "brief": "This step runs dns.apply by the recorded procedure. Run exactly the lower_ttl command of `plan_dns`, as approved, and nothing else. It changes the TTL alone: no value, no other record and no zone, and it removes no record set. Stop at the first error. Record each command run, its exit status, the end of its output and when it ended. Report in old_ttls each record's TTL as plan_dns's before gives it, for the records the command lowers. Reads from `plan_dns`: `commands`, `before`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `old_ttls` (list of (name, type, ttl)): each lowered record's TTL as plan_dns's before gives it; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command fails or reports an error.",
+          "brief": "This step runs dns.apply by the recorded procedure. Run exactly the lower_ttl command of `plan_dns`, as approved, and nothing else. It changes the TTL alone: no value, no other record and no zone, and it removes no record set. Stop at the first error. Record each command run, its exit status, the end of its output and when it ended. Report in old_ttls each record's TTL as plan_dns's before gives it, for the records the command lowers, and lowered_to, the TTL the command sets. Reads from `plan_dns`: `commands`, `before`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `old_ttls` (list of (name, type, ttl, lowered_to)): each lowered record's TTL as plan_dns's before gives it, and the TTL it was lowered to; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command fails or reports an error.",
           "acceptance_checks": [
             "ran holds exactly the approved command",
             "old_ttls holds every record the command lowered, with its TTL from plan_dns's before",
@@ -638,7 +642,9 @@
                   "stop": {
                     "goto": "record_ttl"
                   },
-                  "abort": "escalate"
+                  "abort": {
+                    "goto": "report"
+                  }
                 }
               }
             },
@@ -652,7 +658,9 @@
                     "goto": "wait_ttl",
                     "loop": "person"
                   },
-                  "abort": "escalate"
+                  "abort": {
+                    "goto": "report"
+                  }
                 }
               }
             }
@@ -710,7 +718,9 @@
                   "stop": {
                     "goto": "record_ttl"
                   },
-                  "abort": "escalate"
+                  "abort": {
+                    "goto": "report"
+                  }
                 }
               }
             },
@@ -722,7 +732,9 @@
                   "stop": {
                     "goto": "record_ttl"
                   },
-                  "abort": "escalate"
+                  "abort": {
+                    "goto": "report"
+                  }
                 }
               }
             }
@@ -766,7 +778,9 @@
                   "stop": {
                     "goto": "record_ttl"
                   },
-                  "abort": "escalate"
+                  "abort": {
+                    "goto": "report"
+                  }
                 }
               }
             },
@@ -780,7 +794,9 @@
                     "goto": "check_propagation",
                     "loop": "person"
                   },
-                  "abort": "escalate"
+                  "abort": {
+                    "goto": "report"
+                  }
                 }
               }
             }
@@ -827,16 +843,7 @@
           },
           "routes": {
             "failed": {
-              "ask": {
-                "timeout": "none",
-                "reason": "final_ttl_not_set",
-                "choices": {
-                  "report": {
-                    "goto": "report"
-                  },
-                  "abort": "escalate"
-                }
-              }
+              "goto": "report"
             },
             "hash_changed": {
               "ask": {
@@ -846,7 +853,9 @@
                   "stop": {
                     "goto": "record_ttl"
                   },
-                  "abort": "escalate"
+                  "abort": {
+                    "goto": "report"
+                  }
                 }
               }
             },
@@ -858,7 +867,9 @@
                   "stop": {
                     "goto": "record_ttl"
                   },
-                  "abort": "escalate"
+                  "abort": {
+                    "goto": "report"
+                  }
                 }
               }
             }
@@ -890,16 +901,7 @@
           ],
           "routes": {
             "failed": {
-              "ask": {
-                "timeout": "none",
-                "reason": "final_ttl_not_set",
-                "choices": {
-                  "report": {
-                    "goto": "report"
-                  },
-                  "abort": "escalate"
-                }
-              }
+              "goto": "report"
             },
             "confirmed": {
               "goto": "report"
@@ -913,7 +915,9 @@
                     "goto": "check_final",
                     "loop": "person"
                   },
-                  "abort": "escalate"
+                  "abort": {
+                    "goto": "report"
+                  }
                 }
               }
             },
@@ -925,8 +929,7 @@
                   "retry": "retry",
                   "report": {
                     "goto": "report"
-                  },
-                  "abort": "escalate"
+                  }
                 }
               }
             }
@@ -991,31 +994,11 @@
             "failed": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
-                "reason": "step_failed",
+                "reason": "ttl_not_recorded",
                 "choices": {
-                  "retry": {
-                    "goto": "record_ttl",
-                    "loop": "step_retries",
-                    "else": {
-                      "ask": {
-                        "timeout": "none",
-                        "reason": "step_failed",
-                        "choices": {
-                          "retry": {
-                            "goto": "record_ttl",
-                            "loop": "person",
-                            "reset": [
-                              "step_retries"
-                            ]
-                          },
-                          "report": {
-                            "goto": "report"
-                          },
-                          "abort": "escalate"
-                        }
-                      }
-                    }
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
                   }
                 }
               }
@@ -1028,8 +1011,7 @@
                   "retry": "retry",
                   "report": {
                     "goto": "report"
-                  },
-                  "abort": "escalate"
+                  }
                 }
               }
             },
@@ -1056,7 +1038,21 @@
             "leave": {
               "goto": "report"
             },
-            "failed": "escalate"
+            "failed": {
+              "goto": "report"
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
           },
           "max_retries": 0,
           "binds": "ttl"
@@ -1086,19 +1082,14 @@
             "match": "ttl"
           },
           "routes": {
-            "failed": "escalate",
-            "hash_changed": "escalate",
+            "failed": {
+              "goto": "report"
+            },
+            "hash_changed": {
+              "goto": "report"
+            },
             "denied": {
-              "ask": {
-                "timeout": "none",
-                "reason": "ttl_not_back",
-                "choices": {
-                  "report": {
-                    "goto": "report"
-                  },
-                  "abort": "escalate"
-                }
-              }
+              "goto": "report"
             }
           }
         },
@@ -1127,16 +1118,7 @@
           ],
           "routes": {
             "failed": {
-              "ask": {
-                "timeout": "none",
-                "reason": "ttl_not_back",
-                "choices": {
-                  "report": {
-                    "goto": "report"
-                  },
-                  "abort": "escalate"
-                }
-              }
+              "goto": "report"
             },
             "confirmed": "next",
             "unknown": {
@@ -1148,7 +1130,9 @@
                     "goto": "check_ttl_back",
                     "loop": "person"
                   },
-                  "abort": "escalate"
+                  "abort": {
+                    "goto": "report"
+                  }
                 }
               }
             },
@@ -1160,8 +1144,7 @@
                   "retry": "retry",
                   "report": {
                     "goto": "report"
-                  },
-                  "abort": "escalate"
+                  }
                 }
               }
             }
@@ -1193,9 +1176,10 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report the change from the earlier steps' results alone: each record before and after with its TTL, when each command ran, what every authoritative server answered, the health of each service through the name, and what public resolvers still answered; or why nothing changed (the target was not ready, the change set would delete or replace a record set, or the person stopped). When the change set would delete or replace a record set, hand it over: name the saved change set and list each removal, for a person to apply; nothing was changed. Reads from `scope_dns`: `changes`, `done_when`, `open_questions`; from `read_current`: `before`, `health`, `open_questions`; from `plan_dns`: `after`, `removes`, `change_set`, `policy_used`, `open_questions` (absent when the run stopped before the plan); from `check_propagation`: `readings`, `health`, `public`, `open_questions` (absent when nothing changed); from `check_final`: `readings`, `open_questions` (absent when nothing changed); from `record_ttl`: `ttl_back`, `ttls` (absent unless the run stopped before the change); from `check_ttl_back`: `readings` (absent unless the TTL was put back). Reply data: `done` (list of string): what the run did, each with its link or commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Before', 'After', 'Checks', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
+          "brief": "Report the change from the earlier steps' results alone: each record before and after with its TTL, when each command ran, what every authoritative server answered, the health of each service through the name, and what public resolvers still answered; or why nothing changed (the target was not ready, the change set would delete or replace a record set, or the person stopped). When the change set would delete or replace a record set, hand it over: name the saved change set and list each removal, for a person to apply; nothing was changed. Say plainly when the TTL is still lowered: when lower_ttl ran and neither check_final nor check_ttl_back confirmed the TTL, name each record, the TTL it is lowered to now (lower_ttl's lowered_to) and the TTL to put it back to (its ttl), as the first item of left. The `ending` is done when the change was made and confirmed, or nothing was changed and nothing is left to do; person_must_act when the TTL is still lowered, a change set was handed over, or a step failed, was refused or could not be checked. Reads from `scope_dns`: `changes`, `done_when`, `open_questions`; from `read_current`: `before`, `health`, `open_questions`; from `plan_dns`: `after`, `removes`, `change_set`, `policy_used`, `open_questions` (absent when the run stopped before the plan); from `check_propagation`: `readings`, `health`, `public`, `open_questions` (absent when nothing changed); from `check_final`: `readings`, `open_questions` (absent when nothing changed); from `lower_ttl`: `old_ttls` (absent unless the TTL was lowered); from `record_ttl`: `ttl_back`, `ttls` (absent unless the run stopped before the final TTL); from `check_ttl_back`: `readings` (absent unless the TTL was put back). Reply data: `ending` (done | person_must_act): the reported result; always present; `done` (list of string): what the run did, each with its link or commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Before', 'After', 'Checks', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
           "acceptance_checks": [
             "Every record of scope_dns is in done or not_done",
+            "When the TTL is still lowered, left starts with each record's lowered TTL and the TTL to put back",
             "Every unknown and open question of the steps it reads is in left or open_questions",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
@@ -1206,9 +1190,25 @@
             "plan_dns",
             "check_propagation",
             "check_final",
+            "lower_ttl",
             "record_ttl",
             "check_ttl_back"
           ],
+          "result": [
+            "done",
+            "person_must_act"
+          ],
+          "output": {
+            "report": {
+              "ending": {
+                "enum": [
+                  "done",
+                  "person_must_act"
+                ]
+              }
+            },
+            "result_from": "ending"
+          },
           "routes": {
             "failed": {
               "ask": {
@@ -1249,7 +1249,10 @@
                 }
               }
             },
-            "pass": "complete"
+            "done": "complete",
+            "person_must_act": {
+              "end": "person_must_act"
+            }
           }
         },
         {
@@ -1263,10 +1266,11 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report what was changed, which command or check failed and its output, that the records may now be partly changed, and what a person must do now, from the steps' evidence only. Give the exact way back for a person to run: read the file of recheck_records's saved_before, check its SHA-256, and build from it, with the way_back command form of plan_dns's recorded procedure, the commands that put every record back with its old values and TTL. When that file is missing or its SHA-256 does not match, say so and give plan_dns's way_back as it stands. This flow changes no record after a failure. Reads from `plan_dns`: `before`, `after`, `commands`, `procedure`, `open_questions`; from `recheck_records`: `saved_before` (absent unless the records were checked before the change); from `lower_ttl`: `ran`, `old_ttls` (absent unless the TTL was lowered); from `apply_record`: `ran`, `change_id` (absent unless the change ran); from `check_propagation`: `readings`, `health` (absent unless that check ran). Reply data: `changed` (boolean): false: the change did not finish cleanly; always present; `way_back` (object (commands: list of string, from_file: boolean)): the exact commands that put every record back; from_file false when the saved file could not be used; always present; `left` (list of (item, who)): what a person must do now, the way back first; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'DNS change failed' with the sections 'What failed', 'Records now', 'Way back', 'Left'. Return `failed` when no earlier step gave a result.",
+          "brief": "Report what was changed, which command or check failed and its output, that the records may now be partly changed, and what a person must do now, from the steps' evidence only. Give the exact way back for a person to run: read the file of recheck_records's saved_before, check its SHA-256, and build from it, with the way_back command form of plan_dns's recorded procedure, the commands that put every record back with its old values and TTL. When that file is missing or its SHA-256 does not match, say so and give plan_dns's way_back as it stands. When lower_ttl ran, say plainly that the TTL is still lowered: name each record, the TTL it is lowered to (lower_ttl's lowered_to) and the TTL to put it back to. This flow changes no record after a failure. Reads from `plan_dns`: `before`, `after`, `commands`, `procedure`, `open_questions`; from `recheck_records`: `saved_before` (absent unless the records were checked before the change); from `lower_ttl`: `ran`, `old_ttls` (absent unless the TTL was lowered); from `apply_record`: `ran`, `change_id` (absent unless the change ran); from `check_propagation`: `readings`, `health` (absent unless that check ran). Reply data: `changed` (boolean): false: the change did not finish cleanly; always present; `way_back` (object (commands: list of string, from_file: boolean)): the exact commands that put every record back; from_file false when the saved file could not be used; always present; `left` (list of (item, who)): what a person must do now, the way back first; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'DNS change failed' with the sections 'What failed', 'Records now', 'Way back', 'Left'. Return `failed` when no earlier step gave a result.",
           "acceptance_checks": [
             "left starts with the way back",
             "No credential is in the way back",
+            "When lower_ttl ran, the report names each record's lowered TTL and the TTL to put back",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
