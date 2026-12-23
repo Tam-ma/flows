@@ -236,7 +236,14 @@ class MethodPart(unittest.TestCase):
                  "prompts/sre/verify-service-health.md", "prompts/support/intake-report.md",
                  "prompts/orchestrator/decide-acceptance.md", "prompts/orchestrator/summarize-conversation.md",
                  "prompts/orchestrator/decide-escalation.md", "prompts/tester/quarantine-test.md",
-                 "prompts/devops/implement-hosting.md"]
+                 "prompts/devops/implement-hosting.md",
+                 # The actions of the CI/CD and infrastructure flows, method part only.
+                 "prompts/developer/scope-onboarding.md", "prompts/devops/build-and-scan-image.md",
+                 "prompts/devops/edit-ci-config.md", "prompts/devops/inventory-ci.md",
+                 "prompts/devops/measure-ci-baseline.md", "prompts/devops/plan-pipeline-change.md",
+                 "prompts/devops/scope-infrastructure-work.md", "prompts/devops/write-build-file.md",
+                 "prompts/tech_writer/prepare-issue-filing.md", "prompts/tester/check-run-against-request.md",
+                 "prompts/tester/verify-image.md"]
         must = [p for p in files if p.endswith("/_system.md")] + split
         self.assertEqual([p for p in must if p not in passing], [])
         self.assertNotIn("prompts/developer/implement-tdd.md", passing, "its final summary is a reply format")
