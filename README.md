@@ -38,7 +38,7 @@ pull request or printed in a CI log here is public too: no secrets, tenant data 
 4. Open a pull request. Branch `flow/<folder>-<id>-<version>`, title
    `<folder>/<id>@<version>: <what changes>`. The first paragraph of the body is the changelog note; a
    Lite playbook also carries its own `changelog`. A `flow/*` branch changes only flow versions, their
-   expected results in `expected/brain/`, and the new versions' lines in `engine-needs.json`; CI refuses anything else there, and `check.py --branch <name>` does
+   expected results in `expected/brain/`, the new versions' lines in `engine-needs.json`, the `known-findings.json` entries of the Brain versions they replace (taken out, nothing else) and the `procedure-steps.json` entries of the new Brain versions (added, nothing else: a `by_procedure` mark still needs its key switched on in `procedures.json`, which a flow branch can't change); CI refuses anything else there, and `check.py --branch <name>` does
    locally. The flow editor has a model review the change before it opens the pull request, puts the result in the
    body, and merges for the person once every check is green. Without the editor: one review by someone (or a
    model) other than the author.

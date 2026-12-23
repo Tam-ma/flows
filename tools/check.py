@@ -325,12 +325,61 @@ def beyond_a_publish(branch: str, base: Tree, head: Tree, modes: dict[str, str])
     changed = {p for p in base.keys() | head.keys() if base.get(p) != head.get(p)} | modes.keys()
     # The one other file: enabled.json, to add its own new flow ids as false (tools/review_status.py, rule 2).
     own_off = enabled.FILE in changed and review_status.adds_own_flag_off(branch, base, head)
+    # And the bookkeeping the checks ask for in the same change: known-findings.json may lose the entries of versions
+    # its new ones replace, and procedure-steps.json may gain entries for its own new versions, nothing else.
+    # Both files are kept by Brain flow, so only a Brain version gives a say over them.
+    added = {m.group(2, 3) for p in head.keys() - base.keys() if (m := FLOW_PATH.fullmatch(p)) and m.group(1) == "brain"}
+    own_books = {known_findings.FILE: lambda: _only_drops_replaced(base, head, {f for f, _ in added}),
+                 procedure_steps.FILE: lambda: _only_adds_own(base, head, added)}
     publish = (FLOW_PATH.fullmatch, results.fullmatch, subflows.SOURCE.fullmatch, subflows.LOCK.__eq__, features.NEEDS.__eq__)
     return [f"{p}: a flow/* branch changes only flow versions, their sub-flow sources and pins, their expected results "
             f"and own cases, and {features.NEEDS}, as plain files"
             for p in sorted(changed)
-            if not (any(f(p) for f in publish) or (p == enabled.FILE and own_off))
+            if not (any(f(p) for f in publish) or (p == enabled.FILE and own_off) or (p in own_books and own_books[p]()))
             or modes.get(p, "100644") not in ("100644", "000000")]
+
+
+def _books(tree: Tree, path: str) -> dict | None:
+    """The `flows` of a bookkeeping file ({flow: {version: entry}}), or None when it is missing or not that shape."""
+    try:
+        doc = json.loads(tree[path])
+    except (KeyError, ValueError, TypeError):
+        return None
+    flows = doc.get("flows") if isinstance(doc, dict) else None
+    if not isinstance(flows, dict) or set(doc) != {"schema", "flows"} or not all(isinstance(v, dict) for v in flows.values()):
+        return None
+    return flows
+
+
+def _only_drops_replaced(base: Tree, head: Tree, ids: set[str]) -> bool:
+    """known-findings.json only loses whole version entries, each of a flow the branch adds a version of."""
+    was, now = _books(base, known_findings.FILE), _books(head, known_findings.FILE)
+    if was is None or now is None or json.loads(base[known_findings.FILE])["schema"] != json.loads(head[known_findings.FILE])["schema"]:
+        return False
+    if not now.keys() <= was.keys():
+        return False
+    for flow, versions in was.items():
+        kept = now.get(flow, {})
+        if any(v not in versions or versions[v] != e for v, e in kept.items()):
+            return False
+        if kept.keys() != versions.keys() and flow not in ids:
+            return False
+    return True
+
+
+def _only_adds_own(base: Tree, head: Tree, added: set[tuple[str, str]]) -> bool:
+    """procedure-steps.json only gains entries, each for a version the branch adds, and keeps no empty flow key."""
+    was, now = _books(base, procedure_steps.FILE), _books(head, procedure_steps.FILE)
+    if was is None or now is None or json.loads(base[procedure_steps.FILE])["schema"] != json.loads(head[procedure_steps.FILE])["schema"]:
+        return False
+    for flow in was.keys() | now.keys():
+        old, new = was.get(flow, {}), now.get(flow, {})
+        if flow in now and not new:
+            return False
+        for v in old.keys() | new.keys():
+            if old.get(v) != new.get(v) and (v in old or (flow, v) not in added):
+                return False
+    return True
 
 
 def changed_modes(root: Path, base: str) -> dict[str, str]:
@@ -788,6 +837,12 @@ def tamma(clone: Path) -> list[str]:
 def check_desktop(clone: Path, base: Tree, head: Tree, released: bool) -> None:
     """tamma flow check: the app's own rules on shared/ and local/, and its version rules against what is published.
     Its output names ids, versions, hashes, codes and pointers, never a value, so it can go in a log."""
+    if released:  # deploy.store_problems follows this commit's store reader
+        wrong = deploy.reader_pin_problems(clone)
+        for w in wrong:
+            print(f"FAIL  {w}", file=sys.stderr)
+        if wrong:
+            raise subprocess.CalledProcessError(1, "deploy.reader_pin_problems")
     work = clone / "flows-check"
     for side, tree in (("published", base), ("new", head)):
         for tier in DESKTOP:
@@ -1146,6 +1201,10 @@ def main(argv: list[str] | None = None) -> int:
     desktop = a.desktop or next((tooling[t] for t in DESKTOP if t in tooling and (Path(tooling[t]) / approvals.MATRIX).exists()), "")
     failed, notes = desktop_rules(base, head, desktop)
     found += failed
+    # What each product's own reader would refuse of the index this change deploys (tools/deploy.py store_problems).
+    # That those rules are still the pinned Desktop's is checked at the released commit (check_desktop): --desktop
+    # here is a few files of Desktop's main.
+    found += deploy.built_index_problems(head)
     for n in notes:
         print(f"note  {n}", file=sys.stderr)
     found += route_problems(base, head)

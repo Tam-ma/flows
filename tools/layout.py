@@ -12,9 +12,14 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCES = ("shared", "local", "brain", "lite")
 # Spelled out again here, so one wrong line in flows.json cannot drop a store or make a private one public.
 TARGETS = {
-    "desktop": {"sources": ["shared", "local"], "bucket": "tamma-flows-desktop", "public": "flows.tamma.dev"},
-    "lite": {"sources": ["lite"], "bucket": "tamma-flows-lite"},
-    "brain": {"sources": ["brain"], "bucket": "tamma-flows-brain"},
+    # prompt_path: the `path` a prompt's index entry gives. "named": prompts/<role>/<action>.md, the one path Desktop
+    # 0.1.70 takes (flow_store.rs prompt_entry), its object written over on each change; the sha256 object is kept and
+    # listed in `versioned_path`. "content": prompts/<role>/<action>/<sha256>.md, the one Lite takes (tamma-brain
+    # flow_store.rs prompt_entry_ok refuses the whole index otherwise).
+    "desktop": {"sources": ["shared", "local"], "bucket": "tamma-flows-desktop", "public": "flows.tamma.dev",
+                "prompt_path": "named"},
+    "lite": {"sources": ["lite"], "bucket": "tamma-flows-lite", "prompt_path": "content"},
+    "brain": {"sources": ["brain"], "bucket": "tamma-flows-brain", "prompt_path": "content"},
 }
 ID = r"[a-z0-9]+(?:[._-][a-z0-9]+)*"
 NUM = r"(?:0|[1-9][0-9]*)"
