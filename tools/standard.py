@@ -913,117 +913,126 @@ def unknown_findings(stages: list[dict]) -> list[str]:
     return out
 
 
-UNDOES = re.compile(r"(?:undo|abandon|revert|roll[ _-]?back|discard)\b", re.I)
-
-
-def orchestrator_choice_findings(spec: dict, stages: list[dict]) -> list[str]:
-    """An ask the Orchestrator may answer (answers: orchestrator) offers it only the choices that keep the run going
-    (routes.keeps_going, tamma's KeepsGoing). That leaves out end, halt, escalate and a goto to an undo stage, but not
-    a goto or next to a stage that only winds the run up: a report or finally stage that changes nothing, or a stage
-    that undoes or abandons the work (its id or title says so), later than the asking stage, whose success leads
-    straight to the end. Such a choice is the person's."""
-    try:
-        rstages = [routes.Stage(s) for s in stages]
-    except (ValueError, TypeError, KeyError, AttributeError):
-        return []
-    w, out, memo = walk.Walk(stages, spec.get("outcomes")), [], {}
-
-    def ending(n: int, seen=frozenset()) -> bool:
-        """Stage n's success leads to the end through such stages only."""
-        if n in memo:
-            return memo[n]
-        if n in seen:
-            return False
-        nxt = w.after(n)
-        memo[n] = bool(nxt) and all(t in (walk.OK, walk.STOP) or (isinstance(t, int) and winds_up(t, seen | {n})) for t in nxt)
-        return memo[n]
-
-    def undoes(n: int) -> bool:
-        st = w.stages[n]
-        return any(isinstance(x, str) and UNDOES.match(x.strip()) for x in (st.get("stage_id"), st.get("title")))
-
-    def checks(n: int) -> bool:
-        """A step that checks or decides (a live check, or one with declared results) is no report: to check
-        again keeps the run going."""
-        raw = w.stages[n]
-        return bool(_field(raw, "confirms")) or isinstance(raw.get("result"), list)
-
-    def winds_up(n: int, seen=frozenset()) -> bool:
-        st = rstages[n]
-        reports = st.ai and not st.changes and not st.sub_flow and not st.for_each and not checks(n)
-        return (st.final or reports or undoes(n)) and ending(n, seen)
-
-    def asks(r, key):
-        """Each (ask, route key) a route reaches: itself, its else, and its choices that are asks."""
-        if r is None or r.kind not in ("ask", "goto"):
-            return
-        if r.kind == "goto":
-            yield from asks(r.other, key)
-            return
-        yield r
-        for c in (r.choices or {}).values():
-            yield from asks(c, key)
-
-    for i, st in enumerate(rstages):
-        for key, route in (st.routes or {}).items():
-            if key == routes.NEEDS_APPROVAL:
-                continue
-            for ask in asks(route, key):
-                if not ask.orchestrator:
-                    continue
-                for choice, r in (ask.choices or {}).items():
-                    if not routes.keeps_going(spec, rstages, i, r):
-                        continue
-                    to = routes._index(rstages, r.target) if r.kind == "goto" else (routes.next_normal(rstages, i) if r.kind == "next" else -1)
-                    # Only a way forward winds up: a choice back to this stage or an earlier one goes round again.
-                    if not (isinstance(to, int) and i < to < len(rstages)) or not winds_up(to):
-                        continue
-                    what = "undoes the work" if undoes(to) else "ends the run"
-                    out.append(f"orchestrator: {name(st.id)}: the Orchestrator may pick {choice} (routes.{key}), which goes "
-                               f"to {name(rstages[to].id)} and {what}; only a person may")
-    return out + reset_choice_findings(spec, rstages)
-
-
-def _capped(loops: dict, loop) -> bool:
+def _loop_capped(loops: dict, loop) -> bool:
     """The loop has a max: a run goes round it only so often."""
     spec = loops.get(loop) if isinstance(loop, str) else None
     return isinstance(spec, dict) and isinstance(spec.get("max"), int) and not isinstance(spec.get("max"), bool)
 
 
-def reset_choice_findings(spec: dict, rstages: list) -> list[str]:
-    """A choice the Orchestrator may pick resets a capped loop only when its own way is capped: a goto by a loop with
-    a max that the choice does not reset, whose else asks only a person. Otherwise it could keep a capped loop going
-    until max_steps with no person ever asked (a loop_limit ask whose retry goes by a loop with no max and resets the
-    cap)."""
-    loops = spec.get("loops") if isinstance(spec.get("loops"), dict) else {}
-    out = []
+def _decides(st: dict) -> bool:
+    """A step that checks or decides: a gate, a live check (confirms), a step marked as a check (held), or one with
+    declared results. To go to one keeps the run going: it may route the run anywhere."""
+    return (st.get("kind") == "gate" or isinstance(st.get("result"), list) or bool(_field(st, "confirms"))
+            or bool(_field(st, "held")))
 
-    def asks(r):
-        if r is None or r.kind not in ("ask", "goto"):
-            return
-        if r.kind == "goto":
-            yield from asks(r.other)
-            return
-        yield r
+
+def _persons_ask(raw) -> bool:
+    """A route that is, or holds, an ask only a person answers."""
+    try:
+        r = routes.parse(raw)
+    except (ValueError, TypeError, RecursionError):
+        return False
+
+    def holds(r, depth=0) -> bool:
+        if r is None or depth > MAX_DEPTH:
+            return False
+        if r.kind == "ask":
+            return not r.orchestrator or any(holds(c, depth + 1) for c in (r.choices or {}).values())
+        return r.kind == "goto" and holds(r.other, depth + 1)
+    return holds(r)
+
+
+def winding_stages(w: walk.Walk, rstages: list) -> set[int]:
+    """The stages whose success only winds the run up: every success way from them reaches the end with no
+    person's ask and no stage that decides on the way, through stages that wind up too. A stage winds up when it
+    decides nothing and either changes nothing and goes straight to the end (a report), or is off the run's own way
+    (a stage only a choice or a failure leads to, such as one that undoes or abandons the work). Read by structure,
+    never by a stage's name or title. A least fixed point: a cycle of stages never winds up."""
+    main, out = w.main(), set()
+    while True:
+        more = set()
+        for n, st in enumerate(w.stages):
+            if n in out or _decides(st) or st.get("only_on_fail") is True:
+                continue
+            raws = w.raws(n)
+            if any(_persons_ask(raw) for _, raw in raws):
+                continue
+            nxt = set().union(set(), *(w.targets(n, raw, key) for key, raw in raws))
+            ends = bool(nxt) and nxt <= {walk.OK, walk.STOP}
+            if not (n not in main and nxt and nxt <= {walk.OK, walk.STOP} | out
+                    or ends and not rstages[n].changes and not rstages[n].for_each):
+                continue
+            more.add(n)
+        if not more:
+            return out
+        out |= more
+
+
+def _orchestrator_asks(r, limit=None, depth=0):
+    """Each (ask the Orchestrator may answer, the capped loop whose limit it is on, or None) a route reaches: through
+    a goto's else (taken once its loop runs out) and an ask's choices that are asks."""
+    if r is None or depth > MAX_DEPTH:
+        return
+    if r.kind == "goto":
+        yield from _orchestrator_asks(r.other, r.loop if r.loop is not None else limit, depth + 1)
+    elif r.kind == "ask":
+        if r.orchestrator:
+            yield r, limit
         for c in (r.choices or {}).values():
-            yield from asks(c)
+            yield from _orchestrator_asks(c, None, depth + 1)
 
-    for st in rstages:
+
+def orchestrator_choice_findings(spec: dict, stages: list[dict]) -> list[str]:
+    """An ask the Orchestrator may answer (answers: orchestrator) offers it only the choices that keep the run going
+    (routes.keeps_going, tamma's KeepsGoing). That leaves out end, halt, escalate and a goto to an undo stage. Of the
+    rest, a person's alone are:
+      - any choice on the ask a capped loop's else leads to: the cap is reached, and a person decides past it;
+      - a goto that resets a loop, or that goes by a loop with no max;
+      - a goto by a capped loop whose else, once that loop runs out, is not an ask only a person answers;
+      - a forward choice to a stage that only winds the run up (winding_stages);
+      - abort, on an ask with no choices: it offers retry and abort, and abort ends the run."""
+    try:
+        rstages = [routes.Stage(s) for s in stages]
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return []
+    loops = spec.get("loops") if isinstance(spec.get("loops"), dict) else {}
+    w, out = walk.Walk(stages, spec.get("outcomes")), []
+    winding = winding_stages(w, rstages)
+    for i, st in enumerate(rstages):
+        sid = name(st.id)
         for key, route in (st.routes or {}).items():
-            for ask in asks(route):
-                if not ask.orchestrator:
+            if key == routes.NEEDS_APPROVAL:
+                continue
+            for ask, limit in _orchestrator_asks(route):
+                head = lambda choice: f"orchestrator: {sid}: the Orchestrator may pick {name(choice)} (routes.{name(key)})"  # noqa: E731
+                if ask.choices is None:
+                    if limit is not None and _loop_capped(loops, limit):
+                        out.append(f"{head('retry')} on the ask once loop {name(limit)} has run out; only a person may "
+                                   "decide past a cap")
+                    out.append(f"{head('abort')}: an ask with no choices offers retry and abort, and abort ends the run; "
+                               "only a person may")
                     continue
-                for choice, r in (ask.choices or {}).items():
-                    caps = sorted(x for x in (r.reset or []) if _capped(loops, x)) if r.kind == "goto" else []
-                    if not caps:
+                for choice, r in ask.choices.items():
+                    if not routes.keeps_going(spec, rstages, i, r):
                         continue
-                    if (_capped(loops, r.loop) and r.loop not in (r.reset or [])
-                            and r.other is not None and r.other.kind == "ask" and not r.other.orchestrator):
-                        continue
-                    out.append(f"orchestrator: {name(st.id)}: the Orchestrator may pick {choice} (routes.{key}), which "
-                               f"resets {', '.join(caps)} without a cap of its own; it needs a loop with a max that it "
-                               "does not reset, whose else asks only a person")
-    return out
+                    if limit is not None and _loop_capped(loops, limit):
+                        out.append(f"{head(choice)} on the ask once loop {name(limit)} has run out; only a person may "
+                                   "decide past a cap")
+                    if r.kind == "goto":
+                        if r.reset:
+                            out.append(f"{head(choice)}, which resets {', '.join(map(name, r.reset))}; only a person may "
+                                       "reset a loop")
+                        if r.loop is not None and not _loop_capped(loops, r.loop):
+                            out.append(f"{head(choice)}, which goes by loop {name(r.loop)}, which has no max; only a person "
+                                       "may go round a loop with no cap")
+                        elif r.loop is not None and r.other is not None and not (r.other.kind == "ask" and not r.other.orchestrator):
+                            out.append(f"{head(choice)}, whose else once loop {name(r.loop)} runs out is not a person's ask")
+                    to = (routes._index(rstages, r.target) if r.kind == "goto"
+                          else routes.next_normal(rstages, i) if r.kind == "next" else -1)
+                    # Only a way forward winds up: a choice back to this stage or an earlier one goes round again.
+                    if isinstance(to, int) and i < to < len(rstages) and to in winding:
+                        out.append(f"{head(choice)}, which goes to {name(rstages[to].id)} and ends the run; only a person may")
+    return list(dict.fromkeys(out))
 
 
 MAX_QUESTION = 1000  # the client's cap on a filled gate question (tamma CatalogFlowPolicy.Fill.cs MaxQuestion)
