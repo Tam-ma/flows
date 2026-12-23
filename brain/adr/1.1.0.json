@@ -264,60 +264,51 @@
                 }
               }
             },
-            "new": "next",
+            "new": {
+              "goto": "draft_adr"
+            },
             "exists": {
               "goto": "report"
             }
           }
         },
         {
-          "stage_id": "draft_adr",
-          "title": "Draft the decision record",
-          "role": "architect",
+          "stage_id": "check_redraft",
+          "title": "Check the worktree is as the run left it",
+          "role": "orchestrator",
           "kind": "work",
           "allowed_tools": [
             "read",
-            "grep",
-            "glob",
-            "git_read",
-            "edit",
-            "write"
+            "git_read"
           ],
-          "recommended_tier": "balanced",
+          "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Write the record at path, in the format of policy_used, with Status Proposed. Context states the forces with their evidence; Options considered gives at least two real options, each with its cost and what it rules out; Decision states the choice and why it wins; Consequences lists what gets easier, what gets harder and what must now be done; References link every related record, issue and file. Every statement about the code or the system cites a file and line, a commit or a link. When the record supersedes or amends another, say so in this record and in `supersedes`; do not edit the other record: its Status changes only once this one is accepted. Do not commit. When the work comes back, first check with git that the branch and HEAD are still check_worktree's start_point, and compare every file other than path with HEAD. A difference that is only a Status line mark_accepted changed (a file in its `edited`) is this run's own: put that line back as it is at HEAD. Any other difference, or a moved branch or HEAD, may be the person's work: change nothing, list each in `unexpected`, and report `draft`: unexpected_edits. Otherwise report drafted. When a check sends it back, act on its issues and record each in changes_made. Reads from `state_request`: `question`, `choice`, `decider`, `prompted_by`; from `gather_repo_facts`: `facts`, `open_questions` and its files; from `find_related_adrs`: `related`, `next_number`, `path`, `policy_used`, `unknowns`; from `review_adr`: `issues`, `open_questions` (absent on the first pass); from `check_citations`: `issues`, `open_questions` (absent on the first pass); from `check_worktree`: `start_point`; from `mark_accepted`: `edited` (absent unless the record was marked Accepted before). Open the files with read. Reply data: `draft` (drafted | unexpected_edits): the reported result; always present; `unexpected` (list of (path, what)): each difference this run did not make; empty when drafted; `path` (string): the record written; always present; `options` (list of (name, cost, rules_out)): each option the record weighs; always present; `supersedes` (list of (path, relation: supersedes | amends)): each record this one supersedes or amends; empty when none; `changed_files` (list of string): every file written or edited; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Decision record' with the sections 'Status', 'Context', 'Decision', 'Options considered', 'Consequences', 'References'. Return `blocked` when something only the person can supply is missing. Return `failed` when find_related_adrs gave no path.",
+          "brief": "The record comes back for another draft. Before anything is rewritten, check with git that the branch and HEAD are still check_worktree's start_point, and that `git diff HEAD` and every new file are exactly snapshot_draft's diff and files, apart from Status lines mark_accepted changed: a line listed in its `edits` may read its `after` text instead of its `before` text, and nothing else may differ. Report `worktree`: as_left when that holds; changed otherwise, listing every other difference, which may be the person's own work. Change nothing. Reads from `check_worktree`: `start_point`; from `snapshot_draft`: `diff`, `files`; from `mark_accepted`: `edits` (absent unless the record was marked Accepted). Reply data: `worktree` (as_left | changed): this step's result; always present; `differences` (list of (path, what)): every difference the run did not make; empty when as_left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be read is a difference. Return `failed` when git cannot be read in the worktree.",
           "acceptance_checks": [
-            "Status is Proposed",
-            "options has at least two entries",
-            "changed_files holds path alone",
-            "Every issue sent back is answered in changes_made",
+            "worktree is as_left only when differences is empty",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
-            "state_request",
-            "gather_repo_facts",
-            "find_related_adrs",
-            "review_adr",
-            "check_citations",
             "check_worktree",
+            "snapshot_draft",
             "mark_accepted"
           ],
           "result": [
-            "drafted",
-            "unexpected_edits"
+            "as_left",
+            "changed"
           ],
           "output": {
             "report": {
-              "draft": {
+              "worktree": {
                 "enum": [
-                  "drafted",
-                  "unexpected_edits"
+                  "as_left",
+                  "changed"
                 ]
               }
             },
-            "result_from": "draft"
+            "result_from": "worktree"
           },
           "routes": {
             "failed": {
@@ -343,19 +334,126 @@
                 }
               }
             },
-            "drafted": "next",
-            "unexpected_edits": {
+            "as_left": {
+              "goto": "draft_adr"
+            },
+            "changed": {
               "ask": {
                 "timeout": "none",
-                "reason": "unexpected_edits",
+                "answers": "orchestrator",
+                "reason": "worktree_changed",
                 "choices": {
                   "resolved_it": {
-                    "goto": "draft_adr",
+                    "goto": "check_redraft",
                     "loop": "person"
                   },
                   "stop": {
                     "goto": "report"
                   }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "draft_adr",
+          "title": "Draft the decision record",
+          "role": "architect",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "edit",
+            "write"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Write the record at path, in the format of policy_used, with Status Proposed. Context states the forces with their evidence; Options considered gives at least two real options, each with its cost and what it rules out; Decision states the choice and why it wins; Consequences lists what gets easier, what gets harder and what must now be done; References link every related record, issue and file. Every statement about the code or the system cites a file and line, a commit or a link. When the record supersedes or amends another, say so in this record and in `supersedes`; do not edit the other record: its Status changes only once this one is accepted. Do not commit. When the work comes back, every file has already been checked to be as this run left it; first put back each Status line in mark_accepted's `edits` that reads its `after` text, to its `before` text exactly, and change no other line of another record. When a check sends it back, act on its issues and record each in changes_made. Reads from `state_request`: `question`, `choice`, `decider`, `prompted_by`; from `gather_repo_facts`: `facts`, `open_questions` and its files; from `find_related_adrs`: `related`, `next_number`, `path`, `policy_used`, `unknowns`; from `review_adr`: `issues`, `open_questions` (absent on the first pass); from `check_citations`: `issues`, `open_questions` (absent on the first pass); from `mark_accepted`: `edits` (absent unless the record was marked Accepted before). Open the files with read. Reply data: `path` (string): the record written; always present; `options` (list of (name, cost, rules_out)): each option the record weighs; always present; `supersedes` (list of (path, relation: supersedes | amends)): each record this one supersedes or amends; empty when none; `changed_files` (list of string): every file written or edited; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Decision record' with the sections 'Status', 'Context', 'Decision', 'Options considered', 'Consequences', 'References'. Return `blocked` when something only the person can supply is missing. Return `failed` when find_related_adrs gave no path.",
+          "acceptance_checks": [
+            "Status is Proposed",
+            "options has at least two entries",
+            "changed_files holds path alone",
+            "Every issue sent back is answered in changes_made",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "gather_repo_facts",
+            "find_related_adrs",
+            "review_adr",
+            "check_citations",
+            "mark_accepted"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "snapshot_draft",
+          "title": "Record the worktree as the draft left it",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Record from git the worktree exactly as the new draft leaves it: the full text of `git diff HEAD` for every changed tracked file, the full content of every new file, and for each binary file its path and the blob id git gives for it (`git hash-object`). Change nothing. Reply data: `diff` (string): the full diff and the content of every new file, as git gives them; always present; `files` (list of (path, status, binary: boolean, blob)): every changed or new file; blob only for binary files; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when git cannot be read in the worktree.",
+          "acceptance_checks": [
+            "files lists every file git shows changed or new",
+            "diff holds the full text, nothing summarised",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
                 }
               }
             }
@@ -412,7 +510,7 @@
             },
             "pass": "next",
             "revise": {
-              "goto": "draft_adr",
+              "goto": "check_redraft",
               "loop": "adr_rounds",
               "else": {
                 "ask": {
@@ -421,7 +519,7 @@
                   "reason": "loop_limit",
                   "choices": {
                     "retry": {
-                      "goto": "draft_adr",
+                      "goto": "check_redraft",
                       "loop": "person",
                       "reset": [
                         "adr_rounds"
@@ -548,7 +646,7 @@
             },
             "hold": "next",
             "fix": {
-              "goto": "draft_adr",
+              "goto": "check_redraft",
               "loop": "adr_rounds",
               "else": {
                 "ask": {
@@ -557,7 +655,7 @@
                   "reason": "loop_limit",
                   "choices": {
                     "retry": {
-                      "goto": "draft_adr",
+                      "goto": "check_redraft",
                       "loop": "person",
                       "reset": [
                         "adr_rounds"
@@ -641,7 +739,7 @@
               "goto": "check_proposed"
             },
             "change": {
-              "goto": "draft_adr",
+              "goto": "check_redraft",
               "loop": "person"
             },
             "stop": {
@@ -663,10 +761,10 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Change the record's Status line to Accepted with today's date, and the Status line of each record it supersedes to Superseded with a link to it. Change nothing else. Reads from `draft_adr`: `path`, `supersedes`. Reply data: `status` (string): the record's new Status line; always present; `edited` (list of string): every file whose Status line changed; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the record has no Status line.",
+          "brief": "Change the record's Status line to Accepted with today's date, and the Status line of each record it supersedes to Superseded with a link to it. Change nothing else. Reads from `draft_adr`: `path`, `supersedes`. Reply data: `status` (string): the record's new Status line; always present; `edits` (list of (path, before, after)): each Status line changed, exactly as it read before and after; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the record has no Status line.",
           "acceptance_checks": [
             "Only Status lines changed",
-            "edited holds only path and the records of supersedes",
+            "edits holds one entry per Status line changed, in path and the records of supersedes",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
@@ -706,7 +804,7 @@
                 "reason": "adr_changed_after_approval",
                 "choices": {
                   "again": {
-                    "goto": "draft_adr",
+                    "goto": "check_redraft",
                     "loop": "person"
                   },
                   "stop": {
@@ -785,7 +883,7 @@
               "goto": "commit_adr"
             },
             "no": {
-              "goto": "draft_adr",
+              "goto": "check_redraft",
               "loop": "adr_rounds",
               "else": {
                 "ask": {
@@ -794,7 +892,7 @@
                   "reason": "loop_limit",
                   "choices": {
                     "retry": {
-                      "goto": "draft_adr",
+                      "goto": "check_redraft",
                       "loop": "person",
                       "reset": [
                         "adr_rounds"
@@ -811,7 +909,7 @@
                 "reason": "adr_changed_after_approval",
                 "choices": {
                   "again": {
-                    "goto": "draft_adr",
+                    "goto": "check_redraft",
                     "loop": "person"
                   },
                   "stop": {
@@ -888,7 +986,7 @@
             },
             "yes": "next",
             "no": {
-              "goto": "draft_adr",
+              "goto": "check_redraft",
               "loop": "adr_rounds",
               "else": {
                 "ask": {
@@ -897,7 +995,7 @@
                   "reason": "loop_limit",
                   "choices": {
                     "retry": {
-                      "goto": "draft_adr",
+                      "goto": "check_redraft",
                       "loop": "person",
                       "reset": [
                         "adr_rounds"
@@ -914,7 +1012,7 @@
                 "reason": "adr_changed_after_approval",
                 "choices": {
                   "again": {
-                    "goto": "draft_adr",
+                    "goto": "check_redraft",
                     "loop": "person"
                   },
                   "stop": {
