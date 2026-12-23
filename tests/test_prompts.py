@@ -248,7 +248,17 @@ class MethodPart(unittest.TestCase):
                  "prompts/devops/find-preview.md", "prompts/devops/read-infrastructure-state.md",
                  "prompts/devops/verify-infrastructure-plan.md", "prompts/devops/write-infrastructure-code.md",
                  "prompts/tech_writer/write-preview-comment.md"]
-        must = [p for p in files if p.endswith("/_system.md")] + split
+        # The actions of the pull request, docs and repository flows, method part only.
+        repository_flows = ["prompts/architect/find-related-adrs.md", "prompts/architect/locate-diagram.md",
+                            "prompts/developer/abandon-sync.md", "prompts/developer/draft-review-replies.md",
+                            "prompts/developer/render-diagram.md", "prompts/developer/sync-branch.md",
+                            "prompts/devops/pin-checkout.md", "prompts/devops/remove-worktrees.md",
+                            "prompts/researcher/set-scan-window.md", "prompts/reviewer/check-approved-change.md",
+                            "prompts/reviewer/check-change-scope.md", "prompts/reviewer/compose-pr-review.md",
+                            "prompts/reviewer/verify-merge.md", "prompts/tech_writer/mark-adr-accepted.md",
+                            "prompts/tech_writer/prepare-drift-filing.md", "prompts/tech_writer/scope-docs.md",
+                            "prompts/tester/verify-docs-build.md"]
+        must = [p for p in files if p.endswith("/_system.md")] + split + repository_flows
         self.assertEqual([p for p in must if p not in passing], [])
         self.assertNotIn("prompts/developer/implement-tdd.md", passing, "its final summary is a reply format")
 
