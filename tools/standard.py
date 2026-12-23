@@ -1520,6 +1520,58 @@ def merge_findings(stages: list[dict]) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+# What Desktop cannot post yet (0.1.70: tracker_action runs only `file_issue`; any other key ends
+# blocked "tracker_action.unsupported"): every tracker key and the two forge comments sent as tracker_action.
+UNSUPPORTED_POSTS = ("forge.pr.comment", "forge.pr.review.comment")
+READ_BACK_TOOLS = {"tracker_read", "forge_read"}
+
+
+def _posts(st: dict) -> str | None:
+    """The key of the post this stage's own call makes that Desktop cannot do yet, or None."""
+    call = st.get("call")
+    if not isinstance(call, dict) or call.get("type") != "tracker_action" or not isinstance(call.get("key"), str):
+        return None
+    key = call["key"]
+    return key if key != "file_issue" and (key.startswith("tracker.") or key in UNSUPPORTED_POSTS) else None
+
+
+def draft_findings(stages: list[dict]) -> list[str]:
+    """A post Desktop cannot make yet ends honestly: its blocked result goes straight on, by a plain goto, to a later
+    stage (the report, which keeps the exact text as a draft and says it was not posted) that neither posts nor reads
+    the tracker or forge back, and from which no way leads to the post again. No ask, retry or loop on it."""
+    w = walk.Walk(stages)
+    out: list[str] = []
+    for n, st in enumerate(w.stages):
+        key = _posts(st)
+        if key is None:
+            continue
+        sid = name(st.get("stage_id"))
+        head = f"draft: {sid}: posts {name(key)}, which Desktop cannot do yet, and its blocked result "
+        rs = st.get("routes") if isinstance(st.get("routes"), dict) else {}
+        if "blocked" not in rs:
+            out.append(head + "has no route: route it to the report, which keeps the text as a draft")
+            continue
+        try:
+            r = routes.parse(rs["blocked"])
+        except (ValueError, TypeError, RecursionError):
+            out.append(head + "has a route this rule cannot read")
+            continue
+        if r.kind != "goto" or r.loop is not None or r.other is not None or r.ask is not None:
+            out.append(head + "must go straight to the report by a plain goto, with no ask, retry or loop")
+            continue
+        if r.target not in w.ids or w.ids.index(r.target) <= n:
+            out.append(head + "must go to a later stage, the report")
+            continue
+        t = w.ids.index(r.target)
+        to = w.stages[t]
+        tools = set(x for x in to.get("allowed_tools") or [] if isinstance(x, str)) if isinstance(to.get("allowed_tools"), list) else set()
+        if _posts(to) or tools & READ_BACK_TOOLS:
+            out.append(head + f"goes to {name(r.target)}, which posts or reads back; it goes to the report")
+        elif w.reaches({t}, n, mode="all"):
+            out.append(head + f"goes to {name(r.target)}, from which a way leads back to the post")
+    return out
+
+
 def _merge_why(w: walk.Walk, m: int, why: tuple) -> str:
     sid = lambda n: name(w.stages[n].get("stage_id"))  # noqa: E731
     head = f"merge: {sid(m)}: "
@@ -1700,7 +1752,8 @@ def spec_findings(spec: dict, m: Matrix, steps: dict | None = None,
                        ("nothing", lambda: nothing_findings(stages, m, outcomes, subs)),
                        ("unknown", lambda: unknown_findings(stages)),
                        ("orchestrator", lambda: orchestrator_choice_findings(spec, stages, m)),
-                       ("merge", lambda: merge_findings(stages))):
+                       ("merge", lambda: merge_findings(stages)),
+                       ("draft", lambda: draft_findings(stages))):
         out += walker_rule(rule_, run)
     for i, st in enumerate(stages):
         if st.get("kind") in AI and not calls_only(st):

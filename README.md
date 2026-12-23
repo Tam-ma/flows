@@ -561,7 +561,13 @@ reads them) and holds every version to these rules: `stops` (a stage a person ma
 that goes on or stops), `acceptance` (no successful end goes round the acceptance gates), `nothing` (a run ends as
 nothing_to_do only after a step that looked and decided, with nothing changed), `unknown` (a check routes an unknown
 result itself), `question` (a filled gate question fits the client's cap), `orchestrator` (the choices only a person
-may make) and `merge` (a merge comes only after a passed wait for the run's own pull request's checks). The newest
+may make), `merge` (a merge comes only after a passed wait for the run's own pull request's checks) and `draft`
+(a post Desktop cannot make yet ends honestly: on a `tracker_action` call with any `tracker.` key but the literal
+`file_issue`, or `forge.pr.comment` or `forge.pr.review.comment`, which Desktop 0.1.70 answers
+`blocked("tracker_action.unsupported")`, the blocked result goes by a plain goto to a later stage, the report,
+that neither posts nor reads the tracker or forge back and from which no way leads to the post again; the report
+keeps the exact text and where it was meant to go as a draft file, gives the reason and says Tamma did not post it,
+which a reviewer reads). The newest
 published version of each flow is held to them too: each finding it has is listed in
 [`known-findings.json`](known-findings.json) by flow, version, stage and rule, and an entry that no longer occurs
 fails (`tools/known_findings.py`). A rule that cannot read a spec's shape reports that at the stage `spec`.
