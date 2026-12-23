@@ -2,10 +2,10 @@
   "$schema": "../../schema/brain-flow.schema.json",
   "definitionId": "deliver-pull-request",
   "name": "Deliver a pull request",
-  "description": "Shared sub-flow. Takes the change the caller committed on the run's branch, pushes it and confirms that the push landed, has a pull request opened for it, waits for its required checks and reviews, asks a person to approve the merge of that exact pull request and head commit, has it merged, confirms the merge on the code host, and returns the pull request and merge commit. A refused or declined delivery ends with a report of where the work is. Failing checks end as checks_failing, for the caller to fix.",
+  "description": "Shared sub-flow. Takes the change the caller committed on the run's branch, pushes it and confirms that the push landed, has a pull request opened for it, waits for its checks in one step and reads them and its reviews, asks a person to approve the merge of that exact pull request and head commit, has it merged on the code host at that head, confirms the merge, and returns the pull request and merge commit. A delivery that was refused, declined or stopped ends as not_delivered, with a report of where the work is. Failing checks end as checks_failing, for the caller to fix.",
   "version": 1,
   "requires": {
-    "engine": ">=15"
+    "engine": ">=18"
   },
   "customProperties": {
     "tamma:flowVersion": "1.0.0",
@@ -22,7 +22,7 @@
         },
         {
           "name": "policy",
-          "meaning": "Rules that replace the defaults: which checks are required and how long to wait for them; by default the project's required checks, 60 minutes",
+          "meaning": "Rules that replace the defaults: which checks and reviews are required; by default the project's required checks",
           "required": false
         }
       ],
@@ -46,6 +46,7 @@
       "hash-lock",
       "open-wait",
       "orchestrator-asks",
+      "pr-delivery",
       "routes",
       "step-outputs",
       "step-report"
@@ -56,9 +57,6 @@
       "loops": {
         "redeliver": {
           "max": 2
-        },
-        "checks_wait": {
-          "max": 12
         },
         "person": {}
       },
@@ -219,13 +217,86 @@
               "goto": "report_not_delivered"
             },
             "failed": {
-              "goto": "wait_for_checks"
+              "goto": "check_pull_request"
             }
           }
         },
         {
           "stage_id": "wait_for_checks",
           "title": "Wait for the pull request's checks",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "proof_kind": "action_done",
+          "max_retries": 0,
+          "call": {
+            "type": "tracker_action",
+            "key": "forge.pr.checks.wait",
+            "params": {
+              "deadline_minutes": 60
+            }
+          },
+          "routes": {
+            "passed": "next",
+            "checks_failed": "next",
+            "denied": {
+              "goto": "report_not_delivered"
+            },
+            "still_running": {
+              "ask": {
+                "choices": {
+                  "wait": {
+                    "goto": "wait_for_checks",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report_not_delivered"
+                  }
+                },
+                "timeout": "none"
+              }
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "push": {
+                    "goto": "push_branch",
+                    "loop": "redeliver",
+                    "else": {
+                      "ask": {
+                        "choices": {
+                          "push": {
+                            "goto": "push_branch",
+                            "loop": "person",
+                            "reset": [
+                              "redeliver"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report_not_delivered"
+                          },
+                          "stop": "halt"
+                        },
+                        "timeout": "none"
+                      }
+                    }
+                  },
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          },
+          "result": [
+            "passed",
+            "checks_failed",
+            "still_running"
+          ]
+        },
+        {
+          "stage_id": "check_pull_request",
+          "title": "Read the pull request and its checks",
           "role": "tester",
           "kind": "work",
           "allowed_tools": [
@@ -236,7 +307,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "The app locks this step's saved reply as `merge` and shows that reply at the merge approval, so the approval is for exactly the pull request and head commit it names. Give no hash yourself. Find on the code host, with forge_read, the open pull request from the working branch, and confirm that it merges into the base that receive_change named, and that its head is the head_commit of `receive_change`; a pull request into another base is `failed`. Read its checks on that commit, its reviews, and whether it can be merged. Default: the required checks are those the project marks required, or else every check reported on the head commit; a required review the project's notes name must be given; wait up to 60 minutes, reading the checks again every 5 minutes, before reporting `pending`. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the policy input in from_caller, then the project's notes and the code host's branch rules. Report `passed` when every required check passed, every required review is given and the pull request can be merged; `failing` when a required check failed or the pull request cannot be merged; `pending` when the wait ran out first; `waiting_review` when every required check passed and it can be merged but a required review is not yet given. Change nothing: a check is not run again from here. Reads from `receive_change`: `from_caller`, `branch`, `base`, `head_commit`, `required_checks`, `open_questions`; from `confirm_push`: `remote_head`, `pushed`, `open_questions`. Reply data: `pr` (number): the pull request; always present; `pr_url` (string): its link; always present; `base` (string): the branch it merges into; always present; `head_commit` (string): the full SHA of its head, equal to the head_commit of receive_change; always present; `checks` (list of (name, required, state: passed | failed | pending | skipped, url)): every check on the head commit; empty when the code host reports none; `reviews` (list of (reviewer, state)): every review given; empty when there are none; `reviews_wanted` (list of (review, asked)): every required review not yet given, and who is asked for it; empty unless the result is waiting_review; `mergeable` (true, false or null): what the code host says; null when it does not say; `failing` (list of (name, url, first_error)): every required check that failed, with the first error its log shows; empty when no check failed; `unmergeable` (string or null): why the code host cannot merge it, such as a conflict with the base, with the files; null when it can be merged; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the code host has no open pull request from the working branch, its base is not the base of receive_change, or its head is not head_commit.",
+          "brief": "The app locks this step's saved reply as `merge` and shows that reply at the merge approval, so the approval is for exactly the pull request and head commit it names. Give no hash yourself. Find on the code host, with forge_read, the open pull request from the working branch, and confirm that it merges into the base that receive_change named, and that its head is the head_commit of `receive_change`; a pull request into another base is `failed`. The checks on that commit have finished: the step before waited for them. Read them, its reviews, and whether it can be merged. Default: the required checks are those the project marks required, or else every check reported on the head commit; a required review the project's notes name must be given. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the policy input in from_caller, then the project's notes and the code host's branch rules. Report `passed` when every required check passed, every required review is given and the pull request can be merged; `failing` when a required check failed or the pull request cannot be merged; `waiting_review` when every required check passed and it can be merged but a required review is not yet given. Change nothing: a check is not run again from here. Reads from `receive_change`: `from_caller`, `branch`, `base`, `head_commit`, `required_checks`, `open_questions`; from `confirm_push`: `remote_head`, `pushed`, `open_questions`. Reply data: `pr` (number): the pull request; always present; `pr_url` (string): its link; always present; `base` (string): the branch it merges into; always present; `head_commit` (string): the full SHA of its head, equal to the head_commit of receive_change; always present; `checks` (list of (name, required, state: passed | failed | pending | skipped, url)): every check on the head commit; empty when the code host reports none; `reviews` (list of (reviewer, state)): every review given; empty when there are none; `reviews_wanted` (list of (review, asked)): every required review not yet given, and who is asked for it; empty unless the result is waiting_review; `mergeable` (true, false or null): what the code host says; null when it does not say; `failing` (list of (name, url, first_error)): every required check that failed, with the first error its log shows; empty when no check failed; `unmergeable` (string or null): why the code host cannot merge it, such as a conflict with the base, with the files; null when it can be merged; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the code host has no open pull request from the working branch, its base is not the base of receive_change, or its head is not head_commit.",
           "acceptance_checks": [
             "head_commit equals the head_commit of receive_change",
             "The result follows the rule in policy_used, and every required check's state has its link",
@@ -251,7 +322,6 @@
           "result": [
             "passed",
             "failing",
-            "pending",
             "waiting_review"
           ],
           "output": {
@@ -275,48 +345,18 @@
             "failing": {
               "end": "checks_failing"
             },
-            "pending": {
-              "goto": "wait_for_checks",
-              "loop": "checks_wait",
-              "else": {
-                "ask": {
-                  "choices": {
-                    "wait": {
-                      "goto": "wait_for_checks",
-                      "loop": "person",
-                      "reset": [
-                        "checks_wait"
-                      ]
-                    },
-                    "report": {
-                      "goto": "report_not_delivered"
-                    },
-                    "stop": "halt"
-                  },
-                  "timeout": "none"
-                }
-              }
-            },
             "waiting_review": {
-              "goto": "wait_for_checks",
-              "loop": "checks_wait",
-              "else": {
-                "ask": {
-                  "choices": {
-                    "wait": {
-                      "goto": "wait_for_checks",
-                      "loop": "person",
-                      "reset": [
-                        "checks_wait"
-                      ]
-                    },
-                    "report": {
-                      "goto": "report_not_delivered"
-                    },
-                    "stop": "halt"
+              "ask": {
+                "choices": {
+                  "wait": {
+                    "goto": "wait_for_checks",
+                    "loop": "person"
                   },
-                  "timeout": "none"
-                }
+                  "report": {
+                    "goto": "report_not_delivered"
+                  }
+                },
+                "timeout": "none"
               }
             },
             "failed": {
@@ -369,12 +409,12 @@
           "kind": "gate",
           "human_approval_action": "forge.pr.merge.default",
           "human_approval_question": {
-            "fill": "Merge pull request {wait_for_checks.pr} into {wait_for_checks.base} at head commit {wait_for_checks.head_commit}? Its checks and reviews are in the result of the step 'Wait for the pull request's checks'. Approving merges exactly that pull request by the project's merge method; it publishes and deploys nothing. Declining leaves the branch pushed and the pull request open, and the run ends as not delivered."
+            "fill": "Merge pull request {check_pull_request.pr} into {check_pull_request.base} at head commit {check_pull_request.head_commit}? Its checks and reviews are in the result of the step 'Read the pull request and its checks'. Approving merges exactly that pull request by the project's merge method; it publishes and deploys nothing. Declining leaves the branch pushed and the pull request open, and the run ends as not delivered."
           },
           "max_retries": 0,
           "timeout": "none",
           "reads_stages": [
-            "wait_for_checks"
+            "check_pull_request"
           ],
           "binds": "merge",
           "choices": {
@@ -398,7 +438,7 @@
           "max_retries": 0,
           "call": {
             "type": "git_action",
-            "key": "merge"
+            "key": "merge_pull_request"
           },
           "routes": {
             "denied": {
@@ -447,16 +487,16 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Read the pull request of `wait_for_checks` on the code host with forge_read and confirm that it is merged at the head_commit of `wait_for_checks`, and read the base branch there and confirm that it contains the change: its history holds the merge commit, and the files the commits changed have their new content there. Report `merged` when the code host shows it merged at that head, even if the base lacks part of the change (contains_change then says so, for the caller to fix); `not_merged` when it is not merged, or the head it was merged at is not the head_commit of wait_for_checks. Reads from `receive_change`: `base`, `head_commit`, `commits`, `open_questions`; from `wait_for_checks`: `pr`, `pr_url`, `head_commit`, `open_questions`. Reply data: `pr` (number): the pull request; always present; `merged` (boolean): true when the code host shows it merged; always present; `merged_head` (string or null): the full SHA of the head the pull request was merged at; null when it is not merged; `merge_commit` (string or null): the full SHA of the commit that brought the change into the base; null unless the result is merged; `base_head` (string): the full SHA of the base's head when read; always present; `contains_change` (boolean): true when the base holds the merge commit and the changed files' new content; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the code host or the base cannot be read.",
+          "brief": "Read the pull request of `check_pull_request` on the code host with forge_read and confirm that it is merged at the head_commit of `check_pull_request`, and read the base branch there and confirm that it contains the change: its history holds the merge commit, and the files the commits changed have their new content there. Report `merged` when the code host shows it merged at that head, even if the base lacks part of the change (contains_change then says so, for the caller to fix); `not_merged` when it is not merged, or the head it was merged at is not the head_commit of check_pull_request. Reads from `receive_change`: `base`, `head_commit`, `commits`, `open_questions`; from `check_pull_request`: `pr`, `pr_url`, `head_commit`, `open_questions`. Reply data: `pr` (number): the pull request; always present; `merged` (boolean): true when the code host shows it merged; always present; `merged_head` (string or null): the full SHA of the head the pull request was merged at; null when it is not merged; `merge_commit` (string or null): the full SHA of the commit that brought the change into the base; null unless the result is merged; `base_head` (string): the full SHA of the base's head when read; always present; `contains_change` (boolean): true when the base holds the merge commit and the changed files' new content; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the code host or the base cannot be read.",
           "acceptance_checks": [
             "merged and contains_change are read from the code host and the base",
-            "The result is merged only when the code host shows it merged at the head_commit of wait_for_checks",
+            "The result is merged only when the code host shows it merged at the head_commit of check_pull_request",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
             "receive_change",
-            "wait_for_checks"
+            "check_pull_request"
           ],
           "result": [
             "merged",
@@ -468,13 +508,13 @@
               "ask": {
                 "choices": {
                   "merge": {
-                    "goto": "wait_for_checks",
+                    "goto": "check_pull_request",
                     "loop": "redeliver",
                     "else": {
                       "ask": {
                         "choices": {
                           "merge": {
-                            "goto": "wait_for_checks",
+                            "goto": "check_pull_request",
                             "loop": "person",
                             "reset": [
                               "redeliver"
@@ -528,7 +568,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Return the delivery to the caller unchanged: this is the result the caller reads. Reads from `receive_change`: `branch`, `base`, `head_commit`, `commits`, `open_questions`; from `wait_for_checks`: `pr`, `pr_url`, `checks`, `policy_used`, `open_questions`; from `confirm_merged`: `merged`, `merge_commit`, `contains_change`, `open_questions`. Reply data: `delivered` (boolean): true; always present; `branch` (string): as receive_change gave it; always present; `base` (string): as receive_change gave it; always present; `pr` (number): as wait_for_checks gave it; always present; `pr_url` (string): as wait_for_checks gave it; always present; `merge_commit` (string): as confirm_merged gave it; always present; `contains_change` (boolean): as confirm_merged gave it: false tells the caller the base lacks part of the change; always present; `checks` (list): as wait_for_checks gave them; empty when it has none; `policy_used` (list): as wait_for_checks gave it; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when confirm_merged did not confirm the merge.",
+          "brief": "Return the delivery to the caller unchanged: this is the result the caller reads. Reads from `receive_change`: `branch`, `base`, `head_commit`, `commits`, `open_questions`; from `check_pull_request`: `pr`, `pr_url`, `checks`, `policy_used`, `open_questions`; from `confirm_merged`: `merged`, `merge_commit`, `contains_change`, `open_questions`. Reply data: `delivered` (boolean): true; always present; `branch` (string): as receive_change gave it; always present; `base` (string): as receive_change gave it; always present; `pr` (number): as check_pull_request gave it; always present; `pr_url` (string): as check_pull_request gave it; always present; `merge_commit` (string): as confirm_merged gave it; always present; `contains_change` (boolean): as confirm_merged gave it: false tells the caller the base lacks part of the change; always present; `checks` (list): as check_pull_request gave them; empty when it has none; `policy_used` (list): as check_pull_request gave it; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when confirm_merged did not confirm the merge.",
           "acceptance_checks": [
             "Every field is the one the earlier steps gave",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -536,7 +576,7 @@
           ],
           "reads_stages": [
             "receive_change",
-            "wait_for_checks",
+            "check_pull_request",
             "confirm_merged"
           ],
           "routes": {
