@@ -29,7 +29,7 @@
       "outputs": [
         {
           "name": "result",
-          "meaning": "The final step's result. Delivered (completed): data.pr, data.pr_url, data.merge_commit, data.base, data.contains_change (false: the base lacks part of the change), data.checks and data.policy_used. not_delivered: data.branch, data.worktree, data.head_commit, data.stopped_at, data.why and data.next_steps. checks_failing: the wait's data.failing and data.unmergeable"
+          "meaning": "The final step's result. Delivered (completed): data.pr, data.pr_url, data.merge_commit, data.base, data.contains_change (false: the base lacks part of the change), data.checks and data.policy_used. not_delivered: data.branch, data.worktree, data.head_commit, data.stopped_at, data.why and data.next_steps. checks_failing: the failing checks: data.failing and data.unmergeable of check_pull_request when it ran, else the wait's checks_failed"
         },
         {
           "name": "status",
@@ -217,7 +217,7 @@
               "goto": "report_not_delivered"
             },
             "failed": {
-              "goto": "check_pull_request"
+              "goto": "wait_for_checks"
             }
           }
         },
@@ -238,7 +238,9 @@
           },
           "routes": {
             "passed": "next",
-            "checks_failed": "next",
+            "checks_failed": {
+              "end": "checks_failing"
+            },
             "denied": {
               "goto": "report_not_delivered"
             },
@@ -530,13 +532,13 @@
               "ask": {
                 "choices": {
                   "merge": {
-                    "goto": "check_pull_request",
+                    "goto": "wait_for_checks",
                     "loop": "redeliver",
                     "else": {
                       "ask": {
                         "choices": {
                           "merge": {
-                            "goto": "check_pull_request",
+                            "goto": "wait_for_checks",
                             "loop": "person",
                             "reset": [
                               "redeliver"
