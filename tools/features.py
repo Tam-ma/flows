@@ -226,6 +226,18 @@ RELEASE_KEY = "git.release.publish"
 RELEASE = "a stage's call or after sends git.release.publish"
 
 
+RELEASE_FIELD = f"tracker_action {RELEASE_KEY}"
+
+
+def release_table_problems(catalog) -> list[str]:
+    """At the released Brain pin, tamma's engine table must still name the release call: catalog_problems is then the
+    only check of a version that sends it, and a table that renamed or grouped the entry would let it pass at any engine."""
+    if RELEASE_FIELD in (catalog_table("brain", catalog) or {}):
+        return []
+    return [f"brain: tamma's engine table names no {RELEASE_FIELD}, so a version that sends it is checked against no "
+            "engine; update tools/features.py"]
+
+
 def stage_calls(stage: dict) -> list[dict]:
     """The calls a catalog spec stage makes, as tamma's CatalogFlowPolicy.CallsOf counts them: its `call`, and each
     call in `after` (a work stage's calls once its turn is done)."""
