@@ -125,8 +125,9 @@ class DecideEscalation(unittest.TestCase):
                 # tamma #831, OrchestratorTurnOutcome.cs:107-154: only a whole disposition closes it; any other
                 # reply is refused and goes to the admins.
                 "The server closes the escalation only when the reply is a disposition in full: `routing` exactly "
-                "`disposition`, a `disposition` of `resolved`, `overridden` or `abandoned`, a `reasoningSummary`, "
-                "and no `roleWire` or `basis`.",
+                "`disposition`, a `disposition` of `resolved`, `overridden` or `abandoned`, a `reasoningSummary` that "
+                "is not blank, and no `roleWire` or `basis` with a value.",
+                "A field that is null or blank counts as left out.",
                 "A refused reply closes nothing, and the escalation goes to the admins.",
                 # TaskAudienceResolver.cs:86-87,106-108: the initiator skips the repository check, not the role check.
                 "The initiator receives it without repository access, but only when their own role is at least that role."):
