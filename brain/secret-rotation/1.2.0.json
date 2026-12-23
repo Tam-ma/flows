@@ -1,0 +1,1069 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "secret-rotation",
+  "name": "Rotate a secret",
+  "description": "Rotates a secret by name, with no downtime. States the request, finds where the secret is stored, every consumer and how it picks up a new version, and the project's recorded rotation commands and way back, takes a health baseline, and asks a person to approve those exact commands. It runs only them, verifies from each consumer that it uses the new version and stays healthy, and on any failure goes back to the previous version and checks the consumers. When all are healthy it asks a person to approve retiring the previous version, retires it, verifies it, and reports. With no recorded procedure it stops before asking. No secret value is read or shown.",
+  "version": 3,
+  "requires": {
+    "engine": ">=15"
+  },
+  "customProperties": {
+    "tamma:flowVersion": "1.2.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:needsEngine": [
+      "calls-and-fill",
+      "hash-lock",
+      "on-fail-route",
+      "open-wait",
+      "orchestrator-asks",
+      "routes",
+      "step-outputs",
+      "step-report"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "secret-rotation",
+      "max_steps": 50,
+      "outcomes": {
+        "declined": "escalate",
+        "plan_changed": "escalate",
+        "retire_declined": "escalate",
+        "changed_before_retire": "escalate"
+      },
+      "hashes": [
+        "rotation_plan"
+      ],
+      "stages": [
+        {
+          "stage_id": "state_request",
+          "title": "State the request",
+          "role": "product_owner",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "tracker_read",
+            "forge_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Before anything is looked at or changed, read the request (and its tracker issue, incident or pull request, if it names one) and state it. Read the repository's HEAD. Change nothing here. Name the secret only by its name and store; if the request quotes a value, do not repeat it and add an open question that the value is exposed and must be treated as leaked. Reply data: `asked` (string): the secret to rotate, by name, and why, in one sentence; always present; `refs` (list of (kind, ref, source)): every commit, pull request, issue, tag, branch, version or environment the request names, as written; empty when it names none; `reason` (string): why it is asked, quoted from the request; always present; `constraints` (list of (text, source)): requirements, limits and deadlines the request states, each quoted with where it came from; empty when the request states none; `out_of_scope` (list of string): what this run will not do; empty when nothing is left out; `commit` (string): the full HEAD SHA; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the request names no secret, or names it only by a value. Return `failed` when no request text can be read.",
+          "acceptance_checks": [
+            "asked names exactly what the run must do",
+            "Every ref and constraint is quoted with where it came from",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "locate_consumers",
+          "title": "Find the secret's consumers and the recorded rotation",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Find where the secret is stored (the store and the secret's name there) and its current version id. Find every consumer that references it by name: code, infrastructure definitions, CI, deployment configuration and scheduled jobs, each with file:line, the environment it runs in, and how it picks up a new version (read at each use, read at start, or set at deploy). Find the project's recorded rotation procedure for this store and write the exact commands it gives: to create the new version, to make each consumer pick it up, to retire the previous version, and the way back (making the consumers use the previous version again, which stays valid until it is retired). Say whether both versions can be valid at once, so that the rotation needs no downtime. Take each consumer's health baseline now. The health rule is never assumed: take it from the request, else from the project's runbooks and monitoring configuration. For each consumer it names the signals to watch (its authentication errors and error rate at least), each threshold against the baseline, and the window. Say in `policy_used` where each part comes from. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. A command run here only reads: it is one the project records for reading a secret's versions or a service's status and health, and nothing that rotates, restarts or writes runs from this step. Invent no procedure: stop here, before any approval, when one is missing. Reads from `state_request`: `asked`, `refs`, `constraints`, `open_questions`. Reply data: `secret` (object (name, store, current_version)): the secret, by name and version id; always present; `consumers` (list of (name, citation, environment, picks_up, baseline)): every consumer; always present; `procedure` (object (source, steps: list of string)): the recorded rotation procedure; always present; `rotate_commands` (list of string): the exact commands that create the new version and make each consumer pick it up, in order; always present; `way_back` (list of string): the exact commands that make the consumers use the previous version again; always present; `retire_command` (string): the exact command that retires the previous version; always present; `overlap` (boolean): true when both versions can be valid at once; always present; `health_rule` (list of (signal, threshold, window)): the rule verify_consumers applies; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the project records no rotation procedure, no way back or no health rule for this store and its consumers, a consumer's pick-up or baseline cannot be found, or both versions cannot be valid at once: the downtime is a person's choice. Say exactly what is missing, and propose nothing in its place. Return `failed` when the secret cannot be found in any store by its name.",
+          "acceptance_checks": [
+            "Every command is copied from the recorded procedure, with its source",
+            "Every consumer cites the file:line that references the secret",
+            "No secret value appears anywhere in the reply",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request"
+          ],
+          "output": {
+            "local": {
+              "secret": {
+                "max_chars": 160
+              },
+              "rotate_commands": {
+                "max_chars": 400
+              },
+              "way_back": {
+                "max_chars": 300
+              },
+              "retire_command": {
+                "max_chars": 200
+              }
+            }
+          },
+          "hash": {
+            "lock": "rotation_plan"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "approve_rotation",
+          "title": "Approve the rotation",
+          "role": "orchestrator",
+          "kind": "gate",
+          "human_approval_action": "secret.rotate",
+          "human_approval_question": {
+            "fill": "Rotate the secret {locate_consumers.secret} by running exactly: {locate_consumers.rotate_commands} -- If a consumer is not healthy on the new version, the run goes back at once by running: {locate_consumers.way_back} -- The previous version stays valid until it is retired, which is asked separately. Every consumer is in the result of 'Find the secret's consumers and the recorded rotation'. Declining changes nothing."
+          },
+          "max_retries": 0,
+          "timeout": "none",
+          "reads_stages": [
+            "locate_consumers"
+          ],
+          "binds": "rotation_plan",
+          "routes": {
+            "denied": {
+              "end": "declined"
+            }
+          }
+        },
+        {
+          "stage_id": "rotate_secret",
+          "title": "Run the approved rotation",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "action_done",
+          "max_retries": 0,
+          "brief": "This step runs secret.rotate by the recorded procedure. Run exactly the rotate_commands of `locate_consumers`, as approved, in order, and nothing else. Stop at the first error. Record each command run, its exit status and the end of its output, and the new version id. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. Reads from `locate_consumers`: `secret`, `rotate_commands`, `open_questions`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order, with values redacted; always present; `new_version` (string or null): the new version id; null when none was created; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command fails or reports an error; the run then goes back.",
+          "acceptance_checks": [
+            "ran holds exactly the approved commands, in order",
+            "No secret value appears anywhere in the reply",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "locate_consumers"
+          ],
+          "hash": {
+            "match": "rotation_plan"
+          },
+          "routes": {
+            "failed": {
+              "goto": "restore_previous"
+            },
+            "hash_changed": {
+              "end": "plan_changed"
+            }
+          }
+        },
+        {
+          "stage_id": "verify_consumers",
+          "title": "Verify every consumer on the new version",
+          "role": "sre",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 0,
+          "brief": "For each consumer of `locate_consumers`, confirm from the consumer itself that it uses the new version of `rotate_secret`, then watch its signals by the health_rule and compare each with its baseline. Keep the evidence: every reading with its source, query or link, and time. A consumer that cannot be read counts as failing. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. A command run here only reads: it is one the project records for reading a secret's versions or a service's status and health, and nothing that rotates, restarts or writes runs from this step. Reads from `locate_consumers`: `secret`, `consumers`, `health_rule`, `policy_used`, `open_questions`; from `rotate_secret`: `ran`, `new_version`, `open_questions`. Reply data: `consumers` (list of (name, version_in_use, readings, verdict: pass | fail)): every consumer; always present; `healthy` (boolean): true only when every consumer uses the new version and passed; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a consumer does not use the new version, or fails its rule; the run then goes back.",
+          "acceptance_checks": [
+            "Every consumer of locate_consumers is checked, with its version in use read from it",
+            "healthy is true only when every consumer passed",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "locate_consumers",
+            "rotate_secret"
+          ],
+          "routes": {
+            "failed": {
+              "goto": "restore_previous"
+            }
+          }
+        },
+        {
+          "stage_id": "approve_retire",
+          "title": "Approve retiring the previous version",
+          "role": "orchestrator",
+          "kind": "gate",
+          "human_approval_action": "secret.rotate",
+          "human_approval_question": {
+            "fill": "Every consumer of {locate_consumers.secret} is healthy on the new version. Retire the previous version by running exactly: {locate_consumers.retire_command} -- This cannot be undone: after it, the previous version no longer works. The readings are in the result of 'Verify every consumer on the new version'. Declining leaves both versions valid, and the run ends with the retirement left to a person."
+          },
+          "max_retries": 0,
+          "timeout": "none",
+          "reads_stages": [
+            "locate_consumers"
+          ],
+          "binds": "rotation_plan",
+          "routes": {
+            "denied": {
+              "end": "retire_declined"
+            }
+          }
+        },
+        {
+          "stage_id": "recheck_before_retire",
+          "title": "Check the versions just before retiring",
+          "role": "sre",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Just before the previous version is retired, read the store's versions and each consumer's version in use again. Report `same` when the store's current version is the new_version of `rotate_secret` and every consumer of `locate_consumers` still uses it; `changed` otherwise, with what changed. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. A command run here only reads: it is one the project records for reading a secret's versions or a service's status and health, and nothing that rotates, restarts or writes runs from this step. Reads from `locate_consumers`: `secret`, `consumers`, `open_questions`; from `rotate_secret`: `new_version`, `open_questions`. Reply data: `current` (string): the store's current version id; always present; `consumers` (list of (name, version_in_use, read_at)): every consumer, read in this step; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the store or a consumer cannot be read.",
+          "acceptance_checks": [
+            "Every consumer's version was read in this step",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "locate_consumers",
+            "rotate_secret"
+          ],
+          "result": [
+            "same",
+            "changed"
+          ],
+          "routes": {
+            "same": "next",
+            "changed": {
+              "end": "changed_before_retire"
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "retire_previous",
+          "title": "Retire the previous version",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "action_done",
+          "max_retries": 0,
+          "brief": "This step runs secret.rotate by the recorded procedure, retiring the previous version. Run exactly the retire_command of `locate_consumers`, as approved, and nothing else. Record the command, its exit status and the end of its output. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. Reads from `locate_consumers`: `secret`, `retire_command`, `open_questions`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, with values redacted; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the command fails or reports an error.",
+          "acceptance_checks": [
+            "ran holds exactly the approved command",
+            "No secret value appears anywhere in the reply",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "locate_consumers"
+          ],
+          "hash": {
+            "match": "rotation_plan"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "choices": {
+                  "check": {
+                    "goto": "verify_retired"
+                  },
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "hash_changed": {
+              "end": "plan_changed"
+            }
+          }
+        },
+        {
+          "stage_id": "verify_retired",
+          "title": "Verify the previous version is retired",
+          "role": "sre",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Confirm from the store that the previous version is retired and the new one is current, by version ids, and that every consumer is still healthy by the health_rule. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. A command run here only reads: it is one the project records for reading a secret's versions or a service's status and health, and nothing that rotates, restarts or writes runs from this step. Reads from `locate_consumers`: `secret`, `consumers`, `health_rule`, `open_questions`; from `rotate_secret`: `new_version`, `open_questions`; from `retire_previous`: `ran`, `open_questions`. Reply data: `versions` (object (current, previous_state, read_at, source)): the secret's versions in the store; always present; `consumers` (list of (name, verdict: pass | fail, readings)): every consumer; always present; `retired` (boolean): true when the store's current version is the new_version of rotate_secret, the previous version is retired and every consumer passed; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the current version is not the new_version of rotate_secret, the previous version is still valid, or a consumer fails its rule.",
+          "acceptance_checks": [
+            "The versions were read from the store in this step",
+            "retired is true only when every consumer passed",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "locate_consumers",
+            "rotate_secret",
+            "retire_previous"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "report",
+          "title": "Report what was done and what is left",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report the run from the steps' results only, adding nothing they do not say. Name the secret by its name and version ids only, never a value. When the request quoted a value, say in left that it must be treated as leaked. A step that did not run, because the run went round it or was stopped, is reported as not done, with the reason its results give. Reads from `state_request`: `asked`, `open_questions`; from `locate_consumers`: `secret`, `consumers`, `open_questions`; from `rotate_secret`: `new_version`, `open_questions`; from `verify_consumers`: `consumers`, `healthy`, `open_questions`; from `retire_previous`: `ran`, `open_questions`; from `verify_retired`: `versions`, `retired`, `open_questions`. Reply data: `done` (list of (item, evidence)): what the run did, each with the step result or link that shows it; always present; `not_done` (list of (item, why)): what was asked and not done, and every step that did not run; empty when nothing was left undone; `left` (list of (item, who)): every open question, unknown and follow-up, with who should act where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result can be read.",
+          "acceptance_checks": [
+            "Every done item cites the result or link that shows it",
+            "Every open question of the steps read is in left or open_questions",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "locate_consumers",
+            "rotate_secret",
+            "verify_consumers",
+            "retire_previous",
+            "verify_retired"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "restore_previous",
+          "title": "Go back to the previous version",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "action_done",
+          "max_retries": 0,
+          "brief": "This step runs secret.rotate by the recorded procedure, back to the previous version. The rotation failed or a consumer was not healthy on the new version. Run exactly the way_back commands of `locate_consumers`, as approved, in order, and nothing else. Stop at the first error and report it: a person takes over then. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. Reads from `locate_consumers`: `secret`, `way_back`, `open_questions`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, with values redacted; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command of the way back fails.",
+          "acceptance_checks": [
+            "ran holds exactly the approved way back",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "locate_consumers"
+          ],
+          "only_on_fail": true
+        },
+        {
+          "stage_id": "check_restored",
+          "title": "Check the consumers after going back",
+          "role": "sre",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 0,
+          "brief": "Confirm from each consumer of `locate_consumers` that it uses the previous version again and is healthy by the health_rule, with every reading's source and time. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. A command run here only reads: it is one the project records for reading a secret's versions or a service's status and health, and nothing that rotates, restarts or writes runs from this step. Reads from `locate_consumers`: `secret`, `consumers`, `health_rule`, `open_questions`; from `restore_previous`: `ran`, `open_questions`. Reply data: `consumers` (list of (name, version_in_use, verdict: pass | fail, readings)): every consumer; always present; `restored` (boolean): true when every consumer uses the previous version and passed; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a consumer is not back on the previous version, or fails its rule.",
+          "acceptance_checks": [
+            "Every consumer is checked, with its version in use read from it",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "locate_consumers",
+            "restore_previous"
+          ],
+          "only_on_fail": true
+        },
+        {
+          "stage_id": "report_restored",
+          "title": "Report the failed rotation",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report what was rotated, why it failed (the failing command from rotate_secret, or each consumer that failed in verify_consumers; one of them did not run when the other failed), what going back did and what still needs a person, from the steps' evidence only, by the secret's name and version ids. Reads from `locate_consumers`: `secret`, `consumers`, `open_questions`; from `rotate_secret`: `ran`, `new_version`, `open_questions`; from `verify_consumers`: `consumers`, `healthy`, `open_questions`; from `restore_previous`: `ran`, `open_questions`; from `check_restored`: `consumers`, `restored`, `open_questions`. Reply data: `rotated` (boolean): false; always present; `restored` (boolean): as check_restored gave it; always present; `left` (list of (item, who)): what still needs a person, including the new version if it was created and is unused; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Failed rotation' with the sections 'What was rotated', 'What failed', 'Going back', 'Left'.",
+          "acceptance_checks": [
+            "Every claim cites the step it comes from",
+            "No secret value appears anywhere in the reply",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "locate_consumers",
+            "rotate_secret",
+            "verify_consumers",
+            "restore_previous",
+            "check_restored"
+          ],
+          "only_on_fail": true
+        }
+      ]
+    }
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}
