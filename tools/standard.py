@@ -981,6 +981,48 @@ def orchestrator_choice_findings(spec: dict, stages: list[dict]) -> list[str]:
                     what = "undoes the work" if undoes(to) else "ends the run"
                     out.append(f"orchestrator: {name(st.id)}: the Orchestrator may pick {choice} (routes.{key}), which goes "
                                f"to {name(rstages[to].id)} and {what}; only a person may")
+    return out + reset_choice_findings(spec, rstages)
+
+
+def _capped(loops: dict, loop) -> bool:
+    """The loop has a max: a run goes round it only so often."""
+    spec = loops.get(loop) if isinstance(loop, str) else None
+    return isinstance(spec, dict) and isinstance(spec.get("max"), int) and not isinstance(spec.get("max"), bool)
+
+
+def reset_choice_findings(spec: dict, rstages: list) -> list[str]:
+    """A choice the Orchestrator may pick resets a capped loop only when its own way is capped: a goto by a loop with
+    a max that the choice does not reset, whose else asks only a person. Otherwise it could keep a capped loop going
+    until max_steps with no person ever asked (a loop_limit ask whose retry goes by a loop with no max and resets the
+    cap)."""
+    loops = spec.get("loops") if isinstance(spec.get("loops"), dict) else {}
+    out = []
+
+    def asks(r):
+        if r is None or r.kind not in ("ask", "goto"):
+            return
+        if r.kind == "goto":
+            yield from asks(r.other)
+            return
+        yield r
+        for c in (r.choices or {}).values():
+            yield from asks(c)
+
+    for st in rstages:
+        for key, route in (st.routes or {}).items():
+            for ask in asks(route):
+                if not ask.orchestrator:
+                    continue
+                for choice, r in (ask.choices or {}).items():
+                    caps = sorted(x for x in (r.reset or []) if _capped(loops, x)) if r.kind == "goto" else []
+                    if not caps:
+                        continue
+                    if (_capped(loops, r.loop) and r.loop not in (r.reset or [])
+                            and r.other is not None and r.other.kind == "ask" and not r.other.orchestrator):
+                        continue
+                    out.append(f"orchestrator: {name(st.id)}: the Orchestrator may pick {choice} (routes.{key}), which "
+                               f"resets {', '.join(caps)} without a cap of its own; it needs a loop with a max that it "
+                               "does not reset, whose else asks only a person")
     return out
 
 

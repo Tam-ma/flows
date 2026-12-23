@@ -904,6 +904,9 @@ def picks(fail):
     return rule(fail, "orchestrator")
 
 
+RESET_RETRY = ("orchestrator: run_checks: the Orchestrator may pick retry (routes.revise), which resets rounds without a "
+               "cap of its own; it needs a loop with a max that it does not reset, whose else asks only a person")
+
 class OrchestratorChoices(unittest.TestCase):
     """An ask choice that ends the run or undoes work is the person's: the Orchestrator may not pick it. The engine
     already keeps end, halt, escalate and a goto to an undo stage from it; a goto to a report, finally or abandon
@@ -933,7 +936,43 @@ class OrchestratorChoices(unittest.TestCase):
                                      routes={"pass": "complete"}))
         fail, _ = brain(*stages, loops={"rounds": {"max": 3}, "person": {}})
         self.assertEqual(picks(fail), ["orchestrator: run_checks: the Orchestrator may pick abandon (routes.revise), "
-                                       "which goes to abandon_sync and undoes the work; only a person may"])
+                                       "which goes to abandon_sync and undoes the work; only a person may",
+                                       RESET_RETRY])
+
+    LIMIT_STAGES = staticmethod(lambda limit: (ai("resolve", ["read", "edit"]),
+                                               ai("run_checks", routes={"revise": {"goto": "resolve", "loop": "rounds", "else": limit}}),
+                                               ai("report", routes={"pass": "complete"})))
+
+    def test_a_choice_that_resets_a_cap_by_a_loop_with_no_max_is_refused(self):
+        # C3's loop_limit asks: retry goes by person, which has no max, and resets the cap.
+        limit = {"ask": {**ORC, "reason": "loop_limit", "choices": {
+            "retry": {"goto": "resolve", "loop": "person", "reset": ["rounds"]}, "stop": "halt"}}}
+        fail, _ = brain(*self.LIMIT_STAGES(limit), loops={"rounds": {"max": 3}, "person": {}})
+        self.assertEqual(picks(fail), [RESET_RETRY])
+        # So is one with no loop at all, and one that resets the loop it goes by.
+        for retry in ({"goto": "resolve", "reset": ["rounds"]},
+                      {"goto": "resolve", "loop": "again", "reset": ["rounds", "again"],
+                       "else": {"ask": {"choices": {"stop": "halt"}, "timeout": "none"}}}):
+            with self.subTest(retry=retry):
+                limit = {"ask": {**ORC, "reason": "loop_limit", "choices": {"retry": retry, "stop": "halt"}}}
+                fail, _ = brain(*self.LIMIT_STAGES(limit), loops={"rounds": {"max": 3}, "again": {"max": 2}})
+                self.assertEqual(len([f for f in picks(fail) if "resets" in f]), 1, fail)
+
+    def test_a_choice_that_resets_a_cap_by_its_own_capped_loop_with_a_person_else_passes(self):
+        person = {"ask": {"choices": {"retry": {"goto": "resolve", "loop": "person", "reset": ["rounds", "again"]},
+                                      "stop": "halt"}, "timeout": "none"}}
+        limit = {"ask": {**ORC, "reason": "loop_limit", "choices": {
+            "retry": {"goto": "resolve", "loop": "again", "reset": ["rounds"], "else": person}, "stop": "halt"}}}
+        fail, _ = brain(*self.LIMIT_STAGES(limit), loops={"rounds": {"max": 3}, "again": {"max": 2}, "person": {}})
+        self.assertEqual(picks(fail), [])
+        # Its else has to be the person's: one the Orchestrator answers is refused.
+        orc_else = {"ask": {**ORC, "choices": {"stop": "halt"}}}
+        limit["ask"]["choices"]["retry"]["else"] = orc_else
+        fail, _ = brain(*self.LIMIT_STAGES(limit), loops={"rounds": {"max": 3}, "again": {"max": 2}, "person": {}})
+        self.assertEqual(len([f for f in picks(fail) if "resets" in f]), 1, fail)
+        # A person-only ask may reset a cap by any loop: a person decides each time.
+        fail, _ = brain(*self.LIMIT_STAGES(person), loops={"rounds": {"max": 3}, "again": {"max": 2}, "person": {}})
+        self.assertEqual(picks(fail), [])
 
     def callers_delivery(self, verify, deliver_routes, extra=()):
         """The tail of revert, dependency-updates and toolchain-upgrade: deliver through the shared sub-flow, fix
