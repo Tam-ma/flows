@@ -88,8 +88,14 @@ to by its position, never by what the file wrote:
   database, the forge, the tracker or the messages), or a sub-flow `understand-*` or `preflight-*`. A step's name
   does not count, only what it can read.
 - `verify`: every acting step, merges, pushes and sends included, has a later step that reads the same target: a send
-  is read back. On the web only a fetch counts, never a search. Undo stages neither need nor give one. Lite is left
-  out until it has a tool that reads a remote.
+  is read back. On the web only a fetch counts, never a search. A `git_action` push, open_pull_request or merge
+  `call` is checked whatever its action's level: a later forge or git read, or a later step that lists the call's stage in `reads_stages`, names
+  the fields of the result Desktop saves for it (`commit`; `remote` after a push; `remote`, `pull_request`, `number` and
+  `url` after a pull request; `merged` after a merge) in its brief or checks, as whole names, and whose failed route
+  asks or goes to a stage (a `goto`, also with a `loop` and `else`). An explicit `routes.failed` wins over `on_fail`,
+  as in tamma's RouteFor: `on_fail` counts only when `routes.failed` is absent, so a `failed` that halts, ends or
+  escalates fails the rule whatever `on_fail` says (the `delivery-result` feature). Undo stages neither need nor give one. Lite is
+  left out until it has a tool that reads a remote.
 - `failure`: each step that changes production, data, access, money or releases has an `on_fail` to an undo stage.
   Full flows without one are a warning: they retry and escalate until they use the on-fail feature (engine 4). Every
   Full route is held to engine 4's rules (Tam-ma/tamma#792), on every stage: the goto names a later undo stage
@@ -186,7 +192,10 @@ failed. `check.py --json` has the same field.
 
 `prompts/<role>/_system.md` is a role's system text, and `prompts/<role>/<action>.md` one of its actions. A role is
 lowercase words joined by `_`, an action lowercase words joined by `-`. Each file starts with front matter: `version`,
-and optionally `variables`, `enableTools` and `maxTokens`. The texts came from tamma's
+and optionally `variables`, `required`, `enableTools` and `maxTokens`. `required` lists the variables without
+which the prompt makes no sense: tamma's SaaS server (from #827) stops a step that leaves one blank before calling the
+model, and Desktop and Lite ignore the line. A prompt lists one only when every tamma step that uses it sends it, with
+the call sites in `tests/fixtures/required-variables.json`. The texts came from tamma's
 `apps/tamma-elsa/src/Tamma.Api/Prompts`; this is now where they live, and CI publishes them to every store with the
 flows ([docs/STORE.md](docs/STORE.md#prompts)).
 
@@ -218,7 +227,8 @@ the list covers, [tools/reply_fields.py](tools/reply_fields.py) compares the pro
 the cell's shapes: required fields missing, field types, values the prompt allows that tamma does not, values tamma
 refuses, and what the cell's `askFor` names among the matched shape's fields. A field required only `when` another
 has some value counts where the prompt allows that value, item by item through a list; one with `orElse` is met by
-the other field. Tamma's readers ignore fields a shape lacks, so a prompt may state more. A cell with no shapes reads
+the other field. Tamma's readers ignore fields a shape lacks, so a prompt may state more, except where a shape says
+`"extraFields": "refused"`: there any other field gets the reply refused. A cell with no shapes reads
 no fields; one with shapes needs a JSON reply even when its text is also used. Any difference fails the check. Both checks
 apply to every prompt: the baseline above keeps each copied prompt's reply, including those the list covers. To move the pin, copy the file from the new
 tamma commit and update the commit and sha256 in the pin.
@@ -237,10 +247,10 @@ written in that shape: `dba/dry-run-database-change`, `devops/implement-hosting`
 `orchestrator/decide-escalation`, `orchestrator/settle-review`, `orchestrator/summarize-conversation`,
 `researcher/investigate-code`, `reviewer/review-tests`, `sre/verify-service-health`, `support/intake-report` and
 `tester/quarantine-test`, and every action written new for
-`developer`, `senior_developer` and `dba` since. The other actions, copied from
+`developer`, `senior_developer`, `dba`, `devops`, `tester` and `tech_writer` since. The other actions, copied from
 tamma, still carry their inputs and replies in the method part; splitting them comes next.
 
-A Full cell (tamma engine 15) leaves out every flow version that names a prompt it cannot use, and every version
+A Full cell (tamma engine 16) leaves out every flow version that names a prompt it cannot use, and every version
 that calls one of those through a sub-flow. A cell also sets aside the versions that are not for its pool before
 it checks sub-flow calls, so a caller whose pinned child is not for one of its pools is left out in that pool. The structure check and the deploy refuse the same first, naming the
 prompt or stage and each version a cell would leave out. For every prompt in the index: its object's path is exactly
@@ -296,7 +306,12 @@ shared and Local flows may use has to be in the released Desktop's flow schema.
 | `for-each-flows` | Full engine 11: a child flow per target (the client declares `for_each_flows`) | `for_each` and `sub_flow` on one catalog spec stage (Brain only) |
 | `file-issue` | Full engine 12: a step files deferred work as an issue (the client declares `file_issue`) | (no field: a `file_issue` call is a value, so declare it) |
 | `stage-prompts` | Full engine 13 and Lite engine 6: a stage names a stored prompt, `prompt` {role, action} (the client declares `stage_prompts`) | `prompt` on a catalog spec's stage (Brain), or a `prompt` field anywhere (shared and Local). Lite's own engine table (`field:StageDef.prompt`, engine 6) covers Lite |
+| `delivery-result` | Desktop saves a push, open_pull_request or merge call's result (`commit`, `branch`, `remote`, `pull_request`, `merged`) as its stage's result, for a later step that reads it (no Desktop release has it yet) | a stage whose `reads_stages` names such a call's stage (found by `tools/features.py`; Brain only) |
 | `calls-and-fill` | Full engine 9: exact calls without a model, texts the client fills, questions the client keeps (the client declares `calls_and_fill`) | `call`, `after`, `questions_from`, or a `fill` brief or question on a catalog spec's stage (Brain only); an ask's `questions_from` inside `routes` is not looked for |
+| `release-publish` | Full engine 16: a step sends a `git.release.publish` call, which publishes a release at an exact tag and commit (the client declares `release_publish`; no Desktop release has it yet) | a stage's `call` or `after` that sends it (found by `tools/features.py`; Brain only); its version also needs `requires.engine` `>=16` (checked against tamma's engine table, which must name the call at the released pin) |
+| `pr-delivery` | Engine 18: a step merges the run's own pull request on the code host at the checked head (`git_action merge_pull_request`), or waits for a pull request's checks in one step (`tracker_action forge.pr.checks.wait`) (the client declares `pr_delivery`; no Desktop release has it yet) | a stage's `call` or `after` that sends either (found by `tools/features.py`; Brain only); its version also needs `requires.engine` `>=18`, which the check enforces |
+| `preview-teardown` | Full engine 18, Desktop 0.1.71: a step sends a `preview.teardown` call, which removes only a preview environment Desktop recorded creating, by the id the create step reported, filled into its one param `environment_id` (the client declares `preview_teardown`; no Desktop release has it yet). Once a Desktop release has it or the pinned tamma is at engine 18, the pinned engine table must name the call | a stage's `call` or `after` that sends it (found by `tools/features.py`; Brain only) |
+| `read-only-tracker-read` | Desktop 0.1.72: a `read_only` step that reads the tracker. Desktop 0.1.71 holds a read_only step to reading, but its `tracker_read` reaches only GitHub issues there; Tamma's local tracker comes in 0.1.72 (no Desktop release has it yet) | a stage with `read_only` true and `tracker_read` in `allowed_tools` (found by `tools/features.py`; Brain only) |
 
 A version declares the ones it uses:
 - **Brain**: `customProperties["tamma:needsEngine"]`, a list of feature ids. tamma's schema allows other keys
@@ -319,7 +334,8 @@ declare `requires.engine` at least as high as every field it uses needs; the pro
 from the product clone. A Brain version using `reads_stages`, for example, needs `>=3`: an older cell drops the
 field without a word. A Brain or Lite version whose `requires` the released tamma or tamma-brain does not meet
 is held back the same way. `reads_stages` in a Brain catalog spec also has to follow Full's rules: only on
-`work` and `review_vote` stages; ids of letters, digits and `. _ - :`, at most 64 characters; no gate, itself or
+`work` and `review_vote` stages, a stage with `call`, a `sub_flow` stage and a gate that shows a filled text or
+questions; ids of letters, digits and `. _ - :`, at most 64 characters; no gate without `questions_from`, itself or
 repeats; at most 8; and a later stage only when revise steps (not a gate's) lead back within `max_revise_rounds`.
 A version that uses routes follows the routing rules below instead. A field set to `null` or `false` counts as
 not used, as in tamma.
@@ -331,7 +347,10 @@ shows before the product check, without .NET: closed route keys, a route for eve
 that exist, a `loop` on every way back (a person's choice too), `reset` and `retry` only on a person's choice, undo
 stages reached only by `failed`, `denied` or `timed_out`, every stage reachable and able to end the run, no
 `failed`, `blocked` or the like completing the run unless a person picks it, no stage that changes something
-reading a stage the run can skip or whose approval can be refused (undo and `finally` stages too), no named
+(a tool beyond read, grep and glob, a sub-flow, or a call other than a verify_gate and the keys that change nothing,
+a known `project_probe` among them) reading a stage the run can skip, a `when` included, or whose approval can be
+refused (undo and `finally` stages too), no stage whose questions or filled texts need such a stage, read or not,
+no `reads_stages` next to `sub_flow` (a sub-flow names its own in `sub_flow.reads_stages`), no named
 choices on an undo gate, no `max_retries` above 0 next to `on_fail` (leaving it out means 2, so write `0`; tamma
 takes `-1` too), and no `hash_changed`, `depth_limit` or `next_flow` yet. A route object, an `ask`, its `choices`
 and a `retry` may not name a field twice; elsewhere the last of two counts, as in tamma. A spec tamma cannot read
@@ -339,8 +358,9 @@ and a `retry` may not name a field twice; elsewhere the last of two counts, as i
 `tamma:catalogSpec` that is neither an object nor a JSON string. A spec written on the `InitCatalogFlow` activity is
 checked too, an object value as its JSON. A spec that also uses a field of engine 6 to 11 (`sub_flow`, `for_each`, `inputs`, `hashes`, a loop
 without `max`, a stage's `when`, `output`, `hash`, `binds`, `timeout`, `call`, `after`, `questions_from`, `seats` or `pass`, a `fill` brief or
-question, an ask's `timeout` or `questions_from`, or a route's `next_flow`) is checked only by tamma's own checker,
-in the product check. Such a version declares `requires.engine` `">=5"`, and the `routes`
+question, an ask's `timeout` or `questions_from`, or a route's `next_flow`) gets only that reach rule and the
+sub-flow reads rule here, on the routing graph tamma builds for those fields; the rest is tamma's own checker's, in
+the product check. Such a version declares `requires.engine` `">=5"`, and the `routes`
 feature when a stage sets `routes`, `result` or `choices` to a value.
 
 **What the targets have.** `targets` in `engine-features.json` pins what each target's released commit offers:
@@ -497,6 +517,81 @@ We chose this over a key list per coded flow kept here from tamma's code. Such a
 code, and no check could compare it with what the code sends. It would also drift as tamma's main moves ahead of
 the pin. Desktop is the one that has to run the keys, so its file is the right place to say what each flow may
 use, and refusing until it is pinned is the safe default.
+
+### The tools a Brain step may list
+
+Desktop resolves a Brain step's `allowed_tools` before the step runs (tamma-desktop `brain_tools.rs`,
+`resolve_step_tools`): a harness tool or an action of its action matrix. A name it marks `no_tool_yet`, or one it
+does not know, stops the step. It exports what it accepts as `crates/tamma-workflows/flows/brain-allowed-tools.v1.json`.
+[`brain-tools.json`](brain-tools.json) pins that file at the Desktop release `flows.json` releases shared and local
+flows against (repository, path, commit, sha256), and [`brain-tools.desktop.json`](brain-tools.desktop.json) is its
+copy. Every Brain version added may list only names in the copy's `accepted_names`. Versions published before are left
+as they are. A change of the Desktop pin brings the new release's copy with it, and at the released commit the product
+check compares the copy with Desktop's file (`tools/brain_tools.py`).
+
+### Stage fields, and the facts kept beside a flow
+
+A Brain step carries only the fields tamma's `CatalogStageSpec` knows: from engine 17 tamma refuses a version with
+any other. [`contracts/tamma/stage-fields.json`](contracts/tamma/stage-fields.json) lists them at the tamma commit
+`flows.json` releases Brain flows against, with `known`, the published versions that already carry another field
+(none). Every Brain version, whatever engine it declares, keeps to the list, and at the released commit the product
+check reads the list from tamma again (`tools/stage_fields.py`). Its `later` names the fields a later tamma commit
+adds, each with the engine that adds it (`read_only`, engine 17). A version may carry one only when its
+`requires.engine` is at least that engine, so the brain target's pinned engine holds it; at tamma's main the product
+check finds each of them in `CatalogStageSpec`. A `read_only` step holds to tamma's rules for it: a work or
+review_vote step with no approved action, whose tools are only `read`, `grep`, `glob` and `bash`, and from engine 18
+(Tam-ma/tamma#853) also `git_read`, `forge_read` and `tracker_read`.
+
+A fact this repository keeps about a step therefore goes beside the flow. [`procedure-steps.json`](procedure-steps.json)
+says, by flow, version and stage id, which step runs an approved action by the project's recorded procedure
+(`by_procedure`: the action) and which later step confirms its live result (`confirms`: that step's stage id), and
+which step checks something (`held`: its results that say the check held, separated by spaces). The approval checks
+read it (`tools/standard.py`); a published version's facts never change, except that held marks may be added to it;
+the file is not deployed (`tools/procedure_steps.py`). [`procedures.json`](procedures.json) says which actions may be
+done by a recorded procedure at all.
+
+### Route-walker rules
+
+`tools/standard.py` walks where a Brain version's routes can take a run (`tools/walk.py`, read as tamma's `EdgesOf`
+reads them) and holds every version to these rules: `stops` (a stage a person may refuse routes denied, on a way
+that goes on or stops), `acceptance` (no successful end goes round the acceptance gates), `nothing` (a run ends as
+nothing_to_do only after a step that looked and decided, with nothing changed), `unknown` (a check routes an unknown
+result itself), `question` (a filled gate question fits the client's cap), `orchestrator` (the choices only a person
+may make) and `merge` (a merge comes only after a passed wait for the run's own pull request's checks). The newest
+published version of each flow is held to them too: each finding it has is listed in
+[`known-findings.json`](known-findings.json) by flow, version, stage and rule, and an entry that no longer occurs
+fails (`tools/known_findings.py`). A rule that cannot read a spec's shape reports that at the stage `spec`.
+
+They need Desktop's action matrix, so `check.py` runs them only with `--desktop <tamma-desktop clone>` (CI has one);
+without it, it says they were skipped. Only Brain versions are walked: a shared or local flow is a Desktop flow,
+whose stages route by `on` to `complete`, `escalate`, `next` or a step, with no asks, gates, loops, outcomes or
+Orchestrator answers for these rules to read. Lite playbooks have rules of their own.
+
+The rules read structure, not words, with these limits:
+- A step that checks something is a live check (`confirms`) or one marked `held` in `procedure-steps.json`; a step
+  that neither marks is not held to the `unknown` rule, whatever its results are called.
+- An Orchestrator choice forward winds the run up when the stage it goes to decides nothing and either changes
+  nothing and goes straight to the end, or is off the run's own way (only a choice or a failure leads to it) and
+  leads only to the end. A choice forward to a stage on the run's own way that changes something counts as going
+  on, even when that stage then ends the run.
+- `changes` reads a stage as the engine does for calls, `action_key` and approved actions (a read-only call changes
+  nothing), and reads its tools by the matrix: a tool whose action only reads changes nothing. A sub-flow call
+  changes something only when the version `subflows/lock.json` pins for the caller has a stage that does, through
+  the sub-flows that version calls; a pin it cannot read counts as a change, as the engine counts every sub-flow.
+- The `orchestrator` rule holds only the choices the engine lets the Orchestrator pick: tamma's AskWaitOf and
+  KeepsGoing (CatalogFlowPolicy.Routes.cs:451-455 and :463-474 at 74cb1fb) offer halt, end, escalate, a goto to an
+  undo stage or to one that may run nothing, and a capped goto whose else does not keep going to a person only.
+
+`infra.apply`, `infra.apply.production` and `dns.apply` can delete or replace what is live. A step that runs one by
+procedure is reachable only through an earlier plan step that saves the tool's plan with its hash, reads it in
+machine-readable form (`terraform show -json`, or the provider's change set) and declares the result `removes` when
+anything would be deleted or replaced, or when the plan cannot be read in full. Its `removes` route is a question
+only a person answers (no `answers`), listing what would be removed, and none of its choices, nor the plan step's
+failures, leads on to the apply: while `infra.destroy` is off, a yes ends the run with the plan handed over. The plan
+step always runs (no `when`, `for_each`, `sub_flow` or `finally`). The run does not come back to the apply, or go on
+from such an apply to one of another action, without passing a plan step again, and an undo or finally step never runs one. The apply step checks the saved plan's hash and
+applies exactly that plan. The structure check holds the route rules (`removal_gap` in `tools/standard.py`); the
+plan's reading and the hash are in the step briefs, and review reads them.
 
 ## Calling other flows
 

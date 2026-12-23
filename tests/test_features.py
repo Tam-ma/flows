@@ -164,12 +164,14 @@ class Activation(unittest.TestCase):
         r = json.loads(reg())
         self.assertEqual([ft.supported(r, t) for t in ("desktop", "brain", "lite")], [set(), set(), set()])
         r = json.loads(reg(desktop="0.1.69"))
-        self.assertEqual(sorted(r["features"]), ["calls-and-fill", "file-issue", "for-each-flows", "for-each-target", "hash-lock", "on-fail-route", "open-wait",
-                                                 "orchestrator-asks", "plan-approval", "routes", "seats", "stage-prompts", "step-outputs", "step-report", "subflow-call"])
+        self.assertEqual(sorted(r["features"]), ["calls-and-fill", "delivery-result", "file-issue", "for-each-flows", "for-each-target", "hash-lock", "on-fail-route",
+                                                 "open-wait", "orchestrator-asks", "plan-approval", "pr-delivery", "preview-teardown", "read-only-tracker-read",
+                                                 "release-publish", "routes", "seats", "stage-prompts", "step-outputs", "step-report", "subflow-call"])
         # Desktop 0.1.69 starts a sub-flow but passes it no inputs and gives the caller none of its output.
         self.assertIsNone(r["features"]["subflow-call"]["desktop"])
         released = set(r["features"]) - {"routes", "step-report", "hash-lock", "open-wait", "calls-and-fill", "seats", "for-each-flows", "file-issue",
-                                         "stage-prompts", "subflow-call", "orchestrator-asks"}  # no Desktop release has these yet
+                                         "stage-prompts", "subflow-call", "orchestrator-asks", "delivery-result",
+                                         "release-publish", "pr-delivery", "preview-teardown", "read-only-tracker-read"}  # no Desktop release has these yet
         self.assertEqual(ft.supported(r, "brain"), released)  # Brain's steps run on Desktop
         # 0.1.69 handles reads_stages, for_each and on_fail in the Brain runs it drives, not in shared and local flows.
         self.assertEqual(ft.supported(r, "desktop"), released - {"step-outputs", "for-each-target", "on-fail-route"})
@@ -191,12 +193,12 @@ class Activation(unittest.TestCase):
                          {"waiting_for": ["stage-prompts"], "requires": {}})
 
     def test_lite_engine_6(self):
-        """tamma-brain 0b1e191 is Lite engine 6 (stage prompts), gateway 0.6.0. Its catalog says a stage's prompt needs
+        """tamma-brain e4a2f4a is Lite engine 6 (stage prompts), gateway 0.6.0. Its catalog says a stage's prompt needs
         engine 6; a Lite pack holds no Desktop feature, so it waits on nothing else."""
         tree = layout.work_tree(ROOT)
         r = json.loads(tree[ft.REGISTRY])
         self.assertEqual(r["targets"]["lite"], {"engine": "6", "gateway": "0.6.0"})
-        self.assertEqual(layout.load_layout()["sources"]["lite"]["tooling"]["released"], "0b1e1916cea9566529ce0ca0fa33043e47b19541")
+        self.assertEqual(layout.load_layout()["sources"]["lite"]["tooling"]["released"], "e4a2f4a51d04c65a8d073d4f460b71a2c82be836")
         catalog = {"engine": {"current": 6, "features": {"field:StageDef.prompt": 6, "field:StageDef.reads_stages": 5}}}
         named = lite(engine="5", prompt={"role": "r", "action": "a"})
         self.assertEqual([p.split(": ", 1)[1] for p in ft.catalog_problems("lite", catalog, {"lite/pack/1.0.0.json": named})],
@@ -234,7 +236,7 @@ class Activation(unittest.TestCase):
         # tamma 5444175a) moved nothing: engine 12 activates the same versions and holds the same ones. A version
         # that names stored prompts is held at each, since it also waits for the Desktop release that sends them
         # (review/required-features.json).
-        self.assertEqual(registry["targets"]["brain"], {"engine": "15"})
+        self.assertEqual(registry["targets"]["brain"], {"engine": "16"})
         at_12 = {**registry, "targets": {**registry["targets"], "brain": {"engine": "12"}}}
         self.assertEqual(baseline_changes({**tree, ft.REGISTRY: json.dumps(at_12).encode()}), [])
         def held(t):
@@ -587,10 +589,24 @@ class Check(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(found(stage("ok", "gate"), stage("apply", reads=reads), stage("report")), [f"stage 2: reads_stages {text}"])
         self.assertEqual(found(stage("a"), stage("b", reads=["a", "a"])), ["stage 2: reads_stages repeats a stage"])
+        # CatalogFlowPolicy.ValidateReadsStages (tamma 5444175a) refuses only a gate without questions_from: one that
+        # asks questions from a list keeps the answers as its output.
+        asks = {**stage("ok", "gate"), "questions_from": {"stage": "research", "field": "questions"}}
+        self.assertEqual(found(stage("research"), asks, stage("apply", reads=["ok"])), [])
         many = [stage(f"s{i}") for i in range(9)]
         self.assertEqual(found(*many, stage("last", reads=[s["stage_id"] for s in many] + ["nope"])), ["stage 10: reads_stages names more than 8 stages"])
-        self.assertEqual(found(stage("a"), stage("ok", "gate", ["a"])), ["stage 2: reads_stages is only allowed on work and review_vote stages"])
-        self.assertEqual(found(stage("a"), stage("b", "bookkeeping", ["a"])), ["stage 2: reads_stages is only allowed on work and review_vote stages"])
+        only = ("stage 2: reads_stages is only allowed on work and review_vote stages, a stage with call, and a gate that "
+                "shows a filled text or questions")
+        self.assertEqual(found(stage("a"), stage("ok", "gate", ["a"])), [only])
+        self.assertEqual(found(stage("a"), stage("b", "bookkeeping", ["a"])), [only])
+        # What tamma 5444175a also takes (CatalogFlowPolicy.ValidateReadsStages): a call, a sub-flow, a gate that shows
+        # a filled text or questions from a stage.
+        for more in ({"kind": "bookkeeping", "call": {"type": "git_action", "key": "push"}},
+                     {"kind": "work", "sub_flow": {"workflow_id": "x", "version": "1.0.0"}},
+                     {"kind": "gate", "human_approval_question": {"fill": "Go on with {a.n}?"}},
+                     {"kind": "gate", "questions_from": {"stage": "a", "field": "q"}}):
+            with self.subTest(more=more):
+                self.assertEqual(found(stage("a"), {**stage("b", reads=["a"]), **more}), [])
         self.assertEqual(found(stage("a", reads="b")), ["stage 1: reads_stages is a list of stage ids"])
         for bad in ("", " a", "a/b", "x" * 65, 3):
             self.assertEqual(found(stage("a"), stage("b", reads=[bad])), ["stage 2: reads_stages holds a value that is not a stage id (letters, digits, . _ - :, at most 64)"])
@@ -629,6 +645,15 @@ class Check(unittest.TestCase):
         local = {**pinned, ft.REGISTRY: reg(desktop="0.1.69", desktop_engine="2", local={"step-outputs": "0.1.69"})}
         self.assertFinds(pinned, local, "step-outputs becomes supported only with a Desktop release")
         self.assertEqual(problems(pinned, {**local, "flows.json": flows_json("c" * 40)}), [])
+
+    def test_a_feature_stops_being_supported_only_with_a_desktop_release(self):
+        # A held version waits for its feature, and published ones are checked again when it is released
+        # (tools/check.py approval_problems): taking support back at the same pin would skip that.
+        base = {ft.REGISTRY: reg(plan_approval="0.1.60"), "flows.json": flows_json()}
+        back = {**base, ft.REGISTRY: reg(plan_approval=None)}
+        self.assertFinds(base, back, "plan-approval stops being supported only with a Desktop release")
+        self.assertFinds(base, {**base, ft.REGISTRY: reg(plan_approval="0.1.70")}, "plan-approval stops being supported")
+        self.assertEqual(problems(base, {**back, "flows.json": flows_json("a" * 40)}), [])  # the pin moved too
 
     def test_check_py_runs_it(self):
         head = {ft.REGISTRY: reg(), "brain/alpha/1.0.0.json": brain(needs=["teleport"])}
@@ -870,6 +895,372 @@ class RequiredFeatures(unittest.TestCase):
         listed = json.loads((ROOT / ft.REQUIRED).read_text("utf-8"))["versions"]
         for flow in ("desktop-coding", "desktop-debug", "desktop-issue-cycle"):
             self.assertEqual(listed.get(f"brain/{flow}/2.1.0.json"), ["stage-prompts"], flow)
+
+
+
+class TheDeliveryResult(unittest.TestCase):
+    """Desktop will save a push, open_pull_request or merge call's result as that stage's result, for a later step
+    that lists the stage in reads_stages. No release does yet: a version that reads one stays held."""
+
+    def test_the_registry_lists_it_with_no_release_yet(self):
+        self.assertIsNone(REAL["features"]["delivery-result"]["desktop"])
+        self.assertEqual(REAL["features"]["delivery-result"]["detect"], {"brain": [], "desktop": []})
+
+    def test_a_step_that_reads_a_delivery_call_uses_the_delivery_result(self):
+        r = json.loads(reg(desktop="9.9.9"))
+        for key in ("push", "open_pull_request", "merge"):
+            with self.subTest(key=key):
+                deliver = {**stage("deliver", "bookkeeping"), "call": {"type": "git_action", "key": key}}
+                doc = json.loads(brain(stages=[stage("a"), deliver, stage("check", reads=["a", "deliver"])], needs=["delivery-result"]))
+                self.assertEqual(ft.used("brain", doc, r).get("delivery-result"), "stages.reads_stages names a push, open_pull_request or merge call")
+                self.assertEqual(ft.held("brain", "brain", "alpha", "1.0.0", doc, r, {}), {"waiting_for": ["delivery-result"], "requires": {}})
+        for call in ({"type": "git_action", "key": "commit"}, {"type": "tracker_action", "key": "push"}, None):
+            with self.subTest(call=call):
+                other = {**stage("deliver", "bookkeeping"), **({"call": call} if call else {})}
+                doc = json.loads(brain(stages=[other, stage("check", reads=["deliver"])]))
+                self.assertNotIn("delivery-result", ft.used("brain", doc, r))
+        # Pushing without reading the result is not the feature.
+        deliver = {**stage("deliver", "bookkeeping"), "call": {"type": "git_action", "key": "push"}}
+        self.assertNotIn("delivery-result", ft.used("brain", json.loads(brain(stages=[stage("a"), deliver, stage("check", reads=["a"])])), r))
+
+    def test_a_required_feature_found_in_code_counts(self):
+        """engine-required.json may name a feature that no detect shape finds, such as delivery-result."""
+        deliver = {**stage("deliver", "bookkeeping"), "call": {"type": "git_action", "key": "push"}}
+        flow = brain(stages=[deliver, stage("check", reads=["deliver"])], needs=["delivery-result"])
+        want = json.dumps({"versions": {"brain/alpha/1.0.0.json": ["delivery-result"]}}).encode()
+        tree = {ft.REGISTRY: REAL_BYTES, "brain/alpha/1.0.0.json": flow, ft.REQUIRED: want}
+        self.assertEqual(ft.required_problems(tree, REAL, lambda got: None, set()), [])
+        tree["brain/alpha/1.0.0.json"] = brain(stages=[deliver, stage("check")], needs=[])
+        self.assertEqual(ft.required_problems(tree, REAL, lambda got: None, set()),
+                         [f"brain/alpha/1.0.0.json: {ft.REQUIRED} says it must use delivery-result, and it does not"])
+
+
+class ThePrDelivery(unittest.TestCase):
+    """Desktop will merge the run's own pull request on the code host at the checked head (git_action
+    merge_pull_request) and wait for a pull request's checks in one step (tracker_action forge.pr.checks.wait), both
+    engine 18. No release does yet: a version that sends either stays held."""
+
+    MERGE = {"type": "git_action", "key": "merge_pull_request"}
+    WAIT = {"type": "tracker_action", "key": "forge.pr.checks.wait", "params": {"deadline_minutes": 60}}
+    WHAT = "a stage's call or after sends git_action merge_pull_request or tracker_action forge.pr.checks.wait"
+
+    def test_the_registry_lists_it_with_no_release_yet(self):
+        self.assertIsNone(REAL["features"]["pr-delivery"]["desktop"])
+        self.assertEqual(REAL["features"]["pr-delivery"]["detect"], {"brain": [], "desktop": []})
+
+    def test_a_step_that_sends_either_call_uses_it_and_is_held(self):
+        for call in (self.MERGE, self.WAIT):
+            with self.subTest(call=call["key"]):
+                doc = json.loads(brain(stages=[stage("a"), {**stage("deliver", "bookkeeping"), "call": call}], needs=["pr-delivery"]))
+                self.assertEqual(ft.used("brain", doc, REAL).get("pr-delivery"), self.WHAT)
+                self.assertEqual(ft.held("brain", "brain", "alpha", "1.0.0", doc, REAL, {})["waiting_for"], ["pr-delivery"])
+
+    def test_a_step_that_sends_either_in_after_uses_it(self):
+        for call in (self.MERGE, self.WAIT):
+            with self.subTest(call=call["key"]):
+                st = {**stage("deliver"), "after": [{"type": "git_action", "key": "commit"}, call]}
+                doc = json.loads(brain(stages=[stage("a"), st], needs=["pr-delivery"], engine=18))
+                self.assertEqual(ft.used("brain", doc, REAL).get("pr-delivery"), self.WHAT)
+                self.assertEqual(ft.held("brain", "brain", "alpha", "1.0.0", doc, REAL, {})["waiting_for"], ["pr-delivery"])
+
+    def test_a_version_that_sends_it_needs_engine_18(self):
+        """Engine 18 brings both calls: a version that sends either below it is reported, whatever the pinned engine
+        table says."""
+        for call in (self.MERGE, self.WAIT):
+            for where in ("call", "after"):
+                st = {**stage("deliver", "bookkeeping"), "call": call} if where == "call" else \
+                    {**stage("deliver"), "after": [call]}
+                for engine, bad in ((1, True), (17, True), (18, False), (19, False)):
+                    with self.subTest(call=call["key"], where=where, engine=engine):
+                        head = {ft.REGISTRY: REAL_BYTES,
+                                "brain/alpha/1.0.0.json": brain(stages=[stage("a"), st], needs=["pr-delivery"], engine=engine)}
+                        got = [p for p in problems({}, head) if "pr-delivery" in p]
+                        want = [f"brain/alpha/1.0.0.json: uses pr-delivery ({self.WHAT}), from engine 18; its "
+                                "requires.engine is lower"] if bad else []
+                        self.assertEqual(got, want)
+
+    def test_a_version_with_no_engine_requirement_is_engine_1(self):
+        """No requires.engine, or one that is not text, takes engine 1: a version that sends either call then needs one."""
+        for requires in ({}, {"engine": 18}, None):
+            with self.subTest(requires=requires):
+                doc = json.loads(brain(stages=[stage("a"), {**stage("deliver", "bookkeeping"), "call": self.MERGE}],
+                                       needs=["pr-delivery"]))
+                if requires is None:
+                    del doc["requires"]
+                else:
+                    doc["requires"] = requires
+                head = {ft.REGISTRY: REAL_BYTES, "brain/alpha/1.0.0.json": json.dumps(doc).encode()}
+                got = [p for p in problems({}, head) if "pr-delivery" in p]
+                self.assertEqual(got, [f"brain/alpha/1.0.0.json: uses pr-delivery ({self.WHAT}), from engine 18; its "
+                                       "requires.engine is lower"])
+
+    def test_the_pinned_table_must_name_both_calls_once_a_pin_brings_them(self):
+        fields = ["git_action merge_pull_request", "tracker_action forge.pr.checks.wait"]
+        base = [{"engine": 1, "spec_fields_added": ["tracker_action git.release.publish"]}]
+        listed = {"engine_version": 18, "engines": base + [{"engine": 18, "spec_fields_added": [*fields, "tracker_action preview.teardown"]}]}
+        for name, r in (("a Desktop release has it", json.loads(reg(brain="16", pr_delivery="0.1.71", preview_teardown="0.1.71"))),
+                        ("tamma is at engine 18", json.loads(reg(brain="18"))),
+                        ("tamma is past engine 18", json.loads(reg(brain="19")))):
+            with self.subTest(trigger=name):
+                self.assertEqual(ft.table_call_problems(listed, r), [])
+                for gone in fields:
+                    table = {"engine_version": 18, "engines": base + [{"engine": 18, "spec_fields_added": [
+                        f for f in [*fields, "tracker_action preview.teardown"] if f != gone]}]}
+                    got = ft.table_call_problems(table, r)
+                    self.assertEqual(len(got), 1, gone)
+                    self.assertIn(f"names no {gone}", got[0])
+        unlisted = {"engine_version": 17, "engines": base}
+        self.assertEqual(ft.table_call_problems(unlisted, json.loads(reg(brain="17"))), [], "no pin brings them yet")
+        self.assertFalse(ft.pr_delivery_brought(json.loads(reg(brain="16"))))
+        self.assertTrue(ft.pr_delivery_brought(json.loads(reg(brain="16", pr_delivery="0.1.71"))))
+
+    def test_the_calls_are_not_held_calls(self):
+        """A held call is one Desktop's matrix may lack; these two are git and tracker calls the matrix already maps."""
+        for key in ("merge_pull_request", "forge.pr.checks.wait"):
+            self.assertNotIn(key, ft.CALL_FEATURES)
+
+    def test_the_old_delivery_calls_do_not(self):
+        for other in ({"type": "git_action", "key": "merge"}, {"type": "git_action", "key": "open_pull_request"},
+                      {"type": "tracker_action", "key": "merge_pull_request"}, None):
+            with self.subTest(call=other):
+                st = {**stage("deliver", "bookkeeping"), **({"call": other} if other else {})}
+                self.assertNotIn("pr-delivery", ft.used("brain", json.loads(brain(stages=[stage("a"), st])), REAL))
+
+    def test_a_version_that_sends_it_must_declare_it(self):
+        stages = [stage("a"), {**stage("merge", "bookkeeping"), "call": self.MERGE}]
+        head = {ft.REGISTRY: REAL_BYTES, "brain/alpha/1.0.0.json": brain(stages=stages, needs=[], engine=18)}
+        self.assertIn(f"brain/alpha/1.0.0.json: uses pr-delivery ({self.WHAT}) but does not declare it in "
+                      "customProperties.tamma:needsEngine", problems({}, head))
+        head["brain/alpha/1.0.0.json"] = brain(stages=stages, needs=["pr-delivery"], engine=18)
+        self.assertFalse([p for p in problems({}, head) if "pr-delivery" in p])
+
+
+class TheReleasePublish(unittest.TestCase):
+    """Desktop will run a git.release.publish call (a tracker_action that publishes a release at an exact tag and
+    commit). No release does yet: a version that sends one stays held."""
+
+    def test_the_registry_lists_it_with_no_release_yet(self):
+        self.assertIsNone(REAL["features"]["release-publish"]["desktop"])
+        self.assertEqual(REAL["features"]["release-publish"]["detect"], {"brain": [], "desktop": []})
+
+    def test_a_step_that_sends_the_call_uses_it(self):
+        r = json.loads(reg(desktop="9.9.9"))
+        call = {"type": "tracker_action", "key": "git.release.publish", "params": {"items": {"from": "a.items"}}}
+        doc = json.loads(brain(stages=[stage("a"), {**stage("publish", "bookkeeping"), "call": call}], needs=["release-publish"]))
+        self.assertEqual(ft.used("brain", doc, r).get("release-publish"), "a stage's call or after sends git.release.publish")
+        self.assertEqual(ft.held("brain", "brain", "alpha", "1.0.0", doc, r, {}), {"waiting_for": ["release-publish"], "requires": {}})
+        for other in ({"type": "tracker_action", "key": "tracker.doc.publish"}, {"type": "git_action", "key": "git.release.publish"}, None):
+            with self.subTest(call=other):
+                st = {**stage("publish", "bookkeeping"), **({"call": other} if other else {})}
+                self.assertNotIn("release-publish", ft.used("brain", json.loads(brain(stages=[stage("a"), st])), r))
+
+    PUBLISH = {"type": "tracker_action", "key": "git.release.publish", "params": {"items": {"from": "a.items"}}}
+
+    def sends(self, where):
+        """A version whose stage sends the call as its `call`, or after its work in `after`."""
+        st = {**stage("publish", "bookkeeping"), "call": self.PUBLISH} if where == "call" else \
+            {**stage("publish"), "after": [{"type": "git_action", "key": "commit"}, self.PUBLISH]}
+        return [stage("a"), st]
+
+    def test_a_call_sent_after_a_step_uses_it_too(self):
+        doc = json.loads(brain(stages=self.sends("after"), needs=["release-publish"]))
+        self.assertEqual(ft.used("brain", doc, REAL).get("release-publish"), "a stage's call or after sends git.release.publish")
+
+    def test_a_version_that_sends_it_must_declare_it(self):
+        for where in ("call", "after"):
+            with self.subTest(where=where):
+                head = {ft.REGISTRY: REAL_BYTES, "brain/alpha/1.0.0.json": brain(stages=self.sends(where), needs=[])}
+                self.assertIn("brain/alpha/1.0.0.json: uses release-publish (a stage's call or after sends git.release.publish) but does "
+                              "not declare it in customProperties.tamma:needsEngine", problems({}, head))
+                head["brain/alpha/1.0.0.json"] = brain(stages=self.sends(where), needs=["release-publish"])
+                self.assertFalse([p for p in problems({}, head) if "release-publish" in p])
+
+    def test_no_desktop_release_has_it_so_a_version_that_sends_it_is_held(self):
+        for where in ("call", "after"):
+            with self.subTest(where=where):
+                doc = json.loads(brain(stages=self.sends(where), needs=["release-publish"]))
+                self.assertEqual(ft.held("brain", "brain", "alpha", "1.0.0", doc, REAL, {})["waiting_for"], ["release-publish"])
+
+    def test_tammas_engine_table_names_the_call_by_its_key(self):
+        catalog = {"engine_version": 16, "engines": [{"engine": 1, "spec_fields_added": []},
+                                                     {"engine": 16, "spec_fields_added": ["tracker_action git.release.publish"]}]}
+        for where in ("call", "after"):
+            with self.subTest(where=where):
+                got = ft.catalog_problems("brain", catalog, {"p": brain(stages=self.sends(where), engine=15)})
+                self.assertEqual(got, ["p: uses the catalog spec field tracker_action git.release.publish, from engine 16; "
+                                       "its requires.engine is lower"])
+                self.assertEqual(ft.catalog_problems("brain", catalog, {"p": brain(stages=self.sends(where), engine=16)}), [])
+        other = [stage("a"), {**stage("publish", "bookkeeping"), "call": {**self.PUBLISH, "key": "tracker.doc.publish"}}]
+        self.assertEqual(ft.catalog_problems("brain", catalog, {"p": brain(stages=other, engine=15)}), [])
+
+    def test_other_call_entries_of_the_engine_table(self):
+        """The real table also names file_issue (engine 12) by its key, and data_calls, a group of calls, by no key."""
+        catalog = {"engine_version": 16, "engines": [{"engine": 1, "spec_fields_added": []},
+                                                     {"engine": 12, "spec_fields_added": ["tracker_action file_issue"]},
+                                                     {"engine": 14, "spec_fields_added": ["tracker_action data_calls"]},
+                                                     {"engine": 15, "spec_fields_added": ["git_action git-commit-push.push"]}]}
+        files = [stage("a"), {**stage("file", "bookkeeping"), "call": {"type": "tracker_action", "key": "file_issue"}}]
+        self.assertEqual(ft.catalog_problems("brain", catalog, {"p": brain(stages=files, engine=11)}),
+                         ["p: uses the catalog spec field tracker_action file_issue, from engine 12; its requires.engine is lower"])
+        self.assertEqual(ft.catalog_problems("brain", catalog, {"p": brain(stages=files, engine=12)}), [])
+        self.assertEqual(ft.catalog_problems("brain", catalog, {"p": brain(stages=files, engine=13)}), [],
+                         "no call's key is data_calls: that entry names a group, so a version at engine 13 is not reported")
+        push = [stage("a"), {**stage("p", "bookkeeping"), "call": {"type": "git_action", "key": "git-commit-push.push"}}]
+        self.assertEqual(ft.catalog_problems("brain", catalog, {"p": brain(stages=push, engine=14)}),
+                         ["p: uses the catalog spec field git_action git-commit-push.push, from engine 15; its requires.engine is lower"])
+
+    def test_the_pinned_table_must_still_name_the_call(self):
+        """With no fixed floor, catalog_problems is the only check of a version that sends the call; at the released pin
+        the table must still list it, or that check would pass any engine (a renamed or grouped entry)."""
+        listed = {"engine_version": 16, "engines": [{"engine": 1, "spec_fields_added": []},
+                                                    {"engine": 16, "spec_fields_added": ["tracker_action git.release.publish"]}]}
+        self.assertEqual(ft.table_call_problems(listed, REAL), [])
+        for engines in ([{"engine": 1, "spec_fields_added": []}],
+                        [{"engine": 1, "spec_fields_added": []}, {"engine": 16, "spec_fields_added": ["tracker_action release_calls"]}]):
+            with self.subTest(engines=engines):
+                got = ft.table_call_problems({"engine_version": 16, "engines": engines}, REAL)
+                self.assertEqual(len(got), 1)
+                self.assertIn("names no tracker_action git.release.publish", got[0])
+        self.assertEqual(len(ft.table_call_problems({"engine_version": 16}, REAL)), 1, "no table at all names nothing")
+
+
+class ThePreviewTeardown(unittest.TestCase):
+    """Desktop will run a preview.teardown call (full engine 18 and Desktop 0.1.71): a tracker_action whose one param,
+    environment_id, is a fill of an id a create step reported, never items/from (it needs no data_calls); the client
+    declares the capability preview_teardown. No release does yet: a version that sends one stays held."""
+
+    TEARDOWN = {"type": "tracker_action", "key": "preview.teardown", "params": {"environment_id": {"fill": "{a.preview_environment_id}"}}}
+    USES = "a stage's call or after sends preview.teardown"
+
+    def sends(self, where):
+        """A version whose stage sends the call as its `call`, or after its work in `after`."""
+        st = {**stage("remove", "bookkeeping"), "call": self.TEARDOWN} if where == "call" else \
+            {**stage("remove"), "after": [{"type": "git_action", "key": "commit"}, self.TEARDOWN]}
+        return [stage("a"), st]
+
+    def test_the_registry_lists_it_with_no_release_yet(self):
+        self.assertIsNone(REAL["features"]["preview-teardown"]["desktop"])
+        self.assertEqual(REAL["features"]["preview-teardown"]["detect"], {"brain": [], "desktop": []})
+
+    def test_a_step_that_sends_the_call_uses_it(self):
+        for where in ("call", "after"):
+            with self.subTest(where=where):
+                doc = json.loads(brain(stages=self.sends(where), needs=["preview-teardown"]))
+                self.assertEqual(ft.used("brain", doc, REAL).get("preview-teardown"), self.USES)
+        for other in ({"type": "tracker_action", "key": "git.release.publish"}, {"type": "git_action", "key": "preview.teardown"}, None):
+            with self.subTest(call=other):
+                st = {**stage("remove", "bookkeeping"), **({"call": other} if other else {})}
+                self.assertNotIn("preview-teardown", ft.used("brain", json.loads(brain(stages=[stage("a"), st])), REAL))
+
+    def test_a_version_that_sends_it_must_declare_it(self):
+        for where in ("call", "after"):
+            with self.subTest(where=where):
+                head = {ft.REGISTRY: REAL_BYTES, "brain/alpha/1.0.0.json": brain(stages=self.sends(where), needs=[])}
+                self.assertIn(f"brain/alpha/1.0.0.json: uses preview-teardown ({self.USES}) but does not declare it in "
+                              "customProperties.tamma:needsEngine", problems({}, head))
+                head["brain/alpha/1.0.0.json"] = brain(stages=self.sends(where), needs=["preview-teardown"])
+                self.assertFalse([p for p in problems({}, head) if "preview-teardown" in p])
+
+    def test_no_desktop_release_has_it_so_a_version_that_sends_it_is_held(self):
+        for where in ("call", "after"):
+            with self.subTest(where=where):
+                doc = json.loads(brain(stages=self.sends(where), needs=["preview-teardown"]))
+                self.assertEqual(ft.held("brain", "brain", "alpha", "1.0.0", doc, REAL, {}), {"waiting_for": ["preview-teardown"], "requires": {}})
+                pinned = REAL["targets"]["desktop"]["release"]
+                r = json.loads(reg(desktop=pinned, brain=REAL["targets"]["brain"]["engine"], preview_teardown=pinned))
+                self.assertIsNone(ft.held("brain", "brain", "alpha", "1.0.0", doc, r, {}), "the release that brings it runs it")
+
+    def test_malformed_stages_send_nothing(self):
+        """A call that is not an object, an `after` that is not a list and stages that are not objects send no call."""
+        for stages in ([stage("a"), {**stage("remove", "bookkeeping"), "call": "preview.teardown"}],
+                       [stage("a"), {**stage("remove"), "after": self.TEARDOWN}],
+                       [stage("a"), {**stage("remove"), "after": {"call": self.TEARDOWN}}],
+                       ["preview.teardown", None, [self.TEARDOWN]]):
+            with self.subTest(stages=stages):
+                doc = json.loads(brain(stages=stages))
+                self.assertNotIn("preview-teardown", ft.used("brain", doc, REAL))
+        for spec in ({"stages": self.TEARDOWN}, {"stages": None}, {}):
+            with self.subTest(spec=spec):
+                self.assertFalse(ft.sends_teardown(spec))
+
+    def test_the_pinned_table_must_name_the_call_once_a_pin_brings_it(self):
+        """catalog_problems checks only new versions against the table. Once a pin brings the call (a Desktop release
+        has it, or the pinned tamma is at engine 18 or later), the pinned table must name it, or a renamed entry, or a
+        version merged before the table named the key, would go unchecked."""
+        listed = {"engine_version": 18, "engines": [{"engine": 1, "spec_fields_added": ["tracker_action git.release.publish"]},
+                                                    {"engine": 18, "spec_fields_added": ["tracker_action preview.teardown", *ft.PR_DELIVERY_FIELDS]}]}
+        unlisted = {"engine_version": 18, "engines": [{"engine": 1, "spec_fields_added": ["tracker_action git.release.publish"]},
+                                                      {"engine": 18, "spec_fields_added": ["tracker_action teardown_calls", *ft.PR_DELIVERY_FIELDS]}]}
+        for name, r in (("a Desktop release has it", json.loads(reg(brain="16", preview_teardown="0.1.71"))),
+                        ("tamma is at engine 18", json.loads(reg(brain="18"))),
+                        ("tamma is past engine 18", json.loads(reg(brain="19")))):
+            with self.subTest(trigger=name):
+                self.assertEqual(ft.table_call_problems(listed, r), [])
+                got = ft.table_call_problems(unlisted, r)
+                self.assertEqual(len(got), 1)
+                self.assertIn("names no tracker_action preview.teardown", got[0])
+        self.assertEqual(ft.table_call_problems(unlisted, json.loads(reg(brain="17"))), [], "no pin brings it yet")
+        self.assertEqual(ft.table_call_problems(unlisted, json.loads(reg(brain="16"))), [], "no pin brings it yet")
+
+    def test_tammas_engine_table_sets_its_engine_by_the_key(self):
+        """Engine 18 brings the call. Once the pinned engine table names it, a version below that engine is reported."""
+        catalog = {"engine_version": 18, "engines": [{"engine": 1, "spec_fields_added": []},
+                                                     {"engine": 18, "spec_fields_added": ["tracker_action preview.teardown"]}]}
+        for where in ("call", "after"):
+            with self.subTest(where=where):
+                got = ft.catalog_problems("brain", catalog, {"p": brain(stages=self.sends(where), engine=17)})
+                self.assertEqual(got, ["p: uses the catalog spec field tracker_action preview.teardown, from engine 18; "
+                                       "its requires.engine is lower"])
+                self.assertEqual(ft.catalog_problems("brain", catalog, {"p": brain(stages=self.sends(where), engine=18)}), [])
+
+
+class TheReadOnlyTrackerRead(unittest.TestCase):
+    """A read_only step that reads the tracker needs Desktop 0.1.72: 0.1.71 holds a read_only step to reading, but its
+    tracker_read reaches only GitHub issues there. No release has it yet: a version with such a step stays held."""
+
+    USES = "a read_only stage's allowed_tools include tracker_read"
+
+    def look(self, read_only=True, tools=("read", "tracker_read")):
+        return [stage("a"), {**stage("look"), **({"read_only": True} if read_only else {}), "allowed_tools": list(tools)}]
+
+    def test_the_registry_lists_it_with_no_release_yet(self):
+        self.assertIsNone(REAL["features"]["read-only-tracker-read"]["desktop"])
+        self.assertEqual(REAL["features"]["read-only-tracker-read"]["detect"], {"brain": [], "desktop": []})
+
+    def test_a_read_only_step_with_tracker_read_uses_it(self):
+        doc = json.loads(brain(stages=self.look(), needs=["read-only-tracker-read"]))
+        self.assertEqual(ft.used("brain", doc, REAL).get("read-only-tracker-read"), self.USES)
+
+    def test_it_is_not_used_without_read_only_or_without_tracker_read(self):
+        self.assertIn("read-only-tracker-read", ft.used("brain", json.loads(brain(stages=self.look())), REAL))
+        for stages in (self.look(read_only=False), self.look(tools=("read", "git_read", "forge_read")), [stage("a")]):
+            with self.subTest(stages=stages):
+                self.assertNotIn("read-only-tracker-read", ft.used("brain", json.loads(brain(stages=stages)), REAL))
+
+    def test_read_only_must_be_the_json_true(self):
+        # tamma reads read_only as a bool: the text "true" is no read_only step, so nothing is held for it.
+        stages = [stage("a"), {**stage("look"), "read_only": "true", "allowed_tools": ["read", "tracker_read"]}]
+        self.assertNotIn("read-only-tracker-read", ft.used("brain", json.loads(brain(stages=stages)), REAL))
+
+    def test_only_a_brain_version_is_looked_at(self):
+        doc = json.loads(brain(stages=self.look()))
+        for tier in ("desktop", "lite"):
+            with self.subTest(tier=tier):
+                self.assertNotIn("read-only-tracker-read", ft.used(tier, doc, REAL))
+
+    def test_a_version_with_such_a_step_must_declare_it(self):
+        head = {ft.REGISTRY: REAL_BYTES, "brain/alpha/1.0.0.json": brain(stages=self.look(), needs=[])}
+        self.assertIn(f"brain/alpha/1.0.0.json: uses read-only-tracker-read ({self.USES}) but does not declare it in "
+                      "customProperties.tamma:needsEngine", problems({}, head))
+        head["brain/alpha/1.0.0.json"] = brain(stages=self.look(), needs=["read-only-tracker-read"])
+        self.assertFalse([p for p in problems({}, head) if "read-only-tracker-read" in p])
+
+    def test_no_desktop_release_has_it_so_a_version_with_such_a_step_is_held(self):
+        doc = json.loads(brain(stages=self.look(), needs=["read-only-tracker-read"]))
+        self.assertEqual(ft.held("brain", "brain", "alpha", "1.0.0", doc, REAL, {}),
+                         {"waiting_for": ["read-only-tracker-read"], "requires": {}})
+        r = json.loads(reg(desktop="0.1.72", brain=REAL["targets"]["brain"]["engine"], read_only_tracker_read="0.1.72"))
+        self.assertIsNone(ft.held("brain", "brain", "alpha", "1.0.0", doc, r, {}), "the release that brings it runs it")
 
 
 if __name__ == "__main__":

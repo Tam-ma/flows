@@ -105,6 +105,34 @@ class Files(unittest.TestCase):
         self.bad({**GOOD, "prompts/security/x.md": prompt("{{ a.b }}\n", variables="a")}, "placeholder")
         self.assertEqual(self.found({**GOOD, "prompts/security/x.md": prompt("{{a}} and {{a}}\n", variables="a")}), [])
 
+    def test_required_is_a_part_of_the_variables_the_prompt_uses(self):
+        # tamma's PublishedPrompt.Read (b16ef562c, PublishedPrompt.cs:47-62) drops a prompt whose `required` is empty or
+        # names a variable `variables` lacks, and the server stops a step that leaves a required one blank
+        # (PromptStoreService.cs:763-770). So a required name is listed, used, and named once.
+        x = "prompts/security/x.md"
+        self.assertEqual(self.found({**GOOD, x: prompt("{{a}} {{b}}\n", variables="a, b", required="a")}), [])
+        self.assertEqual(pr.parse(prompt("{{a}} {{b}}\n", variables="a, b", required="b, a"))[0]["required"], ["b", "a"])
+        self.assertNotIn("required", pr.parse(prompt("{{a}}\n", variables="a"))[0])
+        self.bad({**GOOD, x: prompt("{{a}}\n", variables="a", required="b")}, "required lists b, which variables does not list")
+        self.bad({**GOOD, x: prompt("{{a}}\n", variables="a, b", required="b")}, "required lists b, which it never uses")
+        self.bad({**GOOD, x: prompt("{{a}}\n", variables="a", required="")}, "required names no variable")
+        self.bad({**GOOD, x: prompt("{{a}}\n", variables="a", required="a, a")}, "required is a comma-separated list")
+        self.bad({**GOOD, x: prompt("{{a}}\n", variables="a", required="a b")}, "required is a comma-separated list")
+        # A role's _system text declares no variables, so it requires none.
+        self.bad({**GOOD, "prompts/security/_system.md": prompt("You are it.\n", required="a")},
+                 "required lists a, which variables does not list")
+
+    def test_a_tamma_that_does_not_read_required_refuses_it(self):
+        # Before tamma #827, PublishedPrompt.Read drops a prompt with a front matter key it does not know.
+        old = 'var valid = key switch\n{\n    "version" => IsCount(value, out version),\n    _ => false,\n};'
+        new = old.replace("    _ => false,", '    "required" => (required = Names(value)).Length > 0,\n    _ => false,')
+        tree = {**GOOD, "prompts/security/x.md": prompt("{{a}}\n", variables="a", required="a")}
+        self.assertEqual(pr.reader_problems(tree, old),
+                         ["prompts/security/x.md: lists required, which this tamma does not read: it would drop the prompt"])
+        self.assertEqual(pr.reader_problems(tree, new), [])
+        self.assertEqual(pr.reader_problems(tree, None), [], "a tamma without the file reads no prompts from the store")
+        self.assertEqual(pr.reader_problems(GOOD, old), [], "nothing lists required")
+
     def test_size(self):
         big = prompt("x" * pr.MAX_PROMPT)
         self.bad({**GOOD, "prompts/security/x.md": big}, "over 65536 bytes")
@@ -209,7 +237,39 @@ class MethodPart(unittest.TestCase):
                  "prompts/orchestrator/decide-acceptance.md", "prompts/orchestrator/summarize-conversation.md",
                  "prompts/orchestrator/decide-escalation.md", "prompts/tester/quarantine-test.md",
                  "prompts/devops/implement-hosting.md"]
-        must = [p for p in files if p.endswith("/_system.md")] + split
+        # The actions of the CI/CD and infrastructure flows, method part only.
+        infrastructure_flows = ["prompts/developer/scope-onboarding.md", "prompts/devops/build-and-scan-image.md",
+                                "prompts/devops/edit-ci-config.md", "prompts/devops/inventory-ci.md",
+                                "prompts/devops/measure-ci-baseline.md", "prompts/devops/plan-pipeline-change.md",
+                                "prompts/devops/scope-infrastructure-work.md", "prompts/devops/write-build-file.md",
+                                "prompts/tech_writer/prepare-issue-filing.md", "prompts/tester/check-run-against-request.md",
+                                "prompts/tester/verify-image.md", "prompts/devops/back-up-state.md",
+                                "prompts/devops/check-deploy-window.md", "prompts/devops/design-infrastructure-change.md",
+                                "prompts/devops/find-preview.md", "prompts/devops/read-infrastructure-state.md",
+                                "prompts/devops/verify-infrastructure-plan.md", "prompts/devops/write-infrastructure-code.md",
+                                "prompts/tech_writer/write-preview-comment.md"]
+        # The actions of the pull request, docs and repository flows, method part only.
+        repository_flows = ["prompts/architect/find-related-adrs.md", "prompts/architect/locate-diagram.md",
+                            "prompts/developer/abandon-sync.md", "prompts/developer/draft-review-replies.md",
+                            "prompts/developer/render-diagram.md", "prompts/developer/sync-branch.md",
+                            "prompts/devops/pin-checkout.md", "prompts/devops/remove-worktrees.md",
+                            "prompts/researcher/set-scan-window.md", "prompts/reviewer/check-approved-change.md",
+                            "prompts/reviewer/check-change-scope.md", "prompts/reviewer/compose-pr-review.md",
+                            "prompts/reviewer/verify-merge.md", "prompts/tech_writer/mark-adr-accepted.md",
+                            "prompts/tech_writer/prepare-drift-filing.md", "prompts/tech_writer/scope-docs.md",
+                            "prompts/tester/verify-docs-build.md"]
+        # The actions of the release and delivery flows, method part only.
+        release_flows = ["prompts/developer/answer-review.md", "prompts/developer/check-backport-target.md",
+                         "prompts/developer/fix-delivered-change.md", "prompts/developer/fix-failing-checks.md",
+                         "prompts/devops/locate-secret-consumers.md", "prompts/devops/plan-procedure-run.md",
+                         "prompts/devops/run-approved-procedure.md", "prompts/devops/survey-toolchain.md",
+                         "prompts/reviewer/review-change-against-plan.md",
+                         "prompts/security/audit-dependency-advisories.md", "prompts/sre/find-last-good-release.md",
+                         "prompts/sre/recheck-live-state.md", "prompts/tester/verify-on-base-branch.md",
+                         "prompts/tester/describe-change.md", "prompts/tester/confirm-landed.md",
+                         "prompts/tester/check-pull-request.md",
+                         "prompts/devops/confirm-release-target.md", "prompts/tester/verify-release-published.md"]
+        must = [p for p in files if p.endswith("/_system.md")] + split + infrastructure_flows + repository_flows + release_flows
         self.assertEqual([p for p in must if p not in passing], [])
         self.assertNotIn("prompts/developer/implement-tdd.md", passing, "its final summary is a reply format")
 
@@ -514,7 +574,7 @@ def lite_flow(workflows=None, v="1.0.0"):
 
 
 class LiteRefuses(unittest.TestCase):
-    """What tamma-brain's Lite gateway (0b1e191, engine 6) would refuse, refused here first."""
+    """What tamma-brain's Lite gateway (e4a2f4a, engine 6) would refuse, refused here first."""
 
     def tree(self, **more):
         return {**GOOD, "lite/pack/1.0.0.json": lite_flow(), **more}
@@ -539,7 +599,7 @@ class LiteRefuses(unittest.TestCase):
             self.assertIsNone(pr.lite_text(none), none)
 
     def test_the_least_step_text(self):
-        # tamma-brain watermark.rs shortest_block_len, for the LINES and HEADING at 0b1e191.
+        # tamma-brain watermark.rs shortest_block_len, for the LINES and HEADING at e4a2f4a.
         self.assertEqual(pr.LITE_SHORTEST_BLOCK, 461)
         brief = ("# Work order: Build\n\nRole: Developer · Attempt 1\nIssue: x\n\nFix x.\n"
                  "\n## Acceptance checks\n\n- Tests pass\n")

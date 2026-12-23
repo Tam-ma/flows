@@ -75,6 +75,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import action_keys  # noqa: E402
 import approvals  # noqa: E402
+import brain_tools  # noqa: E402
 import bump  # noqa: E402
 import step_outputs  # noqa: E402
 import brain_scenarios  # noqa: E402
@@ -82,6 +83,9 @@ import standard  # noqa: E402
 import deploy  # noqa: E402
 import features  # noqa: E402
 import steps  # noqa: E402
+import procedure_steps  # noqa: E402
+import known_findings  # noqa: E402
+import stage_fields  # noqa: E402
 import enabled  # noqa: E402
 import subflows  # noqa: E402
 import prompts  # noqa: E402
@@ -180,13 +184,33 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
             out.append(f"{path}: bad requires: each one is \">=N\"")
     return (out + features.problems(base, head, parts) + prompts.problems(base, head)
             + reply_fields.problems(head) + bump.problems(base, head) + action_keys.problems(base, head)
-            + steps.problems(head))
+            + steps.problems(head) + brain_tools.problems(base, head) + stage_fields.problems(base, head)
+            + procedure_steps.problems(base, head))
 
 
 def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple[list[str], list[str]]:
     """(failures of new versions, notes): the notes are warnings of new versions, and what the newest published
-    version of each flow that has no new one breaks."""
+    version of each flow that has no new one breaks. Of the latter, each route-walker finding must be listed in
+    known-findings.json, and each entry there must still be one (tools/known_findings.py)."""
     out, notes, newest = [], [], {}
+    try:
+        known = known_findings.read(head)
+    except known_findings.Invalid as e:
+        known = set()
+        out.append(str(e))
+    seen: set = set()  # the walker findings of the published versions checked
+    checked: set = set()  # the published versions checked
+
+    def registry(tree):
+        try:
+            return features.registry(tree)
+        except ValueError:
+            return features.EMPTY  # the structure check says so
+    reg = registry(head)
+    # A feature of CALL_FEATURES released in this change: a published version that declares it now runs its calls,
+    # so what it breaks fails here, as for a new version.
+    released = {f for f in features.CALL_FEATURES.values()
+                if f in features.supported(reg, "brain") and f not in features.supported(registry(base), "brain")}
     for path in head:
         p = parts(path)
         if p and ((p[0], p[1]) not in newest or p[2] > parts(newest[p[0], p[1]])[2]):
@@ -196,20 +220,55 @@ def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple
             continue  # a new version of it is checked instead
         try:
             doc = json.loads(head[path])
-            fail, warn = approvals.findings(parts(path)[0], doc, matrix)
-            more, also = standard.findings(parts(path)[0], doc, matrix)
+            facts = procedure_steps.of(head, *FLOW_PATH.fullmatch(path).group(2, 3))
+            held = features.held_calls(doc, reg) if parts(path)[0] == "brain" else {}
+            fail, warn = approvals.findings(parts(path)[0], doc, matrix, facts, held)
+            subs = standard.sub_flow_changes(head, path, matrix) if parts(path)[0] == "brain" else None
+            more, also = standard.findings(parts(path)[0], doc, matrix, facts, subs)
             fail, warn = fail + more, warn + also
         except ValueError:
             continue  # not JSON: problems() says so
         except (AttributeError, TypeError, KeyError):
             fail, warn = ["its shape is not one this check can read"], []
         if path in base:
-            notes += [f"{path} (published): {f}" for f in fail]
+            checked.add(path)
+            # A version that declares a feature released in this change now runs its calls: what it breaks fails,
+            # listed or not, as for a new version.
+            now_runs = bool(released & set(features.declared("brain", "", "", doc, {})))
+            for f in fail:
+                k = known_findings.key(path, f)
+                if k:
+                    seen.add(k)
+                if now_runs:
+                    out.append(f"{path} (published): {f}")
+                elif k and k not in known:
+                    out.append(f"{path} (published): {f}: list it in {known_findings.FILE}, or fix it in a new version")
+                else:
+                    notes.append(f"{path} (published{', known' if k else ''}): {f}")
             notes += [f"{path} (published): warning: {w}" for w in warn]
         else:
             out += [f"{path}: {f}" for f in fail]
             notes += [f"{path}: warning: {w}" for w in warn]
+    for path, stage, rule in sorted(known - seen):
+        if path not in base:
+            out.append(f"{known_findings.FILE}: {path} is not published: a new version or flow is never listed")
+        elif path not in checked:
+            out.append(f"{known_findings.FILE}: {path} is no longer the version checked (a new one is): take out its entries")
+        else:
+            out.append(f"{known_findings.FILE}: {path} has no {rule} finding at {stage} any more: take it out")
     return out, notes
+
+
+SKIPPED = ("skipped: the approval and route-walker rules (tools/approvals.py, tools/standard.py, "
+           f"{known_findings.FILE}) need Desktop's action matrix: give --desktop a tamma-desktop clone")
+
+
+def desktop_rules(base: Tree, head: Tree, desktop: str) -> tuple[list[str], list[str]]:
+    """approval_problems with the matrix of the tamma-desktop clone `desktop`; without one, a note that says they
+    did not run, so a run without it never reads as if they passed."""
+    if not desktop:
+        return [], [SKIPPED]
+    return approval_problems(base, head, approvals.load_matrix(Path(desktop)))
 
 
 def step_output_problems(base: Tree, head: Tree, readings: dict) -> tuple[list[str], list[str]]:
@@ -285,9 +344,12 @@ DESKTOP = ("shared", "local")
 # all. Other tooling, the tests, docs and review pages run no product check. tests/test_check.py keeps this list whole.
 CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tools/check.py", "tools/brain_scenarios.py",
            "tools/step_outputs.py", "tools/features.py", "tools/routes.py", "tools/enabled.py", enabled.FILE, "tools/layout.py",
-           "tools/approvals.py", "tools/standard.py", "tools/subflows.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json",
+           "tools/approvals.py", "tools/standard.py", "procedures.json", "tools/subflows.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json",
            "review/step-reads.json", features.REQUIRED, "tools/review_status.py", "tools/prompts.py", "tools/reply_fields.py",
-           "tools/bump.py", "tools/action_keys.py", action_keys.FILE, action_keys.COPY, "tools/steps.py")
+           "tools/bump.py", "tools/action_keys.py", action_keys.FILE, action_keys.COPY, "tools/steps.py",
+           "tools/brain_tools.py", brain_tools.FILE, brain_tools.COPY, "tools/stage_fields.py", stage_fields.FILE,
+           "tools/procedure_steps.py", procedure_steps.FILE, "tools/walk.py",
+           "tools/known_findings.py", known_findings.FILE)
 
 
 def changed(base: Tree, head: Tree) -> set[str]:
@@ -304,7 +366,19 @@ def changed_tiers(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
         found = list(tiers)
     else:
         found = [t for t in tiers if any(p.startswith((t + "/", f"expected/{t}/")) for p in paths)]
+        # A changed prompt that lists `required` runs Brain's check: its tests part asks whether that tamma reads the
+        # key (prompts.reader_problems), as one older than #827 drops the whole prompt.
+        if "brain" in tiers and "brain" not in found and any(prompts.PROMPT_PATH.fullmatch(p) and lists_required(head.get(p)) for p in paths):
+            found.append("brain")
     return [t for t in found if not (t == "local" and "shared" in found)]
+
+
+def lists_required(data: bytes | None) -> bool:
+    """The file is a prompt whose front matter lists `required`."""
+    try:
+        return data is not None and data.startswith(b"---\n") and "required" in prompts.parse(data)[0]
+    except prompts.Invalid:
+        return False
 
 
 def brain_versions(base: Tree, head: Tree) -> set[str] | None:
@@ -438,6 +512,12 @@ def check_brain(clone: Path, base: Tree, head: Tree, released: bool, record: boo
             print(f"brain: {w}", file=sys.stderr)
         if wrong:
             raise subprocess.CalledProcessError(1, "routes")
+        reader = clone / prompts.PUBLISHED_PROMPT
+        dropped = prompts.reader_problems(head, reader.read_text(encoding="utf-8") if reader.is_file() else None)
+        for d in dropped:
+            print(f"brain: {d}", file=sys.stderr)
+        if dropped:
+            raise subprocess.CalledProcessError(1, "prompts")
     definitions = clone / "apps/tamma-elsa/flows/brain/definitions"
     shutil.rmtree(definitions, ignore_errors=True)
     place(head, "brain", definitions)
@@ -812,19 +892,38 @@ def engine_checks(tier: str, clone: Path, commit: str, base: Tree, head: Tree) -
             files = {n: (clone / p).read_text("utf-8") for n, p in DESKTOP_FILES.items() if (clone / p).is_file()}
             wrong += features.pin_problems(tier, features.registry(head), {}, files)
             wrong += action_keys.desktop_problems(head, clone)
+            wrong += brain_tools.desktop_problems(head, clone)
         else:
             wrong += features.pin_problems(tier, features.registry(head), offer_of(tier, clone))
         if tier == "brain":
             wrong += action_keys.coded_problems(head, clone)
+            wrong += stage_fields.tamma_problems(head, clone)
+            wrong += features.table_call_problems(catalog, features.registry(head))
+    elif not wrong and tier == "brain":
+        wrong += stage_fields.later_problems(head, clone)
     for w in wrong:
         print(w, file=sys.stderr)
     if wrong:
         raise subprocess.CalledProcessError(1, "engine")
 
 
-def runs(released: str, main: str) -> list[tuple[str, str]]:
-    """The checkouts to check at. main is always one: it is the run that sees every version."""
-    return ([("released", released)] if released != main else []) + [("main", main)]
+def runs(released: str, main: str, main_older: bool = False) -> list[tuple[str, str]]:
+    """The checkouts to check at. main is always one: it is the run that sees every version and compares the expected
+    results. A main older than the released pin (main_older) can tell nothing the pin does not, so the pin is checked
+    once, in main's place."""
+    if released == main or main_older:
+        return [("main", released)]
+    return [("released", released), ("main", main)]
+
+
+def main_older(clone: Path, main: str, released: str) -> bool:
+    """Whether main is an ancestor of the released pin, and not the pin itself. A PR's main is the one the last run of
+    main saw (CI's brain-main), which can be older than a pin moved since. False when there is no clone or it lacks
+    either commit: main is then checked as before."""
+    if main == released or not clone.is_dir():
+        return False
+    return subprocess.run(["git", "merge-base", "--is-ancestor", main, released], cwd=clone,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
 
 def remote_main(repository: str) -> str:
@@ -956,11 +1055,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"::warning title=Steps that copy a shared sub-flow::{len(copies)} steps copy a shared sub-flow instead of calling it: "
               + "%0A".join(copies), file=sys.stderr)
     desktop = a.desktop or next((tooling[t] for t in DESKTOP if t in tooling and (Path(tooling[t]) / approvals.MATRIX).exists()), "")
-    if desktop:
-        failed, notes = approval_problems(base, head, approvals.load_matrix(Path(desktop)))
-        found += failed
-        for n in notes:
-            print(f"note  {n}", file=sys.stderr)
+    failed, notes = desktop_rules(base, head, desktop)
+    found += failed
+    for n in notes:
+        print(f"note  {n}", file=sys.stderr)
     found += route_problems(base, head)
     failed, step_notes = step_output_problems(base, head, step_outputs.load_readings())
     found += failed
@@ -971,13 +1069,20 @@ def main(argv: list[str] | None = None) -> int:
         tool = layout["sources"][tier]["tooling"]
         if tier in tooling:
             main_commit = a.main or git(Path(tooling[tier]), "rev-parse", "refs/remotes/origin/main").decode().strip()
-            todo = runs(tool["released"], main_commit)
+            older = main_older(Path(tooling[tier]), main_commit, tool["released"])
+            if older:
+                print(f"{tier}: main {main_commit[:12]} is older than the released pin {tool['released'][:12]}: "
+                      "its check is skipped, and the pin is checked in its place, every version and the expected results",
+                      file=sys.stderr)
+            todo = runs(tool["released"], main_commit, older)
         else:
+            older = False
             todo = [("released", tool["released"])]
         if a.product:
             todo = [t for t in todo if t[0] == a.product]
             if not todo:
-                print(f"{tier}: the released commit is main, which has its own run", file=sys.stderr)
+                print(f"{tier}: " + ("main is older than the released pin, which is checked in main's run" if older
+                                     else "the released commit is main, which has its own run"), file=sys.stderr)
         for product, commit in todo:
             result = {"status": "not_run", "only_results_differ": False}
             # No point in running a product's checks on files already known to be wrong.
