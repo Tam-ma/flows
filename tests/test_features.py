@@ -1020,7 +1020,7 @@ class ThePreviewTeardown(unittest.TestCase):
     environment_id, is a fill of an id a create step reported, never items/from (it needs no data_calls); the client
     declares the capability preview_teardown. No release does yet: a version that sends one stays held."""
 
-    TEARDOWN = {"type": "tracker_action", "key": "preview.teardown", "params": {"environment_id": {"fill": "{{a.preview_environment_id}}"}}}
+    TEARDOWN = {"type": "tracker_action", "key": "preview.teardown", "params": {"environment_id": {"fill": "{a.preview_environment_id}"}}}
     USES = "a stage's call or after sends preview.teardown"
 
     def sends(self, where):
