@@ -150,7 +150,11 @@ step at a time failing or rejecting; with sub-flows; and with each other answer 
 question it asks on v3. It lists each directive once, with its texts, limits and options, and each receipt, and
 then each run up to the way it ended. Normal runs also have their run events and active-run view. `expected/brain/<id>/cases.json` adds
 runs that need particular answers, as the runner's stub steps; a case's `"$inputs"` are the flow inputs it starts with. `expected/brain/<id>/cases/<version>.json`, when there is
-one, takes its place for that version: a catalog version reports its results in `report`, which a coded version refuses. `expected/brain/pools.json` has the pools each
+one, takes its place for that version: a catalog version reports its results in `report`, which a coded version refuses. A case sets only receipt keys the
+engine reads for that stage (`receipt.result` only on a stage with `seats` or one with results but no declared output;
+with `output.result_from` it is `receipt.report.<result_from>`, and `receipt.report` holds only declared fields with
+values their `enum` lists), and no run of a case ends its reply in `output_invalid`
+unless the case's name says `output_invalid` (tools/cases.py). `expected/brain/pools.json` has the pools each
 version lists.
 
 Since tamma#817 a version's own `tamma:pools` decide where it may start, and the runner runs it in the desktop
@@ -558,7 +562,15 @@ reads them) and holds every version to these rules: `stops` (a stage a person ma
 that goes on or stops), `acceptance` (no successful end goes round the acceptance gates), `nothing` (a run ends as
 nothing_to_do only after a step that looked and decided, with nothing changed), `unknown` (a check routes an unknown
 result itself), `question` (a filled gate question fits the client's cap), `orchestrator` (the choices only a person
-may make) and `merge` (a merge comes only after a passed wait for the run's own pull request's checks). The newest
+may make), `merge` (a merge comes only after a passed wait for the run's own pull request's checks) and `draft`
+(a post Desktop cannot make yet ends honestly). Desktop 0.1.70 runs only the `tracker_action` key `file_issue`;
+any other `tracker.` key, a key standing for one (`labels.write`, `triage.mark`, `triage.unmark`, `split.create`),
+`forge.pr.comment` and `forge.pr.review.comment` end `blocked("tracker_action.unsupported")`. On a stage whose own
+`call` is such a post (a stage that posts by `action_key` has no routes of its own and is not held to it), the
+blocked result goes by a plain goto to a later stage, the report, from which no way, by any route or a person's
+choice, reaches the post again or a stage that may post (a call, an `after` call, an `action_key`), read the tracker
+or forge back, or run a sub-flow. That the report keeps the exact text and where it was meant to go as a draft file,
+gives the reason and says Tamma did not post it is wording, which the review checks. The newest
 published version of each flow is held to them too: each finding it has is listed in
 [`known-findings.json`](known-findings.json) by flow, version, stage and rule, and an entry that no longer occurs
 fails (`tools/known_findings.py`). A rule that cannot read a spec's shape reports that at the stage `spec`.
