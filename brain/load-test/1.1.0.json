@@ -1,0 +1,1166 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "load-test",
+  "name": "Load and soak testing",
+  "description": "Load test. States the service and the question, gathers the repository facts and identifies the environment, writes a reviewed plan with the tool and its reason, the scenario, the limits from the project's records and abort rules, asks the person to approve that exact plan, checks the service is healthy and inside the window, runs only the approved scenario, checks the service recovered, analyses latency, errors, throughput, saturation and soak drift against the SLOs, and reports.",
+  "version": 2,
+  "requires": {
+    "engine": ">=15",
+    "flows": {
+      "gather-repo-facts": "1.0.0",
+      "understand-target": "1.0.0"
+    }
+  },
+  "customProperties": {
+    "tamma:flowVersion": "1.1.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "load-test",
+      "max_steps": 200,
+      "loops": {
+        "extra": {},
+        "person": {},
+        "rounds": {
+          "max": 2
+        }
+      },
+      "hashes": [
+        "scenario"
+      ],
+      "stages": [
+        {
+          "stage_id": "state_request",
+          "title": "State the request",
+          "role": "product_owner",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "tracker_read",
+            "forge_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Before anything is changed, read the request (and its tracker issue or pull request, if it has one) and state it. Change nothing here. Reply data: `asked` (string): the service and the load question, in one sentence; always present; `targets` (list of string): the service and the endpoints or journeys named; always present; `environment_named` (string): the environment the request names; empty when it names none; `constraints` (list of (text, source)): requirements and limits the request states, each quoted with where it came from; empty when it states none; `out_of_scope` (list of string): what this run will not do; empty when nothing is left out; `commit` (string): the full HEAD SHA; always present; `worktree_before` (list of (path, status)): files already changed or untracked when the run started, so the report can tell them from this run's work; empty when the worktree was clean; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the request names no service, endpoint or journey. Return `failed` when no request text can be read.",
+          "acceptance_checks": [
+            "Every constraint is quoted with where it came from",
+            "worktree_before matches git status at the start",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "gather_repo_facts",
+          "title": "Gather the repository facts",
+          "role": "researcher",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "gather-repo-facts",
+            "version": "1.0.0",
+            "inputs": {
+              "focus": "the load-testing tool and scripts the project has, the service's journeys and endpoints, its SLOs and capacity notes, and its dashboards, health checks and alerts"
+            },
+            "reads_stages": [
+              "state_request"
+            ]
+          },
+          "routes": {
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "halted": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "understand_target",
+          "title": "Identify the environment",
+          "role": "sre",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "understand-target",
+            "version": "1.0.0",
+            "inputs": {
+              "kind": "the service to put under load and the environment it runs in: test, staging or production, shared or not, its owners"
+            },
+            "reads_stages": [
+              "state_request",
+              "gather_repo_facts"
+            ]
+          },
+          "routes": {
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "halted": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "design_scenario",
+          "title": "Design the scenario and its limits",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "write",
+            "git_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Write the load test plan. Choose the load tool with the reason: the project's own first, else one that runs the scenario as code. Give the journeys and their mix, the ramp stages, the steady and soak durations, and the test data, which is the project's test data and never real people's. Take the SLOs the project records; with none, the results compare with the preflight values only, and the plan says so. Default: stop the run when the error rate is over 5% for 1 minute, when p99 latency is over 3 times the preflight p99 for 2 minutes, or when a resource the monitoring shows for the service is over 90% for 2 minutes. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of state_request. The peak load, the run window and who must know come from the project's records or the request: when the environment is shared or live and any of them is missing, return blocked; they are never defaulted. Give the way to stop: the tool's stop, and who to tell. Write the scenario as files in the run's folder. Act on the issues of `review_plan` whose owner is `design_scenario`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `state_request`: `asked`, `targets`, `environment_named`, `constraints`, `out_of_scope`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `understand_target`: `targets`, `identities`, `methods`, `not_checked_live`, `unknowns`, `open_questions` and its files; from `review_plan`: `issues`, `sampled`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `environment` (object (name, kind: local | test | staging | production, shared, owners, evidence)): from understand_target; always present; `tool` (object (name, version, reason)): always present; `scenario` (object (journeys, mix, ramp: list of (stage, users, rps, minutes), steady_minutes, soak_minutes, data, files)): always present; `limits` (object (peak_rps, peak_users, window, notify, abort_rules)): always present; `slos` (list of (metric, target, source)): empty when the project records none; `monitoring` (list of (signal, where)): what is read before, during and after; always present; `way_back` (string): how the run is stopped and who is told; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Load test plan' with the sections 'Environment', 'Tool', 'Scenario', 'Limits and abort rules', 'SLOs', 'Monitoring', 'Way back'. Return `blocked` when the environment is shared or live and its peak load, run window or who must know is not recorded. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "Every abort rule follows policy_used",
+            "The test data is the project's test data",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "gather_repo_facts",
+            "understand_target",
+            "review_plan"
+          ],
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            }
+          },
+          "hash": {
+            "lock": "scenario"
+          }
+        },
+        {
+          "stage_id": "review_plan",
+          "title": "Review the load test plan",
+          "role": "reviewer",
+          "kind": "review_vote",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "review_approved",
+          "max_retries": 2,
+          "brief": "Check the plan against its sources: the environment is the one understand_target identified, the limits come from the project's records or the request, the abort rules and the way back are there, and the scenario matches the journeys in scope. Default: open the sources of at least 5 items stated as facts, or all of them when there are fewer. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Each issue's owner is the step that must make the change: `design_scenario`. Reads from `design_scenario`: `environment`, `tool`, `scenario`, `limits`, `slos`, `monitoring`, `way_back`, `policy_used`, `unknowns`, `open_questions` and its files; from `understand_target`: `targets`, `identities`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `approved` (true, false or null): true only when every required item is present and supported and every sampled outcome is holds; false when any required item is missing, cannot be opened, is unsupported or is contradicted, each with an issue; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change, ids R1, R2, ...; owner is one of the steps named above; an item whose source does not support it is moved to that owner's unknowns; empty when approved is true; `sampled` (list of (item, source_opened, outcome: holds | wrong | could_not_open, reason)): each item opened; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: a source that cannot be opened is a could_not_open outcome and an issue. Return `failed` when a step it reads gave nothing to check, or a tool error stopped the check; that is an execution failure, never the verdict.",
+          "acceptance_checks": [
+            "sampled holds as many items stated as facts as the sample rule in policy_used asks, each with the source opened; no unknown is sampled",
+            "approved is true only when every sampled outcome is holds and no required item is missing",
+            "When approved is false, issues has one entry per required change, each with its owner",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "design_scenario",
+            "understand_target"
+          ],
+          "routes": {
+            "pass": "next",
+            "revise": {
+              "goto": "design_scenario",
+              "loop": "rounds",
+              "else": {
+                "ask": {
+                  "answers": "orchestrator",
+                  "timeout": "none",
+                  "choices": {
+                    "rework": {
+                      "goto": "design_scenario",
+                      "loop": "extra"
+                    },
+                    "stop": "halt"
+                  }
+                }
+              }
+            },
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "approve_run",
+          "title": "Approve the load test",
+          "role": "orchestrator",
+          "kind": "gate",
+          "human_approval_action": "load_test.env_gate",
+          "human_approval_question": "Run the load test in 'Load test plan' against the environment it names, within its limits and abort rules?",
+          "choices": {
+            "run": "Run it",
+            "hold": "Don't run it"
+          },
+          "routes": {
+            "run": "next",
+            "hold": {
+              "goto": "report"
+            }
+          },
+          "timeout": "none",
+          "brief": "",
+          "binds": "scenario"
+        },
+        {
+          "stage_id": "preflight",
+          "title": "Check the service before the run",
+          "role": "sre",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read the service's health checks and the monitoring the plan names for the last 15 minutes, and check the time is inside the plan's window. Report healthy only when every health check passes and the error rate and latency are normal for the service; change nothing. Reads from `design_scenario`: `environment`, `limits`, `monitoring`, `open_questions`. Reply data: `health` (list of (check, passed, evidence)): always present; `baseline` (object (p50, p95, p99, error_rate, rps, resources: list of (name, value))): over the last 15 minutes; always present; `in_window` (bool): always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the monitoring the plan names cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "design_scenario"
+          ],
+          "result": [
+            "healthy",
+            "unhealthy",
+            "outside_window"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "healthy": "next",
+            "unhealthy": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "wait": {
+                    "goto": "preflight",
+                    "loop": "person"
+                  },
+                  "hold": {
+                    "goto": "report"
+                  }
+                }
+              }
+            },
+            "outside_window": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "wait": {
+                    "goto": "preflight",
+                    "loop": "person"
+                  },
+                  "hold": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "run_load",
+          "title": "Run the approved scenario",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "write",
+            "bash",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 0,
+          "brief": "Run exactly the approved scenario with its tool, at no more than its peak load and inside its window. Set the abort rules in the tool where it supports thresholds, and watch the monitoring for the others; stop at the first abort rule hit. Save the tool's raw results under 'load' in the run's folder. Run nothing else against the environment. Reads from `design_scenario`: `scenario`, `tool`, `limits`, `monitoring`, `open_questions` and its files; from `preflight`: `baseline`, `open_questions`. Open the files with read. Reply data: `run` (object (command, started, ended, stages_run, aborted, abort_rule, raw_results)): always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "design_scenario",
+            "preflight"
+          ],
+          "result": [
+            "completed",
+            "aborted"
+          ],
+          "routes": {
+            "failed": {
+              "goto": "check_recovery"
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "denied": {
+              "goto": "report"
+            },
+            "completed": "next",
+            "aborted": "next",
+            "hash_changed": {
+              "goto": "report"
+            }
+          },
+          "hash": {
+            "match": "scenario"
+          }
+        },
+        {
+          "stage_id": "check_recovery",
+          "title": "Check the service recovered",
+          "role": "sre",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "After the run has stopped, read the health checks and the monitoring until the service is back, or the time the rule allows has passed. Default: recovered when the error rate and p95 latency are back within 20% of the preflight values and every health check passes, within 10 minutes of the run's end. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of state_request. Change nothing. Reads from `state_request`: `constraints`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `preflight`: `baseline`, `open_questions`; from `design_scenario`: `monitoring`, `environment`, `way_back`, `open_questions`; from `run_load`: `run`, `open_questions`. Open the files with read. Reply data: `after` (object (p95, error_rate, resources, health, minutes_to_recover)): always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "gather_repo_facts",
+            "preflight",
+            "design_scenario",
+            "run_load"
+          ],
+          "result": [
+            "recovered",
+            "not_recovered"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "recovered": "next",
+            "not_recovered": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "check_again": {
+                    "goto": "check_recovery",
+                    "loop": "person"
+                  },
+                  "leave": "next"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "analyze_results",
+          "title": "Analyse the results",
+          "role": "sre",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "write"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "From the raw results and the monitoring, give per ramp stage p50, p95 and p99 latency, the error rate, the throughput and the resources, then the saturation point and the soak drift, and compare each with the SLOs. Default: the saturation point is the first ramp stage where p95 latency more than doubles while throughput stops rising, or the error rate passes 1%; a soak drifts when latency or memory grows by more than 10% per hour. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of state_request. Reads from `state_request`: `constraints`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `run_load`: `run`, `open_questions`; from `design_scenario`: `slos`, `scenario`, `open_questions`; from `preflight`: `baseline`, `open_questions`; from `check_recovery`: `after`, `open_questions`. Open the files with read. Reply data: `stages` (list of (stage, users, rps, p50, p95, p99, error_rate, resources)): always present; `saturation` (object (stage, reason)): empty when no stage saturated; `soak` (object (minutes, latency_drift_pct_per_hour, memory_drift_pct_per_hour, drifts)): empty when no soak ran; `against_slos` (list of (metric, target, measured, met)): empty when there are no SLOs; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Load test results' with the sections 'Per stage', 'Saturation', 'Soak', 'Against the SLOs', 'Recovery'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "gather_repo_facts",
+            "run_load",
+            "design_scenario",
+            "preflight",
+            "check_recovery"
+          ],
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "report",
+          "title": "Report what was done and what is left",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report the run. Give the environment, what ran and whether it was aborted, the results against the SLOs, the recovery, and the 'Load test results' document. When the run was held or not approved, say so and what was prepared. When the service did not recover, left names the owners to tell. A step the run did not reach gives nothing: say so in not_done. Add nothing the steps read do not say. Reads from `design_scenario`: `environment`, `limits`, `open_questions`; from `preflight`: `health`, `baseline`, `open_questions`; from `run_load`: `run`, `open_questions`; from `check_recovery`: `after`, `open_questions`; from `analyze_results`: `stages`, `saturation`, `soak`, `against_slos`, `open_questions` and its files. Open the files with read. Reply data: `done` (list of string): what changed or was found, one line each, with the files or evidence; always present; `not_done` (list of (item, why)): what was out of scope, failed, was skipped or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave anything it can use.",
+          "acceptance_checks": [
+            "Every unknown and open question of the run is in left",
+            "Every item of not_done says why",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "design_scenario",
+            "preflight",
+            "run_load",
+            "check_recovery",
+            "analyze_results"
+          ],
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "tamma:needsEngine": [
+      "hash-lock",
+      "open-wait",
+      "orchestrator-asks",
+      "routes",
+      "step-outputs",
+      "subflow-call"
+    ]
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}
