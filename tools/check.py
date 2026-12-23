@@ -843,6 +843,7 @@ def engine_checks(tier: str, clone: Path, commit: str, base: Tree, head: Tree) -
         if tier == "brain":
             wrong += action_keys.coded_problems(head, clone)
             wrong += stage_fields.tamma_problems(head, clone)
+            wrong += features.release_table_problems(catalog)
     for w in wrong:
         print(w, file=sys.stderr)
     if wrong:
