@@ -387,7 +387,7 @@
     "stage_id": "report",
     "role": "tech_writer",
     "recommended_tier": "balanced",
-    "brief": "Report the run. Nothing was committed, pushed or merged; the prototype stays in the run's folder. Give the answer with its evidence and the next flow, and whether the repository is as the run found it. A step the run did not reach gives nothing: say so in not_done. Add nothing the steps read do not say. Reads from `frame_question`: `question`, `open_questions`; from `prototype`: `files_written`, `timebox_used`, `open_questions`; from `check_clean`: `changed`, `open_questions`; from `restore_tree`: `restored`, `not_restored`, `open_questions`; from `record_answer`: `answer`, `evidence`, `next_flow`, `open_questions` and its files. Open the files with read. Reply data: `done` (list of string): what changed or was found, one line each, with the files or evidence; always present; `not_done` (list of (item, why)): what was out of scope, failed, was skipped or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave anything it can use.",
+    "brief": "Report the run. Nothing was committed, pushed or merged; the prototype stays in the run's folder. Give the answer with its evidence and the next flow, and whether the repository is as the run found it. A step the run did not reach, or that failed, gives nothing: say so in not_done; that is never a reason to fail. Add nothing the steps read do not say. Reads from `frame_question`: `question`, `open_questions`; from `prototype`: `files_written`, `timebox_used`, `open_questions`; from `check_clean`: `changed`, `open_questions`; from `restore_tree`: `restored`, `not_restored`, `open_questions`; from `record_answer`: `answer`, `evidence`, `next_flow`, `open_questions` and its files. Open the files with read. Reply data: `done` (list of string): what changed or was found, one line each, with the files or evidence; always present; `not_done` (list of (item, why)): what was out of scope, failed, was skipped or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result of this run can be read at all.",
     "acceptance_checks": [
      "Every unknown and open question of the run is in left",
      "Every item of not_done says why",
@@ -617,60 +617,88 @@
     ]
    }
   },
+  "restore_tree #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "restore_tree",
+    "role": "developer",
+    "recommended_tier": "balanced",
+    "brief": "Restore each path of check_clean's changed list that is not in worktree_before to its content at frame_question's commit, and delete each untracked file this run made outside the spike folder. A path of worktree_before the run touched is not changed again: list it. Reads from `check_clean`: `changed`, `open_questions`; from `frame_question`: `commit`, `worktree_before`, `open_questions`. Reply data: `restored` (list of path): always present; `not_restored` (list of (path, why)): empty when none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "acceptance_checks": [
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "developer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "write",
+       "git_read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "check_clean",
+     "frame_question"
+    ]
+   }
+  },
+  "report #2": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "report",
+    "role": "tech_writer",
+    "recommended_tier": "balanced",
+    "brief": "Report the run. Nothing was committed, pushed or merged; the prototype stays in the run's folder. Give the answer with its evidence and the next flow, and whether the repository is as the run found it. A step the run did not reach, or that failed, gives nothing: say so in not_done; that is never a reason to fail. Add nothing the steps read do not say. Reads from `frame_question`: `question`, `open_questions`; from `prototype`: `files_written`, `timebox_used`, `open_questions`; from `check_clean`: `changed`, `open_questions`; from `restore_tree`: `restored`, `not_restored`, `open_questions`; from `record_answer`: `answer`, `evidence`, `next_flow`, `open_questions` and its files. Open the files with read. Reply data: `done` (list of string): what changed or was found, one line each, with the files or evidence; always present; `not_done` (list of (item, why)): what was out of scope, failed, was skipped or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result of this run can be read at all.",
+    "acceptance_checks": [
+     "Every unknown and open question of the run is in left",
+     "Every item of not_done says why",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tech_writer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "frame_question",
+     "prototype",
+     "check_clean",
+     "restore_tree",
+     "record_answer"
+    ]
+   }
+  },
   "check_clean #2": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-check_clean-1",
     "stage_id": "check_clean",
     "kind": "escalation",
-    "reason_code": "output_invalid",
-    "question": "'Check the repository is untouched' needs a decision (output_invalid). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
-     },
-     {
-      "id": "ask_person",
-      "label": "Ask person",
-      "orchestrator": true
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "check_clean #3": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-check_clean-2",
-    "stage_id": "check_clean",
-    "kind": "escalation",
     "reason_code": "asked_by_flow",
     "question": "'Check the repository is untouched' needs a decision (asked_by_flow). What should happen next?",
     "options": [
      {
-      "id": "retry",
-      "label": "Try again"
+      "id": "check_again",
+      "label": "Check again"
      },
      {
-      "id": "report",
-      "label": "Report"
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
+      "id": "leave",
+      "label": "Leave"
      }
     ],
     "expires": "never"
-   }
-  },
-  "check_clean #4": {
-   "kind": "escalate",
-   "body": {
-    "stage_id": "check_clean",
-    "reason_code": "stopped_by_person",
-    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "inventory_repository #2": {
@@ -881,7 +909,7 @@
     "message": "The run ended as 'stopped_by_person'."
    }
   },
-  "check_clean #5": {
+  "check_clean #3": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-check_clean-1",
@@ -902,6 +930,39 @@
      }
     ],
     "expires": "never"
+   }
+  },
+  "check_clean #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-check_clean-2",
+    "stage_id": "check_clean",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Check the repository is untouched' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "check_clean #5": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "check_clean",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "record_answer #2": {
@@ -960,7 +1021,7 @@
     "message": "The run ended as 'stopped_by_person'."
    }
   },
-  "report #2": {
+  "report #3": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-1",
@@ -983,7 +1044,7 @@
     "expires": "never"
    }
   },
-  "report #3": {
+  "report #4": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-2",
@@ -1004,7 +1065,7 @@
     "expires": "never"
    }
   },
-  "report #4": {
+  "report #5": {
    "kind": "escalate",
    "body": {
     "stage_id": "report",
@@ -1185,7 +1246,7 @@
     "expires": "never"
    }
   },
-  "report #5": {
+  "report #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-3",
@@ -1208,7 +1269,7 @@
     "expires": "never"
    }
   },
-  "report #6": {
+  "report #7": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-4",
@@ -1284,91 +1345,16 @@
     "wait_id": "ask-check_clean-2",
     "stage_id": "check_clean",
     "kind": "escalation",
-    "reason_code": "output_invalid",
-    "question": "'Check the repository is untouched' needs a decision (output_invalid). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
-     },
-     {
-      "id": "ask_person",
-      "label": "Ask person",
-      "orchestrator": true
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "check_clean #7": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-check_clean-3",
-    "stage_id": "check_clean",
-    "kind": "escalation",
     "reason_code": "asked_by_flow",
     "question": "'Check the repository is untouched' needs a decision (asked_by_flow). What should happen next?",
     "options": [
      {
-      "id": "retry",
-      "label": "Try again"
+      "id": "check_again",
+      "label": "Check again"
      },
      {
-      "id": "report",
-      "label": "Report"
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "check_clean #8": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-check_clean-3",
-    "stage_id": "check_clean",
-    "kind": "escalation",
-    "reason_code": "output_invalid",
-    "question": "'Check the repository is untouched' needs a decision (output_invalid). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
-     },
-     {
-      "id": "ask_person",
-      "label": "Ask person",
-      "orchestrator": true
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "check_clean #9": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-check_clean-4",
-    "stage_id": "check_clean",
-    "kind": "escalation",
-    "reason_code": "asked_by_flow",
-    "question": "'Check the repository is untouched' needs a decision (asked_by_flow). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again"
-     },
-     {
-      "id": "report",
-      "label": "Report"
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
+      "id": "leave",
+      "label": "Leave"
      }
     ],
     "expires": "never"
@@ -1662,7 +1648,7 @@
     "expires": "never"
    }
   },
-  "check_clean #10": {
+  "check_clean #7": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-check_clean-2",
@@ -1685,7 +1671,32 @@
     "expires": "never"
    }
   },
-  "check_clean #11": {
+  "check_clean #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-check_clean-3",
+    "stage_id": "check_clean",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Check the repository is untouched' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "check_clean #9": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-check_clean-3",
@@ -1703,6 +1714,31 @@
       "id": "ask_person",
       "label": "Ask person",
       "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "check_clean #10": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-check_clean-4",
+    "stage_id": "check_clean",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Check the repository is untouched' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
      }
     ],
     "expires": "never"
@@ -1804,7 +1840,7 @@
     "expires": "never"
    }
   },
-  "report #7": {
+  "report #8": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-2",
@@ -1827,7 +1863,7 @@
     "expires": "never"
    }
   },
-  "report #8": {
+  "report #9": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-3",
@@ -2510,11 +2546,22 @@
      "summary": "one tracked file changed"
     }
    ],
-   "result": "dirty",
    "report": {
-    "tree_result": "clean"
+    "tree_result": "dirty"
    },
    "executed_role": "tester"
+  },
+  "restore_tree succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "developer"
   },
   "check_clean succeeded #3": {
    "status": "succeeded",
@@ -2526,7 +2573,6 @@
      "summary": "as the run found it"
     }
    ],
-   "result": "clean",
    "report": {
     "tree_result": "clean"
    },
@@ -2542,9 +2588,8 @@
      "summary": "the check could not run"
     }
    ],
-   "result": "unknown",
    "report": {
-    "tree_result": "clean"
+    "tree_result": "unknown"
    },
    "executed_role": "tester"
   },
@@ -5356,11 +5401,13 @@
    "  -> prototype succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #2",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #3",
    "record_answer #1",
    "  -> record_answer succeeded #1",
-   "report #1",
+   "report #2",
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
@@ -5394,16 +5441,12 @@
    "  -> prototype succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
    "check_clean #2",
-   "  -> ask_person",
-   "check_clean #3",
-   "  -> stop",
-   "check_clean #4",
-   "finished: escalate:stopped_by_person"
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the prototype changed a tracked file": [
    "started as v3",
@@ -5434,11 +5477,13 @@
    "  -> prototype succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #2",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #3",
    "record_answer #1",
    "  -> record_answer succeeded #1",
-   "report #1",
+   "report #2",
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
@@ -5472,16 +5517,12 @@
    "  -> prototype succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
    "check_clean #2",
-   "  -> ask_person",
-   "check_clean #3",
-   "  -> stop",
-   "check_clean #4",
-   "finished: escalate:stopped_by_person"
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v1, the prototype changed a tracked file, sub-flows": [
    "started as v1",
@@ -5512,11 +5553,13 @@
    "  -> prototype succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #2",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #3",
    "record_answer #1",
    "  -> record_answer succeeded #1",
-   "report #1",
+   "report #2",
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
@@ -5550,16 +5593,12 @@
    "  -> prototype succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
    "check_clean #2",
-   "  -> ask_person",
-   "check_clean #3",
-   "  -> stop",
-   "check_clean #4",
-   "finished: escalate:stopped_by_person"
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v1, the prototype changed a tracked file, sub-flows, docs": [
    "started as v1",
@@ -5590,11 +5629,13 @@
    "  -> prototype succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #2",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #3",
    "record_answer #1",
    "  -> record_answer succeeded #1",
-   "report #1",
+   "report #2",
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
@@ -5628,16 +5669,12 @@
    "  -> prototype succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
    "check_clean #2",
-   "  -> ask_person",
-   "check_clean #3",
-   "  -> stop",
-   "check_clean #4",
-   "finished: escalate:stopped_by_person"
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the prototype changed a tracked file, sub-flows": [
    "started as v3",
@@ -5668,11 +5705,13 @@
    "  -> prototype succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #2",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #3",
    "record_answer #1",
    "  -> record_answer succeeded #1",
-   "report #1",
+   "report #2",
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
@@ -5706,16 +5745,12 @@
    "  -> prototype succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
    "check_clean #2",
-   "  -> ask_person",
-   "check_clean #3",
-   "  -> stop",
-   "check_clean #4",
-   "finished: escalate:stopped_by_person"
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the prototype changed a tracked file, sub-flows, docs": [
    "started as v3",
@@ -5746,11 +5781,13 @@
    "  -> prototype succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #2",
+   "restore_tree #1",
+   "  -> restore_tree succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #3",
    "record_answer #1",
    "  -> record_answer succeeded #1",
-   "report #1",
+   "report #2",
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
@@ -5784,16 +5821,12 @@
    "  -> prototype succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
    "check_clean #2",
-   "  -> ask_person",
-   "check_clean #3",
-   "  -> stop",
-   "check_clean #4",
-   "finished: escalate:stopped_by_person"
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, frame_question fails": [
    "started as v3",
@@ -6067,11 +6100,11 @@
    "  -> check_clean failed #1",
    "check_clean #1",
    "  -> check_clean failed #1",
-   "check_clean #5",
-   "  -> ask_person",
    "check_clean #3",
-   "  -> stop",
+   "  -> ask_person",
    "check_clean #4",
+   "  -> stop",
+   "check_clean #5",
    "finished: escalate:stopped_by_person"
   ],
   "v3, record_answer fails": [
@@ -6153,11 +6186,11 @@
    "  -> report failed #1",
    "report #1",
    "  -> report failed #1",
-   "report #2",
-   "  -> ask_person",
    "report #3",
-   "  -> stop",
+   "  -> ask_person",
    "report #4",
+   "  -> stop",
+   "report #5",
    "finished: escalate:stopped_by_person"
   ],
   "v3, review_repo_facts rejects": [
@@ -6258,11 +6291,11 @@
    "  -> report failed #1",
    "report #1",
    "  -> report failed #1",
-   "report #5",
-   "  -> ask_person",
    "report #6",
+   "  -> ask_person",
+   "report #7",
    "  -> stop",
-   "report #4",
+   "report #5",
    "finished: escalate:stopped_by_person"
   ],
   "v3, blocked, frame_question answered retry": [
@@ -6362,11 +6395,11 @@
    "  -> report failed #1",
    "report #1",
    "  -> report failed #1",
-   "report #5",
-   "  -> ask_person",
    "report #6",
+   "  -> ask_person",
+   "report #7",
    "  -> stop",
-   "report #4",
+   "report #5",
    "finished: escalate:stopped_by_person"
   ],
   "v3, blocked, sub-flows, frame_question answered retry": [
@@ -6466,11 +6499,11 @@
    "  -> report failed #1",
    "report #1",
    "  -> report failed #1",
-   "report #5",
-   "  -> ask_person",
    "report #6",
+   "  -> ask_person",
+   "report #7",
    "  -> stop",
-   "report #4",
+   "report #5",
    "finished: escalate:stopped_by_person"
   ],
   "v3, blocked, sub-flows, docs, frame_question answered retry": [
@@ -6508,7 +6541,7 @@
    "frame_question #4",
    "finished: escalate:stopped_by_person"
   ],
-  "v3, the tree cannot be read after the prototype, check_clean answered retry": [
+  "v3, the tree cannot be read after the prototype, check_clean answered check_again": [
    "started as v3",
    "frame_question #1",
    "  -> frame_question succeeded #1",
@@ -6537,114 +6570,18 @@
    "  -> prototype succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
    "check_clean #2",
-   "  -> retry",
+   "  -> check_again",
    "check_clean #1",
    "  -> check_clean succeeded #4",
    "check_clean #6",
-   "  -> ask_person",
-   "check_clean #7",
-   "  -> stop",
-   "check_clean #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the tree cannot be read after the prototype, check_clean (time 2) answered retry": [
-   "started as v3",
-   "frame_question #1",
-   "  -> frame_question succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "read_docs #1",
-   "  -> read_docs succeeded #1",
-   "prototype #1",
-   "  -> prototype succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #2",
-   "  -> ask_person",
-   "check_clean #3",
-   "  -> retry",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #8",
-   "  -> ask_person",
-   "check_clean #9",
-   "  -> stop",
-   "check_clean #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the tree cannot be read after the prototype, check_clean (time 2) answered report": [
-   "started as v3",
-   "frame_question #1",
-   "  -> frame_question succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "read_docs #1",
-   "  -> read_docs succeeded #1",
-   "prototype #1",
-   "  -> prototype succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #2",
-   "  -> ask_person",
-   "check_clean #3",
-   "  -> report",
+   "  -> leave",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
-  "v3, the tree cannot be read after the prototype, sub-flows, check_clean answered retry": [
+  "v3, the tree cannot be read after the prototype, sub-flows, check_clean answered check_again": [
    "started as v3",
    "frame_question #1",
    "  -> frame_question succeeded #1",
@@ -6673,114 +6610,18 @@
    "  -> prototype succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
    "check_clean #2",
-   "  -> retry",
+   "  -> check_again",
    "check_clean #1",
    "  -> check_clean succeeded #4",
    "check_clean #6",
-   "  -> ask_person",
-   "check_clean #7",
-   "  -> stop",
-   "check_clean #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the tree cannot be read after the prototype, sub-flows, check_clean (time 2) answered retry": [
-   "started as v3",
-   "frame_question #1",
-   "  -> frame_question succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "read_docs #1",
-   "  -> read_docs succeeded #1",
-   "prototype #1",
-   "  -> prototype succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #2",
-   "  -> ask_person",
-   "check_clean #3",
-   "  -> retry",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #8",
-   "  -> ask_person",
-   "check_clean #9",
-   "  -> stop",
-   "check_clean #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the tree cannot be read after the prototype, sub-flows, check_clean (time 2) answered report": [
-   "started as v3",
-   "frame_question #1",
-   "  -> frame_question succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "read_docs #1",
-   "  -> read_docs succeeded #1",
-   "prototype #1",
-   "  -> prototype succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #2",
-   "  -> ask_person",
-   "check_clean #3",
-   "  -> report",
+   "  -> leave",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
-  "v3, the tree cannot be read after the prototype, sub-flows, docs, check_clean answered retry": [
+  "v3, the tree cannot be read after the prototype, sub-flows, docs, check_clean answered check_again": [
    "started as v3",
    "frame_question #1",
    "  -> frame_question succeeded #1",
@@ -6809,108 +6650,12 @@
    "  -> prototype succeeded #1",
    "check_clean #1",
    "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
    "check_clean #2",
-   "  -> retry",
+   "  -> check_again",
    "check_clean #1",
    "  -> check_clean succeeded #4",
    "check_clean #6",
-   "  -> ask_person",
-   "check_clean #7",
-   "  -> stop",
-   "check_clean #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the tree cannot be read after the prototype, sub-flows, docs, check_clean (time 2) answered retry": [
-   "started as v3",
-   "frame_question #1",
-   "  -> frame_question succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "read_docs #1",
-   "  -> read_docs succeeded #1",
-   "prototype #1",
-   "  -> prototype succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #2",
-   "  -> ask_person",
-   "check_clean #3",
-   "  -> retry",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #8",
-   "  -> ask_person",
-   "check_clean #9",
-   "  -> stop",
-   "check_clean #4",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the tree cannot be read after the prototype, sub-flows, docs, check_clean (time 2) answered report": [
-   "started as v3",
-   "frame_question #1",
-   "  -> frame_question succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "read_docs #1",
-   "  -> read_docs succeeded #1",
-   "prototype #1",
-   "  -> prototype succeeded #1",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #1",
-   "  -> check_clean succeeded #4",
-   "check_clean #2",
-   "  -> ask_person",
-   "check_clean #3",
-   "  -> report",
+   "  -> leave",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -7944,15 +7689,15 @@
    "  -> check_clean failed #1",
    "check_clean #1",
    "  -> check_clean failed #1",
-   "check_clean #5",
+   "check_clean #3",
    "  -> retry",
    "check_clean #1",
    "  -> check_clean failed #1",
-   "check_clean #10",
-   "  -> ask_person",
    "check_clean #7",
+   "  -> ask_person",
+   "check_clean #8",
    "  -> stop",
-   "check_clean #4",
+   "check_clean #5",
    "finished: escalate:stopped_by_person"
   ],
   "v3, check_clean fails, check_clean (time 2) answered retry": [
@@ -7988,9 +7733,9 @@
    "  -> check_clean failed #1",
    "check_clean #1",
    "  -> check_clean failed #1",
-   "check_clean #5",
-   "  -> ask_person",
    "check_clean #3",
+   "  -> ask_person",
+   "check_clean #4",
    "  -> retry",
    "check_clean #1",
    "  -> check_clean failed #1",
@@ -7998,11 +7743,11 @@
    "  -> check_clean failed #1",
    "check_clean #1",
    "  -> check_clean failed #1",
-   "check_clean #11",
-   "  -> ask_person",
    "check_clean #9",
+   "  -> ask_person",
+   "check_clean #10",
    "  -> stop",
-   "check_clean #4",
+   "check_clean #5",
    "finished: escalate:stopped_by_person"
   ],
   "v3, check_clean fails, check_clean (time 2) answered report": [
@@ -8038,9 +7783,9 @@
    "  -> check_clean failed #1",
    "check_clean #1",
    "  -> check_clean failed #1",
-   "check_clean #5",
-   "  -> ask_person",
    "check_clean #3",
+   "  -> ask_person",
+   "check_clean #4",
    "  -> report",
    "report #1",
    "  -> report succeeded #1",
@@ -8226,15 +7971,15 @@
    "  -> report failed #1",
    "report #1",
    "  -> report failed #1",
-   "report #2",
+   "report #3",
    "  -> retry",
    "report #1",
    "  -> report failed #1",
-   "report #7",
-   "  -> ask_person",
    "report #8",
+   "  -> ask_person",
+   "report #9",
    "  -> stop",
-   "report #4",
+   "report #5",
    "finished: escalate:stopped_by_person"
   ],
   "v3, report fails, report (time 2) answered retry": [
@@ -8274,9 +8019,9 @@
    "  -> report failed #1",
    "report #1",
    "  -> report failed #1",
-   "report #2",
-   "  -> ask_person",
    "report #3",
+   "  -> ask_person",
+   "report #4",
    "  -> retry",
    "report #1",
    "  -> report failed #1",
@@ -8284,11 +8029,11 @@
    "  -> report failed #1",
    "report #1",
    "  -> report failed #1",
-   "report #5",
-   "  -> ask_person",
    "report #6",
+   "  -> ask_person",
+   "report #7",
    "  -> stop",
-   "report #4",
+   "report #5",
    "finished: escalate:stopped_by_person"
   ],
   "v3, review_repo_facts rejects, gather_repo_facts answered retry": [
