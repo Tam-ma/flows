@@ -475,6 +475,8 @@ class Procedures(unittest.TestCase):
         for after in ((), (check_live("health", ["other"]),), (check_live("health", ["deploy"], of="other"),),
                       (check_live("health", ["deploy"], of="deploy.production"),),
                       ({**check_live("health", ["deploy"]), "allowed_tools": ["read"]},),
+                      ({**check_live("health", ["deploy"]), "allowed_tools": ["read", "write"]},),
+                      ({**check_live("health", ["deploy"]), "allowed_tools": ["read", "edit", "git_read"]},),
                       ({**check_live("health", ["deploy"]), "by_procedure": "deploy.production"},), (notes,)):
             with self.subTest(after=[s["stage_id"] for s in after]):
                 self.assertEqual(self.gap(run("deploy"), *after, back("undo")), why)
