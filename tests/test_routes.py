@@ -11,6 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import routes  # noqa: E402
+from layout import semver  # noqa: E402
 
 LOOPS = ' "loops": {"l": {"max": 2}, "m": {"max": 1}, "n": {"max": 1}, "o": {"max": 1}} '
 UNDO = ' "only_on_fail": true '
@@ -184,11 +185,185 @@ class AStageThatChangesSomethingReadsOnlyWhatAlwaysRan(Base):
         self.accepted("", branch(), S("b"), S("c", ' "reads_stages": ["b"] '))
         self.accepted("", branch(), S("b"), S("c", ' "reads_stages": ["a"] ' + EDITS))
         self.refused("stage 3: reads_stages 1 names stage 2, which can be skipped", "", branch(), S("b"), S("c", ' "reads_stages": ["b"] ' + EDITS))
-        self.refused("stage 2: reads_stages 1 names stage 3, which can be skipped", LOOPS, S("a"), S("b", ' "reads_stages": ["c"] ' + EDITS), R("c", ' "revise": {"goto": "b", "loop": "l"} '))
+        # A later stage that sends the run back here is left out until it has run (Tam-ma/tamma#821).
+        self.accepted(LOOPS, S("a"), S("b", ' "reads_stages": ["c"] ' + EDITS), R("c", ' "revise": {"goto": "b", "loop": "l"} '))
         self.refused("stage 1: reads_stages 1 names stage 2, which always runs later", "", R("a", ' "pass": "next" ', ' "reads_stages": ["b"] '), S("b"))
         self.refused("stage 2: reads_stages 1 names stage 1, which runs only at the end", "", S("t", ' "finally": true '), S("a", ' "reads_stages": ["t"] '))
         self.accepted("", R("a", ' "failed": {"goto": "u"} '), S("u", UNDO + ', "reads_stages": ["a"] ' + EDITS),
                       S("t", ' "finally": true, "reads_stages": ["a"] ' + EDITS))
+
+
+class AStepThatEditsReadsWhyItWasSentBack(Base):
+    """Tam-ma/tamma#821: a work or review_vote stage that edits may read a later stage, which the run leaves out
+    until it has returned something. Cleanup, undo, sub-flows, loops over items, changing calls and questions taken
+    from that stage keep the strict rule."""
+    REDO = ' "loops": {"redo": {"max": 3}} '
+    SKIPPED = "reads_stages 1 names stage 2, which can be skipped on the way here"
+
+    def sent_back(self, fix="", kind="work", reads='"checks", "review"'):
+        return (S("fix", f' "allowed_tools": ["read", "bash"], "reads_stages": [{reads}] ' + fix, kind),
+                R("checks", ' "revise": {"goto": "fix", "loop": "redo"} '),
+                R("review", ' "revise": {"goto": "fix", "loop": "redo"}, "failed": {"goto": "fix", "loop": "redo"} '))
+
+    def test_a_step_that_edits_reads_the_checks_and_the_review(self):
+        self.accepted(self.REDO, *self.sent_back())
+        self.accepted(self.REDO, *self.sent_back(kind="review_vote"))
+
+    def test_a_failed_check_that_sends_the_run_back_can_be_read(self):
+        self.accepted(self.REDO, S("fix", ' "allowed_tools": ["read", "bash"], "reads_stages": ["checks"] '),
+                      R("checks", ' "failed": {"goto": "fix", "loop": "redo"} '))
+
+    def test_the_strict_rule_stays_for_what_cannot_do_without_it(self):
+        for name, fix in (("a changing call", ', "after": [{"type": "git_action", "key": "push"}] '),
+                          ("a sub-flow", ', "sub_flow": "child" '),
+                          ("a loop over items", ', "for_each": {"items": "x"} ')):
+            with self.subTest(name):
+                self.refused("stage 1: " + self.SKIPPED, self.REDO, *self.sent_back(fix))
+
+    def test_questions_or_a_fill_from_the_later_stage_keep_it_strict(self):
+        # Engine 9 fields: findings() leaves such a spec to tamma's checker, and validate() reads no ask of them.
+        def fix(fields):
+            return routes.Stage({"stage_id": "fix", "kind": "work", **fields})
+        ask = {"ask": {"questions_from": {"stage": "checks", "field": "q"}, "choices": {"go": "next"}}}
+        self.assertTrue(fix({}).reads_when_sent_back(0, 1, "checks"))
+        self.assertFalse(fix({}).reads_when_sent_back(1, 0, "checks"), "only a later stage")
+        self.assertFalse(fix({"routes": {"pass": ask}}).reads_when_sent_back(0, 1, "checks"))
+        self.assertFalse(fix({"routes": {"pass": {"else": {"ask": {"choices": {"x": ask}}}}}}).reads_when_sent_back(0, 1, "checks"))
+        self.assertTrue(fix({"routes": {"pass": ask}}).reads_when_sent_back(0, 1, "review"))
+        self.assertFalse(fix({"questions_from": {"stage": "checks", "field": "q"}}).reads_when_sent_back(0, 1, "checks"))
+        self.assertFalse(fix({"brief": {"fill": "Fix {checks.issues}"}}).reads_when_sent_back(0, 1, "checks"))
+        self.assertFalse(fix({"call": {"type": "git_action", "key": "push"}}).reads_when_sent_back(0, 1, "checks"))
+        self.assertFalse(routes.Stage({"stage_id": "fix", "kind": "gate"}).reads_when_sent_back(0, 1, "checks"))
+
+    def test_cleanup_and_undo_keep_it_strict(self):
+        # The end of a run may come before the later stage.
+        self.refused("stage 1: reads_stages 1 names stage 3, which can be skipped on the way here", "",
+                     S("cleanup", ' "finally": true, "allowed_tools": ["read", "bash"], "reads_stages": ["b"] '),
+                     S("a", ' "result": ["x", "y"], "routes": {"x": "next", "y": {"goto": "c"}} '), S("b"), S("c"))
+        self.refused("stage 2: reads_stages 1 names stage 3, which can be skipped on the way here", "",
+                     R("a", ' "failed": {"goto": "u"} '), S("u", UNDO + ', "allowed_tools": ["read", "bash"], "reads_stages": ["v"] '),
+                     S("v", UNDO))
+
+    def test_an_earlier_stage_that_can_be_skipped_is_still_refused(self):
+        self.refused("stage 3: reads_stages 1 names stage 2, which can be skipped", "",
+                     S("a", ' "result": ["x", "y"], "routes": {"x": "next", "y": {"goto": "c"}} '), S("b"), S("c", ' "reads_stages": ["b"] ' + EDITS))
+
+
+class AnAskTheOrchestratorMayAnswer(Base):
+    """tamma#826 (engine 15): `"answers": "orchestrator"` on an ask. The checker refuses it with questions_from and on
+    a needs_approval route (CatalogFlowPolicy.Routes.cs:718-719); the cell marks the options that keep the run going
+    (KeepsGoing, CatalogFlowPolicy.Routes.cs:461-472)."""
+    ASK = '{"ask": {"answers": "orchestrator", "choices": {%s}}}'
+    LOOPS = ' "loops": {"capped": {"max": 2}, "open": {}} '
+
+    def test_the_field(self):
+        self.accepted("", S("a", ' "routes": {"failed": {"ask": {"answers": "orchestrator"}}} '))
+        self.accepted("", S("a", ' "routes": {"failed": {"ask": {"answers": "orchestrator", "reason": "stuck", "choices": {"go": "next"}}}} '), S("b"))
+        self.refused("routes.failed: answers is orchestrator, or left out", "", S("a", ' "routes": {"failed": {"ask": {"answers": "person"}}} '))
+        self.refused("routes.failed: answers is a string", "", S("a", ' "routes": {"failed": {"ask": {"answers": true}}} '))
+
+    def test_not_with_questions_from(self):
+        self.refused("stage 1: routes.failed: questions_from asks the person, so answers must not be orchestrator", "",
+                     S("a", ' "routes": {"failed": {"ask": {"answers": "orchestrator", "questions_from": {"stage": "a", "field": "q"}}}} '))
+
+    def test_not_on_a_needs_approval_route(self):
+        because = "stage 1: routes.needs_approval: only a person approves, so answers must not be orchestrator"
+        self.refused(because, "", S("a", ' "routes": {"needs_approval": {"ask": {"answers": "orchestrator"}}} '))
+        self.refused(because, "", S("a", ' "routes": {"needs_approval": {"ask": {"choices": {"x": {"ask": {"answers": "orchestrator"}}}}}} '))
+        self.refused(because, ' "loops": {"l": {"max": 1}} ', S("a", ' "routes": {"needs_approval": {"goto": "a", "loop": "l", "else": {"ask": {"answers": "orchestrator"}}}} '))
+        self.accepted("", S("a", ' "routes": {"failed": {"ask": {"answers": "orchestrator"}}} '))
+
+    def picks(self, choices, *more, top=None, key="failed", **kw):
+        spec = json.loads(Flow(self.LOOPS if top is None else top, S("a", f' "routes": {{"{key}": {self.ASK % choices}}} '), *more))
+        return routes.orchestrator_options(spec, "a", key, **kw)
+
+    def test_it_may_pick_only_what_keeps_the_run_going(self):
+        self.assertEqual(self.picks('"go": "next", "redo": "retry", "more": {"ask": {}}', S("b")), {"go": True, "redo": True, "more": True})
+        for choice in ('"escalate"', '"halt"', '"complete"', '{"end": "completed"}'):
+            with self.subTest(choice=choice):
+                self.assertEqual(self.picks(f'"x": {choice}', S("b")), {"x": False})
+
+    def test_a_next_or_goto_with_no_stage_that_always_runs_after_it(self):
+        self.assertEqual(self.picks('"go": "next"'), {"go": False}, "nothing is left")
+        self.assertEqual(self.picks('"go": "next"', S("b", ' "when": [{"input": "size", "in": ["l"]}] ')), {"go": False}, "each has a when")
+        self.assertEqual(self.picks('"go": "next"', S("b", ' "when": [{"input": "size", "in": ["l"]}] '), S("c")), {"go": True})
+        self.assertEqual(self.picks('"go": "next"', S("t", ' "finally": true ')), {"go": False}, "a finally stage is not one that runs next")
+        self.assertEqual(self.picks('"go": {"goto": "b"}', S("b")), {"go": True})
+        self.assertEqual(self.picks('"go": {"goto": "b"}', S("b", ' "when": [{"input": "size", "in": ["l"]}] ')), {"go": False})
+        self.assertEqual(self.picks('"go": {"goto": "u"}', S("b"), S("u", UNDO)), {"go": False}, "an undo ends the run")
+
+    def test_a_loop_that_can_run_out(self):
+        self.assertEqual(self.picks('"go": {"goto": "a", "loop": "capped"}', S("b")), {"go": False}, "max and no else")
+        self.assertEqual(self.picks('"go": {"goto": "a", "loop": "capped", "else": "escalate"}', S("b")), {"go": False})
+        self.assertEqual(self.picks('"go": {"goto": "a", "loop": "capped", "else": "next"}', S("b")), {"go": True})
+        self.assertEqual(self.picks('"go": {"goto": "a", "loop": "capped", "else": "next"}'), {"go": False}, "its else completes the run")
+        self.assertEqual(self.picks('"go": {"goto": "a", "loop": "open"}', S("b")), {"go": True}, "a loop without max")
+
+    def test_an_ask_without_choices(self):
+        spec = json.loads(Flow("", S("a", ' "routes": {"failed": {"ask": {"answers": "orchestrator"}}} ')))
+        self.assertEqual(routes.orchestrator_options(spec, "a", "failed"), {"retry": True, "abort": False})
+
+    def test_a_retry_of_a_step_whose_locked_hash_may_have_no_approval(self):
+        # MatchProblem (CatalogFlowPolicy.Hashes.cs:77) reads the run; with no run to read, the person decides.
+        self.assertEqual(self.picks('"redo": "retry"', S("b")), {"redo": True})
+        spec = json.loads(Flow("", S("a", ' "hash": {"match": "h"}, "routes": {"failed": {"ask": {"answers": "orchestrator", "choices": {"redo": "retry"}}}} ')))
+        self.assertEqual(routes.orchestrator_options(spec, "a", "failed"), {"redo": False})
+
+    def test_only_a_person_answers_otherwise(self):
+        spec = json.loads(Flow("", S("a", ' "routes": {"failed": {"ask": {"choices": {"go": "next"}}}} '), S("b")))
+        self.assertEqual(routes.orchestrator_options(spec, "a", "failed"), {"go": False}, "without answers")
+        self.assertEqual(self.picks('"go": "next"', S("b"), declined=True), {"go": False}, "after a person's no")
+        approval = json.loads(Flow("", S("a", ' "routes": {"needs_approval": "ask"} '), S("b")))
+        self.assertEqual(routes.orchestrator_options(approval, "a", "needs_approval"), {"approve": False, "deny": False})
+
+    def test_through_a_loop_that_ran_out(self):
+        spec = json.loads(Flow(self.LOOPS, S("a", ' "routes": {"failed": {"goto": "a", "loop": "capped", "else": %s}} ' % (self.ASK % '"go": "next"')), S("b")))
+        self.assertEqual(routes.orchestrator_options(spec, "a", "failed"), {"go": True})
+        self.assertEqual(routes.orchestrator_options(spec, "a", "failed", declined=True), {"go": False}, "Declined stays set through it")
+
+    def test_the_catalog_decides_its_engine(self):
+        catalog = {"engines": CATALOG["engines"] + [{"engine": 15, "spec_fields_added": ["stages.routes.ask.answers"]}]}
+        self.assertEqual(routes.catalog_problems(catalog), [])
+        self.assertEqual(routes.catalog_problems(CATALOG), [], "a tamma before #826 has nothing to compare")
+        moved = {"engines": CATALOG["engines"] + [{"engine": 16, "spec_fields_added": ["stages.routes.ask.answers"]}]}
+        self.assertEqual(routes.catalog_problems(moved),
+                         ["tamma's catalog puts stages.routes.ask.answers at engine 16, not 15; update tools/routes.py"])
+
+    def test_a_spec_whose_stages_are_not_a_list(self):
+        for stages in (1, "x", {"a": {}}, None):
+            with self.subTest(stages=stages):
+                self.assertEqual(routes.fields_used({"stages": stages}), set())
+
+    def test_a_child_a_person_stopped_ends_the_run_cancelled(self):
+        # CatalogFlowPolicy.Routes.cs:165: such an ask on halted is not asked. Through a loop it is the ask reached
+        # once the loop has run out: before that, the run goes round the loop.
+        def stage(halted):
+            return routes.Stage(json.loads(S("a", ' "sub_flow": {"workflow_id": "x", "version": "1.0.0"}, "routes": {"halted": %s} ' % halted)))
+        self.assertTrue(routes.child_stop_may_cancel(stage(self.ASK % '"go": "next"')))
+        self.assertTrue(routes.child_stop_may_cancel(stage('{"goto": "a", "loop": "capped", "else": %s}' % (self.ASK % '"go": "next"'))))
+        self.assertFalse(routes.child_stop_may_cancel(stage('{"ask": {"choices": {"go": "next"}}}')), "a person's ask is asked")
+        self.assertFalse(routes.child_stop_may_cancel(stage('{"ask": {"choices": {"go": %s}}}' % (self.ASK % '"x": "next"'))),
+                         "a choice is a person's pick, not reached by itself")
+        self.assertFalse(routes.child_stop_may_cancel(stage('"halt"')), "halt ends it cancelled by its own rule")
+
+    def test_the_wire_marks_only_those_options(self):
+        self.assertEqual(routes.wait_options({"go": True, "retry": False, "abort": False, "try_again-now": False}), [
+            {"id": "go", "label": "Go", "orchestrator": True}, {"id": "retry", "label": "Try again"},
+            {"id": "abort", "label": "Stop the run"}, {"id": "try_again-now", "label": "Try again now"}])
+
+    def test_it_needs_engine_15(self):
+        table = {**routes.engine_fields(CATALOG), "stages.routes.ask.answers": 15}
+        for routes_ in (' "failed": {"ask": {"answers": "orchestrator"}} ',
+                        ' "failed": {"goto": "a", "loop": "capped", "else": {"ask": {"answers": "orchestrator"}}} ',
+                        ' "failed": {"ask": {"choices": {"x": {"ask": {"answers": "orchestrator"}}}}} '):
+            with self.subTest(routes=routes_):
+                spec = Flow(' "loops": {"capped": {"max": 2}} ', S("a", f' "routes": {{{routes_}}} '))
+                self.assertEqual(routes.required_engine(json.loads(spec), table), 15)
+                for with_table in (table, None):  # the structure check has no tamma catalog: this module's own table
+                    self.assertEqual(routes.findings(brain_file(spec, ">=14"), with_table),
+                                     ["routes: requires.engine is >=14, but its catalog spec uses fields from engine 15"])
+                self.assertEqual(routes.findings(brain_file(spec, ">=15")), [])
+        self.assertEqual(routes.required_engine(json.loads(Flow("", S("a", ' "routes": {"failed": "ask"} '))), table), 5)
 
 
 class ARefusedOrUnansweredApprovalLeavesNoOutput(Base):
@@ -441,7 +616,7 @@ class TheEngineFeatureTooling(Base):
 
     def test_routes_is_a_desktop_feature_no_desktop_has_yet(self):
         f = self.reg["features"]["routes"]
-        self.assertIsNone(f["desktop"], "Desktop reports result and answers choices from its next release")
+        self.assertNotIn("routes", self.ft.supported(self.reg, "brain"), "Desktop reports result and answers choices from its next release")
         self.assertEqual(f["detect"]["desktop"], [], "Local and shared flows take no routes yet")
         spec = Flow("", S("a", ' "result": ["x"], "routes": {"x": "next"} '))
         reg = json.dumps(self.reg).encode()
@@ -459,6 +634,13 @@ class TheEngineFeatureTooling(Base):
         new_pin["targets"]["brain"]["engine"] = "12"
         why = self.ft.held("brain", "brain", "sample", "1.0.0", json.loads(head["brain/sample/1.0.0.json"]), new_pin, {})
         self.assertEqual(why, {"waiting_for": ["routes"], "requires": {}})
+        # A Desktop pinned at the release that brings routes lets it go; one before that still holds it.
+        since = self.reg["features"]["routes"]["desktop"]
+        if since:
+            at = copy.deepcopy(new_pin)
+            at["targets"]["desktop"]["release"] = since
+            self.assertIsNone(self.ft.held("brain", "brain", "sample", "1.0.0", json.loads(head["brain/sample/1.0.0.json"]), at, {}))
+            self.assertIn("routes", self.ft.held("brain", "brain", "sample", "1.0.0", json.loads(head["brain/sample/1.0.0.json"]), new_pin, {})["waiting_for"])
 
     def test_the_reads_rules_of_a_version_without_routes_do_not_apply(self):
         # Reading a later stage the run loops back from: fine with routes, refused by #791's rules without them.
@@ -653,6 +835,15 @@ class FieldsFromLaterEnginesAreLeftToTamma(Base):
                 self.assertEqual(through_check(string_spec(spec)), [])
                 self.assertTrue(routes.later_fields(spec), stage)
 
+    def test_an_ask_the_orchestrator_may_answer_is_checked_here(self):
+        # Engine 15 (tamma#826): this module reads `answers`, so it is no later field; timeout and questions_from are.
+        spec = Flow("", S("a", ' "routes": {"failed": {"ask": {"answers": "orchestrator", "reason": "stuck"}}} '))
+        self.assertEqual(routes.later_fields(spec), [])
+        self.assertEqual(through_check(string_spec(spec, ">=15")), [])
+        bad = Flow("", S("a", ' "routes": {"needs_approval": {"ask": {"answers": "orchestrator"}}} '))
+        self.assertEqual(through_check(string_spec(bad, ">=15")),
+                         ["routes: stage 1: routes.needs_approval: only a person approves, so answers must not be orchestrator"])
+
     def test_a_field_left_null_is_not_used(self):
         spec = Flow(' "inputs": null, "hashes": null ', R("a", ' "pass": "nope" ', '"timeout": null, "when": null'))
         self.assertEqual(routes.later_fields(spec), [])
@@ -669,13 +860,15 @@ class EngineEightNeedsDesktopFeatures(TheRoutesFeatureIsSeenOnlyOnStages):
     sends `report` and `hashes` and shows an open wait. No Desktop release has them yet."""
 
     def test(self):
-        reg = json.loads(self.reg)["features"]
+        whole = json.loads(self.reg)
+        reg, pinned = whole["features"], whole["targets"]["desktop"]["release"]
         for feature, stage, kind in (("step-report", '"result": ["x"], "routes": {"x": "next"}, "output": {"report": {"v": {"enum": ["x"]}}, "result_from": "v"}', "work"),
                                      ("hash-lock", '"routes": {"pass": "next"}, "hash": {"lock": "h"}', "work"),
                                      ("hash-lock", '"choices": {"x": "X"}, "routes": {"x": "complete"}, "binds": "h"', "gate"),
                                      ("open-wait", '"choices": {"x": "X"}, "routes": {"x": "complete"}, "timeout": "none"', "gate")):
             with self.subTest(feature=feature, kind=kind):
-                self.assertIsNone(reg[feature]["desktop"])
+                since = reg[feature]["desktop"]
+                self.assertTrue(since is None or semver(since) > semver(pinned), "the pinned Desktop must not have %s yet" % feature)
                 self.assertEqual(reg[feature]["detect"]["desktop"], [])
                 doc = string_spec(Flow("", S("a", stage, kind)), ">=8")
                 doc["customProperties"]["tamma:needsEngine"] = ["routes"]
@@ -737,6 +930,33 @@ class EnginesTenAndElevenNeedDesktopFeatures(TheRoutesFeatureIsSeenOnlyOnStages)
         doc = string_spec(Flow("", S("a", '"routes": {"pass": "next"}, "for_each": {"from_stage": "a"}')), ">=7")
         doc["customProperties"]["tamma:needsEngine"] = ["routes", "for-each-target"]
         self.assertEqual(self.found(doc), [], "a step of its own per target is not engine 11")
+
+
+class EngineFifteenNeedsADesktopFeature(TheRoutesFeatureIsSeenOnlyOnStages):
+    """An ask the Orchestrator may answer (tamma#826) needs a Desktop that reads `options[].orchestrator`. No
+    pinned Desktop does yet. The field sits under a route key, so features.py finds it through routes.py."""
+
+    def test(self):
+        reg = json.loads(self.reg)["features"]
+        self.assertIsNone(reg["orchestrator-asks"]["desktop"])
+        self.assertEqual(reg["orchestrator-asks"]["detect"], {"brain": [], "desktop": []})
+        for routes_ in (' "failed": {"ask": {"answers": "orchestrator"}} ',
+                        ' "failed": {"goto": "a", "loop": "l", "else": {"ask": {"answers": "orchestrator"}}} ',
+                        ' "failed": {"ask": {"choices": {"x": {"ask": {"answers": "orchestrator"}}}}} '):
+            with self.subTest(routes=routes_):
+                doc = string_spec(Flow(' "loops": {"l": {"max": 1}} ', S("a", f' "routes": {{{routes_}}} ')), ">=15")
+                doc["customProperties"]["tamma:needsEngine"] = ["routes"]
+                found = self.found(doc)
+                self.assertEqual(len(found), 1, found)
+                self.assertTrue(found[0].startswith("brain/sample/1.0.0.json: uses orchestrator-asks (stages.routes.ask.answers)"), found)
+                doc["customProperties"]["tamma:needsEngine"] += ["orchestrator-asks"]
+                self.assertEqual(self.found(doc), [])
+        doc = string_spec(Flow("", S("a", ' "routes": {"failed": {"ask": {"reason": "stuck"}}} ')), ">=5")
+        doc["customProperties"]["tamma:needsEngine"] = ["routes"]
+        self.assertEqual(self.found(doc), [], "an ask only a person answers")
+
+    def test_a_spec_whose_stages_are_not_a_list(self):
+        self.assertIsInstance(self.found(string_spec('{"stages": 1}', ">=5")), list)
 
 
 if __name__ == "__main__":

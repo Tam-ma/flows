@@ -877,6 +877,13 @@ class Step(NamedTuple):
     approval: object = None  # a Brain step's human_approval_action: compared apart, and only reported
 
 
+def text_of(brief) -> str:
+    """A brief's words: plain text, or a Brain brief's fill text; anything else is no text."""
+    if isinstance(brief, dict):
+        brief = brief.get("fill")
+    return brief if isinstance(brief, str) else ""
+
+
 def step_of(tier: str, st: dict) -> tuple[tuple, str, object] | None:
     """(what has to be the same, the words to compare, the approval). A Brain step's approval metadata is left out of
     the comparison: the same step with another approval is still a copy, and the warning says the approvals differ."""
@@ -884,10 +891,12 @@ def step_of(tier: str, st: dict) -> tuple[tuple, str, object] | None:
         return None  # a call, not a copy
     if tier == "brain":
         return ((st.get("role"), st.get("kind"), tuple(sorted(map(str, st.get("allowed_tools") or []))), st.get("action_key")),
-                st.get("brief") or st.get("human_approval_question") or "", st.get("human_approval_action"))
+                text_of(st.get("brief")) or text_of(st.get("human_approval_question")), st.get("human_approval_action"))
     if tier == "lite":
         acts = sorted((str(c.get("type")), str(c.get("action_key"))) for c in st.get("exact_calls") or [] if isinstance(c, dict))
         return (st.get("role"), st.get("kind"), tuple(acts)), st.get("template") or "", None
+    if st.get("kind") == "model":  # local engine 3 (Desktop 0.1.70)
+        return (st.get("kind"), st.get("role"), st.get("tools", "read_only")), text_of(st.get("brief")), None
     return (st.get("kind"), st.get("action")), json.dumps(st.get("params") or {}, sort_keys=True), None
 
 

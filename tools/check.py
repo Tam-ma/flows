@@ -81,6 +81,7 @@ import brain_scenarios  # noqa: E402
 import standard  # noqa: E402
 import deploy  # noqa: E402
 import features  # noqa: E402
+import steps  # noqa: E402
 import enabled  # noqa: E402
 import subflows  # noqa: E402
 import prompts  # noqa: E402
@@ -178,7 +179,8 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
         except (ValueError, TypeError, AttributeError):
             out.append(f"{path}: bad requires: each one is \">=N\"")
     return (out + features.problems(base, head, parts) + prompts.problems(base, head)
-            + reply_fields.problems(head) + bump.problems(base, head) + action_keys.problems(base, head))
+            + reply_fields.problems(head) + bump.problems(base, head) + action_keys.problems(base, head)
+            + steps.problems(head))
 
 
 def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple[list[str], list[str]]:
@@ -284,8 +286,8 @@ DESKTOP = ("shared", "local")
 CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tools/check.py", "tools/brain_scenarios.py",
            "tools/step_outputs.py", "tools/features.py", "tools/routes.py", "tools/enabled.py", enabled.FILE, "tools/layout.py",
            "tools/approvals.py", "tools/standard.py", "tools/subflows.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json",
-           "review/step-reads.json", "tools/review_status.py", "tools/prompts.py", "tools/reply_fields.py",
-           "tools/bump.py", "tools/action_keys.py", action_keys.FILE, action_keys.COPY)
+           "review/step-reads.json", features.REQUIRED, "tools/review_status.py", "tools/prompts.py", "tools/reply_fields.py",
+           "tools/bump.py", "tools/action_keys.py", action_keys.FILE, action_keys.COPY, "tools/steps.py")
 
 
 def changed(base: Tree, head: Tree) -> set[str]:
@@ -496,12 +498,17 @@ def check_brain_results(clone: Path, definitions: Path, record: bool, versions: 
     memo = (Path(CACHE) / "runs", brain_scenarios.engine_id(clone / "runner")) if CACHE else None
     tree = work_tree(ROOT)
     disabled = {f for f, on in enabled.read(tree).get("brain", {}).items() if not on}
+    coded = action_keys.coded_in_tamma(clone)  # the tamma the runner is built from: the two cannot disagree
+    if coded is None:
+        print(f"brain: tamma's coded workflows (RootWorkflows, ChildWorkflows in {action_keys.CODED_IN}"
+              "BrainCellBridgeService.cs) cannot be read, so which versions run alone is unknown", file=sys.stderr)
+        raise subprocess.CalledProcessError(1, "coded workflows")
     wrong, different, notes = brain_scenarios.check(["dotnet", str(clone / "runner/Tamma.FlowRunner.dll")], definitions,
                                                     ROOT / "expected/brain", ROOT / "actual/brain", record, versions,
                                                     readings=step_outputs.load_readings(), memo=memo,
                                                     calls=brain_scenarios.known_calls(load_layout(ROOT)),
                                                     held=disabled, excused=brain_scenarios.EXCUSED,
-                                                    waiting=held_brain(tree), whole=whole)
+                                                    waiting=held_brain(tree), whole=whole, coded=coded)
     for n in notes:
         print(f"note  step outputs: {n}", file=sys.stderr)
     for w in wrong + different:

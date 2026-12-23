@@ -41,6 +41,7 @@ import routes
 
 REGISTRY = "engine-features.json"
 NEEDS = "engine-needs.json"
+REQUIRED = "review/required-features.json"
 BRAIN_KEY = "tamma:needsEngine"
 SCHEMA = "tamma.engine-features.v1"
 FEATURE = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
@@ -169,6 +170,26 @@ def catalog_specs(doc: dict) -> list[dict]:
     return out
 
 
+def effective_spec(doc: dict) -> dict | None:
+    """The spec a run uses, as tamma's CatalogFlowPolicy.EffectiveSpecOf picks it: the first non-blank literal on an
+    InitCatalogFlow activity, else customProperties["tamma:catalogSpec"]. None when it is not a JSON object."""
+    spec = None
+    for o in _walk(doc.get("root")):
+        expression = o.get("specJson", {}).get("expression") if o.get("type") == INIT_CATALOG_FLOW and isinstance(o.get("specJson"), dict) else None
+        if (isinstance(expression, dict) and expression.get("type") == "Literal" and isinstance(expression.get("value"), str)
+                and expression["value"].strip()):
+            spec = expression["value"]
+            break
+    if spec is None:
+        spec = (doc.get("customProperties") or {}).get("tamma:catalogSpec")
+    if isinstance(spec, str):
+        try:
+            spec = json.loads(spec)
+        except ValueError:
+            return None
+    return spec if isinstance(spec, dict) else None
+
+
 def objects(doc: dict):
     """Every object in a definition, its catalog specs written as strings included."""
     yield from _walk(doc)
@@ -186,6 +207,7 @@ def has(obj: dict, path: str) -> bool:
 
 
 STAGES = "stages."
+ANSWERS = "stages.routes.ask.answers"
 
 
 def seen(shape: list[str], doc: dict) -> bool:
@@ -208,6 +230,10 @@ def used(tier: str, doc: dict, reg: dict, shared_ids=frozenset()) -> dict[str, s
             if seen(shape, doc):
                 out[f] = " and ".join(shape)
                 break
+    # An ask the Orchestrator may answer (engine 15) sits under a route key, which a detect path cannot name.
+    if tier == "brain" and "orchestrator-asks" in reg["features"] and any(
+            ANSWERS in routes.fields_used(spec) for spec in catalog_specs(doc)):
+        out["orchestrator-asks"] = ANSWERS
     if tier == "brain" and "subflow-call" in reg["features"]:
         named = (doc.get("requires") or {}).get("flows") or {}
         if isinstance(named, dict) and set(named) & set(shared_ids):
@@ -450,6 +476,51 @@ def problems(base, head, parts) -> list[str]:
                     out.append(f"{path}: uses {f} ({shown}) but does not declare it in {where}")
         except (AttributeError, TypeError, ValueError):
             out.append(f"{path}: its shape is not one the engine-feature check can read")
+    return out + required_problems(head, reg, ids_problem, shared_ids)
+
+
+def required_problems(head, reg: dict, ids_problem, shared_ids) -> list[str]:
+    """Each version review/required-features.json lists, when it is here, uses each feature listed for it. A listed
+    version not here yet is checked once its file is; one whose flow has no version here at all fails."""
+    if REQUIRED not in head:
+        return []
+    try:
+        doc = json.loads(head[REQUIRED])
+    except ValueError:
+        return [f"{REQUIRED}: not valid JSON"]
+    listed = doc.get("versions") if isinstance(doc, dict) else None
+    if not isinstance(listed, dict):
+        return [f"{REQUIRED}: an object whose versions maps a flow version's path to the features it must use"]
+    out = []
+    for n, (path, want) in enumerate(sorted(listed.items()), 1):
+        m = isinstance(path, str) and re.fullmatch(rf"(brain|shared|local)/({ID})/({VERSION})\.json", path)
+        if not m:
+            out.append(f"{REQUIRED}: entry {n} is not brain|shared|local/<id>/<major.minor.patch>.json")
+            continue
+        if path not in head:
+            # A version not written yet waits for its file; a flow with no version here is a wrong path.
+            folder = f"{m[1]}/{m[2]}/"
+            if not any(isinstance(p, str) and p.startswith(folder) for p in head):
+                out.append(f"{REQUIRED}: {path}: no version of {m[1]}/{m[2]} is here; is the path right?")
+            continue
+        why = ids_problem(want)
+        if why:
+            out.append(f"{REQUIRED}: {path}: {why}")
+            continue
+        try:
+            doc = json.loads(head[path])
+            have = used(m[1], doc, reg, shared_ids) if isinstance(doc, dict) else {}
+            if m[1] == "brain" and isinstance(doc, dict):
+                # A feature seen on stages counts only on the spec tamma runs: that is the one its start check reads.
+                spec = effective_spec(doc)
+                ran = {"customProperties": {"tamma:catalogSpec": spec}} if spec else {}
+                for f in [f for f in have if f in reg["features"] and not have[f].startswith("requires.flows")]:
+                    shapes = reg["features"][f]["detect"]["brain"]
+                    if not any(seen(sh, ran) if all(p.startswith(STAGES) for p in sh) else seen(sh, doc) for sh in shapes):
+                        del have[f]
+        except (ValueError, AttributeError, TypeError):
+            continue  # problems() says what is wrong with the file
+        out += [f"{path}: {REQUIRED} says it must use {f}, and it does not" for f in want if f not in have]
     return out
 
 

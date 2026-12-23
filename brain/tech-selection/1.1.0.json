@@ -1,0 +1,803 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "tech-selection",
+  "name": "Technology selection",
+  "description": "Technology selection. States the need and its must-haves, gathers the repository facts, surveys at least three candidates (building it included) with pinned docs, release history and changelogs, checks advisories and license fit, scores them on weights set before scoring, has the recommendation reviewed and every citation re-checked, and ends with a reviewed, accepted recommendation with its ADR and a report.",
+  "version": 2,
+  "requires": {
+    "engine": ">=6",
+    "flows": {
+      "gather-repo-facts": "1.0.0",
+      "verify-citations": "1.0.0",
+      "write-and-review-brief": "1.0.0"
+    }
+  },
+  "customProperties": {
+    "tamma:flowVersion": "1.1.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "tech-selection",
+      "max_steps": 55,
+      "max_revise_rounds": 2,
+      "stages": [
+        {
+          "stage_id": "state_request",
+          "title": "State the request",
+          "role": "product_owner",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "tracker_read",
+            "forge_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Before anything is gathered or drafted, read the request (and its tracker issue or pull request, if it has one) and state it. Do not design or answer anything here. Reply data: `asked` (string): the technology need, in one sentence; always present; `scope` (list of string): the must-haves, the nice-to-haves and any candidates the request names; always present; `constraints` (list of {text, source}): requirements, limits and deadlines the request states, each quoted with where it came from; empty when the request states none; `out_of_scope` (list of string): what this run will not cover; empty when nothing is left out; `commit` (string): the full HEAD SHA; always present; `open_questions` (list of {question, reason}): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the request does not say what the technology must do. Return `failed` when no request text can be read.",
+          "acceptance_checks": [
+            "asked names what the document must decide or describe",
+            "Every constraint is quoted with where it came from",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ]
+        },
+        {
+          "stage_id": "gather_repo_facts",
+          "title": "Gather the repository facts",
+          "role": "researcher",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "gather-repo-facts",
+            "version": "1.0.0",
+            "inputs": {
+              "focus": "current dependencies, lockfiles, the project's license, and the code that would integrate the technology"
+            },
+            "reads_stages": [
+              "state_request"
+            ]
+          }
+        },
+        {
+          "stage_id": "survey_candidates",
+          "title": "Survey the candidates",
+          "role": "researcher",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "web_search",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Survey at least three candidates, one of them building it in-house; fewer only when fewer exist, with the reason in open_questions. No recommendation here. Reads from `state_request`: `asked`, `scope`, `constraints`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `candidates` (list of {name, latest_version, doc_url, releases: list of {version, date}, maintainers, activity, breaking_changes: list of {change, link}}): at least three, building it included; the last three releases each; always present; `unknowns` (list of {item, source, reason}): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of {question, reason}): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "At least three candidates, building it included, or the reason in open_questions",
+            "Every candidate has its latest version, a doc_url and its last three releases, or an unknown",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "gather_repo_facts"
+          ]
+        },
+        {
+          "stage_id": "security_and_license_check",
+          "title": "Check advisories and licenses",
+          "role": "pentester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "web_search",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Check each candidate's advisories, its supply-chain signals and its license against the project's. Default: every unresolved advisory of high or critical severity that applies to the version that would be used counts whatever its age and excludes the candidate; other advisories count when published in the last 24 months. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of state_request. Act on the issues of `review_recommendation` whose owner is `security_and_license_check`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `state_request`: `constraints`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `survey_candidates`: `candidates`, `open_questions`; from `review_recommendation`: `issues`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `checks` (list of {candidate, advisories: list of {id, link, severity, published, status: unresolved | fixed, applies_to_version, evidence}, searched: list of string, signed_releases, provenance, license_spdx, license_compatible, excluded_by_advisory, reason}): one per candidate; advisories empty with the sources searched when none is found; excluded_by_advisory is true when an unresolved high or critical advisory applies to that version; always present; `policy_used` (list of {rule, value, source: default | project, citation}): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `unknowns` (list of {item, source, reason}): every fact this step could not establish, with the reason, including each the review found unsupported; empty when every fact was established; `changes_made` (list of {issue_id, change}): one per review issue owned by this step; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of {question, reason}): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "Every review issue owned by security_and_license_check is answered in changes_made",
+            "Every candidate has advisories or the sources searched, an SPDX id and a compatibility verdict",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "gather_repo_facts",
+            "survey_candidates",
+            "review_recommendation"
+          ]
+        },
+        {
+          "stage_id": "evaluate_build_vs_buy",
+          "title": "Score the candidates and recommend",
+          "role": "architect",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "State the criteria and weights (adding up to 100) from the must-haves and nice-to-haves before any score, score each candidate 0-5 per criterion, and recommend one. Before scoring, exclude with why every candidate that fails a must-have or the license check or has excluded_by_advisory true; an excluded candidate is not scored. When every candidate is excluded, recommend none. Act on the issues of `review_recommendation` whose owner is `evaluate_build_vs_buy`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `state_request`: `asked`, `scope`, `constraints`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `survey_candidates`: `candidates`, `open_questions`; from `security_and_license_check`: `checks`, `open_questions`; from `review_recommendation`: `issues`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `criteria` (list of {name, weight, from}): weights adding up to 100; always present; `scores` (list of {candidate, criterion, score, reason}): one per candidate and criterion; always present; `totals` (list of {candidate, weighted_total}): following from the weights; always present; `excluded` (list of {candidate, why}): candidates excluded; empty when none is; `recommendation` (object {candidate, integration_point, exit_cost} or null): the choice; integration_point is a file:line; null when no candidate is eligible; always present; `unmet` (list of {requirement, why_no_candidate}): the requirements no eligible candidate meets, when none is eligible; empty when a candidate is recommended; `adr` (object {context, decision, consequences}): the ADR draft; always present; `changes_made` (list of {issue_id, change}): one per issue of the review, saying what changed; empty when this is the first pass; `unknowns` (list of {item, source, reason}): every fact this step could not establish, with the reason, including each the review found unsupported; empty when every fact was established; `open_questions` (list of {question, reason}): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Scoring and recommendation' with the sections 'Criteria and weights', 'Scores', 'Excluded', 'Recommendation', 'ADR draft', 'Changes made'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "Every review issue owned by evaluate_build_vs_buy is answered in changes_made",
+            "Weights add up to 100 and come before any score",
+            "totals follow from the weights",
+            "No excluded candidate is scored or recommended",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "gather_repo_facts",
+            "survey_candidates",
+            "security_and_license_check",
+            "review_recommendation"
+          ]
+        },
+        {
+          "stage_id": "review_recommendation",
+          "title": "Review the recommendation",
+          "role": "reviewer",
+          "kind": "review_vote",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "review_approved",
+          "max_retries": 2,
+          "on_revise_stage": "security_and_license_check",
+          "brief": "Check the scoring and recommendation. Default: open the sources of at least 5 items stated as facts, or all of them when there are fewer. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Approve only if the weights were set before scoring, the scores follow the evidence, every candidate with an unresolved high or critical advisory that applies to its version is excluded whatever the advisory's age, the recommended candidate (if any) is license compatible, and the exit cost is stated; with none eligible, the unmet requirements are listed. Each issue's owner is the step that must make the change: `security_and_license_check`, `evaluate_build_vs_buy`. Reads from `survey_candidates`: `candidates`, `open_questions`; from `security_and_license_check`: `checks`, `open_questions`; from `evaluate_build_vs_buy`: `criteria`, `scores`, `totals`, `excluded`, `recommendation`, `open_questions` and its files. Open the files with read. Reply data: `approved` (true, false or null): true only when every required item is present and supported and every sampled outcome is holds; false when any required item is missing, cannot be opened, is unsupported or is contradicted, each with an issue; never null; always present; `issues` (list of {id, owner, where, problem, change}): one per required change, ids R1, R2, ...; owner is one of the steps named above; an item whose source does not support it is moved to that owner's unknowns; empty when approved is true; `sampled` (list of {item, source_opened, outcome: holds | wrong | could_not_open, reason}): each item opened; always present; `policy_used` (list of {rule, value, source: default | project, citation}): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of {question, reason}): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: a source that cannot be opened is a could_not_open outcome and an issue. Return `failed` when a step it reads gave nothing to check, or a tool error stopped the check; that is an execution failure, never the verdict.",
+          "acceptance_checks": [
+            "sampled holds as many items stated as facts as the sample rule in policy_used asks, each with the source opened; no unknown is sampled",
+            "approved is true only when every sampled outcome is holds and no required item is missing",
+            "When approved is false, issues has one entry per required change, each with its owner",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "survey_candidates",
+            "security_and_license_check",
+            "evaluate_build_vs_buy"
+          ]
+        },
+        {
+          "stage_id": "verify_evidence",
+          "title": "Verify every citation",
+          "role": "researcher",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "verify-citations",
+            "version": "1.0.0",
+            "inputs": {
+              "evidence": "state_request, gather_repo_facts, survey_candidates, security_and_license_check, evaluate_build_vs_buy"
+            },
+            "reads_stages": [
+              "state_request",
+              "gather_repo_facts",
+              "survey_candidates",
+              "security_and_license_check",
+              "evaluate_build_vs_buy",
+              "review_recommendation"
+            ]
+          }
+        },
+        {
+          "stage_id": "write_and_review",
+          "title": "Write and review the technology selection",
+          "role": "tech_writer",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "write-and-review-brief",
+            "version": "1.0.0",
+            "inputs": {
+              "document": "Technology selection and ADR",
+              "sections": "Need and must-haves; Candidates; Security and license; Criteria and weights; Scores; Recommendation; Exit cost; ADR (context, decision, consequences)",
+              "checks": "weights precede scores and add up to 100; no candidate with an applicable unresolved high or critical advisory is recommended; the recommended candidate, if any, is license compatible, and with none the unmet requirements are stated"
+            },
+            "reads_stages": [
+              "state_request",
+              "verify_evidence",
+              "survey_candidates",
+              "security_and_license_check",
+              "evaluate_build_vs_buy",
+              "review_recommendation"
+            ]
+          }
+        },
+        {
+          "stage_id": "accept_selection",
+          "title": "Accept the technology selection",
+          "role": "orchestrator",
+          "kind": "gate",
+          "human_approval_action": "doc.accept.design",
+          "human_approval_question": "Accept the technology selection and its ADR: the document returned by the step 'Write and review the technology selection'? Its open sections and this run's open questions are listed in that step's result. Approving records that document as accepted as it is shown; it authorises no change and no spending. Declining ends the run without a record.",
+          "max_retries": 0
+        },
+        {
+          "stage_id": "report",
+          "title": "Report what was done and what is left",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report the run from the request and the reviewed document, which the person accepted. Add nothing the document does not say. Reads from `state_request`: `asked`, `out_of_scope`, `open_questions`; from `write_and_review`: `sections`, `decisions`, `unknowns`, `review`, `open_questions` and its files. Open the files with read. Reply data: `done` (list of string): what the document decides or describes, one line per section; always present; `not_done` (list of {item, why}): what was out of scope and every open section; empty when nothing was left undone; `left` (list of {item, who}): every unknown and next step, with who should act where the evidence names them; empty when nothing is left; `document` (string): the path of the reviewed document, from the result of write_and_review; always present; `open_questions` (list of {question, reason}): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when the reviewed document did not arrive.",
+          "acceptance_checks": [
+            "Every unknown and open question of the document is in left or open_questions",
+            "document is the path of the reviewed document",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "write_and_review"
+          ]
+        }
+      ]
+    },
+    "tamma:needsEngine": [
+      "step-outputs",
+      "subflow-call"
+    ]
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}

@@ -205,7 +205,10 @@ class MethodPart(unittest.TestCase):
         passing = sorted(p for p, d in files.items() if pr.method_passes(p, d))
         split = ["prompts/dba/dry-run-database-change.md", "prompts/orchestrator/settle-review.md",
                  "prompts/researcher/investigate-code.md", "prompts/reviewer/review-tests.md",
-                 "prompts/sre/verify-service-health.md", "prompts/support/intake-report.md"]
+                 "prompts/sre/verify-service-health.md", "prompts/support/intake-report.md",
+                 "prompts/orchestrator/decide-acceptance.md", "prompts/orchestrator/summarize-conversation.md",
+                 "prompts/orchestrator/decide-escalation.md", "prompts/tester/quarantine-test.md",
+                 "prompts/devops/implement-hosting.md"]
         must = [p for p in files if p.endswith("/_system.md")] + split
         self.assertEqual([p for p in must if p not in passing], [])
         self.assertNotIn("prompts/developer/implement-tdd.md", passing, "its final summary is a reply format")
@@ -754,7 +757,7 @@ class Replies(unittest.TestCase):
         self.assertEqual(pr.reply_contract(pr.parse(inside)[1])["fields"], [])
 
     def test_the_copied_prompts_real_contracts(self):
-        base = json.loads((ROOT / pr.REPLY_BASELINE).read_text())["prompts"]
+        base = json.loads((ROOT / pr.REPLY_BASELINE).read_text(encoding="utf-8"))["prompts"]
         self.assertTrue({"rowCount", "rowsAffected", "backup.found", "schemaMatches"} <= set(base["prompts/developer/query-data.md"]["fields"]))
         self.assertTrue({"met", "unmet", "untested", "APPROVE", "REQUEST_CHANGES"} <= set(base["prompts/tester/verify-acceptance.md"]["values"]))
         self.assertTrue({"regression", "flaky", "environmental"} <= set(base["prompts/tester/manage-regression.md"]["values"]))
@@ -763,7 +766,7 @@ class Replies(unittest.TestCase):
         self.assertEqual(base["prompts/security/audit-dependencies.md"]["enums"]["candidates[].verdict"], ["include", "needs-work", "skip"])
 
     def test_the_baseline_holds_exactly_the_copied_actions(self):
-        doc = json.loads((ROOT / pr.REPLY_BASELINE).read_text())
+        doc = json.loads((ROOT / pr.REPLY_BASELINE).read_text(encoding="utf-8"))
         self.assertEqual(doc["schema"], "tamma.prompt-replies.v1")
         # The 128 actions copied from tamma, pinned by the hash of their sorted paths.
         paths = "\n".join(sorted(doc["prompts"]))
@@ -776,7 +779,7 @@ class ThisRepository(unittest.TestCase):
         self.assertIn(pr.SHARED_RULES, work_tree(ROOT))
 
     def test_no_reply_contract_changed(self):
-        doc = json.loads((ROOT / pr.REPLY_BASELINE).read_text())
+        doc = json.loads((ROOT / pr.REPLY_BASELINE).read_text(encoding="utf-8"))
         self.assertEqual(pr.reply_changes(doc["prompts"], work_tree(ROOT)), [])
 
     def test_the_baseline_holds_beside_tamma_list(self):
@@ -790,7 +793,7 @@ class ThisRepository(unittest.TestCase):
         self.assertIn(line, tree[path])
         dropped = {**tree, path: tree[path].replace(line, b"")}
         self.assertEqual(rf.problems(dropped), [])
-        doc = json.loads((ROOT / pr.REPLY_BASELINE).read_text())
+        doc = json.loads((ROOT / pr.REPLY_BASELINE).read_text(encoding="utf-8"))
         self.assertIn(f"{path}: reply field verification is gone", pr.reply_changes(doc["prompts"], dropped))
 
     def test_the_prompts_here_pass(self):

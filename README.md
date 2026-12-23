@@ -233,12 +233,14 @@ names a prompt as `"prompt": {"role": …, "action": …}` (from engine 13). The
 then the action, so a stage may name only an action that exists and whose method part passes, and whose role's
 `_system` passes too. A prompt that any published flow version names cannot be removed or renamed, active or not:
 a product may fall back to an older listed version. Today every `_system` text passes, and so do the actions
-written in that shape: `dba/dry-run-database-change`, `orchestrator/settle-review`, `researcher/investigate-code`,
-`reviewer/review-tests`, `sre/verify-service-health` and `support/intake-report`, and every action written new for
+written in that shape: `dba/dry-run-database-change`, `devops/implement-hosting`, `orchestrator/decide-acceptance`,
+`orchestrator/decide-escalation`, `orchestrator/settle-review`, `orchestrator/summarize-conversation`,
+`researcher/investigate-code`, `reviewer/review-tests`, `sre/verify-service-health`, `support/intake-report` and
+`tester/quarantine-test`, and every action written new for
 `developer`, `senior_developer` and `dba` since. The other actions, copied from
 tamma, still carry their inputs and replies in the method part; splitting them comes next.
 
-A Full cell (tamma engine 14) leaves out every flow version that names a prompt it cannot use, and every version
+A Full cell (tamma engine 15) leaves out every flow version that names a prompt it cannot use, and every version
 that calls one of those through a sub-flow. A cell also sets aside the versions that are not for its pool before
 it checks sub-flow calls, so a caller whose pinned child is not for one of its pools is left out in that pool. The structure check and the deploy refuse the same first, naming the
 prompt or stage and each version a cell would leave out. For every prompt in the index: its object's path is exactly
@@ -259,6 +261,10 @@ or size) makes the gateway refuse the whole index, which the message says.
 
 A change to prompts alone runs the structure check and the tests, no product build: the products' checks read flow
 files and pins, never a prompt.
+
+## Steps shared across tiers
+
+When the same steps run in more than one tier, such as Brain `desktop-coding` and Desktop's local `adl.coding`, their text has one source: `steps/<name>.json`. It lists the two or more flow versions that use it (`targets`) and, for each shared stage id, the role, the stored prompt and the brief. Every file under `steps/` is such a source. `tools/steps.py` (run by `check.py`) makes sure that each target in the tree has a stage for every shared step, with that role. Its brief must start with the shared brief; only the tier's own text follows, such as what it reports and where it routes. It must name that prompt. A prompt that can't yet be sent as a step's method (`tools/prompts.py`) may be left out until it can, but a target never names another one. A shared brief holds no braces: a placeholder is the tier's own text.
 
 ## Engine features: when a version becomes active
 
@@ -448,10 +454,26 @@ keeps its own refusal too. Switching a flow off is never refused, and flows alre
  "coded_flows": {"from": "<tamma commit and file>", "flows": ["git-commit-push", "..."]}}
 ```
 
-- **The Desktop key file.** When Desktop exports it, `desktop` pins it, and its copy goes at
-  `action-keys.desktop.json`. The file is read as `{"keys": {"<type>": ["<key>", ...]}, "flows": {"<coded flow>":
-  {"<type>": [...]}}}`; a coded flow's entry names at least one key. `path` is relative to Desktop's repository,
-  with no `.` or `..` part.
+- **The Desktop key file.** Desktop ships it from 0.1.70 at `crates/tammad/contracts/brain-call-keys.v1.json`,
+  tested against its own dispatch code. `desktop` pins it, and its copy goes at `action-keys.desktop.json`, so moving
+  the pin changes only those two files. `path` is relative to Desktop's repository, with no `.` or `..` part.
+  - **Read closed:** schema `tamma.brain-call-keys.v1`, source `tamma-desktop`, and each list: `call_types`,
+    `unsupported_call_types`, `git_action_keys`, `verify_gate_checks`, `tracker_action_keys` (strings) and
+    `mcp_tools` (`{"server", "tool"}` pairs). A wrong or missing one fails the check, and so does a field the check
+    doesn't know, so a new restriction can't be passed over: teach `tools/action_keys.py` it first.
+  - **Per flow:** any list can also come as `<list>_by_flow`, `{"<flow id>": [...]}`. A flow it names uses that
+    list, any other flow the general one. A key is judged with the flow that sends it, so a sub-flow's with the
+    sub-flow. Nothing in the check names a flow.
+  - **What it runs:** a call type in the flow's `unsupported_call_types`, or not among its `call_types`, is
+    refused. A `git_action` is checked against `git_action_keys`, a `verify_gate` check against
+    `verify_gate_checks`, an `mcp_tool` against `mcp_tools` as a server and tool pair, and a `tracker_action`
+    against `tracker_action_keys`. A `file_issue` or `provider_turn` call has no key list. Every call's type is
+    checked, even one with no key; a keyed call with no key, or with malformed checks, runs nowhere. An `mcp_tool`
+    pair is compared as a pair.
+  - **What waits for 0.1.71:** a gate whose `human_approval_action` is `handoff.person_done`, and a call on an
+    earlier stage's list (`params.items`, Desktop's `data_calls`), are refused outright: they need a later Desktop
+    key file that lists them, whose new field this check will refuse until it is taught it. The published-documents
+    store is the tracker key `tracker.doc.publish`, which `tracker_action_keys` covers.
   - The structure check compares the copy with the pin's sha256. The pin's commit has to be the Desktop commit that
     `flows.json` releases against, so the keys move with the release.
   - The product check, at that commit, compares the copy with Desktop's own file.
@@ -465,15 +487,16 @@ keeps its own refusal too. Switching a flow off is never refused, and flows alre
 RepoGitPolicy does this for `git-commit-push` and `repo-hygiene`. `coded_flows` lists them: tamma's
 `RootWorkflows` and `ChildWorkflows` in `BrainCellBridgeService.cs`. The Brain product check, at tamma's released
 commit, fails if the list leaves one out.
-- A coded flow, or a flow that pins one as a sub-flow, cannot be switched on and gets no new version while on. This
-  holds until Desktop's key file names that coded flow's keys under `flows`; those keys are then checked like any
-  others.
+- With no Desktop key file pinned, a coded flow, or a flow that pins one as a sub-flow, cannot be switched on and gets
+  no new version while on.
+- With one, Desktop's file says what it runs for each flow (`call_types` or `call_types_by_flow`), and a coded
+  flow's file keys are checked like any other flow's. There is no refusal list of coded flows of its own.
 - Coded flows that are on today stay on.
 
 We chose this over a key list per coded flow kept here from tamma's code. Such a list would be a second copy of the
 code, and no check could compare it with what the code sends. It would also drift as tamma's main moves ahead of
-the pin. Desktop is the one that has to run the keys, so its file is the right place to name them, and refusing
-until then is the safe default.
+the pin. Desktop is the one that has to run the keys, so its file is the right place to say what each flow may
+use, and refusing until it is pinned is the safe default.
 
 ## Calling other flows
 

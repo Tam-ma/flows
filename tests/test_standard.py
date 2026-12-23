@@ -383,6 +383,38 @@ class Promises(unittest.TestCase):
         self.assertEqual(brain(ai("triage", ["tracker_read"]), bk("file", "tracker.issue.create"),
                                description="Scan the logs, and file follow-up issues."), ([], []))
 
+    def test_a_bookkeeping_call_keeps_the_promise_of_its_action(self):
+        def call(sid, type_, key):
+            return {"stage_id": sid, "title": "Book", "role": "orchestrator", "kind": "bookkeeping",
+                    "call": {"type": type_, "key": key}}
+        text = "Build it, then a commit, push, pull request and merge."
+        fail, _ = brain(ai("write"), call("commit", "git_action", "commit"), call("push", "git_action", "push"),
+                        call("pr", "git_action", "open_pull_request"), call("merge", "git_action", "merge"),
+                        description=text)
+        self.assertEqual(fail, [])  # Desktop runs a call and reports it done: no later step has to verify it
+        fail, _ = brain(ai("write"), call("file", "tracker_action", "tracker.issue.create"),
+                        description="Scan the logs, and file follow-up issues.")
+        self.assertEqual(rule(fail, "promises"), [])
+        # A check changes nothing, so it keeps no promise.
+        fail, _ = brain(ai("write"), {"stage_id": "verify", "title": "Check", "role": "orchestrator",
+                                      "kind": "bookkeeping", "call": {"type": "verify_gate", "checks": ["tests"]}},
+                        description="Write it, then push.")
+        self.assertEqual(rule(fail, "promises"), ["promises: the flow's name or description promises to push, and no step does it"])
+
+    def test_each_call_keeps_its_own_promise_and_no_other(self):
+        def call(sid, key):
+            return {"stage_id": sid, "title": "Book", "role": "orchestrator", "kind": "bookkeeping",
+                    "call": {"type": "git_action", "key": key}}
+        cases = [("Write it, then push.", "push", "push"),
+                 ("Write it, then open a pull request.", "open_pull_request", "open a pull request"),
+                 ("Write it, then merge it.", "merge", "merge")]
+        for text, key, verb in cases:
+            with self.subTest(text):
+                self.assertEqual(rule(brain(ai("write"), call("do", key), description=text)[0], "promises"), [])
+                others = [call(f"other{i}", k) for i, (_, k, _) in enumerate(cases) if k != key]
+                self.assertEqual(rule(brain(ai("write"), *others, description=text)[0], "promises"),
+                                 [f"promises: the flow's name or description promises to {verb}, and no step does it"])
+
     def test_review_3_an_undo_stage_does_not_keep_a_promise(self):
         fail, _ = brain(ai("write", on_fail={"goto": "open_pr"}), bk("open_pr", "forge.pr.create", only_on_fail=True),
                         name="Open a pull request")
@@ -590,6 +622,27 @@ class ReadTools(unittest.TestCase):
         vote = {**ai("check", ["forge_read"], reads_stages=["draft"]), "kind": "review_vote"}
         self.assertEqual(rule(brain(ai("draft"), vote)[0], "read_tools"), [self.HANDED])
 
+    def test_a_step_no_model_runs_needs_no_read_tool(self):
+        # A gate shows a person the text it reads, and a bookkeeping or action stage runs no model.
+        gate = {"stage_id": "clarify", "title": "Ask", "role": "orchestrator", "kind": "gate", "reads_stages": ["draft"]}
+        book = {"stage_id": "book", "title": "Book", "role": "orchestrator", "kind": "bookkeeping", "reads_stages": ["draft"],
+                "call": {"type": "git_action", "key": "commit"}}
+        self.assertEqual(rule(brain(ai("draft"), gate)[0], "read_tools"), [])
+        self.assertEqual(rule(brain(ai("draft"), book)[0], "read_tools"), [])
+        doc = {"id": "x", "stages": [ai("draft"), {"kind": "action", "stage_id": "check", "action": "verify_gate",
+                                                    "reads_stages": ["draft"]}]}
+        self.assertEqual(rule(s.findings("local", doc, MATRIX)[0], "read_tools"), [])
+
+    def test_a_local_model_stage_reads_with_either_tool_set(self):
+        # Local engine 3 (Desktop 0.1.70): a model stage's tools are read_only or edit, and both can read.
+        for tools in ("read_only", "edit"):
+            doc = {"id": "x", "stages": [{"kind": "model", "stage_id": "draft", "role": "developer", "tools": "edit"},
+                                         {"kind": "model", "stage_id": "check", "role": "reviewer", "tools": tools,
+                                          "reads_stages": ["draft"]}]}
+            self.assertEqual(rule(s.findings("local", doc, MATRIX)[0], "read_tools"), [], tools)
+        doc["stages"][1].pop("tools")  # read_only is the default
+        self.assertEqual(rule(s.findings("local", doc, MATRIX)[0], "read_tools"), [])
+
     def test_shared_and_local_steps_too_and_lite_has_no_reads_stages(self):
         for tier in ("shared", "local"):
             doc = {"id": "x", "stages": [ai("draft"), ai("check", ["web_fetch"], reads_stages=["draft"])]}
@@ -679,7 +732,7 @@ class InTheCheck(unittest.TestCase):
 
     def test_the_command_runs_both_rule_sets(self):
         root = Path(__file__).resolve().parent.parent
-        self.assertIn("standard.findings(", (root / "tools/check.py").read_text())
+        self.assertIn("standard.findings(", (root / "tools/check.py").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

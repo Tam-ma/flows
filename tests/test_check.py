@@ -189,7 +189,7 @@ class CheckRepo(unittest.TestCase):
                 return subprocess.CompletedProcess(cmd, code, b"\n".join(json.dumps(e).encode() for e in events), b"")
             with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(cr.subprocess, "run", run):
                 (Path(tmp) / "a").mkdir()
-                (Path(tmp) / "a/1.0.0.json").write_text(json.dumps({"requires": {"flows": dict.fromkeys(listed, "^1.0.0")}}))
+                (Path(tmp) / "a/1.0.0.json").write_text(json.dumps({"requires": {"flows": dict.fromkeys(listed, "^1.0.0")}}), encoding="utf-8")
                 cr.dry_run(Path(tmp), Path(tmp), None, "brain/a/1.0.0.json")
         check("bc", "b", "c")
         check("", "", "")
@@ -214,7 +214,7 @@ class CheckRepo(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(cr.subprocess, "run", run):
                 (Path(tmp) / "a").mkdir()
                 for v in ("1.0.0", "1.0.1"):
-                    (Path(tmp) / f"a/{v}.json").write_text("{}")
+                    (Path(tmp) / f"a/{v}.json").write_text("{}", encoding="utf-8")
                 cr.dry_run(Path(tmp), Path(tmp), "brain/a/1.0.0.json", "brain/a/1.0.1.json")
             return calls.count("replay")
         self.assertEqual(replays(out(0, type="run.finished", status="finished", detail="escalate:x")), 1)
@@ -259,7 +259,7 @@ class CheckRepo(unittest.TestCase):
             with self.subTest(base=base), tempfile.TemporaryDirectory() as tmp:
                 clone = Path(tmp)
                 run_git(tmp, "init", "-q", check=True)
-                (clone / ".gitignore").write_text("*.log\n")  # as tamma-brain's
+                (clone / ".gitignore").write_text("*.log\n", encoding="utf-8")  # as tamma-brain's
 
                 def run(cmd, cwd):
                     if cmd[0] == "git":
@@ -349,7 +349,7 @@ class CheckRepo(unittest.TestCase):
             root = Path(tmp)
             def g(*args): run_git(tmp, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *args, check=True, capture_output=True)
             g("init", "-q")
-            (root / "README.md").write_text("x")
+            (root / "README.md").write_text("x", encoding="utf-8")
             g("add", "-A"); g("commit", "-q", "-m", "base")
             (root / "brain/alpha").mkdir(parents=True)
             (root / "brain/alpha/1.0.0.json").write_bytes(brain())
@@ -424,7 +424,7 @@ class CheckRepo(unittest.TestCase):
             if name in seen or not (tools / f"{name}.py").exists():
                 continue
             seen.add(name)
-            text = (tools / f"{name}.py").read_text()
+            text = (tools / f"{name}.py").read_text(encoding="utf-8")
             todo += re.findall(r"^\s*import (\w+)", text, re.M) + re.findall(r"^\s*from (\w+) import", text, re.M)
             todo += [f"__mjs__{m}" for m in re.findall(r"(\w[\w-]*)\.mjs", text)]
         mjs = {n[len("__mjs__"):] for n in todo if n.startswith("__mjs__")}
@@ -622,13 +622,13 @@ class BrainShards(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             definitions, expected = root / "definitions", root / "expected"
-            (root / "runner.py").write_text(runner_py)
+            (root / "runner.py").write_text(runner_py, encoding="utf-8")
             runner = [sys.executable, str(root / "runner.py")]
 
             def put(flow, version, **doc):
                 f = definitions / flow / f"{version}.json"
                 f.parent.mkdir(parents=True, exist_ok=True)
-                f.write_text(json.dumps(doc))
+                f.write_text(json.dumps(doc), encoding="utf-8")
             for i in range(24):
                 for v in ("1.0.0", "1.1.0")[: 1 + i % 2]:
                     put(f"f{i:02}", v)
@@ -643,7 +643,7 @@ class BrainShards(unittest.TestCase):
                                ("f03/cases/1.1.0.json", '{"build": {"receipt": {"y": 2}}}'),
                                ("badcases/cases.json", "{not json")):
                 (expected / name).parent.mkdir(parents=True, exist_ok=True)
-                (expected / name).write_text(text)
+                (expected / name).write_text(text, encoding="utf-8")
 
             def check(only=None, whole=True, record=False):
                 actual = root / "actual"
@@ -655,10 +655,10 @@ class BrainShards(unittest.TestCase):
             with unittest.mock.patch.object(b, "run_version", run_version), \
                     unittest.mock.patch("sys.stderr", new=unittest.mock.MagicMock()):
                 check(record=True)
-                (expected / "f05/1.0.0.json").write_text("{}\n")    # differs
+                (expected / "f05/1.0.0.json").write_text("{}\n", encoding="utf-8")    # differs
                 (expected / "f06/1.0.0.json").unlink()               # missing
-                (expected / "f07/0.1.0.json").write_text("{}\n")    # of no version
-                (expected / "pools.json").write_text("{}\n")        # differs
+                (expected / "f07/0.1.0.json").write_text("{}\n", encoding="utf-8")    # of no version
+                (expected / "pools.json").write_text("{}\n", encoding="utf-8")        # differs
                 whole = check()
                 self.assertTrue(all(whole[:3]), "the fixture finds something wrong, different and noted")
                 for text in ("ghost", "orphan@1.0.0", "unlisted@1.0.0", "broken@1.0.0", "caller@1.0.0",
@@ -692,14 +692,14 @@ class BrainShards(unittest.TestCase):
                 unittest.mock.patch.object(cr, "run") as run:
             kept = Path(tmp) / "runners" / name
             kept.mkdir(parents=True)
-            (kept / "Tamma.FlowRunner.dll").write_text("x")
+            (kept / "Tamma.FlowRunner.dll").write_text("x", encoding="utf-8")
             clone = Path(tmp) / "clone"
             cr.build_runner(clone)
             run.assert_not_called()
             self.assertTrue((clone / "runner/Tamma.FlowRunner.dll").is_file())
             (kept / "Tamma.FlowRunner.dll").unlink()  # another recipe's runner is never used
             (Path(tmp) / "runners" / ("c" * 40) / "Tamma.FlowRunner.dll").parent.mkdir()
-            (Path(tmp) / "runners" / ("c" * 40) / "Tamma.FlowRunner.dll").write_text("old")
+            (Path(tmp) / "runners" / ("c" * 40) / "Tamma.FlowRunner.dll").write_text("old", encoding="utf-8")
             cr.build_runner(clone)
             run.assert_called_once()
 
@@ -769,6 +769,16 @@ class HeldBrainVersions(unittest.TestCase):
         self.assertEqual(cr.held_brain({**self.tree(), "brain/alpha/1.1.0.json": b"["}),
                          {"alpha@1.2.0": ["file-issue"], "alpha@1.3.0": ["engine >=12"]})
 
+    def test_the_brain_check_fails_when_tammas_coded_flows_cannot_be_read(self):
+        with unittest.mock.patch.object(cr, "work_tree", return_value=self.tree()), \
+                unittest.mock.patch.object(cr.brain_scenarios, "check", side_effect=AssertionError("ran")), \
+                unittest.mock.patch.object(cr.action_keys, "coded_in_tamma", return_value=None), \
+                unittest.mock.patch.object(cr, "CACHE", None), \
+                unittest.mock.patch("sys.stderr", new_callable=__import__("io").StringIO) as err:
+            with self.assertRaises(subprocess.CalledProcessError):
+                cr.check_brain_results(Path("clone"), Path("definitions"), False, None)
+        self.assertIn("coded workflows", err.getvalue())
+
     def test_the_brain_check_passes_the_held_versions_of_this_tree(self):
         got = {}
 
@@ -778,8 +788,10 @@ class HeldBrainVersions(unittest.TestCase):
         with unittest.mock.patch.object(cr, "work_tree", return_value=self.tree()), \
                 unittest.mock.patch.object(cr.brain_scenarios, "check", check), \
                 unittest.mock.patch.object(cr.brain_scenarios, "known_calls", return_value=set()), \
+                unittest.mock.patch.object(cr.action_keys, "coded_in_tamma", return_value={"desktop-coding"}), \
                 unittest.mock.patch.object(cr, "CACHE", None):
             cr.check_brain_results(Path("clone"), Path("definitions"), False, None)
         self.assertEqual(got["waiting"], cr.held_brain(self.tree()))
+        self.assertEqual(got["coded"], {"desktop-coding"}, "the coded flows of the tamma the runner is built from")
         self.assertNotIn("pool_list", got, "pools come from each flow's own file (tamma#817): no list of tamma's is read")
         self.assertEqual(got["excused"], cr.brain_scenarios.EXCUSED, "EXCUSED is passed as before")
