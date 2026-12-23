@@ -29,7 +29,10 @@
         "head_rounds": {
           "max": 2
         },
-        "person": {}
+        "person": {},
+        "orch_retries": {
+          "max": 2
+        }
       },
       "stages": [
         {
@@ -84,6 +87,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -180,6 +186,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -227,6 +236,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -272,6 +284,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -291,11 +306,12 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Combine the three reviews into one, at the head commit. Drop a finding only when another states it, and keep its id. Every inline comment sits on a line inside a hunk of `files`; a finding outside the hunks goes in the body. Act on the issues of `check_review`: record each in changes_made. Default: the first rule that holds gives the verdict. 1: comment when the pull request's author is the person this review is posted for, since a forge does not let an author approve or request changes on their own pull request; the body then says which verdict the findings call for. 2: request_changes when a blocking finding stands, or a check fails because of the change. 3: comment when a major finding stands, a check is pending, skipped or failing for a reason outside the change, a check that should test the change did not run, or a review step left an unknown about the changed lines. 4: approve otherwise, when only minor or nit findings, or none, stand. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). The body begins by naming the head commit reviewed (head_sha). The review is posted under the person's account only after they approve it. Reads from `read_pr`: `pr`, `files`, `checks`, `existing_reviews`, `open_threads`; from `review_design`: `findings`, `unknowns`, `open_questions`; from `review_tests`: `findings`, `coverage`, `ci_tests`, `open_questions`; from `review_security`: `findings`, `dependencies`, `open_questions`; from `check_review`: `issues`, `open_questions` (absent on the first pass). Reply data: `reviews` (list of (pr, verdict: approve | request_changes | comment, body, comments: list of (path, line, body))): exactly one item, the review to post: pr is pr.number, body states the verdict, its reason and every finding not placed inline; always present; `verdict` (approve | request_changes | comment): the same verdict, reported; always present; `findings` (list of (id, path, line, severity: blocking | major | minor | nit, category, problem, suggestion, evidence)): every finding kept, with its original id; always present; `changes_made` (list of (issue_id, change)): one per issue of check_review; empty on the first pass; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Pull request review' with the sections 'Verdict', 'Findings', 'Inline comments', 'Checks', 'Not checked'. Return `blocked` when something only the person can supply is missing. Return `failed` when no review step gave a result.",
+          "brief": "Combine the three reviews into one, at the head commit. Every unknown of the three review steps goes in the body's 'Not checked' section, and counts for the verdict rule below. Drop a finding only when another states it, and keep its id. Every inline comment sits on a line inside a hunk of `files`; a finding outside the hunks goes in the body. Act on the issues of `check_review`: record each in changes_made. Default: the first rule that holds gives the verdict. 1: comment when the pull request's author is the person this review is posted for, since a forge does not let an author approve or request changes on their own pull request; the body then says which verdict the findings call for. 2: request_changes when a blocking finding stands, or a check fails because of the change. 3: comment when a major finding stands, a check is pending, skipped or failing for a reason outside the change, a check that should test the change did not run, or a review step left an unknown about the changed lines. 4: approve otherwise, when only minor or nit findings, or none, stand. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). The body begins by naming the head commit reviewed (head_sha). The review is posted under the person's account only after they approve it. When the person sent the review back from approve_review, act on the note they gave with their answer and record it in changes_made; when they gave none, keep the review as it is and ask in open_questions what to change. Reads from `read_pr`: `pr`, `files`, `checks`, `existing_reviews`, `open_threads`; from `review_design`: `findings`, `checked`, `unknowns`, `open_questions`; from `review_tests`: `findings`, `coverage`, `ci_tests`, `unknowns`, `open_questions`; from `review_security`: `findings`, `checked`, `dependencies`, `unknowns`, `open_questions`; from `check_review`: `issues`, `open_questions` (absent on the first pass). Reply data: `reviews` (list of (pr, verdict: approve | request_changes | comment, body, comments: list of (path, line, body))): exactly one item, the review to post: pr is pr.number, body states the verdict, its reason and every finding not placed inline; always present; `verdict` (approve | request_changes | comment): the same verdict, reported; always present; `findings` (list of (id, path, line, severity: blocking | major | minor | nit, category, problem, suggestion, evidence)): every finding kept, with its original id; always present; `changes_made` (list of (issue_id, change)): one per issue of check_review, and one for the person's note; empty on the first pass; `not_checked` (list of (step, item, reason)): every unknown of the three review steps; empty when they left none; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Pull request review' with the sections 'Verdict', 'Findings', 'Inline comments', 'Checks', 'Not checked'. Return `blocked` when something only the person can supply is missing. Return `failed` when no review step gave a result.",
           "acceptance_checks": [
             "reviews has exactly one item whose fields are pr, verdict, body and comments",
             "Every inline comment's path and line fall inside a hunk of read_pr's files",
-            "The verdict follows the rule in policy_used",
+            "The verdict follows the rule in policy_used, counting every unknown of the three review steps",
+            "not_checked holds every unknown of review_design, review_tests and review_security",
             "Every issue of check_review is answered in changes_made",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
@@ -340,6 +356,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -363,10 +382,11 @@
           "recommended_tier": "balanced",
           "proof_kind": "review_approved",
           "max_retries": 2,
-          "brief": "Check the composed review before anyone sees it. Open the cited line of every blocking and major finding at head_sha, and of a sample of the others. Default: sample at least 5 of the other findings, or all of them when there are fewer. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Approve only when every opened finding holds, every inline comment is inside a hunk, the verdict follows its rule, and no reviewer's finding was lost. Each issue's owner is `compose_review`. Reads from `read_pr`: `pr`, `files`, `checkout`; from `review_design`: `findings`; from `review_tests`: `findings`; from `review_security`: `findings`; from `compose_review`: `reviews`, `verdict`, `findings`, `policy_used`, `open_questions` and its files. Open the files with read. Reply data: `approved` (true, false or null): true only when every opened finding holds and every rule above is met; false otherwise, each failure with an issue; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change, ids R1, R2, ...; owner is compose_review; empty when approved is true; `sampled` (list of (finding_id, outcome: holds | wrong | could_not_open, reason)): each finding opened; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: a line that cannot be opened is a could_not_open outcome and an issue. Return `failed` when a step it reads gave nothing to check, or a tool error stopped the check; that is an execution failure, never the verdict.",
+          "brief": "Check the composed review before anyone sees it. Open the cited line of every blocking and major finding at head_sha, and of a sample of the others. Default: sample at least 5 of the other findings, or all of them when there are fewer. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Approve only when every opened finding holds, every inline comment is inside a hunk, the verdict follows its rule given every unknown of review_design, review_tests and review_security (an approve with any of them left is wrong), and no reviewer's finding or unknown was lost. Each issue's owner is `compose_review`. Reads from `read_pr`: `pr`, `files`, `checkout`; from `review_design`: `findings`, `unknowns`; from `review_tests`: `findings`, `ci_tests`, `unknowns`; from `review_security`: `findings`, `checked`, `unknowns`; from `compose_review`: `reviews`, `verdict`, `findings`, `not_checked`, `policy_used`, `open_questions` and its files. Open the files with read. Reply data: `approved` (true, false or null): true only when every opened finding holds and every rule above is met; false otherwise, each failure with an issue; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change, ids R1, R2, ...; owner is compose_review; empty when approved is true; `sampled` (list of (finding_id, outcome: holds | wrong | could_not_open, reason)): each finding opened; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: a line that cannot be opened is a could_not_open outcome and an issue. Return `failed` when a step it reads gave nothing to check, or a tool error stopped the check; that is an execution failure, never the verdict.",
           "acceptance_checks": [
             "Every blocking and major finding is in sampled",
             "approved is true only when every sampled outcome is holds",
+            "approved is false when the verdict is approve and any review step left an unknown",
             "When approved is false, issues has one entry per required change",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
@@ -391,6 +411,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -405,12 +428,26 @@
                   "answers": "orchestrator",
                   "reason": "loop_limit",
                   "choices": {
-                    "retry": {
+                    "once_more": {
                       "goto": "compose_review",
-                      "loop": "person",
-                      "reset": [
-                        "review_rounds"
-                      ]
+                      "loop": "orch_retries",
+                      "else": {
+                        "ask": {
+                          "timeout": "none",
+                          "reason": "loop_limit",
+                          "choices": {
+                            "retry": {
+                              "goto": "compose_review",
+                              "loop": "person",
+                              "reset": [
+                                "review_rounds",
+                                "orch_retries"
+                              ]
+                            },
+                            "abort": "escalate"
+                          }
+                        }
+                      }
                     },
                     "abort": "escalate"
                   }
@@ -497,6 +534,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -511,12 +551,26 @@
                   "answers": "orchestrator",
                   "reason": "loop_limit",
                   "choices": {
-                    "retry": {
+                    "once_more": {
                       "goto": "read_pr",
-                      "loop": "person",
-                      "reset": [
-                        "head_rounds"
-                      ]
+                      "loop": "orch_retries",
+                      "else": {
+                        "ask": {
+                          "timeout": "none",
+                          "reason": "loop_limit",
+                          "choices": {
+                            "retry": {
+                              "goto": "read_pr",
+                              "loop": "person",
+                              "reset": [
+                                "head_rounds",
+                                "orch_retries"
+                              ]
+                            },
+                            "abort": "escalate"
+                          }
+                        }
+                      }
                     },
                     "abort": "escalate"
                   }
@@ -638,6 +692,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -661,7 +718,6 @@
             "partial": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "posted_differs",
                 "choices": {
                   "report": {
@@ -684,7 +740,7 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report the run from the earlier steps' results alone. Say whether the review was posted, with its link, or why not: the pull request was not open, or the person chose not to post it. Reads from `read_pr`: `pr`, `state`, `checks`, `open_questions`; from `compose_review`: `verdict`, `findings`, `open_questions` and its files; from `confirm_review`: `outcome`, `posted`, `differences`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what the run did, each with its link or commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown, pending check and follow-up, with who should act where the evidence names them; empty when nothing is left; `review_url` (string): the posted review's link; empty when no review was posted; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
+          "brief": "Report the run from the earlier steps' results alone. Say whether the review was posted, with its link, or every reason it was not: the pull request was not open when read; it was closed or merged before posting (check_head); the person chose not to post it; posting was refused and the person skipped it; the review changed after approval and the person stopped; or confirm_review found it missing or different. List every unknown of the review steps as not checked. Reads from `read_pr`: `pr`, `state`, `checks`, `open_questions`; from `review_design`: `unknowns` (absent when the pull request was not open); from `review_tests`: `unknowns`, `ci_tests` (absent when the pull request was not open); from `review_security`: `unknowns` (absent when the pull request was not open); from `compose_review`: `verdict`, `findings`, `not_checked`, `open_questions` and its files (absent when the pull request was not open); from `check_head`: `head`, `forge_head_sha` (absent when the run stopped before posting); from `confirm_review`: `outcome`, `posted`, `differences`, `open_questions` (absent when nothing was posted). Open the files with read. Reply data: `done` (list of string): what the run did, each with its link or commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown, pending check and follow-up, with who should act where the evidence names them; empty when nothing is left; `review_url` (string): the posted review's link; empty when no review was posted; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
           "acceptance_checks": [
             "review_url is the link confirm_review found, or empty with the reason in not_done",
             "Every unknown and open question of the steps it reads is in left or open_questions",
@@ -693,7 +749,11 @@
           ],
           "reads_stages": [
             "read_pr",
+            "review_design",
+            "review_tests",
+            "review_security",
             "compose_review",
+            "check_head",
             "confirm_review"
           ],
           "routes": {
@@ -709,6 +769,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
