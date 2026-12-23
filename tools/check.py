@@ -200,6 +200,17 @@ def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple
         out.append(str(e))
     seen: set = set()  # the walker findings of the published versions checked
     checked: set = set()  # the published versions checked
+
+    def registry(tree):
+        try:
+            return features.registry(tree)
+        except ValueError:
+            return features.EMPTY  # the structure check says so
+    reg = registry(head)
+    # A feature of CALL_FEATURES released in this change: a published version that declares it now runs its calls,
+    # so what it breaks fails here, as for a new version.
+    released = {f for f in features.CALL_FEATURES.values()
+                if f in features.supported(reg, "brain") and f not in features.supported(registry(base), "brain")}
     for path in head:
         p = parts(path)
         if p and ((p[0], p[1]) not in newest or p[2] > parts(newest[p[0], p[1]])[2]):
@@ -210,7 +221,8 @@ def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple
         try:
             doc = json.loads(head[path])
             facts = procedure_steps.of(head, *FLOW_PATH.fullmatch(path).group(2, 3))
-            fail, warn = approvals.findings(parts(path)[0], doc, matrix, facts)
+            held = features.held_calls(doc, reg) if parts(path)[0] == "brain" else {}
+            fail, warn = approvals.findings(parts(path)[0], doc, matrix, facts, held)
             more, also = standard.findings(parts(path)[0], doc, matrix, facts)
             fail, warn = fail + more, warn + also
         except ValueError:
@@ -219,11 +231,16 @@ def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple
             fail, warn = ["its shape is not one this check can read"], []
         if path in base:
             checked.add(path)
+            # A version that declares a feature released in this change now runs its calls: what it breaks fails,
+            # listed or not, as for a new version.
+            now_runs = bool(released & set(features.declared("brain", "", "", doc, {})))
             for f in fail:
                 k = known_findings.key(path, f)
                 if k:
                     seen.add(k)
-                if k and k not in known:
+                if now_runs:
+                    out.append(f"{path} (published): {f}")
+                elif k and k not in known:
                     out.append(f"{path} (published): {f}: list it in {known_findings.FILE}, or fix it in a new version")
                 else:
                     notes.append(f"{path} (published{', known' if k else ''}): {f}")
