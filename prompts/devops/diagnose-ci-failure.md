@@ -59,7 +59,7 @@ Limits: you read runs, logs and history. You do not change code, the pipeline, r
 Reply with one JSON object:
 ```json
 {
-  "status": "succeeded|blocked|failed",
+  "status": "succeeded",
   "summary": "…",
   "data": {
     "first_error": {"job": "…", "step": "…", "line": "…", "message": "…"},
@@ -74,7 +74,7 @@ Reply with one JSON object:
   "files": []
 }
 ```
-status is blocked when the failed run's log cannot be read, and failed when a tool you needed failed. In data:
+`status` is `succeeded` when you diagnosed the failure, `blocked` when the failed run's log cannot be read, and `failed` when a tool you needed failed. The server reads the diagnosis only when `status` is `succeeded`: with any other status, or none, it treats the diagnosis as failed. In data:
 - `first_error` (object {job, step, line, message}): null when no error was found.
 - `class` (string): code, test, environment, service or cannot_classify.
 - `class_reason` (string): the evidence for the class, or what would decide it.

@@ -114,7 +114,8 @@ class DecideEscalation(unittest.TestCase):
         values = (set(self.want["routing"]) | set(self.want["disposition"]["disposition"])
                   | set(self.want["assign-to-role"]["roleWire"]) | set(self.want["assign-to-role"]["basis"]))
         fields = set().union(*(paths(s) for s in self.p.samples))
-        self.assertEqual(sorted(set(pr.TICKED.findall(self.p.body)) - values - fields), [])
+        # `null` is named only to forbid it (tamma #831 refuses a field that is not text).
+        self.assertEqual(sorted(set(pr.TICKED.findall(self.p.body)) - values - fields - {"null"}), [])
 
     def test_the_rules_it_keeps(self):
         for sentence in (
@@ -122,18 +123,21 @@ class DecideEscalation(unittest.TestCase):
                 "Close an escalation yourself only when what you read settles it:",
                 "`overridden` only when you read a person's decision that overrides the escalated outcome",
                 "The server refuses a role that nobody holds for this task and gives it to `admin` instead",
-                # tamma #831, OrchestratorTurnOutcome.cs:107-154: only a whole disposition closes it; any other
-                # reply is refused and goes to the admins.
-                "The server closes the escalation only when the reply is a disposition in full: `routing` exactly "
-                "`disposition`, a `disposition` of `resolved`, `overridden` or `abandoned`, a `reasoningSummary` that "
-                "is not blank, and no `roleWire` or `basis` with a value.",
-                "A field that is null or blank counts as left out.",
-                "A refused reply closes nothing, and the escalation goes to the admins.",
+                # tamma #831, OrchestratorTurnOutcome.cs:111-160 (ParseEscalationOutcome): one shape, each field once
+                # and as text, nothing else; a blank reasoningSummary or any other reply is refused and goes to the
+                # admins.
+                "- `note` is optional text: what settled the escalation and where you read it. Leave the field out "
+                "when you have nothing to add to `reasoningSummary`; never send `null`.",
+                "why you chose this routing. It is never blank.",
+                "- Give one shape only, with each field once and no other field. A disposition carries no `roleWire` "
+                "or `basis`, and a handover carries no `disposition` or `note`, not even as `null` or an empty string.",
+                "- The server refuses any other reply. The escalation then stays open and goes to the admins.",
                 # TaskAudienceResolver.cs:86-87,106-108: the initiator skips the repository check, not the role check.
                 "The initiator receives it without repository access, but only when their own role is at least that role."):
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, self.p.text)
-        for wrong in ("whatever its `routing`", "whenever a reply carries a known `disposition`"):
+        for wrong in ("whatever its `routing`", "whenever a reply carries a known `disposition`",
+                      "null or blank counts as left out"):
             with self.subTest(wrong=wrong):
                 self.assertNotIn(wrong, self.p.text, "a known disposition alone does not close it")
         for block in ("escalation_id", "issue_id", "outcome", "lineage"):
@@ -271,7 +275,10 @@ class ChangedPrompts(unittest.TestCase):
     def test_update_dependencies_reports_each_group(self):
         p = Prompt("developer/update-dependencies")
         p.passes(self)
-        self.assertEqual(p.front["version"], 2)
+        self.assertEqual(p.front["version"], 3)
+        # tamma #831: the server no longer sends task.
+        self.assertNotIn("task", p.front["variables"])
+        self.assertNotIn("[task]", p.text)
         reply = [s for s in p.samples if "status" in s]
         self.assertEqual(len(reply), 1)
         fields = paths(reply[0])

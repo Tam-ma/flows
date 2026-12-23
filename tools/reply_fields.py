@@ -19,8 +19,9 @@ what `askFor` names that the prompt states at none of the shape's paths for it. 
 so a `when` holds when the prompt lets the named field take one of its values: a sample's alternatives (`"a|b"`),
 either boolean, or a value its prose names; `"*"` needs content that is not empty. Two paths through the same list
 mean the same item: where the sample's item states the field, its own value decides, and an `orElse` field has to be
-in that item. Blocker types ignore `_`, `-` and spaces. Tamma's readers ignore fields a shape lacks, so a prompt may
-state more. A cell with no shapes reads no fields; one with shapes needs a JSON reply even when its text is also used.
+in that item. Blocker types ignore `_`, `-` and spaces. Tamma's readers ignore fields a shape lacks (the list's
+`extraFields`), so a prompt may state more, except where a shape gives its own `extraFields` as `refused`: there a
+field the shape lacks gets the reply refused. A cell with no shapes reads no fields; one with shapes needs a JSON reply even when its text is also used.
 
 The check fails on any difference. Prompts the list does not name are not checked here.
 Messages name prompts, paths and values, never other text of a prompt.
@@ -62,6 +63,8 @@ def load(tree: Tree) -> dict:
     if doc.get("extraFields") != "ignored":
         raise Invalid(f"{FIELDS}: the check takes extraFields to be ignored, and the list does not say so")
     for name, shape in doc["shapes"].items():
+        if shape.get("extraFields", "ignored") not in ("ignored", "refused"):
+            raise Invalid(f"{FIELDS}: {name}: extraFields is ignored or refused")
         for path, field in shape["fields"].items():
             named = list(field.get("when", {})) + list(field.get("orElse", []))
             if any(n not in shape["fields"] for n in named) or not all(
@@ -289,6 +292,10 @@ def compare(sample, prose: dict[str, set[str]], shape: dict,
     for path, field in sorted(fields.items()):
         if field.get("refused") and path in paths:
             out.append((path, "refused", "asks for it", "the reply is refused when it has any text"))
+    if shape.get("extraFields") == "refused":
+        for path in sorted(paths):
+            if path not in fields and not any(f.startswith((path + ".", path + "[")) for f in fields):
+                out.append((path, "extra", "states it", "the shape refuses a reply with a field it lacks"))
     for path, values in sorted(paths.items()):
         field = fields.get(path)
         if field is None:

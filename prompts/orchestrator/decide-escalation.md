@@ -70,10 +70,9 @@ or a handover to a role:
 }
 ```
 Field rules:
-- `note` is recorded with the disposition: what settled the escalation and where you read it. Without one, the server records `reasoningSummary` in its place.
+- `note` is optional text: what settled the escalation and where you read it. Leave the field out when you have nothing to add to `reasoningSummary`; never send `null`.
 - `roleWire` is the lowest role that may decide. Every member at or above that role who can reach the repository receives it. The initiator receives it without repository access, but only when their own role is at least that role.
 - `basis` records why that role was chosen. It does not change who receives it.
-- `reasoningSummary` says what you read and why you chose this routing.
-- Give one shape only: a disposition carries no `roleWire` or `basis`, and a handover carries no `disposition` or `note`.
-- The server closes the escalation only when the reply is a disposition in full: `routing` exactly `disposition`, a `disposition` of `resolved`, `overridden` or `abandoned`, a `reasoningSummary` that is not blank, and no `roleWire` or `basis` with a value. It hands the escalation over only when the reply is a handover in full, as the handover shape above gives it: its exact routing, a role and a basis from its lists, a `reasoningSummary` that is not blank, and no `disposition` or `note` with a value. A field that is null or blank counts as left out.
-- The server refuses any other reply, such as one with a blank `reasoningSummary`, another `routing`, or fields of both shapes. A refused reply closes nothing, and the escalation goes to the admins.
+- `reasoningSummary` says what you read and why you chose this routing. It is never blank.
+- Give one shape only, with each field once and no other field. A disposition carries no `roleWire` or `basis`, and a handover carries no `disposition` or `note`, not even as `null` or an empty string.
+- The server refuses any other reply. The escalation then stays open and goes to the admins.
