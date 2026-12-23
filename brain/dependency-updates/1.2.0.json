@@ -41,6 +41,9 @@
         "unverified_rounds": {
           "max": 2
         },
+        "reverify_rounds": {
+          "max": 2
+        },
         "fix_rounds": {
           "max": 3
         },
@@ -635,6 +638,94 @@
           }
         },
         {
+          "stage_id": "reverify_change",
+          "title": "Verify the change again",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "test_run"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "tests_passed",
+          "max_retries": 0,
+          "brief": "When the run resumed, Desktop found that the change it had checked before delivery is gone or different. Describe the branch as it is now, from the run's own working copy: its head commit and every commit on it that the base lacks, oldest first, and whether the working copy has an uncommitted change. Run the project's checks. The step's call runs the project's tests again, so Desktop checks the change as it now is; the review reads it again before it is delivered. Change nothing. Reply data: `head_commit` (string): the full SHA of the branch's head; always present; `commits` (list of (sha, subject)): every commit on the branch that the base lacks, oldest first; always present; `clean` (boolean): true when the working copy has no uncommitted change; always present; `checks_run` (list of (command, passed, output_tail)): each check run; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the working copy has an uncommitted change or a check fails: list the files or the checks in open_questions.",
+          "acceptance_checks": [
+            "head_commit is the branch's head and commits lists every commit the base lacks",
+            "clean is true, or the step failed",
+            "Every check run is listed with its result",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type"
+          ],
+          "after": [
+            {
+              "type": "verify_gate",
+              "checks": [
+                "tests"
+              ]
+            }
+          ],
+          "routes": {
+            "pass": {
+              "goto": "review_updates",
+              "loop": "reverify_rounds",
+              "else": {
+                "ask": {
+                  "choices": {
+                    "verify_again": {
+                      "goto": "reverify_change",
+                      "loop": "person",
+                      "reset": [
+                        "unverified_rounds",
+                        "reverify_rounds"
+                      ]
+                    },
+                    "report": {
+                      "goto": "report_not_delivered"
+                    },
+                    "abort": {
+                      "end": "change_unverified"
+                    }
+                  },
+                  "timeout": "none"
+                }
+              }
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "person": {
+                    "ask": {
+                      "choices": {
+                        "report": {
+                          "goto": "report_not_delivered"
+                        },
+                        "stop": "halt"
+                      },
+                      "timeout": "none"
+                    }
+                  }
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
           "stage_id": "deliver",
           "title": "Deliver it through a pull request",
           "role": "developer",
@@ -661,23 +752,28 @@
               "goto": "report_not_delivered"
             },
             "change_unverified": {
-              "ask": {
-                "choices": {
-                  "verify_again": {
-                    "goto": "review_updates",
-                    "loop": "unverified_rounds",
-                    "else": {
+              "goto": "reverify_change",
+              "loop": "unverified_rounds",
+              "else": {
+                "ask": {
+                  "choices": {
+                    "verify_again": {
+                      "goto": "reverify_change",
+                      "loop": "person",
+                      "reset": [
+                        "unverified_rounds",
+                        "reverify_rounds"
+                      ]
+                    },
+                    "report": {
+                      "goto": "report_not_delivered"
+                    },
+                    "abort": {
                       "end": "change_unverified"
                     }
                   },
-                  "report": {
-                    "goto": "report_not_delivered"
-                  },
-                  "abort": {
-                    "end": "change_unverified"
-                  }
-                },
-                "timeout": "none"
+                  "timeout": "none"
+                }
               }
             },
             "escalated": {
