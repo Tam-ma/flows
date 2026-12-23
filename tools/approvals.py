@@ -126,9 +126,12 @@ def does(stage: dict, matrix: Matrix) -> set[str]:
 # own branch. A tracker_action key not listed here is a matrix id or alias itself.
 GIT_ACTIONS = {"commit": ("git.commit",), "git-commit-push.commit": ("git.commit",), "push": ("git.push",),
                "git-commit-push.push": ("git.push",), "open_pull_request": ("forge.pr.create",),
-               "merge": ("forge.pr.merge.default", "forge.pr.merge.non_default")}
+               "merge": ("forge.pr.merge.default", "forge.pr.merge.non_default"),
+               "merge_pull_request": ("forge.pr.merge.default", "forge.pr.merge.non_default")}
+# forge.pr.checks.wait (engine 18) only reads a pull request's checks.
 TRACKER_ACTIONS = {"triage.mark": ("tracker.issue.label",), "triage.unmark": ("tracker.issue.label",),
-                   "labels.write": ("tracker.issue.label",), "split.create": ("tracker.issue.create",)}
+                   "labels.write": ("tracker.issue.label",), "split.create": ("tracker.issue.create",),
+                   "forge.pr.checks.wait": ()}
 
 
 def call_actions(call) -> tuple[str, ...]:

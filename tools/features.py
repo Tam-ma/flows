@@ -259,6 +259,15 @@ def sends_release(spec: dict) -> bool:
     return sends_call(spec, "tracker_action", RELEASE_KEY)
 
 
+PR_DELIVERY_CALLS = (("git_action", "merge_pull_request"), ("tracker_action", "forge.pr.checks.wait"))
+PR_DELIVERY = "a stage's call sends git_action merge_pull_request or tracker_action forge.pr.checks.wait"
+
+
+def sends_pr_delivery(spec: dict) -> bool:
+    """A stage of `spec` merges the run's pull request on the code host or waits for its checks (pr-delivery)."""
+    return any(sends_call(spec, kind, key) for kind, key in PR_DELIVERY_CALLS)
+
+
 TEARDOWN_KEY = "preview.teardown"
 TEARDOWN = "a stage's call or after sends preview.teardown"
 
@@ -312,6 +321,8 @@ def used(tier: str, doc: dict, reg: dict, shared_ids=frozenset()) -> dict[str, s
         out["delivery-result"] = DELIVERY
     if tier == "brain" and "release-publish" in reg["features"] and any(sends_release(spec) for spec in catalog_specs(doc)):
         out["release-publish"] = RELEASE
+    if tier == "brain" and "pr-delivery" in reg["features"] and any(sends_pr_delivery(spec) for spec in catalog_specs(doc)):
+        out["pr-delivery"] = PR_DELIVERY
     if tier == "brain" and "preview-teardown" in reg["features"] and any(sends_teardown(spec) for spec in catalog_specs(doc)):
         out["preview-teardown"] = TEARDOWN
     if tier == "brain" and "subflow-call" in reg["features"]:
