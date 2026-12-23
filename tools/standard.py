@@ -751,6 +751,71 @@ def acceptance_findings(stages: list[dict], m: Matrix, outcomes=None) -> list[st
     return out
 
 
+UNDOES = re.compile(r"(?:undo|abandon|revert|roll[ _-]?back|discard)\b", re.I)
+
+
+def orchestrator_choice_findings(spec: dict, stages: list[dict]) -> list[str]:
+    """An ask the Orchestrator may answer (answers: orchestrator) offers it only the choices that keep the run going
+    (routes.keeps_going, tamma's KeepsGoing). That leaves out end, halt, escalate and a goto to an undo stage, but not
+    a goto or next to a stage that only winds the run up: a report or finally stage that changes nothing, or a stage
+    that undoes or abandons the work (its id or title says so), later than the asking stage, whose success leads
+    straight to the end. Such a choice is the person's."""
+    try:
+        rstages = [routes.Stage(s) for s in stages]
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return []
+    w, out, memo = walk.Walk(stages, spec.get("outcomes")), [], {}
+
+    def ending(n: int, seen=frozenset()) -> bool:
+        """Stage n's success leads to the end through such stages only."""
+        if n in memo:
+            return memo[n]
+        if n in seen:
+            return False
+        nxt = w.after(n)
+        memo[n] = bool(nxt) and all(t in (walk.OK, walk.STOP) or (isinstance(t, int) and winds_up(t, seen | {n})) for t in nxt)
+        return memo[n]
+
+    def undoes(n: int) -> bool:
+        st = w.stages[n]
+        return any(isinstance(x, str) and UNDOES.match(x.strip()) for x in (st.get("stage_id"), st.get("title")))
+
+    def winds_up(n: int, seen=frozenset()) -> bool:
+        st = rstages[n]
+        reports = st.ai and not st.changes and not st.sub_flow and not st.for_each
+        return (st.final or reports or undoes(n)) and ending(n, seen)
+
+    def asks(r, key):
+        """Each (ask, route key) a route reaches: itself, its else, and its choices that are asks."""
+        if r is None or r.kind not in ("ask", "goto"):
+            return
+        if r.kind == "goto":
+            yield from asks(r.other, key)
+            return
+        yield r
+        for c in (r.choices or {}).values():
+            yield from asks(c, key)
+
+    for i, st in enumerate(rstages):
+        for key, route in (st.routes or {}).items():
+            if key == routes.NEEDS_APPROVAL:
+                continue
+            for ask in asks(route, key):
+                if not ask.orchestrator:
+                    continue
+                for choice, r in (ask.choices or {}).items():
+                    if not routes.keeps_going(spec, rstages, i, r):
+                        continue
+                    to = routes._index(rstages, r.target) if r.kind == "goto" else (routes.next_normal(rstages, i) if r.kind == "next" else -1)
+                    # Only a way forward winds up: a choice back to this stage or an earlier one goes round again.
+                    if not (isinstance(to, int) and i < to < len(rstages)) or not winds_up(to):
+                        continue
+                    what = "undoes the work" if undoes(to) else "ends the run"
+                    out.append(f"orchestrator: {name(st.id)}: the Orchestrator may pick {choice} (routes.{key}), which goes "
+                               f"to {name(rstages[to].id)} and {what}; only a person may")
+    return out
+
+
 MAX_QUESTION = 1000  # the client's cap on a filled gate question (tamma CatalogFlowPolicy.Fill.cs MaxQuestion)
 PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
 
@@ -960,6 +1025,7 @@ def spec_findings(spec: dict, m: Matrix) -> tuple[list[str], list[str], set[str]
     out, warn = out + route_findings(stages) + more, warn + also
     out += brain_reach_findings(stages)
     out += stops_findings(stages, m) + acceptance_findings(stages, m, spec.get("outcomes")) + question_findings(spec, stages)
+    out += orchestrator_choice_findings(spec, stages)
     for i, st in enumerate(stages):
         if st.get("kind") in AI and not calls_only(st):
             out += read_tool_findings(st.get("brief"), st.get("allowed_tools"), at(i), "brief", given=bool(st.get("reads_stages")))
