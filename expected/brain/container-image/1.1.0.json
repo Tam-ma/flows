@@ -388,7 +388,7 @@
     "stage_id": "write_image",
     "role": "devops",
     "recommended_tier": "balanced",
-    "brief": "Write the build file and the ignore file exactly as the approved plan lays them out, and nothing else. The image runs as a user that is not root, pins its base image by digest, keeps build tools out of the final stage, copies no secret, credential or local environment file into any layer or build argument, and keeps the entrypoint, the ports and the health check the application needs. Do not build here and do not commit: the next steps build and check it, and the flow commits after the checks. When a step sends the work back, act on its issues and record each in changes_made. When check_scope sends it back, its `changed` names each file outside the plan: put each back as it was at check_worktree's start_point, unless the plan names it. When the approved plan itself cannot pass the checks (the base image is the problem, for example), change nothing more and report plan_problem, naming it. Report `written`: done when the files are written as planned; plan_problem otherwise. Reads from `plan_image`: `base`, `stages`, `final`, `files` and its files; from `verify_image`: `issues`, `open_questions` (absent on the first pass); from `review_image`: `issues`, `open_questions` (absent on the first pass); from `check_scope`: `changed`, `head`, `open_questions` (absent until check_scope sends it back). Open the files with read. Reply data: `written` (done | plan_problem): the reported result; always present; `changed_files` (list of string): every file written or edited; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `plan_problem` (string): why the approved plan cannot pass the checks; empty unless plan_problem; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a file of the plan cannot be written.",
+    "brief": "Write the build file and the ignore file exactly as the approved plan lays them out, and nothing else. The image runs as a user that is not root, pins its base image by digest, keeps build tools out of the final stage, copies no secret, credential or local environment file into any layer or build argument, and keeps the entrypoint, the ports and the health check the application needs. Do not build here and do not commit: the next steps build and check it, and the flow commits after the checks. When a step sends the work back, act on its issues and record each in changes_made. When check_scope sends it back, its `changed` names each file outside the plan: put each back as it was at check_worktree's start_point, unless the plan names it. When the approved plan itself cannot pass the checks (the base image is the problem, for example), change nothing more and report plan_problem, naming it. Report `written`: done when the files are written as planned; plan_problem otherwise. Reads from `plan_image`: `base`, `stages`, `final`, `files` and its files; from `verify_image`: `issues`, `open_questions` (absent on the first pass); from `review_image`: `issues`, `open_questions` (absent on the first pass); from `check_scope`: `changed`, `head`, `open_questions` (absent until check_scope sends it back); from `check_worktree`: `start_point`. Open the files with read. Reply data: `written` (done | plan_problem): the reported result; always present; `changed_files` (list of string): every file written or edited; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `plan_problem` (string): why the approved plan cannot pass the checks; empty unless plan_problem; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a file of the plan cannot be written.",
     "acceptance_checks": [
      "Every file of the plan is in changed_files",
      "Every issue sent back is answered in changes_made",
@@ -412,7 +412,8 @@
     ],
     "max_retries": 2,
     "reads_stages": [
-     "plan_image"
+     "plan_image",
+     "check_worktree"
     ],
     "output": {
      "report": {
@@ -828,7 +829,7 @@
       "label": "Stop the run"
      }
     ],
-    "expires": "never"
+    "expires": "after 3600 s"
    }
   },
   "scope_image #8": {
@@ -960,57 +961,7 @@
     "stage_id": "write_image",
     "role": "devops",
     "recommended_tier": "balanced",
-    "brief": "Write the build file and the ignore file exactly as the approved plan lays them out, and nothing else. The image runs as a user that is not root, pins its base image by digest, keeps build tools out of the final stage, copies no secret, credential or local environment file into any layer or build argument, and keeps the entrypoint, the ports and the health check the application needs. Do not build here and do not commit: the next steps build and check it, and the flow commits after the checks. When a step sends the work back, act on its issues and record each in changes_made. When check_scope sends it back, its `changed` names each file outside the plan: put each back as it was at check_worktree's start_point, unless the plan names it. When the approved plan itself cannot pass the checks (the base image is the problem, for example), change nothing more and report plan_problem, naming it. Report `written`: done when the files are written as planned; plan_problem otherwise. Reads from `plan_image`: `base`, `stages`, `final`, `files` and its files; from `verify_image`: `issues`, `open_questions` (absent on the first pass); from `review_image`: `issues`, `open_questions` (absent on the first pass); from `check_scope`: `changed`, `head`, `open_questions` (absent until check_scope sends it back). Open the files with read. Reply data: `written` (done | plan_problem): the reported result; always present; `changed_files` (list of string): every file written or edited; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `plan_problem` (string): why the approved plan cannot pass the checks; empty unless plan_problem; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a file of the plan cannot be written.",
-    "acceptance_checks": [
-     "Every file of the plan is in changed_files",
-     "Every issue sent back is answered in changes_made",
-     "Every file check_scope found outside the plan is put back or named in the plan",
-     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
-     "Every open question of the steps it reads is in its own open_questions"
-    ],
-    "exact_calls": [
-     {
-      "type": "provider_turn",
-      "role": "devops",
-      "tier": "balanced",
-      "allowed_tools": [
-       "read",
-       "grep",
-       "glob",
-       "edit",
-       "write"
-      ]
-     }
-    ],
-    "max_retries": 2,
-    "reads_stages": [
-     "plan_image",
-     "verify_image"
-    ],
-    "output": {
-     "report": {
-      "written": {
-       "enum": [
-        "done",
-        "plan_problem"
-       ]
-      }
-     },
-     "result_from": "written"
-    },
-    "hash": {
-     "match": "plan",
-     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
-    }
-   }
-  },
-  "write_image #3": {
-   "kind": "execute",
-   "body": {
-    "stage_id": "write_image",
-    "role": "devops",
-    "recommended_tier": "balanced",
-    "brief": "Write the build file and the ignore file exactly as the approved plan lays them out, and nothing else. The image runs as a user that is not root, pins its base image by digest, keeps build tools out of the final stage, copies no secret, credential or local environment file into any layer or build argument, and keeps the entrypoint, the ports and the health check the application needs. Do not build here and do not commit: the next steps build and check it, and the flow commits after the checks. When a step sends the work back, act on its issues and record each in changes_made. When check_scope sends it back, its `changed` names each file outside the plan: put each back as it was at check_worktree's start_point, unless the plan names it. When the approved plan itself cannot pass the checks (the base image is the problem, for example), change nothing more and report plan_problem, naming it. Report `written`: done when the files are written as planned; plan_problem otherwise. Reads from `plan_image`: `base`, `stages`, `final`, `files` and its files; from `verify_image`: `issues`, `open_questions` (absent on the first pass); from `review_image`: `issues`, `open_questions` (absent on the first pass); from `check_scope`: `changed`, `head`, `open_questions` (absent until check_scope sends it back). Open the files with read. Reply data: `written` (done | plan_problem): the reported result; always present; `changed_files` (list of string): every file written or edited; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `plan_problem` (string): why the approved plan cannot pass the checks; empty unless plan_problem; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a file of the plan cannot be written.",
+    "brief": "Write the build file and the ignore file exactly as the approved plan lays them out, and nothing else. The image runs as a user that is not root, pins its base image by digest, keeps build tools out of the final stage, copies no secret, credential or local environment file into any layer or build argument, and keeps the entrypoint, the ports and the health check the application needs. Do not build here and do not commit: the next steps build and check it, and the flow commits after the checks. When a step sends the work back, act on its issues and record each in changes_made. When check_scope sends it back, its `changed` names each file outside the plan: put each back as it was at check_worktree's start_point, unless the plan names it. When the approved plan itself cannot pass the checks (the base image is the problem, for example), change nothing more and report plan_problem, naming it. Report `written`: done when the files are written as planned; plan_problem otherwise. Reads from `plan_image`: `base`, `stages`, `final`, `files` and its files; from `verify_image`: `issues`, `open_questions` (absent on the first pass); from `review_image`: `issues`, `open_questions` (absent on the first pass); from `check_scope`: `changed`, `head`, `open_questions` (absent until check_scope sends it back); from `check_worktree`: `start_point`. Open the files with read. Reply data: `written` (done | plan_problem): the reported result; always present; `changed_files` (list of string): every file written or edited; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `plan_problem` (string): why the approved plan cannot pass the checks; empty unless plan_problem; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a file of the plan cannot be written.",
     "acceptance_checks": [
      "Every file of the plan is in changed_files",
      "Every issue sent back is answered in changes_made",
@@ -1036,7 +987,59 @@
     "reads_stages": [
      "plan_image",
      "verify_image",
-     "review_image"
+     "check_worktree"
+    ],
+    "output": {
+     "report": {
+      "written": {
+       "enum": [
+        "done",
+        "plan_problem"
+       ]
+      }
+     },
+     "result_from": "written"
+    },
+    "hash": {
+     "match": "plan",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "write_image #3": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "write_image",
+    "role": "devops",
+    "recommended_tier": "balanced",
+    "brief": "Write the build file and the ignore file exactly as the approved plan lays them out, and nothing else. The image runs as a user that is not root, pins its base image by digest, keeps build tools out of the final stage, copies no secret, credential or local environment file into any layer or build argument, and keeps the entrypoint, the ports and the health check the application needs. Do not build here and do not commit: the next steps build and check it, and the flow commits after the checks. When a step sends the work back, act on its issues and record each in changes_made. When check_scope sends it back, its `changed` names each file outside the plan: put each back as it was at check_worktree's start_point, unless the plan names it. When the approved plan itself cannot pass the checks (the base image is the problem, for example), change nothing more and report plan_problem, naming it. Report `written`: done when the files are written as planned; plan_problem otherwise. Reads from `plan_image`: `base`, `stages`, `final`, `files` and its files; from `verify_image`: `issues`, `open_questions` (absent on the first pass); from `review_image`: `issues`, `open_questions` (absent on the first pass); from `check_scope`: `changed`, `head`, `open_questions` (absent until check_scope sends it back); from `check_worktree`: `start_point`. Open the files with read. Reply data: `written` (done | plan_problem): the reported result; always present; `changed_files` (list of string): every file written or edited; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `plan_problem` (string): why the approved plan cannot pass the checks; empty unless plan_problem; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a file of the plan cannot be written.",
+    "acceptance_checks": [
+     "Every file of the plan is in changed_files",
+     "Every issue sent back is answered in changes_made",
+     "Every file check_scope found outside the plan is put back or named in the plan",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "devops",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob",
+       "edit",
+       "write"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "plan_image",
+     "verify_image",
+     "review_image",
+     "check_worktree"
     ],
     "output": {
      "report": {
@@ -1257,7 +1260,7 @@
     "stage_id": "write_image",
     "role": "devops",
     "recommended_tier": "balanced",
-    "brief": "Write the build file and the ignore file exactly as the approved plan lays them out, and nothing else. The image runs as a user that is not root, pins its base image by digest, keeps build tools out of the final stage, copies no secret, credential or local environment file into any layer or build argument, and keeps the entrypoint, the ports and the health check the application needs. Do not build here and do not commit: the next steps build and check it, and the flow commits after the checks. When a step sends the work back, act on its issues and record each in changes_made. When check_scope sends it back, its `changed` names each file outside the plan: put each back as it was at check_worktree's start_point, unless the plan names it. When the approved plan itself cannot pass the checks (the base image is the problem, for example), change nothing more and report plan_problem, naming it. Report `written`: done when the files are written as planned; plan_problem otherwise. Reads from `plan_image`: `base`, `stages`, `final`, `files` and its files; from `verify_image`: `issues`, `open_questions` (absent on the first pass); from `review_image`: `issues`, `open_questions` (absent on the first pass); from `check_scope`: `changed`, `head`, `open_questions` (absent until check_scope sends it back). Open the files with read. Reply data: `written` (done | plan_problem): the reported result; always present; `changed_files` (list of string): every file written or edited; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `plan_problem` (string): why the approved plan cannot pass the checks; empty unless plan_problem; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a file of the plan cannot be written.",
+    "brief": "Write the build file and the ignore file exactly as the approved plan lays them out, and nothing else. The image runs as a user that is not root, pins its base image by digest, keeps build tools out of the final stage, copies no secret, credential or local environment file into any layer or build argument, and keeps the entrypoint, the ports and the health check the application needs. Do not build here and do not commit: the next steps build and check it, and the flow commits after the checks. When a step sends the work back, act on its issues and record each in changes_made. When check_scope sends it back, its `changed` names each file outside the plan: put each back as it was at check_worktree's start_point, unless the plan names it. When the approved plan itself cannot pass the checks (the base image is the problem, for example), change nothing more and report plan_problem, naming it. Report `written`: done when the files are written as planned; plan_problem otherwise. Reads from `plan_image`: `base`, `stages`, `final`, `files` and its files; from `verify_image`: `issues`, `open_questions` (absent on the first pass); from `review_image`: `issues`, `open_questions` (absent on the first pass); from `check_scope`: `changed`, `head`, `open_questions` (absent until check_scope sends it back); from `check_worktree`: `start_point`. Open the files with read. Reply data: `written` (done | plan_problem): the reported result; always present; `changed_files` (list of string): every file written or edited; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `plan_problem` (string): why the approved plan cannot pass the checks; empty unless plan_problem; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a file of the plan cannot be written.",
     "acceptance_checks": [
      "Every file of the plan is in changed_files",
      "Every issue sent back is answered in changes_made",
@@ -1284,7 +1287,8 @@
      "plan_image",
      "verify_image",
      "review_image",
-     "check_scope"
+     "check_scope",
+     "check_worktree"
     ],
     "output": {
      "report": {
@@ -2356,7 +2360,14 @@
       "label": "Stop the run"
      }
     ],
-    "expires": "never"
+    "expires": "after 3600 s"
+   }
+  },
+  "halt #1": {
+   "kind": "halt",
+   "body": {
+    "code": "wait_expired",
+    "message": "The wait at stage 'scope_image' was not answered in time."
    }
   },
   "scope_image #14": {
@@ -5401,7 +5412,6 @@
        "flow_version": "1.1.0",
        "kind": "action.outcome",
        "stage_id": "commit_image",
-       "action_key": "commit",
        "action_outcome": "done"
       },
       {
@@ -5417,7 +5427,6 @@
        "flow_version": "1.1.0",
        "kind": "action.outcome",
        "stage_id": "push_branch",
-       "action_key": "push",
        "action_outcome": "done"
       },
       {
@@ -5441,7 +5450,6 @@
        "flow_version": "1.1.0",
        "kind": "action.outcome",
        "stage_id": "open_pr",
-       "action_key": "open_pull_request",
        "action_outcome": "done"
       },
       {
@@ -6426,7 +6434,6 @@
        "flow_version": "1.1.0",
        "kind": "action.outcome",
        "stage_id": "commit_image",
-       "action_key": "commit",
        "action_outcome": "done"
       },
       {
@@ -6442,7 +6449,6 @@
        "flow_version": "1.1.0",
        "kind": "action.outcome",
        "stage_id": "push_branch",
-       "action_key": "push",
        "action_outcome": "done"
       },
       {
@@ -6466,7 +6472,6 @@
        "flow_version": "1.1.0",
        "kind": "action.outcome",
        "stage_id": "open_pr",
-       "action_key": "open_pull_request",
        "action_outcome": "done"
       },
       {
@@ -7451,7 +7456,6 @@
        "flow_version": "1.1.0",
        "kind": "action.outcome",
        "stage_id": "commit_image",
-       "action_key": "commit",
        "action_outcome": "done"
       },
       {
@@ -7467,7 +7471,6 @@
        "flow_version": "1.1.0",
        "kind": "action.outcome",
        "stage_id": "push_branch",
-       "action_key": "push",
        "action_outcome": "done"
       },
       {
@@ -7491,7 +7494,6 @@
        "flow_version": "1.1.0",
        "kind": "action.outcome",
        "stage_id": "open_pr",
-       "action_key": "open_pull_request",
        "action_outcome": "done"
       },
       {
@@ -8476,7 +8478,6 @@
        "flow_version": "1.1.0",
        "kind": "action.outcome",
        "stage_id": "commit_image",
-       "action_key": "commit",
        "action_outcome": "done"
       },
       {
@@ -8492,7 +8493,6 @@
        "flow_version": "1.1.0",
        "kind": "action.outcome",
        "stage_id": "push_branch",
-       "action_key": "push",
        "action_outcome": "done"
       },
       {
@@ -8516,7 +8516,6 @@
        "flow_version": "1.1.0",
        "kind": "action.outcome",
        "stage_id": "open_pr",
-       "action_key": "open_pull_request",
        "action_outcome": "done"
       },
       {
@@ -15586,6 +15585,15 @@
    "scope_image #6",
    "finished: escalate:aborted_by_person"
   ],
+  "v3, blocked, scope_image expired": [
+   "started as v3",
+   "scope_image #1",
+   "  -> scope_image blocked #1",
+   "scope_image #7",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
   "v3, denied, scope_image answered retry": [
    "started as v3",
    "scope_image #1",
@@ -16199,6 +16207,15 @@
    "scope_image #6",
    "finished: escalate:aborted_by_person"
   ],
+  "v3, blocked, sub-flows, scope_image expired": [
+   "started as v3",
+   "scope_image #1",
+   "  -> scope_image blocked #1",
+   "scope_image #7",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
   "v3, denied, sub-flows, scope_image answered retry": [
    "started as v3",
    "scope_image #1",
@@ -16811,6 +16828,15 @@
    "  -> abort",
    "scope_image #6",
    "finished: escalate:aborted_by_person"
+  ],
+  "v3, blocked, sub-flows, docs, scope_image expired": [
+   "started as v3",
+   "scope_image #1",
+   "  -> scope_image blocked #1",
+   "scope_image #7",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
   ],
   "v3, denied, sub-flows, docs, scope_image answered retry": [
    "started as v3",
