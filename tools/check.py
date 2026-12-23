@@ -843,9 +843,23 @@ def engine_checks(tier: str, clone: Path, commit: str, base: Tree, head: Tree) -
         raise subprocess.CalledProcessError(1, "engine")
 
 
-def runs(released: str, main: str) -> list[tuple[str, str]]:
-    """The checkouts to check at. main is always one: it is the run that sees every version."""
-    return ([("released", released)] if released != main else []) + [("main", main)]
+def runs(released: str, main: str, main_older: bool = False) -> list[tuple[str, str]]:
+    """The checkouts to check at. main is always one: it is the run that sees every version and compares the expected
+    results. A main older than the released pin (main_older) can tell nothing the pin does not, so the pin is checked
+    once, in main's place."""
+    if released == main or main_older:
+        return [("main", released)]
+    return [("released", released), ("main", main)]
+
+
+def main_older(clone: Path, main: str, released: str) -> bool:
+    """Whether main is an ancestor of the released pin, and not the pin itself. A PR's main is the one the last run of
+    main saw (CI's brain-main), which can be older than a pin moved since. False when there is no clone or it lacks
+    either commit: main is then checked as before."""
+    if main == released or not clone.is_dir():
+        return False
+    return subprocess.run(["git", "merge-base", "--is-ancestor", main, released], cwd=clone,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
 
 def remote_main(repository: str) -> str:
@@ -992,13 +1006,20 @@ def main(argv: list[str] | None = None) -> int:
         tool = layout["sources"][tier]["tooling"]
         if tier in tooling:
             main_commit = a.main or git(Path(tooling[tier]), "rev-parse", "refs/remotes/origin/main").decode().strip()
-            todo = runs(tool["released"], main_commit)
+            older = main_older(Path(tooling[tier]), main_commit, tool["released"])
+            if older:
+                print(f"{tier}: main {main_commit[:12]} is older than the released pin {tool['released'][:12]}: "
+                      "its check is skipped, and the pin is checked in its place, every version and the expected results",
+                      file=sys.stderr)
+            todo = runs(tool["released"], main_commit, older)
         else:
+            older = False
             todo = [("released", tool["released"])]
         if a.product:
             todo = [t for t in todo if t[0] == a.product]
             if not todo:
-                print(f"{tier}: the released commit is main, which has its own run", file=sys.stderr)
+                print(f"{tier}: " + ("main is older than the released pin, which is checked in main's run" if older
+                                     else "the released commit is main, which has its own run"), file=sys.stderr)
         for product, commit in todo:
             result = {"status": "not_run", "only_results_differ": False}
             # No point in running a product's checks on files already known to be wrong.
