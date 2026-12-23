@@ -264,6 +264,21 @@ def needed(field: dict) -> str:
     return out
 
 
+def keys(node, path: str = "") -> set[str]:
+    """The path of every object key in a sample, an empty key included. List items are passed through, never named
+    as fields themselves."""
+    out: set[str] = set()
+    if isinstance(node, dict):
+        for key, value in node.items():
+            here = f"{path}.{key}" if path else key
+            out.add(here)
+            out |= keys(value, here)
+    elif isinstance(node, list):
+        for value in node:
+            out |= keys(value, path + "[]")
+    return out
+
+
 def is_list(shape: dict) -> bool:
     return any(p == "[]" or p.startswith("[]") for p in shape["fields"])
 
@@ -293,9 +308,9 @@ def compare(sample, prose: dict[str, set[str]], shape: dict,
         if field.get("refused") and path in paths:
             out.append((path, "refused", "asks for it", "the reply is refused when it has any text"))
     if shape.get("extraFields") == "refused":
-        for path in sorted(paths):
+        for path in sorted(keys(sample)):
             if path not in fields and not any(f.startswith((path + ".", path + "[")) for f in fields):
-                out.append((path, "extra", "states it", "the shape refuses a reply with a field it lacks"))
+                out.append((path or '""', "extra", "states it", "the shape refuses a reply with a field it lacks"))
     for path, values in sorted(paths.items()):
         field = fields.get(path)
         if field is None:

@@ -121,6 +121,13 @@ class Differences(unittest.TestCase):
             with self.subTest(want=want):
                 got = found(GOOD.replace(old, new))
                 self.assertTrue(any(want in d for d in got), got)
+        # An empty key is a field too; a list's items are not.
+        got = found(GOOD.replace('"decision": ', '"": "x", "decision": '))
+        self.assertTrue(any('"": extra' in d for d in got), got)
+        loose = {**doc, "shapes": {**shapes, "review": {**shapes["review"], "fields": {
+            **SHAPES["review"]["fields"], "links": {"type": "array", "required": False}}}}}
+        self.assertEqual([d for d in rf.differences(tree(GOOD.replace('"decision": ', '"links": ["x"], "decision": ')),
+                                                     loose) if d.startswith("security/review")], [])
         # Only the shape's own word refuses: the list's word stays ignored.
         self.assertEqual(self.found(GOOD.replace('"decision": ', '"other": 1, "decision": ')), [])
         data = json.dumps({**DOC, "shapes": {**SHAPES, "review": {**SHAPES["review"], "extraFields": "maybe"}}}).encode()
