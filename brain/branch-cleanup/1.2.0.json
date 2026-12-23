@@ -2,7 +2,7 @@
   "$schema": "../../schema/brain-flow.schema.json",
   "definitionId": "branch-cleanup",
   "name": "Merged branch and worktree cleanup",
-  "description": "Branch cleanup: lists the local branches and worktrees, gathers the project's branch rules, chooses only merged branches with nothing unpushed and finished worktrees with no change, asks the person to approve the plan with each branch's tip, removes the worktrees without force, deletes the merged local branches, confirms that exactly those are gone, and reports how to restore each. No remote branch is touched.",
+  "description": "Branch cleanup: lists the local branches and worktrees, gathers the project's branch rules, chooses only merged branches with nothing unpushed and finished worktrees with no change, asks the person to approve the plan with each branch's tip, removes the worktrees without force, deletes the merged local branches, confirms that exactly those are gone, and reports how to restore each. No remote branch is touched. Where this Desktop cannot delete a branch from a flow, it deletes none and lists them in the report.",
   "version": 3,
   "requires": {
     "engine": ">=15",
@@ -255,7 +255,7 @@
           "role": "orchestrator",
           "kind": "gate",
           "human_approval_action": "git.branch.delete.local",
-          "human_approval_question": "Remove the worktrees and delete the local branches in 'Cleanup plan'? Each can be restored from the tip it lists. No remote branch is touched. Stop removes nothing.",
+          "human_approval_question": "Remove the worktrees and delete the local branches in 'Cleanup plan'? Each can be restored from the tip it lists. No remote branch is touched. Stop removes nothing. Where this Desktop cannot delete a branch from a flow, as Desktop 0.1.70 cannot, no branch is deleted: the worktrees are still removed, and the report lists each branch with its tip.",
           "timeout": "none",
           "choices": {
             "go": "Remove them",
@@ -625,10 +625,10 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report the run from the earlier steps' results alone: the branches deleted with the command to restore each (`git branch <name> <tip>`), the worktrees removed, what was kept and why, and what waits for a later run; or why nothing was removed. When deleting the branches was refused, say that no branch was deleted and list them, with the worktrees already removed. When deleting the branches was blocked, because this Desktop cannot delete a branch from a flow yet (tracker_action.unsupported), list the exact branches it would have deleted, each with its tip, in the 'Not deleted' section, give that reason, and say plainly that Tamma deleted no branch; the delete moves to a git_action once Tamma and Desktop have a branch-delete key. Reads from `select_candidates`: `found`, `kept`, `tips`, `next_time`, `open_questions`, `branches` (absent when the run stopped before); from `remove_worktrees`: `removed`, `skipped` (absent when nothing was removed); from `recheck_branches`: `branches`, `changed` (absent unless the branches were checked again); from `confirm_cleanup`: `cleanup`, `deleted`, `still_there`, `missing_other`, `open_questions` (absent when nothing was deleted). Reply data: `done` (list of string): what the run removed, each with how to restore it; always present; `not_done` (list of (item, why)): what was kept or left and why; empty when nothing was; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Deleted', 'Removed worktrees', 'Kept', 'How to restore', 'Not deleted'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
+          "brief": "Report the run from the earlier steps' results alone: the branches deleted with the command to restore each (`git branch <name> <tip>`), the worktrees removed, what was kept and why, and what waits for a later run; or why nothing was removed. When deleting the branches was refused, say that no branch was deleted and list them, with the worktrees already removed. Tell these apart from delete_branches' saved result: blocked, refused, or the plan changed after approval. When deleting the branches was blocked, write the file 'Not posted (draft)': the exact branches it would have deleted, each with its tip and the command to delete it, and the reason delete_branches gave; say plainly that Tamma deleted no branch, and that the delete moves to a git_action once Tamma and Desktop have a branch-delete key. Reads from `select_candidates`: `found`, `kept`, `tips`, `next_time`, `open_questions`, `branches` (absent when the run stopped before); from `remove_worktrees`: `removed`, `skipped` (absent when nothing was removed); from `recheck_branches`: `branches`, `changed` (absent unless the branches were checked again); from `confirm_cleanup`: `cleanup`, `deleted`, `still_there`, `missing_other`, `open_questions` (absent when nothing was deleted); from `delete_branches`: `status`, `summary` (the call's saved result: its status and the reason it gave; absent when it did not run). Reply data: `done` (list of string): what the run removed, each with how to restore it; always present; `not_done` (list of (item, why)): what was kept or left and why; empty when nothing was; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Deleted', 'Removed worktrees', 'Kept', 'How to restore'; and, only when the delete was blocked, a document titled 'Not posted (draft)' with the sections 'Why', 'Branches'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
           "acceptance_checks": [
             "Every deleted branch is listed with its restore command",
-            "When the delete was blocked, 'Not deleted' lists every branch it would have deleted, with its tip",
+            "When the delete was blocked, 'Not posted (draft)' lists every branch it would have deleted, with its tip and the reason delete_branches gave",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
@@ -636,7 +636,8 @@
             "select_candidates",
             "remove_worktrees",
             "recheck_branches",
-            "confirm_cleanup"
+            "confirm_cleanup",
+            "delete_branches"
           ],
           "routes": {
             "failed": {

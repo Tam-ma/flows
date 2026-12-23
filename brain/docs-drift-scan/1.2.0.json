@@ -2,7 +2,7 @@
   "$schema": "../../schema/brain-flow.schema.json",
   "definitionId": "docs-drift-scan",
   "name": "Scheduled documentation drift scan",
-  "description": "Documentation drift scan: finds where the last scan stopped, gathers what the docs cover, lists the commits since and the public changes they made (with no record yet, checks every document in scope against the code, batch by batch, instead), finds each doc statement they made wrong, outdated or missing and checks it against the code at that commit, leaves out drift that already has an issue, prepares the issues and the scan's record for the person to approve, files the issues and confirms them before the record moves, records the scan, confirms it, and reports. A record or tracker it cannot read ends the scan as unknown, with nothing written.",
+  "description": "Documentation drift scan: finds where the last scan stopped, gathers what the docs cover, lists the commits since and the public changes they made (with no record yet, checks every document in scope against the code, batch by batch, instead), finds each doc statement they made wrong, outdated or missing and checks it against the code at that commit, leaves out drift that already has an issue, prepares the issues and the scan's record for the person to approve, files the issues and confirms them before the record moves, records the scan, confirms it, and reports. A record or tracker it cannot read ends the scan as unknown, with nothing written. It files and records where the project's tracker allows it; otherwise it keeps a draft in the report.",
   "version": 3,
   "requires": {
     "engine": ">=15",
@@ -24,7 +24,6 @@
       ],
       "outcomes": {
         "completed": "complete",
-        "nothing_to_do": "complete",
         "scan_unknown": "escalate"
       },
       "loops": {
@@ -956,7 +955,7 @@
           "role": "orchestrator",
           "kind": "gate",
           "human_approval_action": "tracker.issue.create",
-          "human_approval_question": "File the issues in 'Drift filing' and add its record to the tracker, under your account? Stop writes nothing: the record stays where it was, so the next scan covers this window again.",
+          "human_approval_question": "File the issues in 'Drift filing' and add its record to the tracker, under your account? Stop writes nothing: the record stays where it was, so the next scan covers this window again. Tamma posts each where the project's tracker allows it; otherwise it keeps it as a draft in the report and posts nothing.",
           "timeout": "none",
           "choices": {
             "file": "File them and record the scan",
@@ -1422,11 +1421,12 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report the scan from the earlier steps' results alone: the window and how it starts, the changes or documents checked, the drift found, the drift filed with links, the drift already covered or carried over, and the record. Say that the record did not move when the person stopped it, filing did not finish, or the record write was refused. When dedupe had issues to file and confirm_issues is absent, the issues were not filed: the person stopped it or the call was refused. When prepare_filing prepared a record and confirm_record is absent, the record was not written. With no record, say how many documents were checked (detect_drift's checked_docs), list those left (prepare_filing's not_recorded_because), and say the record is written only once every document is checked, so a large first scan records only after the person continues it to the end. When a step reported unknown (find_window, collect_changes, plan_batch's scope_unknown, dedupe, confirm_issues or confirm_record), say what could not be read, what was not done because of it, and that the record did not move. Report `ending`: unknown when a step reported unknown; nothing_to_do when the window had no public change, the scope held no document, or dedupe found nothing new, and no step left an unknown, and any record prepared was confirmed; done otherwise. When filing the issues or writing the record was blocked, because this Desktop cannot post to the tracker yet (tracker_action.unsupported), keep each issue exactly as prepare_filing wrote it, and the record's text with the issue it goes on, in the 'Drafts' section, give that reason, say plainly that Tamma posted none of them and that the record did not move, and report `ending` done, never nothing_to_do. Reads from `find_window`: `record`, `window`, `open_questions`; from `collect_changes`: `found`, `changes`, `unknowns`, `open_questions` (absent when there is no record); from `plan_batch`: `next`, `scope`, `unknowns` (absent with a window); from `detect_drift`: `findings`, `checked_docs` (absent when nothing was checked); from `dedupe`: `next_step`, `covered`, `carried_over`, `unknowns` (absent when nothing was checked); from `prepare_filing`: `expected`, `scanned_to`, `record_write`, `not_recorded_because`, `open_questions`, `issues`, `comment`, `new_record` (absent when the run stopped earlier); from `confirm_issues`: `filed`, `found`, `missing`, `unknowns`, `open_questions` (absent when nothing was filed); from `confirm_record`: `recorded`, `record_url`, `unknowns`, `open_questions` (absent when the record was not written). Reply data: `ending` (done | nothing_to_do | unknown): the reported result; always present; `done` (list of string): what the scan did, each with its link; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Window', 'Checked', 'Filed', 'Already covered', 'Record', 'Left', 'Drafts'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
+          "brief": "Report the scan from the earlier steps' results alone: the window and how it starts, the changes or documents checked, the drift found, the drift filed with links, the drift already covered or carried over, and the record. Say that the record did not move when the person stopped it, filing did not finish, or the record write was refused. When dedupe had issues to file and confirm_issues is absent, the issues were not filed; the next step, keep_drafts, says why and keeps them as a draft. When prepare_filing prepared a record and confirm_record is absent, the record was not written. With no record, say how many documents were checked (detect_drift's checked_docs), list those left (prepare_filing's not_recorded_because), and say the record is written only once every document is checked, so a large first scan records only after the person continues it to the end. When a step reported unknown (find_window, collect_changes, plan_batch's scope_unknown, dedupe, confirm_issues or confirm_record), say what could not be read, what was not done because of it, and that the record did not move. Speak of each post on its own: the issues confirm_issues found were filed, even when the record after them was not written; the record was written only when confirm_record found it. Report `ending`: unknown when a step reported unknown; done otherwise, also when the scan found nothing new: this version has no nothing_to_do, because the scan checks out a commit and moves its record before it reports. Reads from `find_window`: `record`, `window`, `open_questions`; from `collect_changes`: `found`, `changes`, `unknowns`, `open_questions` (absent when there is no record); from `plan_batch`: `next`, `scope`, `unknowns` (absent with a window); from `detect_drift`: `findings`, `checked_docs` (absent when nothing was checked); from `dedupe`: `next_step`, `covered`, `carried_over`, `unknowns` (absent when nothing was checked); from `prepare_filing`: `expected`, `scanned_to`, `record_write`, `not_recorded_because`, `open_questions`, `issues`, `comment`, `new_record` (absent when the run stopped earlier); from `confirm_issues`: `filed`, `found`, `missing`, `unknowns`, `open_questions` (absent when nothing was filed); from `confirm_record`: `recorded`, `record_url`, `unknowns`, `open_questions` (absent when the record was not written). Reply data: `ending` (done | unknown): the reported result; always present; `done` (list of string): what the scan did, each with its link; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Window', 'Checked', 'Filed', 'Already covered', 'Record', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
           "acceptance_checks": [
             "Every issue found is in done with its link",
             "Every unknown and open question of the steps it reads is in left or open_questions",
-            "ending is nothing_to_do only when no step it reads reported unknown",
+            "ending is done only when no step it reads reported unknown",
+            "No issue confirm_issues found is called not filed",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
@@ -1442,7 +1442,6 @@
           ],
           "result": [
             "done",
-            "nothing_to_do",
             "unknown"
           ],
           "output": {
@@ -1450,7 +1449,6 @@
               "ending": {
                 "enum": [
                   "done",
-                  "nothing_to_do",
                   "unknown"
                 ]
               }
@@ -1497,13 +1495,80 @@
                 }
               }
             },
-            "done": "complete",
-            "nothing_to_do": {
-              "end": "nothing_to_do"
-            },
+            "done": "next",
             "unknown": {
               "end": "scan_unknown"
             }
+          }
+        },
+        {
+          "stage_id": "keep_drafts",
+          "title": "Keep what was not posted as a draft",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Say, for each post this scan prepared, whether it reached the tracker, from the steps' results alone: the issues (prepare_filing's issues) were filed when confirm_issues found them; the record (prepare_filing's comment on the record issue, or its new_record) was written when confirm_record found it. For each post that did not reach the tracker, give the reason from its call's saved result (file_issues for the issues, add_record or create_record for the record): blocked, with the reason the call gave, such as this Desktop not being able to post to the tracker yet; refused; the filing changed after approval; or, with no saved result, the person stopped before it. When any post was blocked, write the file 'Not posted (draft)': each such post's exact text as prepare_filing wrote it and its target, and the reason; say plainly that Tamma did not post it, and, when the record was one of them, that it did not move, so the next scan covers this window again. Never call an issue confirm_issues found not posted. Change nothing outside the run's folder. Reads from `prepare_filing`: `issues`, `comment`, `new_record`, `record_write` (absent when the run stopped earlier); from `confirm_issues`: `filed`, `found`, `missing` (absent when nothing was filed); from `confirm_record`: `recorded`, `record_url` (absent when the record was not written); from `file_issues`: `status`, `summary` (the call's saved result: its status and the reason it gave; absent when it did not run); from `add_record`: `status`, `summary` (the call's saved result: its status and the reason it gave; absent when it did not run); from `create_record`: `status`, `summary` (the call's saved result: its status and the reason it gave; absent when it did not run). Reply data: `posts` (list of (post: issues | record, reached: true | false, why)): one per post prepared; empty when nothing was prepared; `drafts_kept` (list of string): each post kept in 'Not posted (draft)'; empty unless a post was blocked; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Not posted (draft)' with the sections 'Why', 'Issues', 'Record', only when a post was blocked. Do not return `blocked`: say what the results give. Return `failed` when the step could not run.",
+          "acceptance_checks": [
+            "posts has one entry per post prepare_filing prepared",
+            "When a post was blocked, 'Not posted (draft)' holds its exact text, its target and the reason its call gave, and says Tamma did not post it",
+            "No issue confirm_issues found is called not posted",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "prepare_filing",
+            "confirm_issues",
+            "confirm_record",
+            "file_issues",
+            "add_record",
+            "create_record"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "keep_drafts",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "keep_drafts",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "pass": "complete"
           }
         }
       ]
