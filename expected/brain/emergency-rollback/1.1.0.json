@@ -54,8 +54,6 @@
        "read",
        "grep",
        "glob",
-       "git_read",
-       "forge_read",
        "bash"
       ]
      }
@@ -278,6 +276,211 @@
     ]
    }
   },
+  "report #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "report",
+    "role": "tech_writer",
+    "recommended_tier": "balanced",
+    "brief": "Report the run from the steps' results only, adding nothing they do not say. Say what ran on the target before and after, with the times read, the release returned to and the command run, as plan_rollback settled them, and how each finding of an earlier rollback that did not recover was answered. Every change the rollback could not undo goes in left, with who should act, and so does the fix of the release that was rolled back. A step that did not run, because the run went round it or was stopped, is reported as not done, with the reason its results give. Reads from `state_request`: `asked`, `open_questions`; from `find_last_good`: `target`, `live_now`, `last_good`, `cannot_undo`, `open_questions`; from `plan_rollback`: `last_good`, `command`, `addressed`, `open_questions`; from `run_rollback`: `ran`, `open_questions`; from `verify_recovery`: `live_after`, `readings`, `recovered`, `open_questions`; from `smoke_test`: `tests`, `not_run`, `open_questions`; from `diagnose`: `findings`, `open_questions`. Reply data: `done` (list of (item, evidence)): what the run did, each with the step result or link that shows it; always present; `not_done` (list of (item, why)): what was asked and not done, and every step that did not run; empty when nothing was left undone; `left` (list of (item, who)): every open question, unknown and follow-up, with who should act where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result can be read.",
+    "acceptance_checks": [
+     "Every done item cites the result or link that shows it",
+     "Every open question of the steps read is in left or open_questions",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tech_writer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "state_request",
+     "find_last_good",
+     "plan_rollback",
+     "run_rollback",
+     "verify_recovery",
+     "smoke_test"
+    ]
+   }
+  },
+  "complete #1": {
+   "kind": "complete"
+  },
+  "state_request #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-state_request-1",
+    "stage_id": "state_request",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'State the request' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #1": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'state_request'."
+   }
+  },
+  "state_request #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-state_request-1",
+    "stage_id": "state_request",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'State the request' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "run_rollback #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-run_rollback-2",
+    "stage_id": "run_rollback",
+    "kind": "escalation",
+    "reason_code": "needs_revision",
+    "question": "'Run the approved rollback' needs a decision (needs_revision). What should happen next?",
+    "options": [
+     {
+      "id": "check",
+      "label": "Check",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #2": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'run_rollback'."
+   }
+  },
+  "find_last_good #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-find_last_good-1",
+    "stage_id": "find_last_good",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'Find the last good release and the recorded rollback' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #3": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'find_last_good'."
+   }
+  },
+  "approve_rollback #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "approve_rollback",
+    "reason_code": "declined",
+    "message": "The run ended as 'declined'."
+   }
+  },
+  "recheck_live #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-recheck_live-2",
+    "stage_id": "recheck_live",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Check that nothing changed since the plan' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "plan",
+      "label": "Plan",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #4": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'recheck_live'."
+   }
+  },
+  "run_rollback #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-run_rollback-2",
+    "stage_id": "run_rollback",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Run the approved rollback' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "check",
+      "label": "Check",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
   "diagnose #1": {
    "kind": "execute",
    "body": {
@@ -300,8 +503,6 @@
        "read",
        "grep",
        "glob",
-       "git_read",
-       "forge_read",
        "bash"
       ]
      }
@@ -364,179 +565,11 @@
     "expires": "never"
    }
   },
-  "halt #1": {
-   "kind": "halt",
-   "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'diagnose'."
-   }
-  },
-  "state_request #2": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-state_request-1",
-    "stage_id": "state_request",
-    "kind": "escalation",
-    "reason_code": "stage_failed",
-    "question": "'State the request' needs a decision (stage_failed). What should happen next?",
-    "options": [
-     {
-      "id": "again",
-      "label": "Again",
-      "orchestrator": true
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "halt #2": {
-   "kind": "halt",
-   "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'state_request'."
-   }
-  },
-  "state_request #3": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-state_request-1",
-    "stage_id": "state_request",
-    "kind": "escalation",
-    "reason_code": "blocked",
-    "question": "'State the request' needs a decision (blocked). What should happen next?",
-    "options": [
-     {
-      "id": "again",
-      "label": "Again",
-      "orchestrator": true
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "run_rollback #2": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-run_rollback-2",
-    "stage_id": "run_rollback",
-    "kind": "escalation",
-    "reason_code": "needs_revision",
-    "question": "'Run the approved rollback' needs a decision (needs_revision). What should happen next?",
-    "options": [
-     {
-      "id": "check",
-      "label": "Check",
-      "orchestrator": true
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "halt #3": {
-   "kind": "halt",
-   "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'run_rollback'."
-   }
-  },
-  "find_last_good #2": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-find_last_good-1",
-    "stage_id": "find_last_good",
-    "kind": "escalation",
-    "reason_code": "blocked",
-    "question": "'Find the last good release and the recorded rollback' needs a decision (blocked). What should happen next?",
-    "options": [
-     {
-      "id": "again",
-      "label": "Again",
-      "orchestrator": true
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "halt #4": {
-   "kind": "halt",
-   "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'find_last_good'."
-   }
-  },
-  "approve_rollback #2": {
-   "kind": "escalate",
-   "body": {
-    "stage_id": "approve_rollback",
-    "reason_code": "declined",
-    "message": "The run ended as 'declined'."
-   }
-  },
-  "recheck_live #2": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-recheck_live-2",
-    "stage_id": "recheck_live",
-    "kind": "escalation",
-    "reason_code": "asked_by_flow",
-    "question": "'Check that nothing changed since the plan' needs a decision (asked_by_flow). What should happen next?",
-    "options": [
-     {
-      "id": "plan",
-      "label": "Plan",
-      "orchestrator": true
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
-     }
-    ],
-    "expires": "never"
-   }
-  },
   "halt #5": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
-    "message": "A person stopped the run at stage 'recheck_live'."
-   }
-  },
-  "run_rollback #3": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-run_rollback-2",
-    "stage_id": "run_rollback",
-    "kind": "escalation",
-    "reason_code": "stage_failed",
-    "question": "'Run the approved rollback' needs a decision (stage_failed). What should happen next?",
-    "options": [
-     {
-      "id": "check",
-      "label": "Check",
-      "orchestrator": true
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
-     }
-    ],
-    "expires": "never"
+    "message": "A person stopped the run at stage 'diagnose'."
    }
   },
   "run_rollback #4": {
@@ -795,14 +828,14 @@
     "expires": "never"
    }
   },
-  "diagnose #4": {
+  "report #2": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-diagnose-2",
-    "stage_id": "diagnose",
+    "wait_id": "ask-report-2",
+    "stage_id": "report",
     "kind": "escalation",
     "reason_code": "stage_failed",
-    "question": "'Find why the service has not recovered' needs a decision (stage_failed). What should happen next?",
+    "question": "'Report what was done and what is left' needs a decision (stage_failed). What should happen next?",
     "options": [
      {
       "id": "again",
@@ -810,12 +843,138 @@
       "orchestrator": true
      },
      {
-      "id": "person",
-      "label": "Person",
-      "orchestrator": true
+      "id": "stop",
+      "label": "Stop"
      }
     ],
     "expires": "never"
+   }
+  },
+  "halt #9": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'report'."
+   }
+  },
+  "state_request #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-state_request-2",
+    "stage_id": "state_request",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'State the request' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "state_request #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-state_request-2",
+    "stage_id": "state_request",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'State the request' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "smoke_test #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-smoke_test-3",
+    "stage_id": "smoke_test",
+    "kind": "escalation",
+    "reason_code": "needs_revision",
+    "question": "'Run the smoke tests' needs a decision (needs_revision). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "find_last_good #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-find_last_good-2",
+    "stage_id": "find_last_good",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'Find the last good release and the recorded rollback' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "approve_rollback #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve_rollback-3",
+    "stage_id": "approve_rollback",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve 'Approve the rollback' (deploy.rollback.production)?",
+    "question_fill": {
+     "fill": "Roll {plan_rollback.target} back to {plan_rollback.last_good_text} by running exactly: {plan_rollback.command} -- A rollback cannot undo: {plan_rollback.cannot_undo_text} -- The way back, if the rollback makes things worse, is: {plan_rollback.way_back} -- What runs now and the signals are in the result of 'Find the last good release and the recorded rollback'. Declining changes nothing."
+    },
+    "reads_stages": [
+     "plan_rollback"
+    ],
+    "options": [
+     {
+      "id": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "decline",
+      "label": "Decline"
+     }
+    ],
+    "action_key": "deploy.rollback.production",
+    "expires": "never",
+    "binds": {
+     "name": "rollback_plan",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
    }
   },
   "plan_rollback #3": {
@@ -870,39 +1029,7 @@
     }
    }
   },
-  "approve_rollback #3": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "approve-approve_rollback-3",
-    "stage_id": "approve_rollback",
-    "kind": "action_approval",
-    "reason_code": "human_approval_required",
-    "question": "Approve 'Approve the rollback' (deploy.rollback.production)?",
-    "question_fill": {
-     "fill": "Roll {plan_rollback.target} back to {plan_rollback.last_good_text} by running exactly: {plan_rollback.command} -- A rollback cannot undo: {plan_rollback.cannot_undo_text} -- The way back, if the rollback makes things worse, is: {plan_rollback.way_back} -- What runs now and the signals are in the result of 'Find the last good release and the recorded rollback'. Declining changes nothing."
-    },
-    "reads_stages": [
-     "plan_rollback"
-    ],
-    "options": [
-     {
-      "id": "approve",
-      "label": "Approve"
-     },
-     {
-      "id": "decline",
-      "label": "Decline"
-     }
-    ],
-    "action_key": "deploy.rollback.production",
-    "expires": "never",
-    "binds": {
-     "name": "rollback_plan",
-     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
-    }
-   }
-  },
-  "diagnose #5": {
+  "diagnose #4": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-diagnose-4",
@@ -930,7 +1057,7 @@
     "expires": "never"
    }
   },
-  "diagnose #6": {
+  "diagnose #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-diagnose-5",
@@ -1092,143 +1219,6 @@
     "message": "The run ended as 'not_recovered'."
    }
   },
-  "state_request #4": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-state_request-2",
-    "stage_id": "state_request",
-    "kind": "escalation",
-    "reason_code": "stage_failed",
-    "question": "'State the request' needs a decision (stage_failed). What should happen next?",
-    "options": [
-     {
-      "id": "again",
-      "label": "Again",
-      "orchestrator": true
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "state_request #5": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-state_request-2",
-    "stage_id": "state_request",
-    "kind": "escalation",
-    "reason_code": "blocked",
-    "question": "'State the request' needs a decision (blocked). What should happen next?",
-    "options": [
-     {
-      "id": "again",
-      "label": "Again",
-      "orchestrator": true
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "smoke_test #5": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-smoke_test-3",
-    "stage_id": "smoke_test",
-    "kind": "escalation",
-    "reason_code": "needs_revision",
-    "question": "'Run the smoke tests' needs a decision (needs_revision). What should happen next?",
-    "options": [
-     {
-      "id": "again",
-      "label": "Again",
-      "orchestrator": true
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "find_last_good #4": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-find_last_good-2",
-    "stage_id": "find_last_good",
-    "kind": "escalation",
-    "reason_code": "blocked",
-    "question": "'Find the last good release and the recorded rollback' needs a decision (blocked). What should happen next?",
-    "options": [
-     {
-      "id": "again",
-      "label": "Again",
-      "orchestrator": true
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "diagnose #7": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-diagnose-3",
-    "stage_id": "diagnose",
-    "kind": "escalation",
-    "reason_code": "asked_by_flow",
-    "question": "'Find why the service has not recovered' needs a decision (asked_by_flow). What should happen next?",
-    "options": [
-     {
-      "id": "plan",
-      "label": "Plan",
-      "orchestrator": true
-     },
-     {
-      "id": "way_back",
-      "label": "Way back",
-      "orchestrator": true
-     },
-     {
-      "id": "person",
-      "label": "Person",
-      "orchestrator": true
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "diagnose #8": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-diagnose-4",
-    "stage_id": "diagnose",
-    "kind": "escalation",
-    "reason_code": "asked_by_flow",
-    "question": "'Find why the service has not recovered' needs a decision (asked_by_flow). What should happen next?",
-    "options": [
-     {
-      "id": "report",
-      "label": "Report"
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
-     }
-    ],
-    "expires": "never"
-   }
-  },
   "run_way_back #2": {
    "kind": "await_human",
    "body": {
@@ -1251,7 +1241,7 @@
     "expires": "never"
    }
   },
-  "halt #9": {
+  "halt #10": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
@@ -1289,6 +1279,55 @@
     "kind": "escalation",
     "reason_code": "asked_by_flow",
     "question": "'Settle the rollback plan' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "diagnose #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-diagnose-3",
+    "stage_id": "diagnose",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Find why the service has not recovered' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "plan",
+      "label": "Plan",
+      "orchestrator": true
+     },
+     {
+      "id": "way_back",
+      "label": "Way back",
+      "orchestrator": true
+     },
+     {
+      "id": "person",
+      "label": "Person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "diagnose #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-diagnose-4",
+    "stage_id": "diagnose",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Find why the service has not recovered' needs a decision (asked_by_flow). What should happen next?",
     "options": [
      {
       "id": "report",
@@ -1346,7 +1385,7 @@
     "expires": "never"
    }
   },
-  "halt #10": {
+  "halt #11": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
@@ -1441,14 +1480,14 @@
     "expires": "never"
    }
   },
-  "diagnose #9": {
+  "report #3": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-diagnose-3",
-    "stage_id": "diagnose",
+    "wait_id": "ask-report-3",
+    "stage_id": "report",
     "kind": "escalation",
     "reason_code": "stage_failed",
-    "question": "'Find why the service has not recovered' needs a decision (stage_failed). What should happen next?",
+    "question": "'Report what was done and what is left' needs a decision (stage_failed). What should happen next?",
     "options": [
      {
       "id": "again",
@@ -1456,9 +1495,8 @@
       "orchestrator": true
      },
      {
-      "id": "person",
-      "label": "Person",
-      "orchestrator": true
+      "id": "stop",
+      "label": "Stop"
      }
     ],
     "expires": "never"
@@ -1550,10 +1588,10 @@
      "summary": "stub"
     }
    ],
-   "result": "not_recovered",
+   "result": "recovered",
    "executed_role": "sre"
   },
-  "diagnose succeeded #1": {
+  "report succeeded #1": {
    "status": "succeeded",
    "documents": [
     {
@@ -1563,7 +1601,7 @@
      "summary": "stub"
     }
    ],
-   "executed_role": "sre"
+   "executed_role": "tech_writer"
   },
   "state_request failed #1": {
    "status": "failed",
@@ -1872,6 +1910,31 @@
    "result": "failing",
    "executed_role": "tester"
   },
+  "verify_recovery succeeded #2": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "not_recovered",
+   "executed_role": "sre"
+  },
+  "diagnose succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "sre"
+  },
   "run_rollback failed #2": {
    "status": "failed",
    "documents": [],
@@ -1916,7 +1979,7 @@
    "result": "unknown",
    "executed_role": "tester"
   },
-  "verify_recovery succeeded #2": {
+  "verify_recovery succeeded #3": {
    "status": "succeeded",
    "documents": [
     {
@@ -1985,7 +2048,7 @@
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
-   "result": "not_recovered",
+   "result": "recovered",
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -1994,7 +2057,7 @@
    },
    "executed_role": "sre"
   },
-  "diagnose failed #1": {
+  "report failed #1": {
    "status": "failed",
    "documents": [
     {
@@ -2014,7 +2077,30 @@
     "unmet": 1,
     "untested": 0
    },
-   "executed_role": "sre"
+   "executed_role": "tech_writer"
+  },
+  "smoke_test needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "result": "passed",
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tester"
   },
   "run_way_back succeeded #1": {
    "status": "succeeded",
@@ -2049,29 +2135,6 @@
     }
    ],
    "executed_role": "tech_writer"
-  },
-  "smoke_test needs_revision #1": {
-   "status": "needs_revision",
-   "documents": [
-    {
-     "kind": "summary",
-     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-     "byte_len": 1,
-     "summary": "stub"
-    }
-   ],
-   "tests_passed": false,
-   "lint_passed": false,
-   "review_approved": false,
-   "changed": false,
-   "result": "passed",
-   "acceptance": {
-    "criteria": 2,
-    "met": 1,
-    "unmet": 1,
-    "untested": 0
-   },
-   "executed_role": "tester"
   },
   "run_way_back failed #1": {
    "status": "failed",
@@ -2327,7 +2390,7 @@
     }
    },
    "  -> verify_recovery succeeded #1",
-   "diagnose #1",
+   "report #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -2337,10 +2400,10 @@
        "flow_version": "1.1.0",
        "elsa_instance_id": "<id 1>",
        "workflow_id": "emergency-rollback",
-       "stage_id": "diagnose",
-       "stage_label": "diagnose",
+       "stage_id": "report",
+       "stage_label": "report",
        "waiting_for": "step",
-       "decision": "diagnose #1",
+       "decision": "report #1",
        "round": 0,
        "run_context": {
         "device_id": "runner-device",
@@ -2351,58 +2414,8 @@
      ]
     }
    },
-   "  -> diagnose succeeded #1",
-   "diagnose #2",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "emergency-rollback",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "emergency-rollback",
-       "stage_id": "diagnose",
-       "stage_label": "Waiting for you",
-       "waiting_for": "human",
-       "decision": "diagnose #2",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> person",
-   "diagnose #3",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "emergency-rollback",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "emergency-rollback",
-       "stage_id": "diagnose",
-       "stage_label": "Waiting for you",
-       "waiting_for": "human",
-       "decision": "diagnose #3",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> stop",
-   "halt #1",
+   "  -> report succeeded #1",
+   "complete #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -2518,49 +2531,16 @@
        "flow_id": "emergency-rollback",
        "flow_version": "1.1.0",
        "kind": "stage.changed",
-       "stage_id": "diagnose",
+       "stage_id": "report",
        "from_stage": "verify_recovery",
-       "to_stage": "diagnose"
-      },
-      {
-       "flow_id": "emergency-rollback",
-       "flow_version": "1.1.0",
-       "kind": "run.awaiting_human",
-       "stage_id": "diagnose",
-       "wait_id": "ask-diagnose-2"
-      },
-      {
-       "flow_id": "emergency-rollback",
-       "flow_version": "1.1.0",
-       "kind": "run.resumed",
-       "stage_id": "diagnose",
-       "wait_id": "ask-diagnose-2",
-       "choice": "person",
-       "answered_by": "user"
-      },
-      {
-       "flow_id": "emergency-rollback",
-       "flow_version": "1.1.0",
-       "kind": "run.awaiting_human",
-       "stage_id": "diagnose",
-       "wait_id": "ask-diagnose-3"
-      },
-      {
-       "flow_id": "emergency-rollback",
-       "flow_version": "1.1.0",
-       "kind": "run.resumed",
-       "stage_id": "diagnose",
-       "wait_id": "ask-diagnose-3",
-       "choice": "stop",
-       "answered_by": "user"
+       "to_stage": "report"
       },
       {
        "flow_id": "emergency-rollback",
        "flow_version": "1.1.0",
        "kind": "run.finished",
-       "stage_id": "diagnose",
-       "outcome": "halted",
-       "reason_code": "cancelled"
+       "stage_id": "report",
+       "outcome": "completed"
       }
      ],
      "run_context": {
@@ -2570,7 +2550,7 @@
      }
     }
    },
-   "finished: halt:cancelled"
+   "finished: complete"
   ],
   "v1, fail": [
    "started as v1",
@@ -2582,7 +2562,7 @@
    "  -> state_request failed #1",
    "state_request #2",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v1, blocked": [
@@ -2591,7 +2571,7 @@
    "  -> state_request blocked #1",
    "state_request #3",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v1, denied": [
@@ -2600,7 +2580,7 @@
    "  -> state_request failed #2",
    "state_request #3",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v1, recover": [
@@ -2635,7 +2615,7 @@
    "  -> run_rollback needs_revision #1",
    "run_rollback #2",
    "  -> stop",
-   "halt #3",
+   "halt #2",
    "finished: halt:cancelled"
   ],
   "v2, pass": [
@@ -2840,7 +2820,7 @@
     }
    },
    "  -> verify_recovery succeeded #1",
-   "diagnose #1",
+   "report #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -2850,10 +2830,10 @@
        "flow_version": "1.1.0",
        "elsa_instance_id": "<id 1>",
        "workflow_id": "emergency-rollback",
-       "stage_id": "diagnose",
-       "stage_label": "diagnose",
+       "stage_id": "report",
+       "stage_label": "report",
        "waiting_for": "step",
-       "decision": "diagnose #1",
+       "decision": "report #1",
        "round": 0,
        "run_context": {
         "device_id": "runner-device",
@@ -2864,58 +2844,8 @@
      ]
     }
    },
-   "  -> diagnose succeeded #1",
-   "diagnose #2",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "emergency-rollback",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "emergency-rollback",
-       "stage_id": "diagnose",
-       "stage_label": "Waiting for you",
-       "waiting_for": "human",
-       "decision": "diagnose #2",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> person",
-   "diagnose #3",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "emergency-rollback",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "emergency-rollback",
-       "stage_id": "diagnose",
-       "stage_label": "Waiting for you",
-       "waiting_for": "human",
-       "decision": "diagnose #3",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> stop",
-   "halt #1",
+   "  -> report succeeded #1",
+   "complete #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -3031,49 +2961,16 @@
        "flow_id": "emergency-rollback",
        "flow_version": "1.1.0",
        "kind": "stage.changed",
-       "stage_id": "diagnose",
+       "stage_id": "report",
        "from_stage": "verify_recovery",
-       "to_stage": "diagnose"
-      },
-      {
-       "flow_id": "emergency-rollback",
-       "flow_version": "1.1.0",
-       "kind": "run.awaiting_human",
-       "stage_id": "diagnose",
-       "wait_id": "ask-diagnose-2"
-      },
-      {
-       "flow_id": "emergency-rollback",
-       "flow_version": "1.1.0",
-       "kind": "run.resumed",
-       "stage_id": "diagnose",
-       "wait_id": "ask-diagnose-2",
-       "choice": "person",
-       "answered_by": "user"
-      },
-      {
-       "flow_id": "emergency-rollback",
-       "flow_version": "1.1.0",
-       "kind": "run.awaiting_human",
-       "stage_id": "diagnose",
-       "wait_id": "ask-diagnose-3"
-      },
-      {
-       "flow_id": "emergency-rollback",
-       "flow_version": "1.1.0",
-       "kind": "run.resumed",
-       "stage_id": "diagnose",
-       "wait_id": "ask-diagnose-3",
-       "choice": "stop",
-       "answered_by": "user"
+       "to_stage": "report"
       },
       {
        "flow_id": "emergency-rollback",
        "flow_version": "1.1.0",
        "kind": "run.finished",
-       "stage_id": "diagnose",
-       "outcome": "halted",
-       "reason_code": "cancelled"
+       "stage_id": "report",
+       "outcome": "completed"
       }
      ],
      "run_context": {
@@ -3083,7 +2980,7 @@
      }
     }
    },
-   "finished: halt:cancelled"
+   "finished: complete"
   ],
   "v2, fail": [
    "started as v2",
@@ -3095,7 +2992,7 @@
    "  -> state_request failed #1",
    "state_request #2",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v2, blocked": [
@@ -3104,7 +3001,7 @@
    "  -> state_request blocked #1",
    "state_request #3",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v2, denied": [
@@ -3113,7 +3010,7 @@
    "  -> state_request failed #2",
    "state_request #3",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v2, recover": [
@@ -3148,7 +3045,7 @@
    "  -> run_rollback needs_revision #1",
    "run_rollback #2",
    "  -> stop",
-   "halt #3",
+   "halt #2",
    "finished: halt:cancelled"
   ],
   "v3, pass": [
@@ -3353,7 +3250,7 @@
     }
    },
    "  -> verify_recovery succeeded #1",
-   "diagnose #1",
+   "report #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -3363,10 +3260,10 @@
        "flow_version": "1.1.0",
        "elsa_instance_id": "<id 1>",
        "workflow_id": "emergency-rollback",
-       "stage_id": "diagnose",
-       "stage_label": "diagnose",
+       "stage_id": "report",
+       "stage_label": "report",
        "waiting_for": "step",
-       "decision": "diagnose #1",
+       "decision": "report #1",
        "round": 0,
        "run_context": {
         "device_id": "runner-device",
@@ -3377,58 +3274,8 @@
      ]
     }
    },
-   "  -> diagnose succeeded #1",
-   "diagnose #2",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "emergency-rollback",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "emergency-rollback",
-       "stage_id": "diagnose",
-       "stage_label": "Waiting for you",
-       "waiting_for": "human",
-       "decision": "diagnose #2",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> person",
-   "diagnose #3",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "emergency-rollback",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "emergency-rollback",
-       "stage_id": "diagnose",
-       "stage_label": "Waiting for you",
-       "waiting_for": "human",
-       "decision": "diagnose #3",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> stop",
-   "halt #1",
+   "  -> report succeeded #1",
+   "complete #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -3544,49 +3391,16 @@
        "flow_id": "emergency-rollback",
        "flow_version": "1.1.0",
        "kind": "stage.changed",
-       "stage_id": "diagnose",
+       "stage_id": "report",
        "from_stage": "verify_recovery",
-       "to_stage": "diagnose"
-      },
-      {
-       "flow_id": "emergency-rollback",
-       "flow_version": "1.1.0",
-       "kind": "run.awaiting_human",
-       "stage_id": "diagnose",
-       "wait_id": "ask-diagnose-2"
-      },
-      {
-       "flow_id": "emergency-rollback",
-       "flow_version": "1.1.0",
-       "kind": "run.resumed",
-       "stage_id": "diagnose",
-       "wait_id": "ask-diagnose-2",
-       "choice": "person",
-       "answered_by": "user"
-      },
-      {
-       "flow_id": "emergency-rollback",
-       "flow_version": "1.1.0",
-       "kind": "run.awaiting_human",
-       "stage_id": "diagnose",
-       "wait_id": "ask-diagnose-3"
-      },
-      {
-       "flow_id": "emergency-rollback",
-       "flow_version": "1.1.0",
-       "kind": "run.resumed",
-       "stage_id": "diagnose",
-       "wait_id": "ask-diagnose-3",
-       "choice": "stop",
-       "answered_by": "user"
+       "to_stage": "report"
       },
       {
        "flow_id": "emergency-rollback",
        "flow_version": "1.1.0",
        "kind": "run.finished",
-       "stage_id": "diagnose",
-       "outcome": "halted",
-       "reason_code": "cancelled"
+       "stage_id": "report",
+       "outcome": "completed"
       }
      ],
      "run_context": {
@@ -3596,7 +3410,7 @@
      }
     }
    },
-   "finished: halt:cancelled"
+   "finished: complete"
   ],
   "v3, fail": [
    "started as v3",
@@ -3608,7 +3422,7 @@
    "  -> state_request failed #1",
    "state_request #2",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v3, blocked": [
@@ -3617,7 +3431,7 @@
    "  -> state_request blocked #1",
    "state_request #3",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v3, denied": [
@@ -3626,7 +3440,7 @@
    "  -> state_request failed #2",
    "state_request #3",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v3, recover": [
@@ -3661,7 +3475,7 @@
    "  -> run_rollback needs_revision #1",
    "run_rollback #2",
    "  -> stop",
-   "halt #3",
+   "halt #2",
    "finished: halt:cancelled"
   ],
   "v1, routing only: the request names no production target": [
@@ -3670,7 +3484,7 @@
    "  -> state_request blocked #2",
    "state_request #3",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v1, routing only: the project records no rollback procedure": [
@@ -3681,7 +3495,7 @@
    "  -> find_last_good blocked #1",
    "find_last_good #2",
    "  -> stop",
-   "halt #4",
+   "halt #3",
    "finished: halt:cancelled"
   ],
   "v1, routing only: the person declines the rollback": [
@@ -3711,7 +3525,7 @@
    "  -> recheck_live succeeded #2",
    "recheck_live #2",
    "  -> stop",
-   "halt #5",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v1, routing only: the rollback command fails": [
@@ -3730,7 +3544,7 @@
    "  -> run_rollback failed #1",
    "run_rollback #3",
    "  -> stop",
-   "halt #3",
+   "halt #2",
    "finished: halt:cancelled"
   ],
   "v1, routing only: a smoke test fails": [
@@ -3750,14 +3564,14 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #2",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
    "  -> person",
    "diagnose #3",
    "  -> stop",
-   "halt #1",
+   "halt #5",
    "finished: halt:cancelled"
   ],
   "v1, routing only: the service has not recovered": [
@@ -3777,14 +3591,14 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
    "  -> person",
    "diagnose #3",
    "  -> stop",
-   "halt #1",
+   "halt #5",
    "finished: halt:cancelled"
   ],
   "v1, routing only: a tool is refused while rolling back": [
@@ -3803,7 +3617,7 @@
    "  -> run_rollback failed #2",
    "run_rollback #4",
    "  -> stop",
-   "halt #3",
+   "halt #2",
    "finished: halt:cancelled"
   ],
   "v1, routing only: the rollback needs a sign-in partway": [
@@ -3822,7 +3636,7 @@
    "  -> run_rollback blocked #1",
    "run_rollback #4",
    "  -> stop",
-   "halt #3",
+   "halt #2",
    "finished: halt:cancelled"
   ],
   "v1, routing only: the way back fails": [
@@ -3842,14 +3656,14 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
    "  -> person",
    "diagnose #3",
    "  -> stop",
-   "halt #1",
+   "halt #5",
    "finished: halt:cancelled"
   ],
   "v1, routing only: production is not back after the way back": [
@@ -3869,14 +3683,14 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
    "  -> person",
    "diagnose #3",
    "  -> stop",
-   "halt #1",
+   "halt #5",
    "finished: halt:cancelled"
   ],
   "v1, routing only: no older release answers the findings": [
@@ -3896,14 +3710,14 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
    "  -> person",
    "diagnose #3",
    "  -> stop",
-   "halt #1",
+   "halt #5",
    "finished: halt:cancelled"
   ],
   "v1, routing only: what runs cannot be read before the rollback": [
@@ -3922,7 +3736,7 @@
    "  -> person",
    "recheck_live #4",
    "  -> stop",
-   "halt #5",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v1, routing only: the smoke tests cannot be run": [
@@ -3965,7 +3779,7 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #2",
+   "  -> verify_recovery succeeded #3",
    "verify_recovery #2",
    "  -> person",
    "verify_recovery #3",
@@ -3990,14 +3804,14 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
    "  -> person",
    "diagnose #3",
    "  -> stop",
-   "halt #1",
+   "halt #5",
    "finished: halt:cancelled"
   ],
   "v3, routing only: the request names no production target": [
@@ -4006,7 +3820,7 @@
    "  -> state_request blocked #2",
    "state_request #3",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v3, routing only: the project records no rollback procedure": [
@@ -4017,7 +3831,7 @@
    "  -> find_last_good blocked #1",
    "find_last_good #2",
    "  -> stop",
-   "halt #4",
+   "halt #3",
    "finished: halt:cancelled"
   ],
   "v3, routing only: the person declines the rollback": [
@@ -4047,7 +3861,7 @@
    "  -> recheck_live succeeded #2",
    "recheck_live #2",
    "  -> stop",
-   "halt #5",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, routing only: the rollback command fails": [
@@ -4066,7 +3880,7 @@
    "  -> run_rollback failed #1",
    "run_rollback #3",
    "  -> stop",
-   "halt #3",
+   "halt #2",
    "finished: halt:cancelled"
   ],
   "v3, routing only: a smoke test fails": [
@@ -4086,14 +3900,14 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #2",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
    "  -> person",
    "diagnose #3",
    "  -> stop",
-   "halt #1",
+   "halt #5",
    "finished: halt:cancelled"
   ],
   "v3, routing only: the service has not recovered": [
@@ -4113,14 +3927,14 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
    "  -> person",
    "diagnose #3",
    "  -> stop",
-   "halt #1",
+   "halt #5",
    "finished: halt:cancelled"
   ],
   "v3, routing only: a tool is refused while rolling back": [
@@ -4139,7 +3953,7 @@
    "  -> run_rollback failed #2",
    "run_rollback #4",
    "  -> stop",
-   "halt #3",
+   "halt #2",
    "finished: halt:cancelled"
   ],
   "v3, routing only: the rollback needs a sign-in partway": [
@@ -4158,7 +3972,7 @@
    "  -> run_rollback blocked #1",
    "run_rollback #4",
    "  -> stop",
-   "halt #3",
+   "halt #2",
    "finished: halt:cancelled"
   ],
   "v3, routing only: the way back fails": [
@@ -4178,14 +3992,14 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
    "  -> person",
    "diagnose #3",
    "  -> stop",
-   "halt #1",
+   "halt #5",
    "finished: halt:cancelled"
   ],
   "v3, routing only: production is not back after the way back": [
@@ -4205,14 +4019,14 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
    "  -> person",
    "diagnose #3",
    "  -> stop",
-   "halt #1",
+   "halt #5",
    "finished: halt:cancelled"
   ],
   "v3, routing only: no older release answers the findings": [
@@ -4232,14 +4046,14 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
    "  -> person",
    "diagnose #3",
    "  -> stop",
-   "halt #1",
+   "halt #5",
    "finished: halt:cancelled"
   ],
   "v3, routing only: what runs cannot be read before the rollback": [
@@ -4258,7 +4072,7 @@
    "  -> person",
    "recheck_live #4",
    "  -> stop",
-   "halt #5",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, routing only: the smoke tests cannot be run": [
@@ -4301,7 +4115,7 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #2",
+   "  -> verify_recovery succeeded #3",
    "verify_recovery #2",
    "  -> person",
    "verify_recovery #3",
@@ -4326,14 +4140,14 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
    "  -> person",
    "diagnose #3",
    "  -> stop",
-   "halt #1",
+   "halt #5",
    "finished: halt:cancelled"
   ],
   "v3, state_request fails": [
@@ -4346,7 +4160,7 @@
    "  -> state_request failed #1",
    "state_request #2",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v3, find_last_good fails": [
@@ -4361,7 +4175,7 @@
    "  -> find_last_good failed #1",
    "find_last_good #3",
    "  -> stop",
-   "halt #4",
+   "halt #3",
    "finished: halt:cancelled"
   ],
   "v3, plan_rollback fails": [
@@ -4399,7 +4213,7 @@
    "  -> recheck_live failed #1",
    "recheck_live #5",
    "  -> stop",
-   "halt #5",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, run_rollback fails": [
@@ -4418,7 +4232,7 @@
    "  -> run_rollback failed #3",
    "run_rollback #3",
    "  -> stop",
-   "halt #3",
+   "halt #2",
    "finished: halt:cancelled"
   ],
   "v3, smoke_test fails": [
@@ -4464,16 +4278,12 @@
    "  -> verify_recovery failed #1",
    "verify_recovery #1",
    "  -> verify_recovery failed #1",
-   "diagnose #1",
-   "  -> diagnose succeeded #1",
-   "diagnose #2",
-   "  -> person",
-   "diagnose #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
-  "v3, diagnose fails": [
+  "v3, report fails": [
    "started as v3",
    "state_request #1",
    "  -> state_request succeeded #1",
@@ -4491,17 +4301,15 @@
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
    "  -> verify_recovery succeeded #1",
-   "diagnose #1",
-   "  -> diagnose failed #1",
-   "diagnose #1",
-   "  -> diagnose failed #1",
-   "diagnose #1",
-   "  -> diagnose failed #1",
-   "diagnose #4",
-   "  -> person",
-   "diagnose #3",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
    "  -> stop",
-   "halt #1",
+   "halt #9",
    "finished: halt:cancelled"
   ],
   "v3, pass, approve_rollback answered decline": [
@@ -4516,113 +4324,6 @@
    "  -> decline",
    "approve_rollback #2",
    "finished: escalate:declined"
-  ],
-  "v3, pass, diagnose answered plan": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "find_last_good #1",
-   "  -> find_last_good succeeded #1",
-   "plan_rollback #1",
-   "  -> plan_rollback succeeded #1",
-   "approve_rollback #1",
-   "  -> approve",
-   "recheck_live #1",
-   "  -> recheck_live succeeded #1",
-   "run_rollback #1",
-   "  -> run_rollback succeeded #1",
-   "smoke_test #1",
-   "  -> smoke_test succeeded #1",
-   "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
-   "diagnose #1",
-   "  -> diagnose succeeded #1",
-   "diagnose #2",
-   "  -> plan",
-   "find_last_good #1",
-   "  -> find_last_good succeeded #1",
-   "plan_rollback #3",
-   "  -> plan_rollback succeeded #1",
-   "approve_rollback #3",
-   "  -> approve",
-   "recheck_live #1",
-   "  -> recheck_live succeeded #1",
-   "run_rollback #1",
-   "  -> run_rollback succeeded #1",
-   "smoke_test #1",
-   "  -> smoke_test succeeded #1",
-   "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
-   "diagnose #1",
-   "  -> diagnose succeeded #1",
-   "diagnose #5",
-   "  -> person",
-   "diagnose #6",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
-  ],
-  "v3, pass, diagnose answered way_back": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "find_last_good #1",
-   "  -> find_last_good succeeded #1",
-   "plan_rollback #1",
-   "  -> plan_rollback succeeded #1",
-   "approve_rollback #1",
-   "  -> approve",
-   "recheck_live #1",
-   "  -> recheck_live succeeded #1",
-   "run_rollback #1",
-   "  -> run_rollback succeeded #1",
-   "smoke_test #1",
-   "  -> smoke_test succeeded #1",
-   "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
-   "diagnose #1",
-   "  -> diagnose succeeded #1",
-   "diagnose #2",
-   "  -> way_back",
-   "approve_way_back #1",
-   "  -> approve",
-   "run_way_back #1",
-   "  -> run_way_back succeeded #1",
-   "check_way_back #1",
-   "  -> check_way_back succeeded #1",
-   "report_not_recovered #1",
-   "  -> report_not_recovered succeeded #1",
-   "report_not_recovered #2",
-   "finished: escalate:not_recovered"
-  ],
-  "v3, pass, diagnose (time 2) answered report": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "find_last_good #1",
-   "  -> find_last_good succeeded #1",
-   "plan_rollback #1",
-   "  -> plan_rollback succeeded #1",
-   "approve_rollback #1",
-   "  -> approve",
-   "recheck_live #1",
-   "  -> recheck_live succeeded #1",
-   "run_rollback #1",
-   "  -> run_rollback succeeded #1",
-   "smoke_test #1",
-   "  -> smoke_test succeeded #1",
-   "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
-   "diagnose #1",
-   "  -> diagnose succeeded #1",
-   "diagnose #2",
-   "  -> person",
-   "diagnose #3",
-   "  -> report",
-   "report_not_recovered #1",
-   "  -> report_not_recovered succeeded #1",
-   "report_not_recovered #2",
-   "finished: escalate:not_recovered"
   ],
   "v3, fail, state_request answered again": [
    "started as v3",
@@ -4642,7 +4343,7 @@
    "  -> state_request failed #1",
    "state_request #4",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v3, blocked, state_request answered again": [
@@ -4655,7 +4356,7 @@
    "  -> state_request blocked #1",
    "state_request #5",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v3, denied, state_request answered again": [
@@ -4668,7 +4369,7 @@
    "  -> state_request failed #2",
    "state_request #5",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v3, recover, approve_rollback answered decline": [
@@ -4745,7 +4446,7 @@
    "  -> state_request blocked #2",
    "state_request #5",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v3, routing only: the project records no rollback procedure, find_last_good answered again": [
@@ -4760,7 +4461,7 @@
    "  -> find_last_good blocked #1",
    "find_last_good #4",
    "  -> stop",
-   "halt #4",
+   "halt #3",
    "finished: halt:cancelled"
   ],
   "v3, routing only: the person declines the rollback, approve_rollback answered approve": [
@@ -4781,14 +4482,10 @@
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
    "  -> verify_recovery succeeded #1",
-   "diagnose #1",
-   "  -> diagnose succeeded #1",
-   "diagnose #2",
-   "  -> person",
-   "diagnose #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, routing only: someone deployed since the plan, approve_rollback answered decline": [
    "started as v3",
@@ -4831,14 +4528,10 @@
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
    "  -> verify_recovery succeeded #1",
-   "diagnose #1",
-   "  -> diagnose succeeded #1",
-   "diagnose #5",
-   "  -> person",
-   "diagnose #6",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, routing only: the rollback command fails, approve_rollback answered decline": [
    "started as v3",
@@ -4873,14 +4566,10 @@
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
    "  -> verify_recovery succeeded #1",
-   "diagnose #1",
-   "  -> diagnose succeeded #1",
-   "diagnose #7",
-   "  -> person",
-   "diagnose #8",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, routing only: a smoke test fails, approve_rollback answered decline": [
    "started as v3",
@@ -4912,7 +4601,7 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #2",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
@@ -4930,14 +4619,14 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #2",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
-   "diagnose #5",
+   "diagnose #4",
    "  -> person",
-   "diagnose #6",
+   "diagnose #5",
    "  -> stop",
-   "halt #1",
+   "halt #5",
    "finished: halt:cancelled"
   ],
   "v3, routing only: a smoke test fails, diagnose answered way_back": [
@@ -4957,7 +4646,7 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #2",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
@@ -4990,7 +4679,7 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #2",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
@@ -5032,7 +4721,7 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
@@ -5050,14 +4739,14 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
-   "diagnose #5",
+   "diagnose #4",
    "  -> person",
-   "diagnose #6",
+   "diagnose #5",
    "  -> stop",
-   "halt #1",
+   "halt #5",
    "finished: halt:cancelled"
   ],
   "v3, routing only: the service has not recovered, diagnose answered way_back": [
@@ -5077,7 +4766,7 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
@@ -5110,7 +4799,7 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
@@ -5155,14 +4844,10 @@
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
    "  -> verify_recovery succeeded #1",
-   "diagnose #1",
-   "  -> diagnose succeeded #1",
-   "diagnose #7",
-   "  -> person",
-   "diagnose #8",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, routing only: the rollback needs a sign-in partway, approve_rollback answered decline": [
    "started as v3",
@@ -5197,14 +4882,10 @@
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
    "  -> verify_recovery succeeded #1",
-   "diagnose #1",
-   "  -> diagnose succeeded #1",
-   "diagnose #7",
-   "  -> person",
-   "diagnose #8",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, routing only: the way back fails, approve_rollback answered decline": [
    "started as v3",
@@ -5236,7 +4917,7 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
@@ -5254,14 +4935,14 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
-   "diagnose #5",
+   "diagnose #4",
    "  -> person",
-   "diagnose #6",
+   "diagnose #5",
    "  -> stop",
-   "halt #1",
+   "halt #5",
    "finished: halt:cancelled"
   ],
   "v3, routing only: the way back fails, diagnose answered way_back": [
@@ -5281,7 +4962,7 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
@@ -5292,7 +4973,7 @@
    "  -> run_way_back failed #1",
    "run_way_back #2",
    "  -> stop",
-   "halt #9",
+   "halt #10",
    "finished: halt:cancelled"
   ],
   "v3, routing only: the way back fails, diagnose (time 2) answered report": [
@@ -5312,7 +4993,7 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
@@ -5354,7 +5035,7 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
@@ -5372,14 +5053,14 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
-   "diagnose #5",
+   "diagnose #4",
    "  -> person",
-   "diagnose #6",
+   "diagnose #5",
    "  -> stop",
-   "halt #1",
+   "halt #5",
    "finished: halt:cancelled"
   ],
   "v3, routing only: production is not back after the way back, diagnose answered way_back": [
@@ -5399,7 +5080,7 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
@@ -5432,7 +5113,7 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
@@ -5474,7 +5155,7 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
@@ -5507,7 +5188,7 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
@@ -5540,7 +5221,7 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
@@ -5587,14 +5268,10 @@
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
    "  -> verify_recovery succeeded #1",
-   "diagnose #1",
-   "  -> diagnose succeeded #1",
-   "diagnose #7",
-   "  -> person",
-   "diagnose #8",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, routing only: the smoke tests cannot be run, approve_rollback answered decline": [
    "started as v3",
@@ -5631,14 +5308,10 @@
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
    "  -> verify_recovery succeeded #1",
-   "diagnose #1",
-   "  -> diagnose succeeded #1",
-   "diagnose #7",
-   "  -> person",
-   "diagnose #8",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, routing only: recovery cannot be read, approve_rollback answered decline": [
    "started as v3",
@@ -5670,19 +5343,15 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #2",
+   "  -> verify_recovery succeeded #3",
    "verify_recovery #2",
    "  -> again",
    "verify_recovery #1",
    "  -> verify_recovery succeeded #1",
-   "diagnose #1",
-   "  -> diagnose succeeded #1",
-   "diagnose #7",
-   "  -> person",
-   "diagnose #8",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, routing only: recovery cannot be read, verify_recovery answered diagnose": [
    "started as v3",
@@ -5701,16 +5370,16 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #2",
+   "  -> verify_recovery succeeded #3",
    "verify_recovery #2",
    "  -> diagnose",
    "diagnose #1",
    "  -> diagnose succeeded #1",
-   "diagnose #7",
+   "diagnose #6",
    "  -> person",
-   "diagnose #8",
+   "diagnose #7",
    "  -> stop",
-   "halt #1",
+   "halt #5",
    "finished: halt:cancelled"
   ],
   "v3, routing only: production cannot be read after the way back, approve_rollback answered decline": [
@@ -5743,7 +5412,7 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
@@ -5761,14 +5430,14 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
-   "diagnose #5",
+   "diagnose #4",
    "  -> person",
-   "diagnose #6",
+   "diagnose #5",
    "  -> stop",
-   "halt #1",
+   "halt #5",
    "finished: halt:cancelled"
   ],
   "v3, routing only: production cannot be read after the way back, diagnose answered way_back": [
@@ -5788,7 +5457,7 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
@@ -5803,7 +5472,7 @@
    "  -> person",
    "check_way_back #3",
    "  -> stop",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, routing only: production cannot be read after the way back, diagnose (time 2) answered report": [
@@ -5823,7 +5492,7 @@
    "smoke_test #1",
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
+   "  -> verify_recovery succeeded #2",
    "diagnose #1",
    "  -> diagnose succeeded #1",
    "diagnose #2",
@@ -5853,7 +5522,7 @@
    "  -> state_request failed #1",
    "state_request #4",
    "  -> stop",
-   "halt #2",
+   "halt #1",
    "finished: halt:cancelled"
   ],
   "v3, find_last_good fails, find_last_good answered again": [
@@ -5876,7 +5545,7 @@
    "  -> find_last_good failed #1",
    "find_last_good #5",
    "  -> stop",
-   "halt #4",
+   "halt #3",
    "finished: halt:cancelled"
   ],
   "v3, plan_rollback fails, plan_rollback answered again": [
@@ -5943,7 +5612,7 @@
    "  -> recheck_live failed #1",
    "recheck_live #6",
    "  -> stop",
-   "halt #5",
+   "halt #4",
    "finished: halt:cancelled"
   ],
   "v3, run_rollback fails, approve_rollback answered decline": [
@@ -5979,14 +5648,10 @@
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
    "  -> verify_recovery succeeded #1",
-   "diagnose #1",
-   "  -> diagnose succeeded #1",
-   "diagnose #7",
-   "  -> person",
-   "diagnose #8",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, smoke_test fails, approve_rollback answered decline": [
    "started as v3",
@@ -6039,126 +5704,7 @@
    "approve_rollback #2",
    "finished: escalate:declined"
   ],
-  "v3, verify_recovery fails, diagnose answered plan": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "find_last_good #1",
-   "  -> find_last_good succeeded #1",
-   "plan_rollback #1",
-   "  -> plan_rollback succeeded #1",
-   "approve_rollback #1",
-   "  -> approve",
-   "recheck_live #1",
-   "  -> recheck_live succeeded #1",
-   "run_rollback #1",
-   "  -> run_rollback succeeded #1",
-   "smoke_test #1",
-   "  -> smoke_test succeeded #1",
-   "verify_recovery #1",
-   "  -> verify_recovery failed #1",
-   "verify_recovery #1",
-   "  -> verify_recovery failed #1",
-   "verify_recovery #1",
-   "  -> verify_recovery failed #1",
-   "diagnose #1",
-   "  -> diagnose succeeded #1",
-   "diagnose #2",
-   "  -> plan",
-   "find_last_good #1",
-   "  -> find_last_good succeeded #1",
-   "plan_rollback #3",
-   "  -> plan_rollback succeeded #1",
-   "approve_rollback #3",
-   "  -> approve",
-   "recheck_live #1",
-   "  -> recheck_live succeeded #1",
-   "run_rollback #1",
-   "  -> run_rollback succeeded #1",
-   "smoke_test #1",
-   "  -> smoke_test succeeded #1",
-   "verify_recovery #1",
-   "  -> verify_recovery failed #1",
-   "diagnose #1",
-   "  -> diagnose succeeded #1",
-   "diagnose #5",
-   "  -> person",
-   "diagnose #6",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
-  ],
-  "v3, verify_recovery fails, diagnose answered way_back": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "find_last_good #1",
-   "  -> find_last_good succeeded #1",
-   "plan_rollback #1",
-   "  -> plan_rollback succeeded #1",
-   "approve_rollback #1",
-   "  -> approve",
-   "recheck_live #1",
-   "  -> recheck_live succeeded #1",
-   "run_rollback #1",
-   "  -> run_rollback succeeded #1",
-   "smoke_test #1",
-   "  -> smoke_test succeeded #1",
-   "verify_recovery #1",
-   "  -> verify_recovery failed #1",
-   "verify_recovery #1",
-   "  -> verify_recovery failed #1",
-   "verify_recovery #1",
-   "  -> verify_recovery failed #1",
-   "diagnose #1",
-   "  -> diagnose succeeded #1",
-   "diagnose #2",
-   "  -> way_back",
-   "approve_way_back #1",
-   "  -> approve",
-   "run_way_back #1",
-   "  -> run_way_back succeeded #1",
-   "check_way_back #1",
-   "  -> check_way_back succeeded #1",
-   "report_not_recovered #1",
-   "  -> report_not_recovered succeeded #1",
-   "report_not_recovered #2",
-   "finished: escalate:not_recovered"
-  ],
-  "v3, verify_recovery fails, diagnose (time 2) answered report": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "find_last_good #1",
-   "  -> find_last_good succeeded #1",
-   "plan_rollback #1",
-   "  -> plan_rollback succeeded #1",
-   "approve_rollback #1",
-   "  -> approve",
-   "recheck_live #1",
-   "  -> recheck_live succeeded #1",
-   "run_rollback #1",
-   "  -> run_rollback succeeded #1",
-   "smoke_test #1",
-   "  -> smoke_test succeeded #1",
-   "verify_recovery #1",
-   "  -> verify_recovery failed #1",
-   "verify_recovery #1",
-   "  -> verify_recovery failed #1",
-   "verify_recovery #1",
-   "  -> verify_recovery failed #1",
-   "diagnose #1",
-   "  -> diagnose succeeded #1",
-   "diagnose #2",
-   "  -> person",
-   "diagnose #3",
-   "  -> report",
-   "report_not_recovered #1",
-   "  -> report_not_recovered succeeded #1",
-   "report_not_recovered #2",
-   "finished: escalate:not_recovered"
-  ],
-  "v3, diagnose fails, approve_rollback answered decline": [
+  "v3, report fails, approve_rollback answered decline": [
    "started as v3",
    "state_request #1",
    "  -> state_request succeeded #1",
@@ -6171,7 +5717,7 @@
    "approve_rollback #2",
    "finished: escalate:declined"
   ],
-  "v3, diagnose fails, diagnose answered again": [
+  "v3, report fails, report answered again": [
    "started as v3",
    "state_request #1",
    "  -> state_request succeeded #1",
@@ -6189,59 +5735,24 @@
    "  -> smoke_test succeeded #1",
    "verify_recovery #1",
    "  -> verify_recovery succeeded #1",
-   "diagnose #1",
-   "  -> diagnose failed #1",
-   "diagnose #1",
-   "  -> diagnose failed #1",
-   "diagnose #1",
-   "  -> diagnose failed #1",
-   "diagnose #4",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
    "  -> again",
-   "diagnose #1",
-   "  -> diagnose failed #1",
-   "diagnose #1",
-   "  -> diagnose failed #1",
-   "diagnose #1",
-   "  -> diagnose failed #1",
-   "diagnose #9",
-   "  -> person",
-   "diagnose #8",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #3",
    "  -> stop",
-   "halt #1",
+   "halt #9",
    "finished: halt:cancelled"
-  ],
-  "v3, diagnose fails, diagnose (time 2) answered report": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "find_last_good #1",
-   "  -> find_last_good succeeded #1",
-   "plan_rollback #1",
-   "  -> plan_rollback succeeded #1",
-   "approve_rollback #1",
-   "  -> approve",
-   "recheck_live #1",
-   "  -> recheck_live succeeded #1",
-   "run_rollback #1",
-   "  -> run_rollback succeeded #1",
-   "smoke_test #1",
-   "  -> smoke_test succeeded #1",
-   "verify_recovery #1",
-   "  -> verify_recovery succeeded #1",
-   "diagnose #1",
-   "  -> diagnose failed #1",
-   "diagnose #1",
-   "  -> diagnose failed #1",
-   "diagnose #1",
-   "  -> diagnose failed #1",
-   "diagnose #4",
-   "  -> person",
-   "diagnose #3",
-   "  -> report",
-   "report_not_recovered #1",
-   "  -> report_not_recovered succeeded #1",
-   "report_not_recovered #2",
-   "finished: escalate:not_recovered"
   ]
  }
 }
