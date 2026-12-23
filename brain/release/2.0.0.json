@@ -937,10 +937,10 @@
             "unknown"
           ],
           "routes": {
-            "verified": {
-              "goto": "publish"
+            "verified": "next",
+            "not_fully_delivered": {
+              "goto": "fix_delivered"
             },
-            "not_fully_delivered": "next",
             "pending": {
               "goto": "verify_release_commit",
               "loop": "wait_rounds",
@@ -998,105 +998,6 @@
                     "goto": "plan_release",
                     "loop": "replan"
                   },
-                  "stop": "halt"
-                },
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            }
-          }
-        },
-        {
-          "stage_id": "fix_delivered",
-          "title": "Fix what the release branch is missing",
-          "role": "developer",
-          "kind": "work",
-          "allowed_tools": [
-            "read",
-            "write",
-            "edit",
-            "grep",
-            "glob",
-            "bash",
-            "git_read",
-            "forge_read",
-            "test_run"
-          ],
-          "recommended_tier": "balanced",
-          "proof_kind": "tests_passed",
-          "max_retries": 0,
-          "brief": "`verify_release_commit` found that the release branch, after the merge, does not hold what was delivered, or a check failed on the merge commit. First fetch the release branch and merge its head into this run's branch with a merge commit (git_fetch, git_merge_local). Then find the cause of each finding of the verify step, with its evidence, and fix it within the accepted plan: only the version files and the changelog the release plan names change, to exactly the version and the entry it settled. A finding caused by something outside this change, such as a later commit by someone else or a broken runner, is not fixed here: say so with its evidence and return `blocked`. Run the project's checks. The step's calls run the project's tests and commit the result. Reads from `verify_release_commit`: `files`, `checks`, `open_questions`; from `plan_release`: `version`, `files`, `open_questions`. Reply data: `causes` (list of (finding, cause, evidence)): one per finding of verify_release_commit; always present; `fixes` (list of (finding, change, files)): what was changed for each; always present; `checks_run` (list of (command, passed, output_tail)): each check run; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when a finding has a cause outside this change; name it and its evidence. Return `failed` when a finding cannot be fixed within the accepted plan, or a check fails.",
-          "acceptance_checks": [
-            "Every finding of verify_release_commit has its cause, with its evidence",
-            "No file outside the accepted plan is changed",
-            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
-            "Every open question of the steps it reads is in its own open_questions"
-          ],
-          "reads_stages": [
-            "verify_release_commit",
-            "plan_release"
-          ],
-          "after": [
-            {
-              "type": "verify_gate",
-              "checks": [
-                "tests"
-              ]
-            },
-            {
-              "type": "git_action",
-              "key": "commit"
-            }
-          ],
-          "routes": {
-            "pass": {
-              "ask": {
-                "choices": {
-                  "deliver": {
-                    "goto": "deliver",
-                    "loop": "fix_rounds",
-                    "else": {
-                      "ask": {
-                        "choices": {
-                          "deliver": {
-                            "goto": "deliver",
-                            "loop": "person",
-                            "reset": [
-                              "fix_rounds"
-                            ]
-                          },
-                          "report": {
-                            "goto": "report_not_delivered"
-                          },
-                          "stop": "halt"
-                        },
-                        "timeout": "none"
-                      }
-                    }
-                  },
-                  "stop": "halt"
-                },
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "denied": {
-              "goto": "report_not_delivered"
-            },
-            "failed": {
-              "ask": {
-                "choices": {
-                  "again": "retry",
-                  "stop": "halt"
-                },
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
-              "ask": {
-                "choices": {
-                  "again": "retry",
                   "stop": "halt"
                 },
                 "timeout": "none",
@@ -1273,6 +1174,105 @@
           "routes": {
             "pass": {
               "end": "release_unfinished"
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "fix_delivered",
+          "title": "Fix what the release branch is missing",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "write",
+            "edit",
+            "grep",
+            "glob",
+            "bash",
+            "git_read",
+            "forge_read",
+            "test_run"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "tests_passed",
+          "max_retries": 0,
+          "brief": "`verify_release_commit` found that the release branch, after the merge, does not hold what was delivered, or a check failed on the merge commit. First fetch the release branch and merge its head into this run's branch with a merge commit (git_fetch, git_merge_local). Then find the cause of each finding of the verify step, with its evidence, and fix it within the accepted plan: only the version files and the changelog the release plan names change, to exactly the version and the entry it settled. A finding caused by something outside this change, such as a later commit by someone else or a broken runner, is not fixed here: say so with its evidence and return `blocked`. Run the project's checks. The step's calls run the project's tests and commit the result. Reads from `verify_release_commit`: `files`, `checks`, `open_questions`; from `plan_release`: `version`, `files`, `open_questions`. Reply data: `causes` (list of (finding, cause, evidence)): one per finding of verify_release_commit; always present; `fixes` (list of (finding, change, files)): what was changed for each; always present; `checks_run` (list of (command, passed, output_tail)): each check run; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when a finding has a cause outside this change; name it and its evidence. Return `failed` when a finding cannot be fixed within the accepted plan, or a check fails.",
+          "acceptance_checks": [
+            "Every finding of verify_release_commit has its cause, with its evidence",
+            "No file outside the accepted plan is changed",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "verify_release_commit",
+            "plan_release"
+          ],
+          "after": [
+            {
+              "type": "verify_gate",
+              "checks": [
+                "tests"
+              ]
+            },
+            {
+              "type": "git_action",
+              "key": "commit"
+            }
+          ],
+          "routes": {
+            "pass": {
+              "ask": {
+                "choices": {
+                  "deliver": {
+                    "goto": "deliver",
+                    "loop": "fix_rounds",
+                    "else": {
+                      "ask": {
+                        "choices": {
+                          "deliver": {
+                            "goto": "deliver",
+                            "loop": "person",
+                            "reset": [
+                              "fix_rounds"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report_not_delivered"
+                          },
+                          "stop": "halt"
+                        },
+                        "timeout": "none"
+                      }
+                    }
+                  },
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "goto": "report_not_delivered"
             },
             "failed": {
               "ask": {
