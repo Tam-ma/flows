@@ -1,0 +1,124 @@
+"""The stage fields the pinned tamma knows, and that no Brain version carries another.
+
+tamma reads a catalog spec's stages into CatalogStageSpec (apps/tamma-elsa/src/Tamma.ElsaServer/BrainCell/
+CatalogFlowPolicy.cs). From engine 17 it refuses a version that declares that engine and carries a stage field it
+does not know; before, it leaves such a field out. Either way a field of ours on a stage does nothing in a run, so a
+fact the flows repository keeps about a step goes beside the flow (procedure-steps.json), never on the stage.
+
+contracts/tamma/stage-fields.json is the list: the JSON names of CatalogStageSpec at the tamma commit flows.json
+releases Brain flows against, and `known`, the published versions that already carry another field ({path: {stage:
+[fields]}}), left as they are. Every Brain version, whatever engine it declares, has only fields in the list, or in
+its `known` entry when it is published. At that commit the product check reads the record again and compares.
+"""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from features import catalog_specs
+from layout import FLOW_PATH, Tree
+
+FILE = "contracts/tamma/stage-fields.json"
+SCHEMA = "flows.tamma-stage-fields.v1"
+PATH = "apps/tamma-elsa/src/Tamma.ElsaServer/BrainCell/CatalogFlowPolicy.cs"
+REPOSITORY = "Tam-ma/tamma"
+RECORD = "public sealed record CatalogStageSpec"
+NAME = re.compile(r'\[JsonPropertyName\("([^"]+)"\)\]')
+
+
+class Invalid(Exception):
+    pass
+
+
+def read(tree: Tree) -> dict:
+    try:
+        doc = json.loads(tree[FILE])
+    except ValueError as e:
+        raise Invalid(f"{FILE}: not valid JSON ({e})")
+    t = doc.get("tamma") if isinstance(doc, dict) else None
+    fields = doc.get("fields") if isinstance(doc, dict) else None
+    known = doc.get("known") if isinstance(doc, dict) else None
+    if not (isinstance(doc, dict) and set(doc) == {"schema", "tamma", "fields", "known"} and doc["schema"] == SCHEMA
+            and isinstance(t, dict) and set(t) == {"repository", "path", "commit"} and t["repository"] == REPOSITORY
+            and t["path"] == PATH and isinstance(t["commit"], str) and re.fullmatch(r"[0-9a-f]{40}", t["commit"])
+            and isinstance(fields, list) and fields and all(isinstance(f, str) for f in fields)
+            and isinstance(known, dict) and all(isinstance(v, dict) and all(isinstance(x, list) and all(isinstance(f, str) for f in x)
+                                                                           for x in v.values()) for v in known.values())):
+        raise Invalid(f'{FILE}: {{"schema": "{SCHEMA}", "tamma": {{"repository": "{REPOSITORY}", "path": "{PATH}", '
+                      '"commit": <full commit>}, "fields": [names], "known": {path: {stage: [fields]}}}')
+    return doc
+
+
+def released(tree: Tree) -> str | None:
+    try:
+        return json.loads(tree["flows.json"])["sources"]["brain"]["tooling"]["released"]
+    except (KeyError, ValueError, TypeError):
+        return None
+
+
+def problems(base: Tree, head: Tree) -> list[str]:
+    """The list is the pinned tamma's, and every Brain version in `head` has only its fields. A tree that never had
+    the file (a made-up one in a test) has nothing to check."""
+    if FILE not in head:
+        return [f"{FILE} was removed: it lists the stage fields the pinned tamma knows"] if FILE in base else []
+    try:
+        doc = read(head)
+    except Invalid as e:
+        return [str(e)]
+    want = released(head)
+    if doc["tamma"]["commit"] != want:
+        return [f"{FILE}: tamma.commit is {doc['tamma']['commit']}, and flows.json releases Brain flows against {want}: "
+                "copy the stage fields at that commit"]
+    out, fields = [], set(doc["fields"])
+    for path in sorted(doc["known"]):
+        if path not in base:
+            out.append(f"{FILE}: known names {path}, which is not published: a new version carries no unknown field")
+    for path in sorted(head):
+        m = FLOW_PATH.fullmatch(path)
+        if not (m and m[1] == "brain"):
+            continue
+        try:
+            flow = json.loads(head[path])
+        except ValueError:
+            continue  # check.py says so
+        allowed = doc["known"].get(path, {}) if path in base else {}
+        for spec in catalog_specs(flow) if isinstance(flow, dict) else []:
+            for st in spec.get("stages") if isinstance(spec.get("stages"), list) else []:
+                if not isinstance(st, dict):
+                    continue
+                for f in sorted(set(st) - fields - set(allowed.get(st.get("stage_id"), []))):
+                    out.append(f"{path}: stage {st.get('stage_id')}: {f} is no stage field of the pinned tamma ({FILE}); "
+                               "keep a fact of ours in procedure-steps.json")
+    return out
+
+
+def fields_in(source: str) -> list[str] | None:
+    """The JSON names of CatalogStageSpec's properties in a C# source, sorted; None when the record is not there."""
+    i = source.find(RECORD)
+    j = source.find("{", i) if i >= 0 else -1
+    if j < 0:
+        return None
+    depth = 0
+    for k in range(j, len(source)):
+        depth += {"{": 1, "}": -1}.get(source[k], 0)
+        if depth == 0:
+            return sorted(set(NAME.findall(source[j:k])))
+    return None
+
+
+def tamma_problems(tree: Tree, clone: Path) -> list[str]:
+    """At tamma's released commit (clone): the list is CatalogStageSpec's."""
+    try:
+        doc = read(tree)
+    except (Invalid, KeyError) as e:
+        return [str(e) if isinstance(e, Invalid) else f"{FILE}: missing"]
+    f = clone / PATH
+    got = fields_in(f.read_text("utf-8")) if f.is_file() else None
+    if got is None:
+        return [f"tamma has no CatalogStageSpec in {PATH}"]
+    if got == sorted(doc["fields"]):
+        return []
+    more, less = sorted(set(got) - set(doc["fields"])), sorted(set(doc["fields"]) - set(got))
+    says = "; ".join(x for x in (f"it also has {', '.join(more)}" if more else "", f"it has no {', '.join(less)}" if less else "") if x)
+    return [f"{FILE}: the pinned tamma's stage fields differ: {says}"]

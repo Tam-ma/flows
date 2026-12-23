@@ -56,13 +56,27 @@ def call(sid, kind, key, ask=None):
     return s
 
 
+def lift(stages):
+    """The stages without the by_procedure and confirms a test writes on them for short, and the procedure facts they
+    make, {stage id: {field: value}}, as procedure-steps.json keeps them beside the flow."""
+    steps, out = {}, []
+    for st in stages:
+        st = dict(st)
+        for f in ("by_procedure", "confirms"):
+            if isinstance(st.get("stage_id"), str) and st.get(f) is not None:
+                steps.setdefault(st["stage_id"], {})[f] = st.pop(f)
+        out.append(st)
+    return out, steps
+
+
 def flow(*stages, fid="made-up", version="1.0.0"):
     return {"definitionId": fid, "customProperties": {"tamma:flowVersion": version,
                                                       "tamma:catalogSpec": {"workflow_id": fid, "stages": list(stages)}}}
 
 
 def brain(*stages):
-    return a.brain_findings(flow(*stages), MATRIX)
+    stages, steps = lift(stages)
+    return a.brain_findings(flow(*stages), MATRIX, steps=steps)
 
 
 class Rules(unittest.TestCase):

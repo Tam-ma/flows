@@ -71,8 +71,22 @@ def flow(*stages, fid="made-up", version="1.0.0", name="A flow", description="Do
                                  "tamma:catalogSpec": {"workflow_id": fid, "stages": list(stages)}}}
 
 
+def lift(stages):
+    """The stages without the by_procedure and confirms a test writes on them for short, and the procedure facts they
+    make, {stage id: {field: value}}, as procedure-steps.json keeps them beside the flow."""
+    steps, out = {}, []
+    for st in stages:
+        st = dict(st)
+        for f in ("by_procedure", "confirms"):
+            if isinstance(st.get("stage_id"), str) and st.get(f) is not None:
+                steps.setdefault(st["stage_id"], {})[f] = st.pop(f)
+        out.append(st)
+    return out, steps
+
+
 def brain(*stages, **kw):
-    return s.brain_findings(flow(*stages, **kw), MATRIX)
+    stages, steps = lift(stages)
+    return s.brain_findings(flow(*stages, **kw), MATRIX, steps=steps)
 
 
 def rule(found, name):
@@ -553,6 +567,25 @@ class Procedures(unittest.TestCase):
         # The step's own wording is tools/approvals.py's to name (an AI turn that starts with "deploy").
         self.assertEqual(rule(fail, "promises"),
                          ["promises: the flow's name or description promises to deploy, and no step does it"])
+
+
+class ProcedureFacts(unittest.TestCase):
+    """The checks read by_procedure and confirms from procedure-steps.json, never from a stage: tamma's engine 17
+    refuses a stage field it does not know (tools/stage_fields.py)."""
+
+    def test_a_stage_field_does_not_count(self):
+        doc = flow(*Procedures.steps(), description="Deploy the release, and watch it.")
+        fail, _ = s.brain_findings(doc, MATRIX, steps={})
+        self.assertIn("promises: the flow's name or description promises to deploy, and no step does it", rule(fail, "promises"))
+        stages, steps = lift(Procedures.steps())
+        fail, _ = s.brain_findings(flow(*stages, description="Deploy the release, and watch it."), MATRIX, steps=steps)
+        self.assertEqual(rule(fail, "promises"), [])
+
+    def test_without_steps_the_repository_file_is_read(self):
+        stages, _ = lift(Procedures.steps())
+        doc = flow(*stages, fid="no-such-flow", description="Deploy the release, and watch it.")
+        fail, _ = s.brain_findings(doc, MATRIX)
+        self.assertIn("promises: the flow's name or description promises to deploy, and no step does it", rule(fail, "promises"))
 
 
 class Reach(unittest.TestCase):

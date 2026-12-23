@@ -79,7 +79,9 @@ import unicodedata
 from pathlib import Path
 
 from approvals import DIAL, GIT_ACTIONS, TRACKER_ACTIONS, Matrix, call_actions, called, does, name, said
+import procedure_steps
 import routes
+from layout import ROOT
 from features import catalog_specs
 
 OUTSIDE_GROUPS = {"deploy-control", "secrets"}
@@ -552,13 +554,13 @@ def undo_routes(stages: list[dict], i: int) -> list[dict]:
 
 # A recorded procedure (the owner's ruling): deploy.production, secret.rotate and the like are no action key a
 # bookkeeping step does. An AI step behind the gate runs the project's recorded procedure, and a separate later step
-# confirms the live result. The check reads two fields of those steps, never the wording of a brief (the brief and the
+# confirms the live result. The check reads two facts of those steps, never the wording of a brief (the brief and the
 # prompt still tell the agent):
-#   - `by_procedure` on the procedure step: the action it does by the recorded procedure;
-#   - `confirms` on the live check: the stage id of the procedure step whose live result it confirms (one action may
+#   - `by_procedure` of the procedure step: the action it does by the recorded procedure;
+#   - `confirms` of the live check: the stage id of the procedure step whose live result it confirms (one action may
 #     have several procedure steps, such as rotating, retiring and restoring by secret.rotate).
-# tamma's catalog spec takes a stage field it does not know and leaves it out (CatalogStageSpec has no
-# JsonUnmappedMemberHandling.Disallow, CatalogFlowPolicy.cs:62-63 at b36f4da), so the fields ride on the stages.
+# procedure-steps.json keeps them beside the flow, by flow, version and stage id (tools/procedure_steps.py): tamma
+# refuses a stage field it does not know (tools/stage_fields.py). A stage's own field of that name counts for nothing.
 # A step does `key` by the recorded procedure when
 #   (a) procedures.json flags `key` as one done by a recorded procedure (default off: a new action stays off), and no
 #       catalog call does it (CALLED);
@@ -593,6 +595,28 @@ FAILURES = {"failed", "blocked", "denied", "timed_out", routes.HASH_CHANGED, rou
             "escalated", "halted"}
 ENDINGS = ("end", "halt", "escalate", "invalid")
 MAX_DEPTH = 64  # nested elses and choices followed; routes.py allows far fewer
+
+
+def repository_steps(doc: dict) -> dict:
+    """The procedure facts of a flow version in this repository's procedure-steps.json, {stage: {fact: value}}."""
+    props = doc.get("customProperties") if isinstance(doc.get("customProperties"), dict) else {}
+    fid, version = doc.get("definitionId"), props.get("tamma:flowVersion")
+    path = ROOT / procedure_steps.FILE
+    tree = {procedure_steps.FILE: path.read_bytes()} if path.is_file() else {}
+    return procedure_steps.of(tree, fid, version) if isinstance(fid, str) and isinstance(version, str) else {}
+
+
+def marked(stages: list, steps: dict) -> list:
+    """Copies of the stages with the procedure facts `steps` gives each, and none of a stage's own."""
+    out = []
+    for st in stages:
+        if isinstance(st, dict):
+            st = {k: v for k, v in st.items() if k not in procedure_steps.FACTS}
+            sid = st.get("stage_id")
+            facts = steps.get(sid) if isinstance(sid, str) and isinstance(steps.get(sid), dict) else {}
+            st.update({k: v for k, v in facts.items() if k in procedure_steps.FACTS and isinstance(v, str)})
+        out.append(st)
+    return out
 
 
 def _reads(stage: dict) -> list:
@@ -855,15 +879,16 @@ def calls_only(stage: dict) -> bool:
     return "sub_flow" in stage
 
 
-def brain_findings(doc: dict, m: Matrix) -> tuple[list[str], list[str]]:
+def brain_findings(doc: dict, m: Matrix, steps: dict | None = None) -> tuple[list[str], list[str]]:
     """(failures, warnings) of a Brain catalog flow: every catalog spec it has, in customProperties or on an
     InitCatalogFlow activity (tools/features.py reads both, as tamma does). One that is not valid JSON is left to
     approvals.py."""
     out, warn, done = [], [], set()
+    steps = repository_steps(doc) if steps is None else steps
     for spec in catalog_specs(doc):
         if not isinstance(spec.get("stages"), list):
             continue
-        more, also, did = spec_findings(spec, m)
+        more, also, did = spec_findings(spec, m, steps)
         out += [f for f in more if f not in out]
         warn += [w for w in also if w not in warn]
         done |= did
@@ -875,9 +900,10 @@ def brain_findings(doc: dict, m: Matrix) -> tuple[list[str], list[str]]:
     return out, warn
 
 
-def spec_findings(spec: dict, m: Matrix) -> tuple[list[str], list[str], set[str]]:
-    """(failures, warnings, the actions its success path does) of one catalog spec."""
-    stages = [s for s in spec["stages"] if isinstance(s, dict)]
+def spec_findings(spec: dict, m: Matrix, steps: dict | None = None) -> tuple[list[str], list[str], set[str]]:
+    """(failures, warnings, the actions its success path does) of one catalog spec, with its version's procedure
+    facts."""
+    stages = marked([s for s in spec["stages"] if isinstance(s, dict)], steps or {})
     ids = [s.get("stage_id") for s in stages]
     out, warn = [], []
     normal = [s.get("only_on_fail") is not True for s in stages]  # an undo stage never runs in a run that went well
@@ -1002,10 +1028,11 @@ def lite_findings(doc: dict, m: Matrix) -> tuple[list[str], list[str]]:
     return out, warn
 
 
-def findings(tier: str, doc: dict, m: Matrix) -> tuple[list[str], list[str]]:
-    """(failures, warnings) of one flow file of a tier."""
+def findings(tier: str, doc: dict, m: Matrix, steps: dict | None = None) -> tuple[list[str], list[str]]:
+    """(failures, warnings) of one flow file of a tier; a Brain version's with its procedure facts (procedure-steps.json
+    when not given)."""
     if tier == "brain":
-        return brain_findings(doc, m)
+        return brain_findings(doc, m, steps)
     if tier == "lite":
         return lite_findings(doc, m)
     if tier in ("shared", "local"):
