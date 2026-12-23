@@ -17,7 +17,13 @@
       "workflow_id": "escalation",
       "max_steps": 500,
       "loops": {
-        "redo": {}
+        "redo": {},
+        "retries": {
+          "max": 2
+        }
+      },
+      "outcomes": {
+        "stopped_by_person": "escalate"
       },
       "hashes": [
         "update"
@@ -51,13 +57,57 @@
                 "answers": "orchestrator",
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
+                  "retry": {
+                    "goto": "read_escalation",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "read_escalation",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "report"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
             "denied": {
-              "goto": "report"
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
             }
           }
         },
@@ -93,8 +143,44 @@
                 "answers": "orchestrator",
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
+                  "retry": {
+                    "goto": "classify",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "classify",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "report"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
@@ -155,8 +241,44 @@
                 "answers": "orchestrator",
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
+                  "retry": {
+                    "goto": "write_update",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "write_update",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "report"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
@@ -465,7 +587,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Read the tracker issue this run changed (the subject, or the issue linked to it) now and check what this run meant to change, as far as the approvals let it: on a notice, its comment is posted word for word and the label of write_update is there; on a resolution, its comment is posted word for word and its label is gone. A change a person declined at an approval is not missing: say so. Change nothing: what is not as meant goes in the report for a person. Reads from `read_escalation`: `subject`, `labels`, `linked_issue`, `open_questions`; from `classify`: `action`, `open_questions`; from `write_update`: `kind`, `comments`, `labels`, `open_questions`. Reply data: `verify_result` (string): as_meant when the issue has every change the approvals let this run make; not_as_meant when an approved change is missing or differs; always present; `issue` (string): the tracker issue read: the subject, or the issue linked to it; always present; `labels_now` (list of string): that issue's labels as read; always present; `comment` (object (link, matches)): the notice or resolution comment found; link is empty when none was; `as_meant` (bool): true when that issue is as this run meant; always present; `not_as_meant` (list of (what, expected, found)): each difference; empty when as_meant is true; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Read the tracker issue this run changed (the subject, or the issue linked to it) now and check what this run meant to change, as far as the approvals let it: on a notice, its comment is posted word for word and the label of write_update is there; on a resolution, its comment is posted word for word and its label is gone. A change a person declined at an approval is not missing: say so. Change nothing: what is not as meant goes in the report for a person. Reads from `read_escalation`: `subject`, `labels`, `linked_issue`, `open_questions`; from `classify`: `action`, `open_questions`; from `write_update`: `kind`, `comments`, `labels`, `open_questions`. Reply data: `verify_result` (string): as_meant when the issue has every change the approvals let this run make; not_as_meant when an approved change is missing or differs; unknown when the tracker or the document could not be read, so nothing is confirmed either way; always present; `issue` (string): the tracker issue read: the subject, or the issue linked to it; always present; `labels_now` (list of string): that issue's labels as read; always present; `comment` (object (link, matches)): the notice or resolution comment found; link is empty when none was; `as_meant` (bool): true when that issue is as this run meant; always present; `not_as_meant` (list of (what, expected, found)): each difference; empty when as_meant is true; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "as_meant is true only with the labels and comment read now",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -478,7 +600,8 @@
           ],
           "result": [
             "as_meant",
-            "not_as_meant"
+            "not_as_meant",
+            "unknown"
           ],
           "routes": {
             "failed": {
@@ -486,13 +609,57 @@
                 "answers": "orchestrator",
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
+                  "retry": {
+                    "goto": "verify_escalation",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "verify_escalation",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "report"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
             "denied": {
-              "goto": "report"
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
             },
             "as_meant": "next",
             "not_as_meant": {
@@ -506,6 +673,17 @@
                   "leave": "next"
                 }
               }
+            },
+            "unknown": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "check_again": "retry",
+                  "leave": {
+                    "goto": "report"
+                  }
+                }
+              }
             }
           },
           "output": {
@@ -513,7 +691,8 @@
               "verify_result": {
                 "enum": [
                   "as_meant",
-                  "not_as_meant"
+                  "not_as_meant",
+                  "unknown"
                 ]
               }
             },
@@ -551,8 +730,38 @@
                 "answers": "orchestrator",
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
+                  "retry": {
+                    "goto": "report",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "report",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             }

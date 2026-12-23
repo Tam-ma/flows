@@ -217,7 +217,7 @@
     "stage_id": "verify_escalation",
     "role": "orchestrator",
     "recommended_tier": "balanced",
-    "brief": "Read the tracker issue this run changed (the subject, or the issue linked to it) now and check what this run meant to change, as far as the approvals let it: on a notice, its comment is posted word for word and the label of write_update is there; on a resolution, its comment is posted word for word and its label is gone. A change a person declined at an approval is not missing: say so. Change nothing: what is not as meant goes in the report for a person. Reads from `read_escalation`: `subject`, `labels`, `linked_issue`, `open_questions`; from `classify`: `action`, `open_questions`; from `write_update`: `kind`, `comments`, `labels`, `open_questions`. Reply data: `verify_result` (string): as_meant when the issue has every change the approvals let this run make; not_as_meant when an approved change is missing or differs; always present; `issue` (string): the tracker issue read: the subject, or the issue linked to it; always present; `labels_now` (list of string): that issue's labels as read; always present; `comment` (object (link, matches)): the notice or resolution comment found; link is empty when none was; `as_meant` (bool): true when that issue is as this run meant; always present; `not_as_meant` (list of (what, expected, found)): each difference; empty when as_meant is true; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Read the tracker issue this run changed (the subject, or the issue linked to it) now and check what this run meant to change, as far as the approvals let it: on a notice, its comment is posted word for word and the label of write_update is there; on a resolution, its comment is posted word for word and its label is gone. A change a person declined at an approval is not missing: say so. Change nothing: what is not as meant goes in the report for a person. Reads from `read_escalation`: `subject`, `labels`, `linked_issue`, `open_questions`; from `classify`: `action`, `open_questions`; from `write_update`: `kind`, `comments`, `labels`, `open_questions`. Reply data: `verify_result` (string): as_meant when the issue has every change the approvals let this run make; not_as_meant when an approved change is missing or differs; unknown when the tracker or the document could not be read, so nothing is confirmed either way; always present; `issue` (string): the tracker issue read: the subject, or the issue linked to it; always present; `labels_now` (list of string): that issue's labels as read; always present; `comment` (object (link, matches)): the notice or resolution comment found; link is empty when none was; `as_meant` (bool): true when that issue is as this run meant; always present; `not_as_meant` (list of (what, expected, found)): each difference; empty when as_meant is true; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "as_meant is true only with the labels and comment read now",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -245,7 +245,8 @@
       "verify_result": {
        "enum": [
         "as_meant",
-        "not_as_meant"
+        "not_as_meant",
+        "unknown"
        ]
       }
      },
@@ -303,6 +304,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "read_escalation #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-read_escalation-2",
+    "stage_id": "read_escalation",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the escalation' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -310,14 +337,15 @@
     "expires": "never"
    }
   },
-  "halt #1": {
-   "kind": "halt",
+  "read_escalation #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'read_escalation'."
+    "stage_id": "read_escalation",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
-  "read_escalation #3": {
+  "read_escalation #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-read_escalation-1",
@@ -338,7 +366,7 @@
     "expires": "after 3600 s"
    }
   },
-  "read_escalation #4": {
+  "read_escalation #6": {
    "kind": "escalate",
    "body": {
     "stage_id": "read_escalation",
@@ -346,12 +374,25 @@
     "message": "A person answered at stage 'read_escalation'."
    }
   },
-  "report #2": {
-   "kind": "escalate",
+  "read_escalation #7": {
+   "kind": "await_human",
    "body": {
-    "stage_id": "report",
+    "wait_id": "ask-read_escalation-1",
+    "stage_id": "read_escalation",
+    "kind": "escalation",
     "reason_code": "blocked",
-    "message": "The action of stage 'report' was refused."
+    "question": "'Read the escalation' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
    }
   },
   "classify #2": {
@@ -369,6 +410,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "classify #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-classify-2",
+    "stage_id": "classify",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Classify and decide the next action' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -376,11 +443,12 @@
     "expires": "never"
    }
   },
-  "halt #2": {
-   "kind": "halt",
+  "classify #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'classify'."
+    "stage_id": "classify",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "write_update #2": {
@@ -398,6 +466,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "write_update #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-write_update-2",
+    "stage_id": "write_update",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Write the notice or the resolution' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -405,11 +499,12 @@
     "expires": "never"
    }
   },
-  "halt #3": {
-   "kind": "halt",
+  "write_update #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'write_update'."
+    "stage_id": "write_update",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "verify_escalation #2": {
@@ -427,6 +522,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_escalation #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_escalation-3",
+    "stage_id": "verify_escalation",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the subject back' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -434,14 +555,15 @@
     "expires": "never"
    }
   },
-  "halt #4": {
-   "kind": "halt",
+  "verify_escalation #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'verify_escalation'."
+    "stage_id": "verify_escalation",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
-  "classify #3": {
+  "classify #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-classify-1",
@@ -456,14 +578,15 @@
       "orchestrator": true
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
      }
     ],
     "expires": "never"
    }
   },
-  "write_update #3": {
+  "write_update #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-write_update-1",
@@ -478,14 +601,15 @@
       "orchestrator": true
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
      }
     ],
     "expires": "never"
    }
   },
-  "verify_escalation #3": {
+  "verify_escalation #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-verify_escalation-2",
@@ -500,14 +624,15 @@
       "orchestrator": true
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
      }
     ],
     "expires": "never"
    }
   },
-  "report #3": {
+  "report #2": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-2",
@@ -522,6 +647,28 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-3",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Report what was done and what is left' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -529,14 +676,15 @@
     "expires": "never"
    }
   },
-  "halt #5": {
-   "kind": "halt",
+  "report #4": {
+   "kind": "escalate",
    "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'report'."
+    "stage_id": "report",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
-  "read_escalation #5": {
+  "read_escalation #8": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-read_escalation-2",
@@ -551,6 +699,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "read_escalation #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-read_escalation-3",
+    "stage_id": "read_escalation",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the escalation' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -558,7 +732,99 @@
     "expires": "never"
    }
   },
-  "read_escalation #6": {
+  "read_escalation #10": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-read_escalation-3",
+    "stage_id": "read_escalation",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Read the escalation' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "read_escalation #11": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-read_escalation-4",
+    "stage_id": "read_escalation",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the escalation' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-3",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Report what was done and what is left' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-4",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Report what was done and what is left' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "read_escalation #12": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-read_escalation-2",
@@ -579,14 +845,35 @@
     "expires": "after 3600 s"
    }
   },
-  "halt #6": {
+  "halt #1": {
    "kind": "halt",
    "body": {
     "code": "wait_expired",
     "message": "The wait at stage 'read_escalation' was not answered in time."
    }
   },
-  "classify #4": {
+  "read_escalation #13": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-read_escalation-2",
+    "stage_id": "read_escalation",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'Read the escalation' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "classify #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-classify-2",
@@ -601,6 +888,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "classify #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-classify-3",
+    "stage_id": "classify",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Classify and decide the next action' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -608,7 +921,55 @@
     "expires": "never"
    }
   },
-  "write_update #4": {
+  "classify #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-classify-3",
+    "stage_id": "classify",
+    "kind": "escalation",
+    "reason_code": "output_invalid",
+    "question": "'Classify and decide the next action' needs a decision (output_invalid). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "classify #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-classify-4",
+    "stage_id": "classify",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Classify and decide the next action' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "write_update #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-write_update-2",
@@ -623,6 +984,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "write_update #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-write_update-3",
+    "stage_id": "write_update",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Write the notice or the resolution' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -630,7 +1017,55 @@
     "expires": "never"
    }
   },
-  "verify_escalation #4": {
+  "write_update #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-write_update-3",
+    "stage_id": "write_update",
+    "kind": "escalation",
+    "reason_code": "output_invalid",
+    "question": "'Write the notice or the resolution' needs a decision (output_invalid). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "write_update #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-write_update-4",
+    "stage_id": "write_update",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Write the notice or the resolution' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_escalation #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-verify_escalation-3",
@@ -645,6 +1080,32 @@
       "orchestrator": true
      },
      {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_escalation #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_escalation-4",
+    "stage_id": "verify_escalation",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the subject back' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
       "id": "stop",
       "label": "Stop"
      }
@@ -652,7 +1113,55 @@
     "expires": "never"
    }
   },
-  "classify #5": {
+  "verify_escalation #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_escalation-4",
+    "stage_id": "verify_escalation",
+    "kind": "escalation",
+    "reason_code": "output_invalid",
+    "question": "'Read the subject back' needs a decision (output_invalid). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_escalation #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_escalation-5",
+    "stage_id": "verify_escalation",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the subject back' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "classify #10": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-classify-2",
@@ -667,14 +1176,38 @@
       "orchestrator": true
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
      }
     ],
     "expires": "never"
    }
   },
-  "write_update #5": {
+  "classify #11": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-classify-3",
+    "stage_id": "classify",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Classify and decide the next action' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "write_update #10": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-write_update-2",
@@ -689,14 +1222,38 @@
       "orchestrator": true
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
      }
     ],
     "expires": "never"
    }
   },
-  "verify_escalation #5": {
+  "write_update #11": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-write_update-3",
+    "stage_id": "write_update",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Write the notice or the resolution' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_escalation #10": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-verify_escalation-3",
@@ -711,17 +1268,41 @@
       "orchestrator": true
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
      }
     ],
     "expires": "never"
    }
   },
-  "report #4": {
+  "verify_escalation #11": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-report-3",
+    "wait_id": "ask-verify_escalation-4",
+    "stage_id": "verify_escalation",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Read the subject back' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-4",
     "stage_id": "report",
     "kind": "escalation",
     "reason_code": "stage_failed",
@@ -731,6 +1312,28 @@
       "id": "retry",
       "label": "Try again",
       "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-5",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Report what was done and what is left' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
      },
      {
       "id": "stop",
@@ -893,29 +1496,6 @@
     "untested": 0
    },
    "executed_role": "orchestrator"
-  },
-  "report failed #1": {
-   "status": "failed",
-   "documents": [
-    {
-     "kind": "summary",
-     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-     "byte_len": 1,
-     "summary": "stub"
-    }
-   ],
-   "tests_passed": false,
-   "lint_passed": false,
-   "review_approved": false,
-   "action_outcome": "denied",
-   "changed": false,
-   "acceptance": {
-    "criteria": 2,
-    "met": 1,
-    "unmet": 1,
-    "untested": 0
-   },
-   "executed_role": "tech_writer"
   },
   "read_escalation needs_revision #1": {
    "status": "needs_revision",
@@ -1150,7 +1730,7 @@
    },
    "executed_role": "tech_writer"
   },
-  "report failed #2": {
+  "report failed #1": {
    "status": "failed",
    "documents": [
     {
@@ -1234,6 +1814,22 @@
     }
    ],
    "result": "not_as_meant",
+   "report": {
+    "verify_result": "as_meant"
+   },
+   "executed_role": "orchestrator"
+  },
+  "verify_escalation succeeded #3": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "the tracker could not be read"
+    }
+   ],
+   "result": "unknown",
    "report": {
     "verify_result": "as_meant"
    },
@@ -1640,27 +2236,29 @@
    "read_escalation #1",
    "  -> read_escalation failed #1",
    "read_escalation #2",
+   "  -> ask_person",
+   "read_escalation #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "read_escalation #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, blocked": [
    "started as v1",
    "read_escalation #1",
    "  -> read_escalation blocked #1",
-   "read_escalation #3",
+   "read_escalation #5",
    "  -> abort",
-   "read_escalation #4",
+   "read_escalation #6",
    "finished: escalate:aborted_by_person"
   ],
   "v1, denied": [
    "started as v1",
    "read_escalation #1",
    "  -> read_escalation failed #2",
-   "report #1",
-   "  -> report failed #1",
-   "report #2",
-   "finished: escalate:blocked"
+   "read_escalation #7",
+   "  -> stop",
+   "read_escalation #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, recover": [
    "started as v1",
@@ -1697,7 +2295,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -2050,27 +2648,29 @@
    "read_escalation #1",
    "  -> read_escalation failed #1",
    "read_escalation #2",
+   "  -> ask_person",
+   "read_escalation #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "read_escalation #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v2, blocked": [
    "started as v2",
    "read_escalation #1",
    "  -> read_escalation blocked #1",
-   "read_escalation #3",
+   "read_escalation #5",
    "  -> abort",
-   "read_escalation #4",
+   "read_escalation #6",
    "finished: escalate:aborted_by_person"
   ],
   "v2, denied": [
    "started as v2",
    "read_escalation #1",
    "  -> read_escalation failed #2",
-   "report #1",
-   "  -> report failed #1",
-   "report #2",
-   "finished: escalate:blocked"
+   "read_escalation #7",
+   "  -> stop",
+   "read_escalation #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v2, recover": [
    "started as v2",
@@ -2107,7 +2707,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -2460,27 +3060,29 @@
    "read_escalation #1",
    "  -> read_escalation failed #1",
    "read_escalation #2",
+   "  -> ask_person",
+   "read_escalation #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "read_escalation #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, blocked": [
    "started as v3",
    "read_escalation #1",
    "  -> read_escalation blocked #1",
-   "read_escalation #3",
+   "read_escalation #5",
    "  -> abort",
-   "read_escalation #4",
+   "read_escalation #6",
    "finished: escalate:aborted_by_person"
   ],
   "v3, denied": [
    "started as v3",
    "read_escalation #1",
    "  -> read_escalation failed #2",
-   "report #1",
-   "  -> report failed #1",
-   "report #2",
-   "finished: escalate:blocked"
+   "read_escalation #7",
+   "  -> stop",
+   "read_escalation #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, recover": [
    "started as v3",
@@ -2517,7 +3119,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -2534,9 +3136,11 @@
    "classify #1",
    "  -> classify succeeded #2",
    "classify #2",
+   "  -> ask_person",
+   "classify #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "classify #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, the escalation is still within its response time": [
    "started as v1",
@@ -2549,9 +3153,11 @@
    "classify #1",
    "  -> classify succeeded #3",
    "classify #2",
+   "  -> ask_person",
+   "classify #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "classify #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, the subject already has the label": [
    "started as v1",
@@ -2566,9 +3172,11 @@
    "write_update #1",
    "  -> write_update succeeded #2",
    "write_update #2",
+   "  -> ask_person",
+   "write_update #3",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "write_update #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, the label or the notice comment is missing after posting": [
    "started as v1",
@@ -2591,9 +3199,38 @@
    "verify_escalation #1",
    "  -> verify_escalation succeeded #2",
    "verify_escalation #2",
+   "  -> ask_person",
+   "verify_escalation #3",
    "  -> stop",
-   "halt #4",
-   "finished: halt:cancelled"
+   "verify_escalation #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v1, the tracker cannot be read when the subject is checked": [
+   "started as v1",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #3",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #3",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #3",
+   "verify_escalation #2",
+   "  -> ask_person",
+   "verify_escalation #3",
+   "  -> stop",
+   "verify_escalation #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, a notice with no tracker issue": [
    "started as v1",
@@ -2608,9 +3245,11 @@
    "write_update #1",
    "  -> write_update succeeded #3",
    "write_update #2",
+   "  -> ask_person",
+   "write_update #3",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "write_update #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, answered, and the label is already gone": [
    "started as v1",
@@ -2623,9 +3262,11 @@
    "classify #1",
    "  -> classify succeeded #2",
    "classify #2",
+   "  -> ask_person",
+   "classify #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "classify #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, answered, and no tracker issue to post on": [
    "started as v1",
@@ -2638,9 +3279,11 @@
    "classify #1",
    "  -> classify succeeded #2",
    "classify #2",
+   "  -> ask_person",
+   "classify #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "classify #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, the escalation was answered": [
    "started as v3",
@@ -2653,9 +3296,11 @@
    "classify #1",
    "  -> classify succeeded #2",
    "classify #2",
+   "  -> ask_person",
+   "classify #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "classify #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, the escalation is still within its response time": [
    "started as v3",
@@ -2668,9 +3313,11 @@
    "classify #1",
    "  -> classify succeeded #3",
    "classify #2",
+   "  -> ask_person",
+   "classify #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "classify #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, the subject already has the label": [
    "started as v3",
@@ -2685,9 +3332,11 @@
    "write_update #1",
    "  -> write_update succeeded #2",
    "write_update #2",
+   "  -> ask_person",
+   "write_update #3",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "write_update #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, the label or the notice comment is missing after posting": [
    "started as v3",
@@ -2710,9 +3359,38 @@
    "verify_escalation #1",
    "  -> verify_escalation succeeded #2",
    "verify_escalation #2",
+   "  -> ask_person",
+   "verify_escalation #3",
    "  -> stop",
-   "halt #4",
-   "finished: halt:cancelled"
+   "verify_escalation #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the tracker cannot be read when the subject is checked": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #3",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #3",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #3",
+   "verify_escalation #2",
+   "  -> ask_person",
+   "verify_escalation #3",
+   "  -> stop",
+   "verify_escalation #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, a notice with no tracker issue": [
    "started as v3",
@@ -2727,9 +3405,11 @@
    "write_update #1",
    "  -> write_update succeeded #3",
    "write_update #2",
+   "  -> ask_person",
+   "write_update #3",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "write_update #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, answered, and the label is already gone": [
    "started as v3",
@@ -2742,9 +3422,11 @@
    "classify #1",
    "  -> classify succeeded #2",
    "classify #2",
+   "  -> ask_person",
+   "classify #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "classify #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, answered, and no tracker issue to post on": [
    "started as v3",
@@ -2757,9 +3439,11 @@
    "classify #1",
    "  -> classify succeeded #2",
    "classify #2",
+   "  -> ask_person",
+   "classify #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "classify #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, read_escalation fails": [
    "started as v3",
@@ -2770,9 +3454,11 @@
    "read_escalation #1",
    "  -> read_escalation failed #1",
    "read_escalation #2",
+   "  -> ask_person",
+   "read_escalation #3",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "read_escalation #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, classify fails": [
    "started as v3",
@@ -2784,10 +3470,12 @@
    "  -> classify failed #1",
    "classify #1",
    "  -> classify failed #1",
+   "classify #5",
+   "  -> ask_person",
    "classify #3",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "classify #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, write_update fails": [
    "started as v3",
@@ -2801,10 +3489,12 @@
    "  -> write_update failed #1",
    "write_update #1",
    "  -> write_update failed #1",
+   "write_update #5",
+   "  -> ask_person",
    "write_update #3",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "write_update #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, label_escalated fails": [
    "started as v3",
@@ -2868,10 +3558,12 @@
    "  -> verify_escalation failed #1",
    "verify_escalation #1",
    "  -> verify_escalation failed #1",
+   "verify_escalation #5",
+   "  -> ask_person",
    "verify_escalation #3",
    "  -> stop",
-   "halt #4",
-   "finished: halt:cancelled"
+   "verify_escalation #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, report fails": [
    "started as v3",
@@ -2890,15 +3582,17 @@
    "verify_escalation #1",
    "  -> verify_escalation succeeded #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
+   "report #2",
+   "  -> ask_person",
    "report #3",
    "  -> stop",
-   "halt #5",
-   "finished: halt:cancelled"
+   "report #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, pass, approve_notice answered keep": [
    "started as v3",
@@ -2931,36 +3625,97 @@
    "  -> retry",
    "read_escalation #1",
    "  -> read_escalation failed #1",
-   "read_escalation #1",
-   "  -> read_escalation failed #1",
-   "read_escalation #1",
-   "  -> read_escalation failed #1",
-   "read_escalation #5",
+   "read_escalation #8",
+   "  -> ask_person",
+   "read_escalation #9",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "read_escalation #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, fail, read_escalation (time 2) answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #2",
+   "  -> ask_person",
+   "read_escalation #3",
+   "  -> retry",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #10",
+   "  -> ask_person",
+   "read_escalation #11",
+   "  -> stop",
+   "read_escalation #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, fail, read_escalation (time 2) answered report": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #2",
+   "  -> ask_person",
+   "read_escalation #3",
+   "  -> report",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #5",
+   "  -> ask_person",
+   "report #6",
+   "  -> stop",
+   "report #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, blocked, read_escalation answered retry": [
    "started as v3",
    "read_escalation #1",
    "  -> read_escalation blocked #1",
-   "read_escalation #3",
+   "read_escalation #5",
    "  -> retry",
    "read_escalation #1",
    "  -> read_escalation blocked #1",
-   "read_escalation #6",
+   "read_escalation #12",
    "  -> abort",
-   "read_escalation #4",
+   "read_escalation #6",
    "finished: escalate:aborted_by_person"
   ],
   "v3, blocked, read_escalation expired": [
    "started as v3",
    "read_escalation #1",
    "  -> read_escalation blocked #1",
-   "read_escalation #3",
+   "read_escalation #5",
    "  -> expired",
-   "halt #6",
+   "halt #1",
    "finished: halt:wait_expired"
+  ],
+  "v3, denied, read_escalation answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation failed #2",
+   "read_escalation #7",
+   "  -> retry",
+   "read_escalation #1",
+   "  -> read_escalation failed #2",
+   "read_escalation #13",
+   "  -> stop",
+   "read_escalation #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, recover, approve_notice answered keep": [
    "started as v3",
@@ -2995,7 +3750,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -3015,14 +3770,58 @@
    "  -> retry",
    "classify #1",
    "  -> classify succeeded #2",
-   "classify #1",
-   "  -> classify succeeded #2",
-   "classify #1",
-   "  -> classify succeeded #2",
-   "classify #4",
+   "classify #6",
+   "  -> ask_person",
+   "classify #7",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "classify #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the escalation was answered, classify (time 2) answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "classify #2",
+   "  -> ask_person",
+   "classify #3",
+   "  -> retry",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "classify #8",
+   "  -> ask_person",
+   "classify #9",
+   "  -> stop",
+   "classify #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the escalation was answered, classify (time 2) answered report": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "classify #2",
+   "  -> ask_person",
+   "classify #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the escalation is still within its response time, classify answered retry": [
    "started as v3",
@@ -3038,14 +3837,58 @@
    "  -> retry",
    "classify #1",
    "  -> classify succeeded #3",
-   "classify #1",
-   "  -> classify succeeded #3",
-   "classify #1",
-   "  -> classify succeeded #3",
-   "classify #4",
+   "classify #6",
+   "  -> ask_person",
+   "classify #7",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "classify #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the escalation is still within its response time, classify (time 2) answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #3",
+   "classify #1",
+   "  -> classify succeeded #3",
+   "classify #1",
+   "  -> classify succeeded #3",
+   "classify #2",
+   "  -> ask_person",
+   "classify #3",
+   "  -> retry",
+   "classify #1",
+   "  -> classify succeeded #3",
+   "classify #1",
+   "  -> classify succeeded #3",
+   "classify #1",
+   "  -> classify succeeded #3",
+   "classify #8",
+   "  -> ask_person",
+   "classify #9",
+   "  -> stop",
+   "classify #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the escalation is still within its response time, classify (time 2) answered report": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #3",
+   "classify #1",
+   "  -> classify succeeded #3",
+   "classify #1",
+   "  -> classify succeeded #3",
+   "classify #2",
+   "  -> ask_person",
+   "classify #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the subject already has the label, write_update answered retry": [
    "started as v3",
@@ -3063,14 +3906,62 @@
    "  -> retry",
    "write_update #1",
    "  -> write_update succeeded #2",
-   "write_update #1",
-   "  -> write_update succeeded #2",
-   "write_update #1",
-   "  -> write_update succeeded #2",
-   "write_update #4",
+   "write_update #6",
+   "  -> ask_person",
+   "write_update #7",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "write_update #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the subject already has the label, write_update (time 2) answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #2",
+   "write_update #1",
+   "  -> write_update succeeded #2",
+   "write_update #1",
+   "  -> write_update succeeded #2",
+   "write_update #2",
+   "  -> ask_person",
+   "write_update #3",
+   "  -> retry",
+   "write_update #1",
+   "  -> write_update succeeded #2",
+   "write_update #1",
+   "  -> write_update succeeded #2",
+   "write_update #1",
+   "  -> write_update succeeded #2",
+   "write_update #8",
+   "  -> ask_person",
+   "write_update #9",
+   "  -> stop",
+   "write_update #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the subject already has the label, write_update (time 2) answered report": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #2",
+   "write_update #1",
+   "  -> write_update succeeded #2",
+   "write_update #1",
+   "  -> write_update succeeded #2",
+   "write_update #2",
+   "  -> ask_person",
+   "write_update #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the label or the notice comment is missing after posting, approve_notice answered keep": [
    "started as v3",
@@ -3091,9 +3982,11 @@
    "verify_escalation #1",
    "  -> verify_escalation succeeded #2",
    "verify_escalation #2",
+   "  -> ask_person",
+   "verify_escalation #3",
    "  -> stop",
-   "halt #4",
-   "finished: halt:cancelled"
+   "verify_escalation #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, the label or the notice comment is missing after posting, verify_escalation answered retry": [
    "started as v3",
@@ -3119,14 +4012,200 @@
    "  -> retry",
    "verify_escalation #1",
    "  -> verify_escalation succeeded #2",
-   "verify_escalation #1",
-   "  -> verify_escalation succeeded #2",
-   "verify_escalation #1",
-   "  -> verify_escalation succeeded #2",
-   "verify_escalation #4",
+   "verify_escalation #6",
+   "  -> ask_person",
+   "verify_escalation #7",
    "  -> stop",
-   "halt #4",
-   "finished: halt:cancelled"
+   "verify_escalation #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the label or the notice comment is missing after posting, verify_escalation (time 2) answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #2",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #2",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #2",
+   "verify_escalation #2",
+   "  -> ask_person",
+   "verify_escalation #3",
+   "  -> retry",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #2",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #2",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #2",
+   "verify_escalation #8",
+   "  -> ask_person",
+   "verify_escalation #9",
+   "  -> stop",
+   "verify_escalation #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the label or the notice comment is missing after posting, verify_escalation (time 2) answered report": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #2",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #2",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #2",
+   "verify_escalation #2",
+   "  -> ask_person",
+   "verify_escalation #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the tracker cannot be read when the subject is checked, approve_notice answered keep": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> keep",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #3",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #3",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #3",
+   "verify_escalation #2",
+   "  -> ask_person",
+   "verify_escalation #3",
+   "  -> stop",
+   "verify_escalation #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the tracker cannot be read when the subject is checked, verify_escalation answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #3",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #3",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #3",
+   "verify_escalation #2",
+   "  -> retry",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #3",
+   "verify_escalation #6",
+   "  -> ask_person",
+   "verify_escalation #7",
+   "  -> stop",
+   "verify_escalation #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the tracker cannot be read when the subject is checked, verify_escalation (time 2) answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #3",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #3",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #3",
+   "verify_escalation #2",
+   "  -> ask_person",
+   "verify_escalation #3",
+   "  -> retry",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #3",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #3",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #3",
+   "verify_escalation #8",
+   "  -> ask_person",
+   "verify_escalation #9",
+   "  -> stop",
+   "verify_escalation #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the tracker cannot be read when the subject is checked, verify_escalation (time 2) answered report": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #3",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #3",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #3",
+   "verify_escalation #2",
+   "  -> ask_person",
+   "verify_escalation #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, a notice with no tracker issue, write_update answered retry": [
    "started as v3",
@@ -3144,14 +4223,62 @@
    "  -> retry",
    "write_update #1",
    "  -> write_update succeeded #3",
-   "write_update #1",
-   "  -> write_update succeeded #3",
-   "write_update #1",
-   "  -> write_update succeeded #3",
-   "write_update #4",
+   "write_update #6",
+   "  -> ask_person",
+   "write_update #7",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "write_update #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, a notice with no tracker issue, write_update (time 2) answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #3",
+   "write_update #1",
+   "  -> write_update succeeded #3",
+   "write_update #1",
+   "  -> write_update succeeded #3",
+   "write_update #2",
+   "  -> ask_person",
+   "write_update #3",
+   "  -> retry",
+   "write_update #1",
+   "  -> write_update succeeded #3",
+   "write_update #1",
+   "  -> write_update succeeded #3",
+   "write_update #1",
+   "  -> write_update succeeded #3",
+   "write_update #8",
+   "  -> ask_person",
+   "write_update #9",
+   "  -> stop",
+   "write_update #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, a notice with no tracker issue, write_update (time 2) answered report": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #3",
+   "write_update #1",
+   "  -> write_update succeeded #3",
+   "write_update #1",
+   "  -> write_update succeeded #3",
+   "write_update #2",
+   "  -> ask_person",
+   "write_update #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, answered, and the label is already gone, classify answered retry": [
    "started as v3",
@@ -3167,14 +4294,58 @@
    "  -> retry",
    "classify #1",
    "  -> classify succeeded #2",
-   "classify #1",
-   "  -> classify succeeded #2",
-   "classify #1",
-   "  -> classify succeeded #2",
-   "classify #4",
+   "classify #6",
+   "  -> ask_person",
+   "classify #7",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "classify #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, answered, and the label is already gone, classify (time 2) answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "classify #2",
+   "  -> ask_person",
+   "classify #3",
+   "  -> retry",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "classify #8",
+   "  -> ask_person",
+   "classify #9",
+   "  -> stop",
+   "classify #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, answered, and the label is already gone, classify (time 2) answered report": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "classify #2",
+   "  -> ask_person",
+   "classify #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, answered, and no tracker issue to post on, classify answered retry": [
    "started as v3",
@@ -3190,14 +4361,58 @@
    "  -> retry",
    "classify #1",
    "  -> classify succeeded #2",
-   "classify #1",
-   "  -> classify succeeded #2",
-   "classify #1",
-   "  -> classify succeeded #2",
-   "classify #4",
+   "classify #6",
+   "  -> ask_person",
+   "classify #7",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "classify #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, answered, and no tracker issue to post on, classify (time 2) answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "classify #2",
+   "  -> ask_person",
+   "classify #3",
+   "  -> retry",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "classify #8",
+   "  -> ask_person",
+   "classify #9",
+   "  -> stop",
+   "classify #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, answered, and no tracker issue to post on, classify (time 2) answered report": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "classify #2",
+   "  -> ask_person",
+   "classify #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, read_escalation fails, read_escalation answered retry": [
    "started as v3",
@@ -3211,14 +4426,54 @@
    "  -> retry",
    "read_escalation #1",
    "  -> read_escalation failed #1",
-   "read_escalation #1",
-   "  -> read_escalation failed #1",
-   "read_escalation #1",
-   "  -> read_escalation failed #1",
-   "read_escalation #5",
+   "read_escalation #8",
+   "  -> ask_person",
+   "read_escalation #9",
    "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "read_escalation #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, read_escalation fails, read_escalation (time 2) answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #2",
+   "  -> ask_person",
+   "read_escalation #3",
+   "  -> retry",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #10",
+   "  -> ask_person",
+   "read_escalation #11",
+   "  -> stop",
+   "read_escalation #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, read_escalation fails, read_escalation (time 2) answered report": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #2",
+   "  -> ask_person",
+   "read_escalation #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, classify fails, classify answered retry": [
    "started as v3",
@@ -3230,6 +4485,29 @@
    "  -> classify failed #1",
    "classify #1",
    "  -> classify failed #1",
+   "classify #5",
+   "  -> retry",
+   "classify #1",
+   "  -> classify failed #1",
+   "classify #10",
+   "  -> ask_person",
+   "classify #7",
+   "  -> stop",
+   "classify #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, classify fails, classify (time 2) answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify failed #1",
+   "classify #1",
+   "  -> classify failed #1",
+   "classify #1",
+   "  -> classify failed #1",
+   "classify #5",
+   "  -> ask_person",
    "classify #3",
    "  -> retry",
    "classify #1",
@@ -3238,10 +4516,31 @@
    "  -> classify failed #1",
    "classify #1",
    "  -> classify failed #1",
-   "classify #5",
+   "classify #11",
+   "  -> ask_person",
+   "classify #9",
    "  -> stop",
-   "halt #2",
-   "finished: halt:cancelled"
+   "classify #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, classify fails, classify (time 2) answered report": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify failed #1",
+   "classify #1",
+   "  -> classify failed #1",
+   "classify #1",
+   "  -> classify failed #1",
+   "classify #5",
+   "  -> ask_person",
+   "classify #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, write_update fails, write_update answered retry": [
    "started as v3",
@@ -3255,6 +4554,31 @@
    "  -> write_update failed #1",
    "write_update #1",
    "  -> write_update failed #1",
+   "write_update #5",
+   "  -> retry",
+   "write_update #1",
+   "  -> write_update failed #1",
+   "write_update #10",
+   "  -> ask_person",
+   "write_update #7",
+   "  -> stop",
+   "write_update #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, write_update fails, write_update (time 2) answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update failed #1",
+   "write_update #1",
+   "  -> write_update failed #1",
+   "write_update #1",
+   "  -> write_update failed #1",
+   "write_update #5",
+   "  -> ask_person",
    "write_update #3",
    "  -> retry",
    "write_update #1",
@@ -3263,10 +4587,33 @@
    "  -> write_update failed #1",
    "write_update #1",
    "  -> write_update failed #1",
-   "write_update #5",
+   "write_update #11",
+   "  -> ask_person",
+   "write_update #9",
    "  -> stop",
-   "halt #3",
-   "finished: halt:cancelled"
+   "write_update #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, write_update fails, write_update (time 2) answered report": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update failed #1",
+   "write_update #1",
+   "  -> write_update failed #1",
+   "write_update #1",
+   "  -> write_update failed #1",
+   "write_update #5",
+   "  -> ask_person",
+   "write_update #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, label_escalated fails, approve_notice answered keep": [
    "started as v3",
@@ -3324,10 +4671,12 @@
    "  -> verify_escalation failed #1",
    "verify_escalation #1",
    "  -> verify_escalation failed #1",
+   "verify_escalation #5",
+   "  -> ask_person",
    "verify_escalation #3",
    "  -> stop",
-   "halt #4",
-   "finished: halt:cancelled"
+   "verify_escalation #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, verify_escalation fails, verify_escalation answered retry": [
    "started as v3",
@@ -3349,6 +4698,39 @@
    "  -> verify_escalation failed #1",
    "verify_escalation #1",
    "  -> verify_escalation failed #1",
+   "verify_escalation #5",
+   "  -> retry",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #10",
+   "  -> ask_person",
+   "verify_escalation #7",
+   "  -> stop",
+   "verify_escalation #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, verify_escalation fails, verify_escalation (time 2) answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #5",
+   "  -> ask_person",
    "verify_escalation #3",
    "  -> retry",
    "verify_escalation #1",
@@ -3357,10 +4739,41 @@
    "  -> verify_escalation failed #1",
    "verify_escalation #1",
    "  -> verify_escalation failed #1",
-   "verify_escalation #5",
+   "verify_escalation #11",
+   "  -> ask_person",
+   "verify_escalation #9",
    "  -> stop",
-   "halt #4",
-   "finished: halt:cancelled"
+   "verify_escalation #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, verify_escalation fails, verify_escalation (time 2) answered report": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #5",
+   "  -> ask_person",
+   "verify_escalation #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, report fails, approve_notice answered keep": [
    "started as v3",
@@ -3377,15 +4790,17 @@
    "verify_escalation #1",
    "  -> verify_escalation succeeded #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
+   "report #2",
+   "  -> ask_person",
    "report #3",
    "  -> stop",
-   "halt #5",
-   "finished: halt:cancelled"
+   "report #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, report fails, report answered retry": [
    "started as v3",
@@ -3404,23 +4819,60 @@
    "verify_escalation #1",
    "  -> verify_escalation succeeded #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
+   "report #2",
+   "  -> retry",
+   "report #1",
+   "  -> report failed #1",
+   "report #5",
+   "  -> ask_person",
+   "report #6",
+   "  -> stop",
+   "report #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, report fails, report (time 2) answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "  -> ask_person",
    "report #3",
    "  -> retry",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
+   "  -> report failed #1",
    "report #1",
-   "  -> report failed #2",
-   "report #4",
+   "  -> report failed #1",
+   "report #7",
+   "  -> ask_person",
+   "report #8",
    "  -> stop",
-   "halt #5",
-   "finished: halt:cancelled"
+   "report #4",
+   "finished: escalate:stopped_by_person"
   ]
  }
 }
