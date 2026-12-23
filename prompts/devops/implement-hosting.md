@@ -1,7 +1,6 @@
 ---
-version: 2
+version: 1
 variables: hostingPlan, request, conventions
-required: hostingPlan
 enableTools: true
 maxTokens: 16384
 ---

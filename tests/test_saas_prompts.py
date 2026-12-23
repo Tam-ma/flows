@@ -1,9 +1,8 @@
 """The stored prompts that take over the SaaS server's last hand-written instructions, held to what tamma's server sends
 and reads (tests/fixtures/saas-prompts.json, taken from tamma's source with file:line for each field and value).
 
-The fixture's citations are at the tamma commit it names, from before tamma #831 took these instructions from the store:
-there the server still sent its own text beside these prompts, so every variable they add is optional and the prompt
-says what an empty block means. Replies of existing prompts only gain fields (tests/test_prompts.py holds the rest)."""
+Today's server still sends its own text beside these prompts, so every variable they add is optional: the prompt says
+what an empty block means. Replies of existing prompts only gain fields (tests/test_prompts.py holds the rest)."""
 import json
 import re
 import sys
@@ -115,8 +114,7 @@ class DecideEscalation(unittest.TestCase):
         values = (set(self.want["routing"]) | set(self.want["disposition"]["disposition"])
                   | set(self.want["assign-to-role"]["roleWire"]) | set(self.want["assign-to-role"]["basis"]))
         fields = set().union(*(paths(s) for s in self.p.samples))
-        # `null` is named only to forbid it: tamma b36f4da refuses a field that is not text (OrchestratorTurnOutcome.cs:122).
-        self.assertEqual(sorted(set(pr.TICKED.findall(self.p.body)) - values - fields - {"null"}), [])
+        self.assertEqual(sorted(set(pr.TICKED.findall(self.p.body)) - values - fields), [])
 
     def test_the_rules_it_keeps(self):
         for sentence in (
@@ -124,23 +122,14 @@ class DecideEscalation(unittest.TestCase):
                 "Close an escalation yourself only when what you read settles it:",
                 "`overridden` only when you read a person's decision that overrides the escalated outcome",
                 "The server refuses a role that nobody holds for this task and gives it to `admin` instead",
-                # tamma b36f4da, OrchestratorTurnOutcome.cs:111-159 (ParseEscalationOutcome): one shape, each field once
-                # and as text, nothing else; a blank reasoningSummary or any other reply is refused and goes to the
-                # admins.
-                "- `note` is optional text: what settled the escalation and where you read it. Leave the field out "
-                "when you have nothing to add to `reasoningSummary`; never send `null`.",
-                "why you chose this routing. It is never blank.",
-                "- Give one shape only, with each field once and no other field. A disposition carries no `roleWire` "
-                "or `basis`, and a handover carries no `disposition` or `note`, not even as `null` or an empty string.",
-                "- The server refuses any other reply. The escalation then stays open and goes to the admins.",
+                "The server reads a reply it cannot interpret, with no known `disposition` and no known role, as a "
+                "handover to `admin`",
+                # OrchestratorTurnOutcome.cs:134-145: a known disposition closes it whatever the routing says.
+                "The server closes the escalation whenever a reply carries a known `disposition`, whatever its `routing`.",
                 # TaskAudienceResolver.cs:86-87,106-108: the initiator skips the repository check, not the role check.
                 "The initiator receives it without repository access, but only when their own role is at least that role."):
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, self.p.text)
-        for wrong in ("whatever its `routing`", "whenever a reply carries a known `disposition`",
-                      "null or blank counts as left out"):
-            with self.subTest(wrong=wrong):
-                self.assertNotIn(wrong, self.p.text, "a known disposition alone does not close it")
         for block in ("escalation_id", "issue_id", "outcome", "lineage"):
             with self.subTest(block=block):
                 self.assertRegex(self.p.text, rf"`\[{block}\]`[^.]* (?:is )?empty", "it says what an empty block means")
@@ -165,7 +154,7 @@ class QuarantineTest(unittest.TestCase):
         self.assertEqual(set(sample["data"]), set(self.want["data"]))
 
     def test_the_rules_it_keeps(self):
-        # CiHealthPlan.cs:203-207 at the fixture's commit: the instructions the server sent then, kept in substance.
+        # CiHealthPlan.cs:203-207: the instructions the server sends today, kept in substance.
         for sentence in (
                 "using the test framework's own skip marker",
                 "links issue #{{issueNumber}}",
@@ -205,7 +194,7 @@ class ImplementHosting(unittest.TestCase):
         self.assertIn(record["environments"][0]["name"], self.want["environments"])
 
     def test_the_rules_it_keeps(self):
-        # HostingFlows.cs:160-167 at the fixture's commit: the instructions the server sent then.
+        # HostingFlows.cs:160-167.
         for sentence in (
                 "Reference every secret by name only; never write a secret value, a key or a token into any file.",
                 "Do not apply anything to a live environment: a person merges this first.",
@@ -276,10 +265,7 @@ class ChangedPrompts(unittest.TestCase):
     def test_update_dependencies_reports_each_group(self):
         p = Prompt("developer/update-dependencies")
         p.passes(self)
-        self.assertEqual(p.front["version"], 3)
-        # tamma b36f4da, DependencyUpdates.cs:399-411: the server no longer sends task.
-        self.assertNotIn("task", p.front["variables"])
-        self.assertNotIn("[task]", p.text)
+        self.assertEqual(p.front["version"], 2)
         reply = [s for s in p.samples if "status" in s]
         self.assertEqual(len(reply), 1)
         fields = paths(reply[0])

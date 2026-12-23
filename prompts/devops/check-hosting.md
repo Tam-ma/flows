@@ -1,9 +1,8 @@
 ---
 variables: workItemJson, planJson, conventions
-required: planJson
 enableTools: true
 maxTokens: 4096
-version: 4
+version: 3
 ---
 Check this project's hosting as `[plan]` asks. This is a read-only task: change no file, restart nothing, deploy nothing, and write to no system.
 

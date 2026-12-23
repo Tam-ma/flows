@@ -1,7 +1,6 @@
 ---
-version: 3
+version: 2
 variables: request, reviewFacts, lineage, acceptanceRules, autonomyLevel
-required: request
 enableTools: true
 maxTokens: 4096
 ---

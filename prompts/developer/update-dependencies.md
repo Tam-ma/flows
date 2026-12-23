@@ -1,9 +1,8 @@
 ---
-variables: approvedUpdates, repository, conventions
-required: approvedUpdates
+variables: task, approvedUpdates, repository, conventions
 enableTools: true
 maxTokens: 8192
-version: 3
+version: 2
 ---
 Raise the approved dependency, image or toolchain versions, keep every place that pins them consistent, and prove the project still works.
 
@@ -41,6 +40,10 @@ Limits: you apply only the approved updates. You do not add, remove or replace d
 ## Standalone input and reply
 
 `[approved_updates]` lists the approved updates, either one by one or as groups, each with a name and its packages.
+
+[task]
+{{task}}
+[/task]
 
 [approved_updates]
 {{approvedUpdates}}
