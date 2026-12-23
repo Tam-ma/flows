@@ -42,6 +42,13 @@ def check_layout(layout: dict) -> None:
         raise SystemExit("flows.json: unknown layout")
     if layout["sources"]["shared"]["tooling"] != layout["sources"]["local"]["tooling"]:
         raise SystemExit("flows.json: shared and local are checked together, so their tooling is the same")
+    for s in SOURCES:
+        tool = layout["sources"][s]["tooling"]
+        extra = set(tool) - {"repository", "released"} - ({"next"} if s == "brain" else set())
+        if extra:
+            raise SystemExit(f"flows.json: {s} tooling has {', '.join(sorted(extra))}; only Brain's may have next")
+        if "next" in tool and not (isinstance(tool["next"], str) and re.fullmatch(r"[0-9a-f]{40}", tool["next"])):
+            raise SystemExit("flows.json: brain's next is a full tamma commit, 40 lowercase hex digits")
     said = ("read_by_product", "note")  # not settings: what the flow editor tells a person after a publish
     if {t: {k: v for k, v in d.items() if k not in said} for t, d in layout["targets"].items()} != TARGETS:
         raise SystemExit("flows.json: targets must be the ones tools/layout.py lists")

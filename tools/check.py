@@ -16,7 +16,9 @@ week CI runs everything with --all.
    bump tamma's version rule asks (tools/bump.py).
 2. For each tier with a change, that product's own checks, at its released
    commit (flows.json) and at its main. --tooling names a local clone of the
-   product, fetched; it is cloned to a temp folder, never modified.
+   product, fetched; it is cloned to a temp folder, never modified. Brain's
+   versions that need a newer engine than the released pin's are checked at
+   Brain's next (flows.json) instead, when main does not contain it (next_newer).
 3. Approvals (tools/approvals.py), when --desktop names a tamma-desktop clone (or
    --tooling names one for shared or local): every new flow version's approvals
    are for what its steps do. CI always runs it. The newest published version of
@@ -49,7 +51,8 @@ week CI runs everything with --all.
    its pin, and each prompt it covers matches it (contracts/tamma/).
 
 --record rewrites the expected results of the Brain flows (expected/brain/) from
-runs at tamma's main. Review that difference like code.
+runs at tamma's main, and at Brain's next for the versions checked there. Review
+that difference like code.
 
 --json prints a report on stdout. Its only_results_differ is true when nothing is
 wrong except that expected results are missing or different: commit the new ones
@@ -460,9 +463,12 @@ def shard_versions(definitions: Path, versions: set[str] | None, k: tuple[int, i
 
 
 def check_brain(clone: Path, base: Tree, head: Tree, released: bool, record: bool = False,
-                versions: set[str] | None = None, part: str | None = None) -> None:
+                versions: set[str] | None = None, part: str | None = None, elsewhere: set[str] = frozenset(),
+                whole: bool = True) -> None:
     """`versions` are the ones to dry run and run the scenarios of (brain_versions()); None is all. `part` is the part
-    of the check to run (see SHARDS); None is all of it."""
+    of the check to run (see SHARDS); None is all of it. `elsewhere` are versions (id@version) another run checks, at
+    Brain's next: their expected files belong to a version. With `whole` false, the files of no one version are left
+    to another run, as a shard but the first leaves them (the run at next)."""
     k = shard(part)
     if not k:
         catalog = clone / "apps/tamma-elsa/flows/brain/catalog/activity-catalog.json"
@@ -505,9 +511,10 @@ def check_brain(clone: Path, base: Tree, head: Tree, released: bool, record: boo
         raise next(e for e in failed if e)
     if not released:  # the expected results are those of main; another commit's engine may word things differently
         if k:
-            check_brain_results(clone, definitions, record, shard_versions(definitions, versions, k), whole=k[0] == 0)
+            check_brain_results(clone, definitions, record, shard_versions(definitions, versions, k),
+                                whole=whole and k[0] == 0, elsewhere=elsewhere)
         else:
-            check_brain_results(clone, definitions, record, versions)
+            check_brain_results(clone, definitions, record, versions, whole=whole, elsewhere=elsewhere)
 
 
 def held_brain(tree: Tree) -> dict[str, list[str]]:
@@ -532,8 +539,10 @@ def held_brain(tree: Tree) -> dict[str, list[str]]:
     return out
 
 
-def check_brain_results(clone: Path, definitions: Path, record: bool, versions: set[str] | None, whole: bool = True) -> None:
-    """With `whole` false, the files of no one version (pools.json, a file of no version) are left to another part."""
+def check_brain_results(clone: Path, definitions: Path, record: bool, versions: set[str] | None, whole: bool = True,
+                        elsewhere: set[str] = frozenset()) -> None:
+    """With `whole` false, the files of no one version (pools.json, a file of no version) are left to another part.
+    `elsewhere`: check_brain's."""
     memo = (Path(CACHE) / "runs", brain_scenarios.engine_id(clone / "runner")) if CACHE else None
     tree = work_tree(ROOT)
     disabled = {f for f, on in enabled.read(tree).get("brain", {}).items() if not on}
@@ -547,7 +556,8 @@ def check_brain_results(clone: Path, definitions: Path, record: bool, versions: 
                                                     readings=step_outputs.load_readings(), memo=memo,
                                                     calls=brain_scenarios.known_calls(load_layout(ROOT)),
                                                     held=disabled, excused=brain_scenarios.EXCUSED,
-                                                    waiting=held_brain(tree), whole=whole, coded=coded)
+                                                    waiting=held_brain(tree), whole=whole, coded=coded,
+                                                    elsewhere=elsewhere)
     for n in notes:
         print(f"note  step outputs: {n}", file=sys.stderr)
     for w in wrong + different:
@@ -866,13 +876,14 @@ def engine_checks(tier: str, clone: Path, commit: str, base: Tree, head: Tree) -
         raise subprocess.CalledProcessError(1, "engine")
 
 
-def runs(released: str, main: str, main_older: bool = False) -> list[tuple[str, str]]:
-    """The checkouts to check at. main is always one: it is the run that sees every version and compares the expected
-    results. A main older than the released pin (main_older) can tell nothing the pin does not, so the pin is checked
-    once, in main's place."""
-    if released == main or main_older:
-        return [("main", released)]
-    return [("released", released), ("main", main)]
+def runs(released: str, main: str, main_older: bool = False, next: str | None = None,
+         next_newer: bool = False) -> list[tuple[str, str]]:
+    """The checkouts to check at. main is always one: it is the run that compares the expected results. A main older
+    than the released pin (main_older) can tell nothing the pin does not, so the pin is checked once, in main's place.
+    Brain's `next` (flows.json) is one more, when it is newer than the commit main's run checks (next_newer): it checks
+    the versions that need a newer engine than the pin's, and main's run leaves them to it."""
+    out = [("main", released)] if released == main or main_older else [("released", released), ("main", main)]
+    return out + [("next", next)] if next and next_newer else out
 
 
 def main_older(clone: Path, main: str, released: str) -> bool:
@@ -885,6 +896,37 @@ def main_older(clone: Path, main: str, released: str) -> bool:
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
 
+def next_newer(clone: Path, released: str, main: str, nxt: str | None) -> bool:
+    """Whether Brain's `next` gets a run of its own: it comes after the released pin, and the main checked (`main`, or
+    the pin when main is older) does not contain it. When the pin moves to next or past it, next changes nothing.
+    A next the clone lacks, or one that neither comes after the pin nor is behind it, is an error: never a skip."""
+    if not nxt or nxt == released:
+        return False
+
+    def ancestor(a: str, b: str) -> bool:
+        return subprocess.run(["git", "merge-base", "--is-ancestor", a, b], cwd=clone, env=clean_env(),
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    if subprocess.run(["git", "cat-file", "-e", f"{nxt}^{{commit}}"], cwd=clone, env=clean_env(),
+                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+        raise SystemExit(f"brain: the clone has no next commit {nxt[:12]} (flows.json): fetch it")
+    if ancestor(nxt, released):
+        return False
+    if not ancestor(released, nxt):
+        raise SystemExit(f"brain: next {nxt[:12]} (flows.json) does not come after the released pin {released[:12]}")
+    return not ancestor(nxt, main)
+
+
+def brain_offer(source: Path, commit: str) -> dict[str, str]:
+    """What tamma offers at a commit (offer_of), read from its catalog there without a checkout."""
+    doc = json.loads(git(source, "show", f"{commit}:{CATALOGS['brain']}"))
+    return {"engine": str(doc["engine_version"])}
+
+
+def above(tree: Tree, offer: dict[str, str]) -> set[str]:
+    """The Brain versions (paths) that need more than `offer`: those runnable() leaves out."""
+    return {p for p in tree if (parts(p) or ("",))[0] == "brain"} - set(runnable(tree, "brain", offer))
+
+
 def remote_main(repository: str) -> str:
     return git(ROOT, "ls-remote", "--exit-code", f"https://github.com/{repository}", "refs/heads/main").decode().split()[0]
 
@@ -893,6 +935,9 @@ def product_check(tier: str, source: Path, commit: str, released: bool, base: Tr
     """The status of a product's checks, for the report."""
     with tempfile.TemporaryDirectory(prefix="flows-check-", ignore_cleanup_errors=True) as tmp:
         clone = Path(tmp).resolve() / "product"  # macOS temp folders are links, and .NET mixes up the two names
+        leave_out = options.pop("leave_out", None) or set()
+        if leave_out:  # Brain's versions above the pin, checked at next (next_newer)
+            base, head = ({p: d for p, d in t.items() if p not in leave_out} for t in (base, head))
         try:
             run(["git", "clone", "-q", "--no-checkout", str(source.resolve()), str(clone)], ROOT)
             run(["git", "checkout", "-q", "--detach", commit], clone)
@@ -942,7 +987,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--record", action="store_true", help="rewrite expected/brain/ from what the flows do at tamma's main")
     ap.add_argument("--only", choices=sorted(CHECKS), help="run one tier's product checks (for CI, which splits them)")
-    ap.add_argument("--product", choices=("released", "main"), help="with --only: check at this commit alone (for CI)")
+    ap.add_argument("--product", choices=("released", "main", "next"), help="with --only: check at this commit alone (for CI)")
     ap.add_argument("--main", default="", metavar="COMMIT", help="with --only: the product's main, instead of its clone's origin/main (for CI)")
     ap.add_argument("--all", action="store_true", help="check every tier and every Brain version, whatever changed (the weekly check)")
     ap.add_argument("--desktop", default="", metavar="DIR", help="a tamma-desktop clone: check approvals against its action matrix")
@@ -989,9 +1034,11 @@ def main(argv: list[str] | None = None) -> int:
     if a.build_runners:
         if "brain" not in tooling:
             ap.error("--build-runners needs --tooling brain=DIR")
-        source = Path(tooling["brain"])
-        build_runners(source, [layout["sources"]["brain"]["tooling"]["released"],
-                               a.main or git(source, "rev-parse", "refs/remotes/origin/main").decode().strip()])
+        source, tool = Path(tooling["brain"]), layout["sources"]["brain"]["tooling"]
+        main_commit = a.main or git(source, "rev-parse", "refs/remotes/origin/main").decode().strip()
+        checked = tool["released"] if main_older(source, main_commit, tool["released"]) else main_commit
+        nxt = [tool["next"]] if next_newer(source, tool["released"], checked, tool.get("next")) else []
+        build_runners(source, [tool["released"], main_commit, *nxt])
         return 0
 
     found = problems(base, head, tiers) + beyond_a_publish(a.branch, base, head, changed_modes(ROOT, a.base))
@@ -1027,6 +1074,7 @@ def main(argv: list[str] | None = None) -> int:
     checks = []
     for tier in applies:
         tool = layout["sources"][tier]["tooling"]
+        later: set[str] = set()  # Brain's versions above the pin, checked at next
         if tier in tooling:
             main_commit = a.main or git(Path(tooling[tier]), "rev-parse", "refs/remotes/origin/main").decode().strip()
             older = main_older(Path(tooling[tier]), main_commit, tool["released"])
@@ -1034,22 +1082,43 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{tier}: main {main_commit[:12]} is older than the released pin {tool['released'][:12]}: "
                       "its check is skipped, and the pin is checked in its place, every version and the expected results",
                       file=sys.stderr)
-            todo = runs(tool["released"], main_commit, older)
+            newer = tier == "brain" and next_newer(Path(tooling[tier]), tool["released"],
+                                                   tool["released"] if older else main_commit, tool.get("next"))
+            if newer:
+                later = above(head, brain_offer(Path(tooling[tier]), tool["released"]))
+            todo = runs(tool["released"], main_commit, older, tool.get("next"), newer)
         else:
             older = False
             todo = [("released", tool["released"])]
-        if a.product:
-            todo = [t for t in todo if t[0] == a.product]
+        chosen = None if a.all or a.record or tier != "brain" else brain_versions(base, head)
+        later_names = {"@".join(FLOW_PATH.fullmatch(p).group(2, 3)) for p in later}
+        at_next = later_names if chosen is None else chosen & later_names
+        if not at_next:
+            todo = [t for t in todo if t[0] != "next"]
+        elif any(t[0] == "next" for t in todo):
+            print(f"brain: {len(at_next)} versions need a newer engine than the released pin's: checked at next "
+                  f"{tool['next'][:12]}, and left out of the other runs", file=sys.stderr)
+        if a.product or a.record:
+            want = {"main", "next"} if a.record else {a.product}
+            todo = [t for t in todo if t[0] in want]
             if not todo:
-                print(f"{tier}: " + ("main is older than the released pin, which is checked in main's run" if older
+                print(f"{tier}: " + ("next has no run: no version above the pin is to run, or main contains next"
+                                     if a.product == "next" else
+                                     "main is older than the released pin, which is checked in main's run" if older
                                      else "the released commit is main, which has its own run"), file=sys.stderr)
         for product, commit in todo:
             result = {"status": "not_run", "only_results_differ": False}
+            if tier != "brain":
+                options = {}
+            elif product == "next":
+                options = {"versions": at_next, "leave_out": set(), "elsewhere": set(), "whole": False}
+            else:
+                options = {"versions": chosen if chosen is None else chosen - later_names, "leave_out": later,
+                           "elsewhere": later_names, "whole": True}
             # No point in running a product's checks on files already known to be wrong.
             if not a.structure_only and tier in tooling and not found:
                 result = product_check(tier, Path(tooling[tier]), commit, product == "released", base, head,
-                                       **({"record": a.record, "versions": None if a.all or a.record else brain_versions(base, head),
-                                           "part": a.part} if tier == "brain" else {}))
+                                       **({"record": a.record, "part": a.part, **options} if tier == "brain" else {}))
             checks.append({"source": tier, "repository": tool["repository"], "product": product,
                            "commit": commit, **result})
     ok = not found and (a.structure_only or all(c["status"] == "passed" for c in checks))

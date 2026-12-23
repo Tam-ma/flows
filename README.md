@@ -55,6 +55,16 @@ older versions still work there. `main` must accept every version. An existing f
 versions; a new flow that needs a newer engine is simply unavailable in older products until they update. When a product releases, move
 `released` in a pull request.
 
+Brain also has `next` in `flows.json`: a tamma commit after `released`. While the pin stays where the live cells are, a
+Brain version whose `requires.engine` is above the pin's engine is checked at `next`. Its tamma validator tests, dry runs
+and scenarios run there, and its expected results are recorded there (`--record` records at the pin and at `next`).
+The pin's runs leave it out, so it cannot change the other versions' results, and every other version is still recorded
+at `released`. `next` never makes a version active. It stays held by its engine and the feature table, as before, and
+a deploy never reads `next`. `next` has a run only when the `main` being checked does not already contain it. When
+`released` moves to `next` or past it, `next` changes nothing: the pin then checks those versions like any other, and
+their results are recorded again at the new pin. CI's `brain-runners` job builds the runner at `next` alongside the
+others, from the same tamma checkout (a `next` that is not on tamma's `main` is fetched by its commit).
+
 Brain flows are also dry-run: each new version, or the newest of every flow when only the tooling changed.
 A dry run has to end at `complete`, not at an escalation.
 Each flow is run a second time fanned out. The sub-flows those runs start have to be exactly the ones the flow
