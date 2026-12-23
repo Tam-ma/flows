@@ -83,6 +83,8 @@ import standard  # noqa: E402
 import deploy  # noqa: E402
 import features  # noqa: E402
 import steps  # noqa: E402
+import procedure_steps  # noqa: E402
+import stage_fields  # noqa: E402
 import enabled  # noqa: E402
 import subflows  # noqa: E402
 import prompts  # noqa: E402
@@ -181,13 +183,24 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
             out.append(f"{path}: bad requires: each one is \">=N\"")
     return (out + features.problems(base, head, parts) + prompts.problems(base, head)
             + reply_fields.problems(head) + bump.problems(base, head) + action_keys.problems(base, head)
-            + steps.problems(head) + brain_tools.problems(base, head))
+            + steps.problems(head) + brain_tools.problems(base, head) + stage_fields.problems(base, head)
+            + procedure_steps.problems(base, head))
 
 
 def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple[list[str], list[str]]:
     """(failures of new versions, notes): the notes are warnings of new versions, and what the newest published
     version of each flow that has no new one breaks."""
     out, notes, newest = [], [], {}
+    def registry(tree):
+        try:
+            return features.registry(tree)
+        except ValueError:
+            return features.EMPTY  # the structure check says so
+    reg = registry(head)
+    # A feature of CALL_FEATURES released in this change: a published version that declares it now runs its calls,
+    # so what it breaks fails here, as for a new version.
+    released = {f for f in features.CALL_FEATURES.values()
+                if f in features.supported(reg, "brain") and f not in features.supported(registry(base), "brain")}
     for path in head:
         p = parts(path)
         if p and ((p[0], p[1]) not in newest or p[2] > parts(newest[p[0], p[1]])[2]):
@@ -197,14 +210,19 @@ def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple
             continue  # a new version of it is checked instead
         try:
             doc = json.loads(head[path])
-            fail, warn = approvals.findings(parts(path)[0], doc, matrix)
-            more, also = standard.findings(parts(path)[0], doc, matrix)
+            facts = procedure_steps.of(head, *FLOW_PATH.fullmatch(path).group(2, 3))
+            held = features.held_calls(doc, reg) if parts(path)[0] == "brain" else {}
+            fail, warn = approvals.findings(parts(path)[0], doc, matrix, facts, held)
+            more, also = standard.findings(parts(path)[0], doc, matrix, facts)
             fail, warn = fail + more, warn + also
         except ValueError:
             continue  # not JSON: problems() says so
         except (AttributeError, TypeError, KeyError):
             fail, warn = ["its shape is not one this check can read"], []
-        if path in base:
+        if path in base and released & set(features.declared("brain", "", "", doc, {})):
+            out += [f"{path} (published): {f}" for f in fail]
+            notes += [f"{path} (published): warning: {w}" for w in warn]
+        elif path in base:
             notes += [f"{path} (published): {f}" for f in fail]
             notes += [f"{path} (published): warning: {w}" for w in warn]
         else:
@@ -286,10 +304,11 @@ DESKTOP = ("shared", "local")
 # all. Other tooling, the tests, docs and review pages run no product check. tests/test_check.py keeps this list whole.
 CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tools/check.py", "tools/brain_scenarios.py",
            "tools/step_outputs.py", "tools/features.py", "tools/routes.py", "tools/enabled.py", enabled.FILE, "tools/layout.py",
-           "tools/approvals.py", "tools/standard.py", "tools/subflows.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json",
+           "tools/approvals.py", "tools/standard.py", "procedures.json", "tools/subflows.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json",
            "review/step-reads.json", features.REQUIRED, "tools/review_status.py", "tools/prompts.py", "tools/reply_fields.py",
            "tools/bump.py", "tools/action_keys.py", action_keys.FILE, action_keys.COPY, "tools/steps.py",
-           "tools/brain_tools.py", brain_tools.FILE, brain_tools.COPY)
+           "tools/brain_tools.py", brain_tools.FILE, brain_tools.COPY, "tools/stage_fields.py", stage_fields.FILE,
+           "tools/procedure_steps.py", procedure_steps.FILE, "tools/walk.py")
 
 
 def changed(base: Tree, head: Tree) -> set[str]:
@@ -837,7 +856,10 @@ def engine_checks(tier: str, clone: Path, commit: str, base: Tree, head: Tree) -
             wrong += features.pin_problems(tier, features.registry(head), offer_of(tier, clone))
         if tier == "brain":
             wrong += action_keys.coded_problems(head, clone)
-            wrong += features.release_table_problems(catalog)
+            wrong += stage_fields.tamma_problems(head, clone)
+            wrong += features.table_call_problems(catalog, features.registry(head))
+    elif not wrong and tier == "brain":
+        wrong += stage_fields.later_problems(head, clone)
     for w in wrong:
         print(w, file=sys.stderr)
     if wrong:
