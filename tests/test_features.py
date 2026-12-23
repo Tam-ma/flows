@@ -165,13 +165,13 @@ class Activation(unittest.TestCase):
         self.assertEqual([ft.supported(r, t) for t in ("desktop", "brain", "lite")], [set(), set(), set()])
         r = json.loads(reg(desktop="0.1.69"))
         self.assertEqual(sorted(r["features"]), ["calls-and-fill", "delivery-result", "file-issue", "for-each-flows", "for-each-target", "hash-lock", "on-fail-route",
-                                                 "open-wait", "orchestrator-asks", "plan-approval", "pr-delivery", "preview-teardown", "release-publish", "routes",
-                                                 "seats", "stage-prompts", "step-outputs", "step-report", "subflow-call"])
+                                                 "open-wait", "orchestrator-asks", "plan-approval", "preview-teardown", "release-publish", "routes", "seats",
+                                                 "stage-prompts", "step-outputs", "step-report", "subflow-call"])
         # Desktop 0.1.69 starts a sub-flow but passes it no inputs and gives the caller none of its output.
         self.assertIsNone(r["features"]["subflow-call"]["desktop"])
         released = set(r["features"]) - {"routes", "step-report", "hash-lock", "open-wait", "calls-and-fill", "seats", "for-each-flows", "file-issue",
                                          "stage-prompts", "subflow-call", "orchestrator-asks", "delivery-result",
-                                         "release-publish", "pr-delivery", "preview-teardown"}  # no Desktop release has these yet
+                                         "release-publish", "preview-teardown"}  # no Desktop release has these yet
         self.assertEqual(ft.supported(r, "brain"), released)  # Brain's steps run on Desktop
         # 0.1.69 handles reads_stages, for_each and on_fail in the Brain runs it drives, not in shared and local flows.
         self.assertEqual(ft.supported(r, "desktop"), released - {"step-outputs", "for-each-target", "on-fail-route"})
@@ -924,42 +924,6 @@ class TheDeliveryResult(unittest.TestCase):
         tree["brain/alpha/1.0.0.json"] = brain(stages=[deliver, stage("check")], needs=[])
         self.assertEqual(ft.required_problems(tree, REAL, lambda got: None, set()),
                          [f"brain/alpha/1.0.0.json: {ft.REQUIRED} says it must use delivery-result, and it does not"])
-
-
-class ThePrDelivery(unittest.TestCase):
-    """Desktop will merge the run's own pull request on the code host at the checked head (git_action
-    merge_pull_request) and wait for a pull request's checks in one step (tracker_action forge.pr.checks.wait), both
-    engine 18. No release does yet: a version that sends either stays held."""
-
-    MERGE = {"type": "git_action", "key": "merge_pull_request"}
-    WAIT = {"type": "tracker_action", "key": "forge.pr.checks.wait", "params": {"deadline_minutes": 60}}
-    WHAT = "a stage's call sends git_action merge_pull_request or tracker_action forge.pr.checks.wait"
-
-    def test_the_registry_lists_it_with_no_release_yet(self):
-        self.assertIsNone(REAL["features"]["pr-delivery"]["desktop"])
-        self.assertEqual(REAL["features"]["pr-delivery"]["detect"], {"brain": [], "desktop": []})
-
-    def test_a_step_that_sends_either_call_uses_it_and_is_held(self):
-        for call in (self.MERGE, self.WAIT):
-            with self.subTest(call=call["key"]):
-                doc = json.loads(brain(stages=[stage("a"), {**stage("deliver", "bookkeeping"), "call": call}], needs=["pr-delivery"]))
-                self.assertEqual(ft.used("brain", doc, REAL).get("pr-delivery"), self.WHAT)
-                self.assertEqual(ft.held("brain", "brain", "alpha", "1.0.0", doc, REAL, {})["waiting_for"], ["pr-delivery"])
-
-    def test_the_old_delivery_calls_do_not(self):
-        for other in ({"type": "git_action", "key": "merge"}, {"type": "git_action", "key": "open_pull_request"},
-                      {"type": "tracker_action", "key": "merge_pull_request"}, None):
-            with self.subTest(call=other):
-                st = {**stage("deliver", "bookkeeping"), **({"call": other} if other else {})}
-                self.assertNotIn("pr-delivery", ft.used("brain", json.loads(brain(stages=[stage("a"), st])), REAL))
-
-    def test_a_version_that_sends_it_must_declare_it(self):
-        stages = [stage("a"), {**stage("merge", "bookkeeping"), "call": self.MERGE}]
-        head = {ft.REGISTRY: REAL_BYTES, "brain/alpha/1.0.0.json": brain(stages=stages, needs=[])}
-        self.assertIn(f"brain/alpha/1.0.0.json: uses pr-delivery ({self.WHAT}) but does not declare it in "
-                      "customProperties.tamma:needsEngine", problems({}, head))
-        head["brain/alpha/1.0.0.json"] = brain(stages=stages, needs=["pr-delivery"])
-        self.assertFalse([p for p in problems({}, head) if "pr-delivery" in p])
 
 
 class TheReleasePublish(unittest.TestCase):
