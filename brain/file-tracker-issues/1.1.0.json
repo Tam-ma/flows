@@ -29,7 +29,7 @@
       "outputs": [
         {
           "name": "result",
-          "meaning": "The final step's result: data.created, data.mismatched, data.unconfirmed, data.duplicates, data.not_filed and the 'Filed issues' document"
+          "meaning": "The final step's result: data.filing_result, data.created, data.mismatched, data.unconfirmed, data.duplicates, data.not_filed, data.drafts_kept, data.blocked_reason and the 'Filed issues' document"
         },
         {
           "name": "status",
@@ -55,6 +55,7 @@
         "nothing_filed": "complete",
         "unconfirmed": "escalate",
         "not_received": "escalate",
+        "drafts_kept": "complete",
         "stopped_by_person": "escalate"
       },
       "hashes": [
@@ -312,13 +313,16 @@
               }
             }
           },
-          "brief": "Run tracker.issue.create once for each item of `find_duplicates`.issues; nothing else.",
+          "brief": "Run tracker.issue.create in the project's own tracker once for each item of `find_duplicates`.issues; nothing else.",
           "routes": {
             "pass": "next",
             "failed": {
               "goto": "verify_issues"
             },
             "denied": {
+              "goto": "return_issues"
+            },
+            "blocked": {
               "goto": "return_issues"
             }
           },
@@ -461,9 +465,9 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Return what was filed to the caller, one line per draft: the issue it became, the issue it became with fields that differ from the approved list (mismatched, in its own section with each field that differs, for a person to fix; never counted as filed), the issue it duplicates, the issue create_issues ran for that the read-back did not confirm (unconfirmed: it may exist; never counted as filed or as not filed), or why it was not filed. When create_issues has a saved result, or verify_issues ran, but verify_issues returned unknown or gave no result, every issue of find_duplicates' list it did not confirm is unconfirmed, with what create_issues reported for it. A refused create made nothing. When receive_drafts gave no result, no draft was taken: return not_received. Add nothing the steps read do not say. Reads from `receive_drafts`: `drafts`, `invalid`, `open_questions` (absent on the first pass); from `find_duplicates`: `issues`, `duplicates`, `link_changes`, `already_filed`, `unknowns`, `policy_used`, `open_questions` (absent on the first pass); from `create_issues`: its files (absent when it did not run); from `verify_issues`: `verify_result`, `created`, `missing`, `mismatched`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `filing_result` (string): filed when at least one issue was created as approved and none is unconfirmed; a mismatched issue is not counted; unconfirmed when create_issues ran and the read-back did not confirm every issue, so some may exist; nothing_filed when no issue was created as approved, and none is unconfirmed; not_received when receive_drafts gave no result, so no draft was taken; always present; `created` (list of (ref, issue, link, title)): as verify_issues gave them; empty when nothing was created; `mismatched` (list of (ref, issue, link, field, expected, found)): as verify_issues gave them; these issues exist; empty when there are none; `duplicates` (list of (ref, issue, link, why)): as find_duplicates gave them; empty when there is none; `unconfirmed` (list of (ref, title, reported)): each issue create_issues ran for that verify_issues did not confirm, with what create_issues reported; empty when every one was read back; `not_filed` (list of (ref, why)): every other draft (invalid, over_limit, missing, declined, refused or none to create); empty when every draft was filed or is a duplicate; `link_changes` (list): as find_duplicates gave them; empty when it did not run; `policy_used` (list): as find_duplicates gave it; empty when it did not run; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Filed issues' with the sections 'Created', 'Mismatched', 'Unconfirmed', 'Duplicates', 'Not filed'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result it reads can be used.",
+          "brief": "Return what was filed to the caller, one line per draft: the issue it became, the issue it became with fields that differ from the approved list (mismatched, in its own section with each field that differs, for a person to fix; never counted as filed), the issue it duplicates, the issue create_issues ran for that the read-back did not confirm (unconfirmed: it may exist; never counted as filed or as not filed), or why it was not filed. When create_issues has a saved result, or verify_issues ran, but verify_issues returned unknown or gave no result, every issue of find_duplicates' list it did not confirm is unconfirmed, with what create_issues reported for it. A refused create made nothing. When create_issues ended blocked (the project's tracker did not run the create), nothing was filed: return drafts_kept, with every draft of find_duplicates' list kept exactly as approved and the reason that came back, for a person to file by hand. When receive_drafts gave no result, no draft was taken: return not_received. Add nothing the steps read do not say. Reads from `receive_drafts`: `drafts`, `invalid`, `open_questions` (absent on the first pass); from `find_duplicates`: `issues`, `duplicates`, `link_changes`, `already_filed`, `unknowns`, `policy_used`, `open_questions` (absent on the first pass); from `create_issues`: its files (absent when it did not run); from `verify_issues`: `verify_result`, `created`, `missing`, `mismatched`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `filing_result` (string): filed when at least one issue was created as approved and none is unconfirmed; a mismatched issue is not counted; unconfirmed when create_issues ran and the read-back did not confirm every issue, so some may exist; nothing_filed when no issue was created as approved, and none is unconfirmed; not_received when receive_drafts gave no result, so no draft was taken; drafts_kept when create_issues was blocked: nothing was filed, and every approved draft is kept with the reason; always present; `created` (list of (ref, issue, link, title)): as verify_issues gave them; empty when nothing was created; `mismatched` (list of (ref, issue, link, field, expected, found)): as verify_issues gave them; these issues exist; empty when there are none; `duplicates` (list of (ref, issue, link, why)): as find_duplicates gave them; empty when there is none; `unconfirmed` (list of (ref, title, reported)): each issue create_issues ran for that verify_issues did not confirm, with what create_issues reported; empty when every one was read back; `not_filed` (list of (ref, why)): every other draft (invalid, over_limit, missing, declined, refused or none to create); empty when every draft was filed or is a duplicate; `drafts_kept` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): when create_issues was blocked, each approved draft exactly as approved; empty otherwise; `blocked_reason` (string): the reason create_issues' blocked result gave; empty when it was not blocked; `link_changes` (list): as find_duplicates gave them; empty when it did not run; `policy_used` (list): as find_duplicates gave it; empty when it did not run; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Filed issues' with the sections 'Created', 'Mismatched', 'Unconfirmed', 'Duplicates', 'Not filed', 'Drafts kept'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result it reads can be used.",
           "acceptance_checks": [
-            "Every draft received appears once: created, mismatched, unconfirmed, duplicate or not filed",
+            "Every draft received appears once: created, mismatched, unconfirmed, duplicate, not filed or kept as a draft",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
@@ -477,7 +481,8 @@
             "filed",
             "unconfirmed",
             "nothing_filed",
-            "not_received"
+            "not_received",
+            "drafts_kept"
           ],
           "routes": {
             "failed": {
@@ -529,6 +534,9 @@
             },
             "not_received": {
               "end": "not_received"
+            },
+            "drafts_kept": {
+              "end": "drafts_kept"
             }
           },
           "output": {
@@ -538,7 +546,8 @@
                   "filed",
                   "unconfirmed",
                   "nothing_filed",
-                  "not_received"
+                  "not_received",
+                  "drafts_kept"
                 ]
               }
             },
