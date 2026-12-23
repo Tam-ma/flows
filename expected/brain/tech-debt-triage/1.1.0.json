@@ -575,7 +575,7 @@
     "stage_id": "create_issues",
     "role": "orchestrator",
     "recommended_tier": "fast",
-    "brief": "Run tracker.issue.create once for each item of `find_duplicates`.issues; nothing else.",
+    "brief": "Run tracker.issue.create in the project's own tracker once for each item of `find_duplicates`.issues; nothing else.",
     "acceptance_checks": [],
     "exact_calls": [
      {
@@ -647,9 +647,9 @@
     "stage_id": "return_issues",
     "role": "tech_writer",
     "recommended_tier": "balanced",
-    "brief": "Return what was filed to the caller, one line per draft: the issue it became, the issue it became with fields that differ from the approved list (mismatched, in its own section with each field that differs, for a person to fix; never counted as filed), the issue it duplicates, the issue create_issues ran for that the read-back did not confirm (unconfirmed: it may exist; never counted as filed or as not filed), or why it was not filed. When create_issues has a saved result, or verify_issues ran, but verify_issues returned unknown or gave no result, every issue of find_duplicates' list it did not confirm is unconfirmed, with what create_issues reported for it. A refused create made nothing. When receive_drafts gave no result, no draft was taken: return not_received. Add nothing the steps read do not say. Reads from `receive_drafts`: `drafts`, `invalid`, `open_questions` (absent on the first pass); from `find_duplicates`: `issues`, `duplicates`, `link_changes`, `already_filed`, `unknowns`, `policy_used`, `open_questions` (absent on the first pass); from `create_issues`:  and its files (absent on the first pass); from `verify_issues`: `verify_result`, `created`, `missing`, `mismatched`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `filing_result` (string): filed when at least one issue was created as approved and none is unconfirmed; a mismatched issue is not counted; unconfirmed when create_issues ran and the read-back did not confirm every issue, so some may exist; nothing_filed when no issue was created as approved, and none is unconfirmed; not_received when receive_drafts gave no result, so no draft was taken; always present; `created` (list of (ref, issue, link, title)): as verify_issues gave them; empty when nothing was created; `mismatched` (list of (ref, issue, link, field, expected, found)): as verify_issues gave them; these issues exist; empty when there are none; `duplicates` (list of (ref, issue, link, why)): as find_duplicates gave them; empty when there is none; `unconfirmed` (list of (ref, title, reported)): each issue create_issues ran for that verify_issues did not confirm, with what create_issues reported; empty when every one was read back; `not_filed` (list of (ref, why)): every other draft (invalid, over_limit, missing, declined, refused or none to create); empty when every draft was filed or is a duplicate; `link_changes` (list): as find_duplicates gave them; empty when it did not run; `policy_used` (list): as find_duplicates gave it; empty when it did not run; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Filed issues' with the sections 'Created', 'Mismatched', 'Unconfirmed', 'Duplicates', 'Not filed'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result it reads can be used.",
+    "brief": "Return what was filed to the caller, one line per draft: the issue it became, the issue it became with fields that differ from the approved list (mismatched, in its own section with each field that differs, for a person to fix; never counted as filed), the issue it duplicates, the issue create_issues ran for that the read-back did not confirm (unconfirmed: it may exist; never counted as filed or as not filed), or why it was not filed. When create_issues has a saved result, or verify_issues ran, but verify_issues returned unknown or gave no result, every issue of find_duplicates' list it did not confirm is unconfirmed, with what create_issues reported for it. A refused create made nothing. When create_issues ended blocked (the project's tracker did not run the create), nothing was filed: return drafts_kept, with every draft of find_duplicates' list kept exactly as approved and the reason that came back, for a person to file by hand. When receive_drafts gave no result, no draft was taken: return not_received. Add nothing the steps read do not say. Reads from `receive_drafts`: `drafts`, `invalid`, `open_questions` (absent on the first pass); from `find_duplicates`: `issues`, `duplicates`, `link_changes`, `already_filed`, `unknowns`, `policy_used`, `open_questions` (absent on the first pass); from `create_issues`: its files (absent when it did not run); from `verify_issues`: `verify_result`, `created`, `missing`, `mismatched`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `filing_result` (string): filed when at least one issue was created as approved and none is unconfirmed; a mismatched issue is not counted; unconfirmed when create_issues ran and the read-back did not confirm every issue, so some may exist; nothing_filed when no issue was created as approved, and none is unconfirmed; not_received when receive_drafts gave no result, so no draft was taken; drafts_kept when create_issues was blocked: nothing was filed, and every approved draft is kept with the reason; always present; `created` (list of (ref, issue, link, title)): as verify_issues gave them; empty when nothing was created; `mismatched` (list of (ref, issue, link, field, expected, found)): as verify_issues gave them; these issues exist; empty when there are none; `duplicates` (list of (ref, issue, link, why)): as find_duplicates gave them; empty when there is none; `unconfirmed` (list of (ref, title, reported)): each issue create_issues ran for that verify_issues did not confirm, with what create_issues reported; empty when every one was read back; `not_filed` (list of (ref, why)): every other draft (invalid, over_limit, missing, declined, refused or none to create); empty when every draft was filed or is a duplicate; `drafts_kept` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): when create_issues was blocked, each approved draft exactly as approved; empty otherwise; `blocked_reason` (string): the reason create_issues' blocked result gave; empty when it was not blocked; `link_changes` (list): as find_duplicates gave them; empty when it did not run; `policy_used` (list): as find_duplicates gave it; empty when it did not run; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Filed issues' with the sections 'Created', 'Mismatched', 'Unconfirmed', 'Duplicates', 'Not filed', 'Drafts kept'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result it reads can be used.",
     "acceptance_checks": [
-     "Every draft received appears once: created, mismatched, unconfirmed, duplicate or not filed",
+     "Every draft received appears once: created, mismatched, unconfirmed, duplicate, not filed or kept as a draft",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
     ],
@@ -677,7 +677,8 @@
         "filed",
         "unconfirmed",
         "nothing_filed",
-        "not_received"
+        "not_received",
+        "drafts_kept"
        ]
       }
      },
@@ -691,7 +692,7 @@
     "stage_id": "report",
     "role": "tech_writer",
     "recommended_tier": "balanced",
-    "brief": "Report the ranking and, per rank to file, the issue created (with its link), the issue created with fields that differ from the approved list (mismatched, with each field, for a person to fix; never counted as filed), or why it was not filed; and the items already filed. When the scan found nothing, say what was scanned and by which rules. A step this run reached but that gave no result had its action refused: name it in not_done with what it would have done (a label, a comment, a post) and that nothing of it was done. Add nothing the steps read do not say. Reads from `scan_debt`: `candidates`, `policy_used`, `open_questions`; from `rank_debt`: `ranked`, `policy_used`, `open_questions` and its files; from `file_debt`: `created`, `mismatched`, `unconfirmed`, `duplicates`, `not_filed`, `open_questions` and its files. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `per_rank` (list of (rank, issue, link, state: filed | mismatched | duplicate | not_filed, why)): one per rank to file; empty when the scan found nothing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
+    "brief": "Report the ranking and, per rank to file, the issue created (with its link), the issue created with fields that differ from the approved list (mismatched, with each field, for a person to fix; never counted as filed), or why it was not filed; and the items already filed. When the scan found nothing, say what was scanned and by which rules. Say what the filing part's filing_result is: not_received when it took no draft, nothing_filed when it filed nothing, unconfirmed when some issues may exist, drafts_kept when the project's tracker did not run the create: then Tamma filed nothing; give blocked_reason, and keep each draft in drafts_kept exactly as approved, in the report's 'Not posted' section, for a person to file by hand. An issue in unconfirmed may exist: give it state unconfirmed, never not_filed, for a person to check before filing again. A step this run reached but that gave no result had its action refused: name it in not_done with what it would have done (a label, a comment, a post) and that nothing of it was done. Add nothing the steps read do not say. Reads from `scan_debt`: `candidates`, `policy_used`, `open_questions`; from `rank_debt`: `ranked`, `policy_used`, `open_questions` and its files; from `file_debt`: `filing_result`, `created`, `mismatched`, `unconfirmed`, `duplicates`, `not_filed`, `drafts_kept`, `blocked_reason`, `open_questions` and its files. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `per_rank` (list of (rank, issue, link, state: filed | mismatched | unconfirmed | draft_kept | duplicate | not_filed, why)): one per rank to file; empty when the scan found nothing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left', 'Not posted'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
     "acceptance_checks": [
      "Every item of not_done says why",
      "Every open question of the steps read is in left or open_questions",
@@ -1017,6 +1018,95 @@
      }
     ],
     "expires": "never"
+   }
+  },
+  "find_duplicates #2": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "find_duplicates",
+    "role": "researcher",
+    "recommended_tier": "balanced",
+    "brief": "Search the tracker for each draft and leave out every duplicate, naming the issue it duplicates. Default: an existing issue is a duplicate when it is open, or was closed in the last 90 days, and its title or body describes the same work as the draft; search by the draft's key terms and by its source link. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the duplicate_rule input in from_caller, then the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Then fix the links: a parent or blocked_by naming a draft left out as a duplicate now names the existing issue it duplicates; one naming a draft left out as invalid is removed and listed in link_changes and unknowns; then every parent and blocked_by names a ref of issues or an existing issue, and blocked_by has no cycle. Keep only labels the tracker has and assignees it knows; move any other to unknowns. End each body with the line 'Filed from: ' followed by the draft's source and ref, so the issue can be found again. An issue that already carries that line was filed from the same item by an earlier run: list it in already_filed (created, or mismatched when its fields differ from the draft) and never file it again. When the person asked for a change at approve_issues, the client hands it over: apply the person's change exactly as asked and list it in changes_made. On a pass after verify_issues, keep only the refs it lists as missing: an issue it found created or mismatched is already filed, never a duplicate and never filed again, and links to it name that issue. Write the list the person will approve, with the filing notes. Reads from `receive_drafts`: `from_caller`, `drafts`, `invalid`, `filing_notes`, `open_questions`; from `verify_issues`: `created`, `missing`, `mismatched`, `open_questions` (absent on the first pass). The app locks this step's saved reply as `issues` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `issues_result` (string): some when at least one issue is left to create; none when nothing is left to create; always present; `issues` (list of (ref, title, body, labels, assignees, parent, blocked_by)): the issues to create, in tracker.issue.create's item fields exactly; empty when nothing is left; `duplicates` (list of (ref, issue, link, why)): each draft left out as a duplicate; empty when there is none; `link_changes` (list of (ref, field, was, now)): each parent or blocked_by rewritten or removed; empty when none was; `already_filed` (list of (ref, issue, link, state: created | mismatched)): the refs an issue already carries the 'Filed from' line of, from an earlier run or from verify_issues on an earlier pass; empty when there are none; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `changes_made` (list of (change, applied)): each change the person asked for; empty on the first pass; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Issues to create' with the sections 'To create', 'Links', 'Duplicates left out', 'Filing notes', 'Unknowns'. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+    "acceptance_checks": [
+     "Every duplicate names an existing issue with a link",
+     "issues holds only tracker.issue.create's item fields, and every body ends with its 'Filed from' line",
+     "Every parent and blocked_by names a ref of issues or an existing issue, with no cycle",
+     "Every draft of receive_drafts is in issues, duplicates or already_filed",
+     "for_approval lists each issue's title, labels, assignees and links, and the first line of its body",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "researcher",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "tracker_read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "receive_drafts",
+     "verify_issues"
+    ],
+    "output": {
+     "report": {
+      "issues_result": {
+       "enum": [
+        "some",
+        "none"
+       ]
+      }
+     },
+     "result_from": "issues_result",
+     "local": {
+      "for_approval": {
+       "max_chars": 700
+      }
+     }
+    },
+    "hash": {
+     "lock": "issues"
+    }
+   }
+  },
+  "approve_issues #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve_issues-3",
+    "stage_id": "approve_issues",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve the issues to create: what should happen next?",
+    "question_fill": {
+     "fill": "Create exactly these issues? Each line shows an issue's title, labels, assignees, links and the first line of its body; the full bodies are in 'Issues to create'.\n{find_duplicates.for_approval}\nThe full list is in the result of find_duplicates."
+    },
+    "reads_stages": [
+     "find_duplicates"
+    ],
+    "options": [
+     {
+      "id": "create",
+      "label": "Create them"
+     },
+     {
+      "id": "change",
+      "label": "Change the list"
+     },
+     {
+      "id": "none",
+      "label": "Create none"
+     }
+    ],
+    "action_key": "tracker.issue.create",
+    "expires": "never",
+    "binds": {
+     "name": "issues",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
    }
   },
   "verify_issues #3": {
@@ -1457,7 +1547,7 @@
     "message": "The run ended as 'stopped_by_person'."
    }
   },
-  "find_duplicates #2": {
+  "find_duplicates #3": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-find_duplicates-1",
@@ -1480,7 +1570,7 @@
     "expires": "never"
    }
   },
-  "find_duplicates #3": {
+  "find_duplicates #4": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-find_duplicates-2",
@@ -1505,7 +1595,7 @@
     "expires": "never"
    }
   },
-  "find_duplicates #4": {
+  "find_duplicates #5": {
    "kind": "escalate",
    "body": {
     "stage_id": "find_duplicates",
@@ -1775,7 +1865,7 @@
     "expires": "never"
    }
   },
-  "approve_issues #2": {
+  "approve_issues #3": {
    "kind": "await_human",
    "body": {
     "wait_id": "approve-approve_issues-2",
@@ -2022,6 +2112,63 @@
    }
   },
   "verify_issues #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_issues-4",
+    "stage_id": "verify_issues",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the created issues back' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "file_missing",
+      "label": "File missing"
+     },
+     {
+      "id": "leave",
+      "label": "Leave"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "approve_issues #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve_issues-4",
+    "stage_id": "approve_issues",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve the issues to create: what should happen next?",
+    "question_fill": {
+     "fill": "Create exactly these issues? Each line shows an issue's title, labels, assignees, links and the first line of its body; the full bodies are in 'Issues to create'.\n{find_duplicates.for_approval}\nThe full list is in the result of find_duplicates."
+    },
+    "reads_stages": [
+     "find_duplicates"
+    ],
+    "options": [
+     {
+      "id": "create",
+      "label": "Create them"
+     },
+     {
+      "id": "change",
+      "label": "Change the list"
+     },
+     {
+      "id": "none",
+      "label": "Create none"
+     }
+    ],
+    "action_key": "tracker.issue.create",
+    "expires": "never",
+    "binds": {
+     "name": "issues",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "verify_issues #9": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-verify_issues-3",
@@ -2643,7 +2790,7 @@
     "expires": "never"
    }
   },
-  "find_duplicates #5": {
+  "find_duplicates #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-find_duplicates-2",
@@ -2666,7 +2813,7 @@
     "expires": "never"
    }
   },
-  "find_duplicates #6": {
+  "find_duplicates #7": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-find_duplicates-3",
@@ -2691,7 +2838,7 @@
     "expires": "never"
    }
   },
-  "find_duplicates #7": {
+  "find_duplicates #8": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-find_duplicates-3",
@@ -2714,7 +2861,7 @@
     "expires": "never"
    }
   },
-  "find_duplicates #8": {
+  "find_duplicates #9": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-find_duplicates-4",
@@ -2739,7 +2886,7 @@
     "expires": "never"
    }
   },
-  "verify_issues #9": {
+  "verify_issues #10": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-verify_issues-3",
@@ -2762,7 +2909,7 @@
     "expires": "never"
    }
   },
-  "verify_issues #10": {
+  "verify_issues #11": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-verify_issues-4",
@@ -2787,7 +2934,7 @@
     "expires": "never"
    }
   },
-  "verify_issues #11": {
+  "verify_issues #12": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-verify_issues-4",
@@ -2810,7 +2957,7 @@
     "expires": "never"
    }
   },
-  "verify_issues #12": {
+  "verify_issues #13": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-verify_issues-5",
@@ -4004,6 +4151,21 @@
      "kind": "summary",
      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
      "byte_len": 1,
+     "summary": "every issue found"
+    }
+   ],
+   "report": {
+    "verify_result": "all"
+   },
+   "executed_role": "orchestrator"
+  },
+  "verify_issues succeeded #4": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
      "summary": "the tracker could not be read"
     }
    ],
@@ -4039,6 +4201,36 @@
    ],
    "review_approved": false,
    "executed_role": "reviewer"
+  },
+  "create_issues blocked #1": {
+   "status": "blocked",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "blocked: the tracker action is not supported here"
+    }
+   ],
+   "action_outcome": "done",
+   "hashes": {
+    "issues": "0000000000000000000000000000000000000000000000000000000000000000"
+   }
+  },
+  "return_issues succeeded #4": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "the create was blocked; every approved draft is kept"
+    }
+   ],
+   "report": {
+    "filing_result": "drafts_kept"
+   },
+   "executed_role": "tech_writer"
   },
   "create_issues failed #1": {
    "status": "failed",
@@ -8757,7 +8949,15 @@
    "file-tracker-issues@1.1.0: verify_issues #1",
    "  -> verify_issues succeeded #2",
    "file-tracker-issues@1.1.0: verify_issues #2",
-   "  -> leave",
+   "  -> file_missing",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #2",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #3",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #1",
    "file-tracker-issues@1.1.0: complete #1",
@@ -8814,7 +9014,7 @@
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
    "file-tracker-issues@1.1.0: verify_issues #1",
-   "  -> verify_issues succeeded #3",
+   "  -> verify_issues succeeded #4",
    "file-tracker-issues@1.1.0: verify_issues #3",
    "  -> leave",
    "file-tracker-issues@1.1.0: return_issues #1",
@@ -8882,6 +9082,61 @@
    "  -> verify_issues succeeded #1",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #1",
+   "file-tracker-issues@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, the tracker does not run the create, so the drafts are kept": [
+   "started as v1",
+   "state_scope #1",
+   "  -> state_scope succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "scan_debt #1",
+   "  -> scan_debt succeeded #1",
+   "rank_debt #1",
+   "  -> rank_debt succeeded #1",
+   "review_ranking #1",
+   "  -> review_ranking succeeded #1",
+   "draft_issues #1",
+   "  -> draft_issues succeeded #1",
+   "file_debt #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues blocked #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #4",
    "file-tracker-issues@1.1.0: complete #1",
    {
     "sub-flows ended": [
@@ -9184,7 +9439,15 @@
    "file-tracker-issues@1.1.0: verify_issues #1",
    "  -> verify_issues succeeded #2",
    "file-tracker-issues@1.1.0: verify_issues #2",
-   "  -> leave",
+   "  -> file_missing",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #2",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #3",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #1",
    "file-tracker-issues@1.1.0: complete #1",
@@ -9241,7 +9504,7 @@
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
    "file-tracker-issues@1.1.0: verify_issues #1",
-   "  -> verify_issues succeeded #3",
+   "  -> verify_issues succeeded #4",
    "file-tracker-issues@1.1.0: verify_issues #3",
    "  -> leave",
    "file-tracker-issues@1.1.0: return_issues #1",
@@ -9309,6 +9572,61 @@
    "  -> verify_issues succeeded #1",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #1",
+   "file-tracker-issues@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the tracker does not run the create, so the drafts are kept": [
+   "started as v3",
+   "state_scope #1",
+   "  -> state_scope succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "scan_debt #1",
+   "  -> scan_debt succeeded #1",
+   "rank_debt #1",
+   "  -> rank_debt succeeded #1",
+   "review_ranking #1",
+   "  -> review_ranking succeeded #1",
+   "draft_issues #1",
+   "  -> draft_issues succeeded #1",
+   "file_debt #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues blocked #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #4",
    "file-tracker-issues@1.1.0: complete #1",
    {
     "sub-flows ended": [
@@ -9611,7 +9929,15 @@
    "file-tracker-issues@1.1.0: verify_issues #1",
    "  -> verify_issues succeeded #2",
    "file-tracker-issues@1.1.0: verify_issues #2",
-   "  -> leave",
+   "  -> file_missing",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #2",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #3",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #1",
    "file-tracker-issues@1.1.0: complete #1",
@@ -9668,7 +9994,7 @@
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
    "file-tracker-issues@1.1.0: verify_issues #1",
-   "  -> verify_issues succeeded #3",
+   "  -> verify_issues succeeded #4",
    "file-tracker-issues@1.1.0: verify_issues #3",
    "  -> leave",
    "file-tracker-issues@1.1.0: return_issues #1",
@@ -9736,6 +10062,61 @@
    "  -> verify_issues succeeded #1",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #1",
+   "file-tracker-issues@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, the tracker does not run the create, so the drafts are kept, sub-flows": [
+   "started as v1",
+   "state_scope #1",
+   "  -> state_scope succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "scan_debt #1",
+   "  -> scan_debt succeeded #1",
+   "rank_debt #1",
+   "  -> rank_debt succeeded #1",
+   "review_ranking #1",
+   "  -> review_ranking succeeded #1",
+   "draft_issues #1",
+   "  -> draft_issues succeeded #1",
+   "file_debt #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues blocked #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #4",
    "file-tracker-issues@1.1.0: complete #1",
    {
     "sub-flows ended": [
@@ -10038,7 +10419,15 @@
    "file-tracker-issues@1.1.0: verify_issues #1",
    "  -> verify_issues succeeded #2",
    "file-tracker-issues@1.1.0: verify_issues #2",
-   "  -> leave",
+   "  -> file_missing",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #2",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #3",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #1",
    "file-tracker-issues@1.1.0: complete #1",
@@ -10095,7 +10484,7 @@
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
    "file-tracker-issues@1.1.0: verify_issues #1",
-   "  -> verify_issues succeeded #3",
+   "  -> verify_issues succeeded #4",
    "file-tracker-issues@1.1.0: verify_issues #3",
    "  -> leave",
    "file-tracker-issues@1.1.0: return_issues #1",
@@ -10163,6 +10552,61 @@
    "  -> verify_issues succeeded #1",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #1",
+   "file-tracker-issues@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, the tracker does not run the create, so the drafts are kept, sub-flows, docs": [
+   "started as v1",
+   "state_scope #1",
+   "  -> state_scope succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "scan_debt #1",
+   "  -> scan_debt succeeded #1",
+   "rank_debt #1",
+   "  -> rank_debt succeeded #1",
+   "review_ranking #1",
+   "  -> review_ranking succeeded #1",
+   "draft_issues #1",
+   "  -> draft_issues succeeded #1",
+   "file_debt #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues blocked #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #4",
    "file-tracker-issues@1.1.0: complete #1",
    {
     "sub-flows ended": [
@@ -10465,7 +10909,15 @@
    "file-tracker-issues@1.1.0: verify_issues #1",
    "  -> verify_issues succeeded #2",
    "file-tracker-issues@1.1.0: verify_issues #2",
-   "  -> leave",
+   "  -> file_missing",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #2",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #3",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #1",
    "file-tracker-issues@1.1.0: complete #1",
@@ -10522,7 +10974,7 @@
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
    "file-tracker-issues@1.1.0: verify_issues #1",
-   "  -> verify_issues succeeded #3",
+   "  -> verify_issues succeeded #4",
    "file-tracker-issues@1.1.0: verify_issues #3",
    "  -> leave",
    "file-tracker-issues@1.1.0: return_issues #1",
@@ -10590,6 +11042,61 @@
    "  -> verify_issues succeeded #1",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #1",
+   "file-tracker-issues@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the tracker does not run the create, so the drafts are kept, sub-flows": [
+   "started as v3",
+   "state_scope #1",
+   "  -> state_scope succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "scan_debt #1",
+   "  -> scan_debt succeeded #1",
+   "rank_debt #1",
+   "  -> rank_debt succeeded #1",
+   "review_ranking #1",
+   "  -> review_ranking succeeded #1",
+   "draft_issues #1",
+   "  -> draft_issues succeeded #1",
+   "file_debt #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues blocked #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #4",
    "file-tracker-issues@1.1.0: complete #1",
    {
     "sub-flows ended": [
@@ -10892,7 +11399,15 @@
    "file-tracker-issues@1.1.0: verify_issues #1",
    "  -> verify_issues succeeded #2",
    "file-tracker-issues@1.1.0: verify_issues #2",
-   "  -> leave",
+   "  -> file_missing",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #2",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #3",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #1",
    "file-tracker-issues@1.1.0: complete #1",
@@ -10949,7 +11464,7 @@
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
    "file-tracker-issues@1.1.0: verify_issues #1",
-   "  -> verify_issues succeeded #3",
+   "  -> verify_issues succeeded #4",
    "file-tracker-issues@1.1.0: verify_issues #3",
    "  -> leave",
    "file-tracker-issues@1.1.0: return_issues #1",
@@ -11017,6 +11532,61 @@
    "  -> verify_issues succeeded #1",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #1",
+   "file-tracker-issues@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the tracker does not run the create, so the drafts are kept, sub-flows, docs": [
+   "started as v3",
+   "state_scope #1",
+   "  -> state_scope succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "scan_debt #1",
+   "  -> scan_debt succeeded #1",
+   "rank_debt #1",
+   "  -> rank_debt succeeded #1",
+   "review_ranking #1",
+   "  -> review_ranking succeeded #1",
+   "draft_issues #1",
+   "  -> draft_issues succeeded #1",
+   "file_debt #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues blocked #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #4",
    "file-tracker-issues@1.1.0: complete #1",
    {
     "sub-flows ended": [
@@ -11444,11 +12014,11 @@
    "  -> find_duplicates failed #1",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates failed #1",
-   "file-tracker-issues@1.1.0: find_duplicates #2",
-   "  -> ask_person",
    "file-tracker-issues@1.1.0: find_duplicates #3",
-   "  -> stop",
+   "  -> ask_person",
    "file-tracker-issues@1.1.0: find_duplicates #4",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: find_duplicates #5",
    {
     "sub-flows ended": [
      {
@@ -11827,7 +12397,7 @@
    "  -> change",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #1",
-   "file-tracker-issues@1.1.0: approve_issues #2",
+   "file-tracker-issues@1.1.0: approve_issues #3",
    "  -> create",
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
@@ -12099,7 +12669,7 @@
    "  -> change",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #1",
-   "file-tracker-issues@1.1.0: approve_issues #2",
+   "file-tracker-issues@1.1.0: approve_issues #3",
    "  -> create",
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues needs_revision #1",
@@ -12287,7 +12857,7 @@
    "  -> change",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #1",
-   "file-tracker-issues@1.1.0: approve_issues #2",
+   "file-tracker-issues@1.1.0: approve_issues #3",
    "  -> create",
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
@@ -12559,7 +13129,7 @@
    "  -> change",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #1",
-   "file-tracker-issues@1.1.0: approve_issues #2",
+   "file-tracker-issues@1.1.0: approve_issues #3",
    "  -> create",
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues needs_revision #1",
@@ -12747,7 +13317,7 @@
    "  -> change",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #1",
-   "file-tracker-issues@1.1.0: approve_issues #2",
+   "file-tracker-issues@1.1.0: approve_issues #3",
    "  -> create",
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
@@ -13019,7 +13589,7 @@
    "  -> change",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #1",
-   "file-tracker-issues@1.1.0: approve_issues #2",
+   "file-tracker-issues@1.1.0: approve_issues #3",
    "  -> create",
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues needs_revision #1",
@@ -13207,7 +13777,7 @@
    "  -> change",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #1",
-   "file-tracker-issues@1.1.0: approve_issues #2",
+   "file-tracker-issues@1.1.0: approve_issues #3",
    "  -> create",
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
@@ -13321,7 +13891,7 @@
    "  -> change",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #1",
-   "file-tracker-issues@1.1.0: approve_issues #2",
+   "file-tracker-issues@1.1.0: approve_issues #3",
    "  -> create",
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
@@ -13440,6 +14010,16 @@
    "file-tracker-issues@1.1.0: verify_issues #1",
    "  -> verify_issues succeeded #2",
    "file-tracker-issues@1.1.0: verify_issues #2",
+   "  -> file_missing",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #2",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #2",
+   "file-tracker-issues@1.1.0: verify_issues #8",
    "  -> leave",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #1",
@@ -13496,14 +14076,22 @@
    "  -> change",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #1",
-   "file-tracker-issues@1.1.0: approve_issues #2",
+   "file-tracker-issues@1.1.0: approve_issues #3",
    "  -> create",
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
    "file-tracker-issues@1.1.0: verify_issues #1",
    "  -> verify_issues succeeded #2",
    "file-tracker-issues@1.1.0: verify_issues #7",
-   "  -> leave",
+   "  -> file_missing",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #4",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #3",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #1",
    "file-tracker-issues@1.1.0: complete #1",
@@ -13573,7 +14161,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, a debt issue is missing, and is filed again, verify_issues answered file_missing": [
+  "v3, a debt issue is missing, and is filed again, verify_issues answered leave": [
    "started as v3",
    "state_scope #1",
    "  -> state_scope succeeded #1",
@@ -13632,6 +14220,140 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, a debt issue is missing, and is filed again, approve_issues (time 2) answered change": [
+   "started as v3",
+   "state_scope #1",
+   "  -> state_scope succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "scan_debt #1",
+   "  -> scan_debt succeeded #1",
+   "rank_debt #1",
+   "  -> rank_debt succeeded #1",
+   "review_ranking #1",
+   "  -> review_ranking succeeded #1",
+   "draft_issues #1",
+   "  -> draft_issues succeeded #1",
+   "file_debt #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #2",
+   "file-tracker-issues@1.1.0: verify_issues #2",
+   "  -> file_missing",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #2",
+   "  -> change",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #4",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #3",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #1",
+   "file-tracker-issues@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, a debt issue is missing, and is filed again, approve_issues (time 2) answered none": [
+   "started as v3",
+   "state_scope #1",
+   "  -> state_scope succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "scan_debt #1",
+   "  -> scan_debt succeeded #1",
+   "rank_debt #1",
+   "  -> rank_debt succeeded #1",
+   "review_ranking #1",
+   "  -> review_ranking succeeded #1",
+   "draft_issues #1",
+   "  -> draft_issues succeeded #1",
+   "file_debt #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #2",
+   "file-tracker-issues@1.1.0: verify_issues #2",
+   "  -> file_missing",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #2",
+   "  -> none",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #1",
+   "file-tracker-issues@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, the tracker cannot be read when the debt issues are checked, approve_issues answered change": [
    "started as v3",
    "state_scope #1",
@@ -13671,13 +14393,13 @@
    "  -> change",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #1",
-   "file-tracker-issues@1.1.0: approve_issues #2",
+   "file-tracker-issues@1.1.0: approve_issues #3",
    "  -> create",
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
    "file-tracker-issues@1.1.0: verify_issues #1",
-   "  -> verify_issues succeeded #3",
-   "file-tracker-issues@1.1.0: verify_issues #8",
+   "  -> verify_issues succeeded #4",
+   "file-tracker-issues@1.1.0: verify_issues #9",
    "  -> leave",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #3",
@@ -13788,8 +14510,12 @@
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
    "file-tracker-issues@1.1.0: verify_issues #1",
-   "  -> verify_issues succeeded #3",
+   "  -> verify_issues succeeded #4",
    "file-tracker-issues@1.1.0: verify_issues #3",
+   "  -> check_again",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #4",
+   "file-tracker-issues@1.1.0: verify_issues #9",
    "  -> leave",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #3",
@@ -13847,7 +14573,7 @@
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
    "file-tracker-issues@1.1.0: verify_issues #1",
-   "  -> verify_issues succeeded #3",
+   "  -> verify_issues succeeded #4",
    "file-tracker-issues@1.1.0: verify_issues #3",
    "  -> leave",
    "file-tracker-issues@1.1.0: return_issues #1",
@@ -13872,7 +14598,7 @@
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
    "file-tracker-issues@1.1.0: verify_issues #1",
-   "  -> verify_issues succeeded #3",
+   "  -> verify_issues succeeded #4",
    "file-tracker-issues@1.1.0: verify_issues #3",
    "  -> leave",
    "file-tracker-issues@1.1.0: return_issues #1",
@@ -13931,7 +14657,7 @@
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
    "file-tracker-issues@1.1.0: verify_issues #1",
-   "  -> verify_issues succeeded #3",
+   "  -> verify_issues succeeded #4",
    "file-tracker-issues@1.1.0: verify_issues #3",
    "  -> leave",
    "file-tracker-issues@1.1.0: return_issues #1",
@@ -13997,7 +14723,7 @@
    "  -> change",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #1",
-   "file-tracker-issues@1.1.0: approve_issues #2",
+   "file-tracker-issues@1.1.0: approve_issues #3",
    "  -> create",
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
@@ -14078,6 +14804,118 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the tracker does not run the create, so the drafts are kept, approve_issues answered change": [
+   "started as v3",
+   "state_scope #1",
+   "  -> state_scope succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "scan_debt #1",
+   "  -> scan_debt succeeded #1",
+   "rank_debt #1",
+   "  -> rank_debt succeeded #1",
+   "review_ranking #1",
+   "  -> review_ranking succeeded #1",
+   "draft_issues #1",
+   "  -> draft_issues succeeded #1",
+   "file_debt #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> change",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #3",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues blocked #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #4",
+   "file-tracker-issues@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the tracker does not run the create, so the drafts are kept, approve_issues answered none": [
+   "started as v3",
+   "state_scope #1",
+   "  -> state_scope succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "scan_debt #1",
+   "  -> scan_debt succeeded #1",
+   "rank_debt #1",
+   "  -> rank_debt succeeded #1",
+   "review_ranking #1",
+   "  -> review_ranking succeeded #1",
+   "draft_issues #1",
+   "  -> draft_issues succeeded #1",
+   "file_debt #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> none",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #4",
+   "file-tracker-issues@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, the only debt issue created differs from the approved list, sub-flows, approve_issues answered change": [
    "started as v3",
    "state_scope #1",
@@ -14117,7 +14955,7 @@
    "  -> change",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #1",
-   "file-tracker-issues@1.1.0: approve_issues #2",
+   "file-tracker-issues@1.1.0: approve_issues #3",
    "  -> create",
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
@@ -14231,7 +15069,7 @@
    "  -> change",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #1",
-   "file-tracker-issues@1.1.0: approve_issues #2",
+   "file-tracker-issues@1.1.0: approve_issues #3",
    "  -> create",
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
@@ -14350,6 +15188,16 @@
    "file-tracker-issues@1.1.0: verify_issues #1",
    "  -> verify_issues succeeded #2",
    "file-tracker-issues@1.1.0: verify_issues #2",
+   "  -> file_missing",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #2",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #2",
+   "file-tracker-issues@1.1.0: verify_issues #8",
    "  -> leave",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #1",
@@ -14406,14 +15254,22 @@
    "  -> change",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #1",
-   "file-tracker-issues@1.1.0: approve_issues #2",
+   "file-tracker-issues@1.1.0: approve_issues #3",
    "  -> create",
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
    "file-tracker-issues@1.1.0: verify_issues #1",
    "  -> verify_issues succeeded #2",
    "file-tracker-issues@1.1.0: verify_issues #7",
-   "  -> leave",
+   "  -> file_missing",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #4",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #3",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #1",
    "file-tracker-issues@1.1.0: complete #1",
@@ -14483,7 +15339,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, a debt issue is missing, and is filed again, sub-flows, verify_issues answered file_missing": [
+  "v3, a debt issue is missing, and is filed again, sub-flows, verify_issues answered leave": [
    "started as v3",
    "state_scope #1",
    "  -> state_scope succeeded #1",
@@ -14542,6 +15398,140 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, a debt issue is missing, and is filed again, sub-flows, approve_issues (time 2) answered change": [
+   "started as v3",
+   "state_scope #1",
+   "  -> state_scope succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "scan_debt #1",
+   "  -> scan_debt succeeded #1",
+   "rank_debt #1",
+   "  -> rank_debt succeeded #1",
+   "review_ranking #1",
+   "  -> review_ranking succeeded #1",
+   "draft_issues #1",
+   "  -> draft_issues succeeded #1",
+   "file_debt #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #2",
+   "file-tracker-issues@1.1.0: verify_issues #2",
+   "  -> file_missing",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #2",
+   "  -> change",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #4",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #3",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #1",
+   "file-tracker-issues@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, a debt issue is missing, and is filed again, sub-flows, approve_issues (time 2) answered none": [
+   "started as v3",
+   "state_scope #1",
+   "  -> state_scope succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "scan_debt #1",
+   "  -> scan_debt succeeded #1",
+   "rank_debt #1",
+   "  -> rank_debt succeeded #1",
+   "review_ranking #1",
+   "  -> review_ranking succeeded #1",
+   "draft_issues #1",
+   "  -> draft_issues succeeded #1",
+   "file_debt #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #2",
+   "file-tracker-issues@1.1.0: verify_issues #2",
+   "  -> file_missing",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #2",
+   "  -> none",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #1",
+   "file-tracker-issues@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, the tracker cannot be read when the debt issues are checked, sub-flows, approve_issues answered change": [
    "started as v3",
    "state_scope #1",
@@ -14581,13 +15571,13 @@
    "  -> change",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #1",
-   "file-tracker-issues@1.1.0: approve_issues #2",
+   "file-tracker-issues@1.1.0: approve_issues #3",
    "  -> create",
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
    "file-tracker-issues@1.1.0: verify_issues #1",
-   "  -> verify_issues succeeded #3",
-   "file-tracker-issues@1.1.0: verify_issues #8",
+   "  -> verify_issues succeeded #4",
+   "file-tracker-issues@1.1.0: verify_issues #9",
    "  -> leave",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #3",
@@ -14698,8 +15688,12 @@
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
    "file-tracker-issues@1.1.0: verify_issues #1",
-   "  -> verify_issues succeeded #3",
+   "  -> verify_issues succeeded #4",
    "file-tracker-issues@1.1.0: verify_issues #3",
+   "  -> check_again",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #4",
+   "file-tracker-issues@1.1.0: verify_issues #9",
    "  -> leave",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #3",
@@ -14757,7 +15751,7 @@
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
    "file-tracker-issues@1.1.0: verify_issues #1",
-   "  -> verify_issues succeeded #3",
+   "  -> verify_issues succeeded #4",
    "file-tracker-issues@1.1.0: verify_issues #3",
    "  -> leave",
    "file-tracker-issues@1.1.0: return_issues #1",
@@ -14782,7 +15776,7 @@
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
    "file-tracker-issues@1.1.0: verify_issues #1",
-   "  -> verify_issues succeeded #3",
+   "  -> verify_issues succeeded #4",
    "file-tracker-issues@1.1.0: verify_issues #3",
    "  -> leave",
    "file-tracker-issues@1.1.0: return_issues #1",
@@ -14841,7 +15835,7 @@
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
    "file-tracker-issues@1.1.0: verify_issues #1",
-   "  -> verify_issues succeeded #3",
+   "  -> verify_issues succeeded #4",
    "file-tracker-issues@1.1.0: verify_issues #3",
    "  -> leave",
    "file-tracker-issues@1.1.0: return_issues #1",
@@ -14907,7 +15901,7 @@
    "  -> change",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #1",
-   "file-tracker-issues@1.1.0: approve_issues #2",
+   "file-tracker-issues@1.1.0: approve_issues #3",
    "  -> create",
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
@@ -14988,6 +15982,118 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the tracker does not run the create, so the drafts are kept, sub-flows, approve_issues answered change": [
+   "started as v3",
+   "state_scope #1",
+   "  -> state_scope succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "scan_debt #1",
+   "  -> scan_debt succeeded #1",
+   "rank_debt #1",
+   "  -> rank_debt succeeded #1",
+   "review_ranking #1",
+   "  -> review_ranking succeeded #1",
+   "draft_issues #1",
+   "  -> draft_issues succeeded #1",
+   "file_debt #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> change",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #3",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues blocked #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #4",
+   "file-tracker-issues@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the tracker does not run the create, so the drafts are kept, sub-flows, approve_issues answered none": [
+   "started as v3",
+   "state_scope #1",
+   "  -> state_scope succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "scan_debt #1",
+   "  -> scan_debt succeeded #1",
+   "rank_debt #1",
+   "  -> rank_debt succeeded #1",
+   "review_ranking #1",
+   "  -> review_ranking succeeded #1",
+   "draft_issues #1",
+   "  -> draft_issues succeeded #1",
+   "file_debt #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> none",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #4",
+   "file-tracker-issues@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, the only debt issue created differs from the approved list, sub-flows, docs, approve_issues answered change": [
    "started as v3",
    "state_scope #1",
@@ -15027,7 +16133,7 @@
    "  -> change",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #1",
-   "file-tracker-issues@1.1.0: approve_issues #2",
+   "file-tracker-issues@1.1.0: approve_issues #3",
    "  -> create",
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
@@ -15141,7 +16247,7 @@
    "  -> change",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #1",
-   "file-tracker-issues@1.1.0: approve_issues #2",
+   "file-tracker-issues@1.1.0: approve_issues #3",
    "  -> create",
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
@@ -15260,6 +16366,16 @@
    "file-tracker-issues@1.1.0: verify_issues #1",
    "  -> verify_issues succeeded #2",
    "file-tracker-issues@1.1.0: verify_issues #2",
+   "  -> file_missing",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #2",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #2",
+   "file-tracker-issues@1.1.0: verify_issues #8",
    "  -> leave",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #1",
@@ -15316,14 +16432,22 @@
    "  -> change",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #1",
-   "file-tracker-issues@1.1.0: approve_issues #2",
+   "file-tracker-issues@1.1.0: approve_issues #3",
    "  -> create",
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
    "file-tracker-issues@1.1.0: verify_issues #1",
    "  -> verify_issues succeeded #2",
    "file-tracker-issues@1.1.0: verify_issues #7",
-   "  -> leave",
+   "  -> file_missing",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #4",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #3",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #1",
    "file-tracker-issues@1.1.0: complete #1",
@@ -15393,7 +16517,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, a debt issue is missing, and is filed again, sub-flows, docs, verify_issues answered file_missing": [
+  "v3, a debt issue is missing, and is filed again, sub-flows, docs, verify_issues answered leave": [
    "started as v3",
    "state_scope #1",
    "  -> state_scope succeeded #1",
@@ -15452,6 +16576,140 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, a debt issue is missing, and is filed again, sub-flows, docs, approve_issues (time 2) answered change": [
+   "started as v3",
+   "state_scope #1",
+   "  -> state_scope succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "scan_debt #1",
+   "  -> scan_debt succeeded #1",
+   "rank_debt #1",
+   "  -> rank_debt succeeded #1",
+   "review_ranking #1",
+   "  -> review_ranking succeeded #1",
+   "draft_issues #1",
+   "  -> draft_issues succeeded #1",
+   "file_debt #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #2",
+   "file-tracker-issues@1.1.0: verify_issues #2",
+   "  -> file_missing",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #2",
+   "  -> change",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #4",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #3",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #1",
+   "file-tracker-issues@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, a debt issue is missing, and is filed again, sub-flows, docs, approve_issues (time 2) answered none": [
+   "started as v3",
+   "state_scope #1",
+   "  -> state_scope succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "scan_debt #1",
+   "  -> scan_debt succeeded #1",
+   "rank_debt #1",
+   "  -> rank_debt succeeded #1",
+   "review_ranking #1",
+   "  -> review_ranking succeeded #1",
+   "draft_issues #1",
+   "  -> draft_issues succeeded #1",
+   "file_debt #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #2",
+   "file-tracker-issues@1.1.0: verify_issues #2",
+   "  -> file_missing",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #2",
+   "  -> none",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #1",
+   "file-tracker-issues@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, the tracker cannot be read when the debt issues are checked, sub-flows, docs, approve_issues answered change": [
    "started as v3",
    "state_scope #1",
@@ -15491,13 +16749,13 @@
    "  -> change",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #1",
-   "file-tracker-issues@1.1.0: approve_issues #2",
+   "file-tracker-issues@1.1.0: approve_issues #3",
    "  -> create",
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
    "file-tracker-issues@1.1.0: verify_issues #1",
-   "  -> verify_issues succeeded #3",
-   "file-tracker-issues@1.1.0: verify_issues #8",
+   "  -> verify_issues succeeded #4",
+   "file-tracker-issues@1.1.0: verify_issues #9",
    "  -> leave",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #3",
@@ -15608,8 +16866,12 @@
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
    "file-tracker-issues@1.1.0: verify_issues #1",
-   "  -> verify_issues succeeded #3",
+   "  -> verify_issues succeeded #4",
    "file-tracker-issues@1.1.0: verify_issues #3",
+   "  -> check_again",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #4",
+   "file-tracker-issues@1.1.0: verify_issues #9",
    "  -> leave",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #3",
@@ -15667,7 +16929,7 @@
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
    "file-tracker-issues@1.1.0: verify_issues #1",
-   "  -> verify_issues succeeded #3",
+   "  -> verify_issues succeeded #4",
    "file-tracker-issues@1.1.0: verify_issues #3",
    "  -> leave",
    "file-tracker-issues@1.1.0: return_issues #1",
@@ -15692,7 +16954,7 @@
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
    "file-tracker-issues@1.1.0: verify_issues #1",
-   "  -> verify_issues succeeded #3",
+   "  -> verify_issues succeeded #4",
    "file-tracker-issues@1.1.0: verify_issues #3",
    "  -> leave",
    "file-tracker-issues@1.1.0: return_issues #1",
@@ -15751,7 +17013,7 @@
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
    "file-tracker-issues@1.1.0: verify_issues #1",
-   "  -> verify_issues succeeded #3",
+   "  -> verify_issues succeeded #4",
    "file-tracker-issues@1.1.0: verify_issues #3",
    "  -> leave",
    "file-tracker-issues@1.1.0: return_issues #1",
@@ -15817,7 +17079,7 @@
    "  -> change",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #1",
-   "file-tracker-issues@1.1.0: approve_issues #2",
+   "file-tracker-issues@1.1.0: approve_issues #3",
    "  -> create",
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
@@ -15884,6 +17146,118 @@
    "  -> none",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #1",
+   "file-tracker-issues@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the tracker does not run the create, so the drafts are kept, sub-flows, docs, approve_issues answered change": [
+   "started as v3",
+   "state_scope #1",
+   "  -> state_scope succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "scan_debt #1",
+   "  -> scan_debt succeeded #1",
+   "rank_debt #1",
+   "  -> rank_debt succeeded #1",
+   "review_ranking #1",
+   "  -> review_ranking succeeded #1",
+   "draft_issues #1",
+   "  -> draft_issues succeeded #1",
+   "file_debt #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> change",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #3",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues blocked #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #4",
+   "file-tracker-issues@1.1.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the tracker does not run the create, so the drafts are kept, sub-flows, docs, approve_issues answered none": [
+   "started as v3",
+   "state_scope #1",
+   "  -> state_scope succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "scan_debt #1",
+   "  -> scan_debt succeeded #1",
+   "rank_debt #1",
+   "  -> rank_debt succeeded #1",
+   "review_ranking #1",
+   "  -> review_ranking succeeded #1",
+   "draft_issues #1",
+   "  -> draft_issues succeeded #1",
+   "file_debt #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> none",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #4",
    "file-tracker-issues@1.1.0: complete #1",
    {
     "sub-flows ended": [
@@ -17387,15 +18761,15 @@
    "  -> find_duplicates failed #1",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates failed #1",
-   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "file-tracker-issues@1.1.0: find_duplicates #3",
    "  -> retry",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates failed #1",
-   "file-tracker-issues@1.1.0: find_duplicates #5",
-   "  -> ask_person",
    "file-tracker-issues@1.1.0: find_duplicates #6",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #7",
    "  -> stop",
-   "file-tracker-issues@1.1.0: find_duplicates #4",
+   "file-tracker-issues@1.1.0: find_duplicates #5",
    {
     "sub-flows ended": [
      {
@@ -17446,9 +18820,9 @@
    "  -> find_duplicates failed #1",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates failed #1",
-   "file-tracker-issues@1.1.0: find_duplicates #2",
-   "  -> ask_person",
    "file-tracker-issues@1.1.0: find_duplicates #3",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
    "  -> retry",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates failed #1",
@@ -17456,11 +18830,11 @@
    "  -> find_duplicates failed #1",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates failed #1",
-   "file-tracker-issues@1.1.0: find_duplicates #7",
-   "  -> ask_person",
    "file-tracker-issues@1.1.0: find_duplicates #8",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #9",
    "  -> stop",
-   "file-tracker-issues@1.1.0: find_duplicates #4",
+   "file-tracker-issues@1.1.0: find_duplicates #5",
    {
     "sub-flows ended": [
      {
@@ -17511,9 +18885,9 @@
    "  -> find_duplicates failed #1",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates failed #1",
-   "file-tracker-issues@1.1.0: find_duplicates #2",
-   "  -> ask_person",
    "file-tracker-issues@1.1.0: find_duplicates #3",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: find_duplicates #4",
    "  -> report",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues succeeded #1",
@@ -17570,7 +18944,7 @@
    "  -> change",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #1",
-   "file-tracker-issues@1.1.0: approve_issues #2",
+   "file-tracker-issues@1.1.0: approve_issues #3",
    "  -> create",
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues failed #1",
@@ -17684,7 +19058,7 @@
    "  -> change",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #1",
-   "file-tracker-issues@1.1.0: approve_issues #2",
+   "file-tracker-issues@1.1.0: approve_issues #3",
    "  -> create",
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
@@ -17694,9 +19068,9 @@
    "  -> verify_issues failed #1",
    "file-tracker-issues@1.1.0: verify_issues #1",
    "  -> verify_issues failed #1",
-   "file-tracker-issues@1.1.0: verify_issues #9",
-   "  -> ask_person",
    "file-tracker-issues@1.1.0: verify_issues #10",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: verify_issues #11",
    "  -> stop",
    "file-tracker-issues@1.1.0: verify_issues #6",
    {
@@ -17812,9 +19186,9 @@
    "  -> retry",
    "file-tracker-issues@1.1.0: verify_issues #1",
    "  -> verify_issues failed #1",
-   "file-tracker-issues@1.1.0: verify_issues #9",
-   "  -> ask_person",
    "file-tracker-issues@1.1.0: verify_issues #10",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: verify_issues #11",
    "  -> stop",
    "file-tracker-issues@1.1.0: verify_issues #6",
    {
@@ -17883,9 +19257,9 @@
    "  -> verify_issues failed #1",
    "file-tracker-issues@1.1.0: verify_issues #1",
    "  -> verify_issues failed #1",
-   "file-tracker-issues@1.1.0: verify_issues #11",
-   "  -> ask_person",
    "file-tracker-issues@1.1.0: verify_issues #12",
+   "  -> ask_person",
+   "file-tracker-issues@1.1.0: verify_issues #13",
    "  -> stop",
    "file-tracker-issues@1.1.0: verify_issues #6",
    {
@@ -18003,7 +19377,7 @@
    "  -> change",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #1",
-   "file-tracker-issues@1.1.0: approve_issues #2",
+   "file-tracker-issues@1.1.0: approve_issues #3",
    "  -> create",
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
@@ -18269,7 +19643,7 @@
    "  -> change",
    "file-tracker-issues@1.1.0: find_duplicates #1",
    "  -> find_duplicates succeeded #1",
-   "file-tracker-issues@1.1.0: approve_issues #2",
+   "file-tracker-issues@1.1.0: approve_issues #3",
    "  -> create",
    "file-tracker-issues@1.1.0: create_issues #1",
    "  -> create_issues succeeded #1",
