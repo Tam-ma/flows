@@ -1,6 +1,7 @@
 ---
-version: 1
+version: 2
 variables: job, issueNumber, logTail
+required: issueNumber
 enableTools: true
 maxTokens: 8192
 ---
