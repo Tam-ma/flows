@@ -674,6 +674,78 @@ class Removals(unittest.TestCase):
         self.assertEqual(fail, [APPLY.format(sid="undo_apply", key="infra.apply") + "an undo step runs only after a "
                                "failure, never through a plan step's removes question"])
 
+    def test_a_plan_steps_own_failures_do_not_lead_on_to_the_apply(self):
+        for route, to in (("failed", {"goto": "approve"}), ("failed", "next"), ("revise", {"goto": "approve"}),
+                          ("needs_approval", {"goto": "approve"}),
+                          ("blocked", {"ask": {"answers": "orchestrator", "choices": {"on": {"goto": "approve"}}}})):
+            with self.subTest(route=route):
+                st = plan()
+                st["routes"] = {**st["routes"], route: to}
+                self.assertEqual(self.gap(st), f"plan's {route} route can lead on to it")
+        # A failure that plans again is fine.
+        st = plan()
+        st["routes"] = {**st["routes"], "failed": {"ask": {"choices": {"again": "retry", "stop": "halt"}}}}
+        self.assertEqual(self.flow(st), ([], []))
+
+    def test_a_plan_step_that_may_be_skipped_is_no_plan_step(self):
+        no = "no earlier plan step declares result removes and asks a person about it"
+        for field, value in (("when", {"stage": "intro", "result": ["go"]}), ("for_each", {"stage": "intro"}),
+                             ("finally", True), ("only_on_fail", True)):
+            with self.subTest(field=field):
+                self.assertEqual(self.gap(plan(**{field: value})), no)
+
+    def test_a_stage_that_may_be_skipped_leads_past_itself(self):
+        # The removes question goes to a stage whose `when` may not hold, and so on to the apply.
+        skip = {**report(), "stage_id": "maybe", "when": {"stage": "plan", "result": ["removes"]}}
+        removes = {"ask": {"choices": {"hand_over": {"goto": "maybe"}, "stop": "halt"}}}
+        self.assertEqual(self.gap(plan(removes=removes), skip),
+                         "a person's answer to plan's removes question can lead on to it")
+
+    def test_a_finally_step_does_not_apply_what_can_remove(self):
+        fail, _ = brain(plan(), gate("approve", "infra.apply"), run("apply", key="infra.apply"),
+                        check_live("verify", ["apply"], of="apply"), report(),
+                        {**run("last", key="dns.apply"), "finally": True}, back("undo"))
+        self.assertIn(APPLY.format(sid="last", key="dns.apply") + "a finally step runs at every ending, never only "
+                      "through a plan step's removes question", fail)
+
+    def test_each_apply_has_a_plan_step_of_its_own(self):
+        fail, _ = brain(plan(), gate("approve", "infra.apply"), run("apply", key="infra.apply"),
+                        check_live("verify", ["apply"], of="apply"), gate("approve_dns", "dns.apply"),
+                        run("apply_dns", key="dns.apply"), check_live("verify_dns", ["apply_dns"], of="apply_dns"),
+                        report(), back("undo"))
+        self.assertEqual(fail, [APPLY.format(sid="apply_dns", key="dns.apply") +
+                                "the run can reach it after apply's infra.apply without passing a plan step again"])
+        # Steps of one change set (lower the TTL, change the record, restore the TTL) share its plan.
+        fail, _ = brain(plan(), gate("approve", "dns.apply"), run("lower", key="dns.apply"),
+                        check_live("verify_lower", ["lower"], of="lower"), run("apply", key="dns.apply"),
+                        check_live("verify", ["apply"], of="apply"), report(), back("undo"))
+        self.assertEqual(fail, [])
+        fail, _ = brain(plan(), gate("approve", "infra.apply"), run("apply", key="infra.apply"),
+                        check_live("verify", ["apply"], of="apply"), plan("plan_dns"), gate("approve_dns", "dns.apply"),
+                        run("apply_dns", key="dns.apply"), check_live("verify_dns", ["apply_dns"], of="apply_dns"),
+                        report(), back("undo"))
+        self.assertEqual(fail, [])
+
+    def test_more_shapes(self):
+        # A plan at stage 0 and the apply right after it; a choice whose goto has an else; a nested ask.
+        self.assertEqual(self.flow(plan()), ([], []))
+        for choice in ({"goto": "report", "else": {"goto": "approve"}},
+                       {"ask": {"choices": {"go": {"goto": "approve"}, "stop": "halt"}}}):
+            with self.subTest(choice=choice):
+                removes = {"ask": {"choices": {"hand_over": choice, "stop": "halt"}}}
+                self.assertEqual(self.gap(plan(removes=removes)),
+                                 "a person's answer to plan's removes question can lead on to it")
+        # Malformed routes or results make no plan step, and never crash.
+        no = "no earlier plan step declares result removes and asks a person about it"
+        for bad in ({"result": "removes"}, {"routes": ["removes"]}, {"routes": {"removes": 7}}):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.gap({**plan(), **bad}), no)
+        deep = "ask"
+        for _ in range(1200):
+            deep = {"goto": "plan", "else": deep}
+        fail, _ = self.flow(plan(removes=deep))
+        self.assertTrue(fail)
+
 
 if __name__ == "__main__":
     unittest.main()
