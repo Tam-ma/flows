@@ -123,8 +123,13 @@ In the index, `prompts` maps `"<role>/<action>"`, or `"<role>/_system"` for the 
 - `variables`, the front matter's list, left out when it is empty.
 
 The front matter may also list `required`, a part of `variables` that a caller must fill. It stays in the file, not
-the index: a reader that knows it (tamma's SaaS server) refuses a step that leaves one blank, and any other reader
-ignores it.
+the index. Readers differ:
+- tamma's Tamma.Api from #827 on, which the SaaS server runs, refuses a step that leaves one blank;
+- a Tamma.Api older than #827 drops the whole prompt, as it does for any front matter key it does not know;
+- Desktop, Lite and Brain's stage prompts ignore it.
+
+So no prompt lists `required` until every tamma that reads the store has #827. The Brain check refuses one when the
+tamma it checks would drop it, and a change to such a prompt runs that check.
 
 An entry always names the current text. When a prompt changes, the deploy writes exactly one new object and new
 indexes; the earlier text stays in the store under its own hash, and no index lists it any more. **Nothing ever

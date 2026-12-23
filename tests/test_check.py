@@ -387,6 +387,15 @@ class CheckRepo(unittest.TestCase):
         base = {"brain/alpha/1.0.0.json": brain()}
         self.assertEqual(cr.changed_tiers(base, {**base, "lite/pack/1.0.0.json": lite()}), ["lite"])
         self.assertEqual(cr.changed_tiers(base, {**base, "expected/brain/alpha/1.0.0.json": b""}), ["brain"])
+        # A prompt that lists `required` runs Brain's check, which asks whether its tamma reads the key; one that does
+        # not runs no product check.
+        listed = b"---\nversion: 1\nvariables: a\nrequired: a\n---\n[a]\n{{a}}\n[/a]\n"
+        plain = b"---\nversion: 1\nvariables: a\n---\n[a]\n{{a}}\n[/a]\n"
+        self.assertEqual(cr.changed_tiers(base, {**base, "prompts/security/x.md": listed}), ["brain"])
+        self.assertEqual(cr.changed_tiers(base, {**base, "prompts/security/x.md": plain}), [])
+        self.assertEqual(cr.changed_tiers({**base, "prompts/security/x.md": plain}, {**base, "prompts/security/x.md": listed}),
+                         ["brain"])
+        self.assertEqual(cr.changed_tiers(base, {**base, "prompts/security/x.md": listed}, tiers=("lite",)), [])
         self.assertEqual(cr.changed_tiers(base, {**base, "docs/x.md": b""}), [])
         # No flow names a prompt yet: a change only under prompts/ runs no product check, and no Brain version.
         prompts = {**base, "prompts/brain/review.md": b"x", "prompts/README.md": b"x"}

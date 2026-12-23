@@ -304,7 +304,19 @@ def changed_tiers(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
         found = list(tiers)
     else:
         found = [t for t in tiers if any(p.startswith((t + "/", f"expected/{t}/")) for p in paths)]
+        # A changed prompt that lists `required` runs Brain's check: its tests part asks whether that tamma reads the
+        # key (prompts.reader_problems), as one older than #827 drops the whole prompt.
+        if "brain" in tiers and "brain" not in found and any(prompts.PROMPT_PATH.fullmatch(p) and lists_required(head.get(p)) for p in paths):
+            found.append("brain")
     return [t for t in found if not (t == "local" and "shared" in found)]
+
+
+def lists_required(data: bytes | None) -> bool:
+    """The file is a prompt whose front matter lists `required`."""
+    try:
+        return data is not None and data.startswith(b"---\n") and "required" in prompts.parse(data)[0]
+    except prompts.Invalid:
+        return False
 
 
 def brain_versions(base: Tree, head: Tree) -> set[str] | None:

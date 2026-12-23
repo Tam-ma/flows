@@ -5,7 +5,8 @@
 
 A role is lowercase words joined by `_`, an action lowercase words joined by `-`. Each file starts with front
 matter between two `---` lines: `version` (a whole number from 1), and optionally `variables` (comma separated),
-`enableTools` (true or false) and `maxTokens` (a whole number from 1). Those are the only keys.
+`required` (comma separated, some of `variables`, never empty), `enableTools` (true or false) and `maxTokens` (a whole
+number from 1). Those are the only keys.
 
 A file may hold the line `## Standalone input and reply` once. Above it is the method part, the only part the
 engines send; from it on is the standalone part, for callers that are not flows. A file without it is all method.

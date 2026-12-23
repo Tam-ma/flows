@@ -49,7 +49,7 @@ class Required(unittest.TestCase):
             for var in entry["required"]:
                 with self.subTest(prompt=name, variable=var):
                     self.assertIn(var, front["variables"])
-                    self.assertRegex(body, r"(?m)^\[[a-z_]+\]\n\{\{%s\}\}\n\[/[a-z_]+\]$" % var)
+                    self.assertRegex(body, r"(?m)^\[([a-z_]+)\]\n\{\{%s\}\}\n\[/\1\]$" % var)
 
 
 if __name__ == "__main__":
