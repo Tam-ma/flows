@@ -224,7 +224,20 @@ def reads_delivery(spec: dict) -> bool:
 
 RELEASE_KEY = "git.release.publish"
 RELEASE = "a stage's call or after sends git.release.publish"
-RELEASE_ENGINE = 16  # tamma BrainEngine.SpecReleasePublish; the released Brain pin's table may not list it yet
+
+
+RELEASE_FIELD = f"tracker_action {RELEASE_KEY}"
+
+
+def table_call_problems(catalog, reg: dict) -> list[str]:
+    """At the released Brain pin, tamma's engine table must still name each call a pin brings (TABLE_CALLS):
+    catalog_problems is then the only check of a version that sends it, and it checks only new versions, so a table
+    that renamed or grouped the entry, or one that named the key only after a version sending it merged, would let
+    that version pass at any engine."""
+    table = catalog_table("brain", catalog) or {}
+    return [f"brain: tamma's engine table names no {field}, so a version that sends it is checked against no "
+            "engine; update tools/features.py"
+            for feature, field, brought in TABLE_CALLS if brought(reg) and field not in table]
 
 
 def stage_calls(stage: dict) -> list[dict]:
@@ -244,6 +257,31 @@ def sends_call(spec: dict, kind: str, key: str) -> bool:
 def sends_release(spec: dict) -> bool:
     """A stage of `spec` sends the tracker_action call that publishes a release (release-publish)."""
     return sends_call(spec, "tracker_action", RELEASE_KEY)
+
+
+TEARDOWN_KEY = "preview.teardown"
+TEARDOWN = "a stage's call or after sends preview.teardown"
+
+
+def sends_teardown(spec: dict) -> bool:
+    """A stage of `spec` sends the tracker_action call that removes a preview environment (preview-teardown)."""
+    return sends_call(spec, "tracker_action", TEARDOWN_KEY)
+
+
+TEARDOWN_FIELD = f"tracker_action {TEARDOWN_KEY}"
+TEARDOWN_ENGINE = 18
+
+
+def teardown_brought(reg: dict) -> bool:
+    """A pin brings preview.teardown: a Desktop release has it, or the pinned tamma is at its engine or later."""
+    e = reg["features"].get("preview-teardown") or {}
+    engine = (reg["targets"].get("brain") or {}).get("engine")
+    return e.get("desktop") is not None or (str(engine).isdigit() and int(engine) >= TEARDOWN_ENGINE)
+
+
+# (feature, the engine table's field, whether a pin brings it): release-publish is in every pinned table already.
+TABLE_CALLS = [("release-publish", RELEASE_FIELD, lambda reg: True),
+               ("preview-teardown", TEARDOWN_FIELD, teardown_brought)]
 
 
 def seen(shape: list[str], doc: dict) -> bool:
@@ -274,6 +312,8 @@ def used(tier: str, doc: dict, reg: dict, shared_ids=frozenset()) -> dict[str, s
         out["delivery-result"] = DELIVERY
     if tier == "brain" and "release-publish" in reg["features"] and any(sends_release(spec) for spec in catalog_specs(doc)):
         out["release-publish"] = RELEASE
+    if tier == "brain" and "preview-teardown" in reg["features"] and any(sends_teardown(spec) for spec in catalog_specs(doc)):
+        out["preview-teardown"] = TEARDOWN
     if tier == "brain" and "subflow-call" in reg["features"]:
         named = (doc.get("requires") or {}).get("flows") or {}
         if isinstance(named, dict) and set(named) & set(shared_ids):
@@ -370,7 +410,9 @@ def reads_allowed(s: dict) -> bool:
 
 def reads_stages_problems(spec: dict) -> list[str]:
     """Stages are named by their place (1 = first): a message never holds a value from the file. A version that uses
-    routes (engine 5) follows tools/routes.py instead: its graph decides which stage can run before which."""
+    routes (routes.uses_routes, which newer fields such as a call, a when or inputs also make one) follows
+    tools/routes.py instead: its graph decides which stage can run before which, and routes.findings applies these
+    rules to it, through reach_problems for a spec with later fields."""
     if routes.uses_routes(spec):
         return []
     stages = [s if isinstance(s, dict) else {} for s in (spec.get("stages") if isinstance(spec.get("stages"), list) else [])]
@@ -516,9 +558,6 @@ def problems(base, head, parts) -> list[str]:
                         out.append(f"{path}: customProperties.{BRAIN_KEY}: {why}")
                 for spec in catalog_specs(doc):
                     out += [f"{path}: {w}" for w in reads_stages_problems(spec)]
-                if any(sends_release(spec) for spec in catalog_specs(doc)) and \
-                        minimum((doc.get("requires") or {}).get("engine") or ">=1") < (RELEASE_ENGINE,):
-                    out.append(f"{path}: sends {RELEASE_KEY}, which needs engine {RELEASE_ENGINE}; its requires.engine is lower")
             have = set(declared(tier, flow, version, doc, needs))
             where = f"customProperties.{BRAIN_KEY}" if tier == "brain" else f"{NEEDS} under {tier}/{flow}@{version}"
             for f, shown in sorted(used(tier, doc, reg, shared_ids).items()):
