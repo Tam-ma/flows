@@ -77,7 +77,7 @@ def lift(stages):
     steps, out = {}, []
     for st in stages:
         st = dict(st)
-        for f in ("by_procedure", "confirms"):
+        for f in ("by_procedure", "confirms", "held"):
             if isinstance(st.get("stage_id"), str) and st.get(f) is not None:
                 steps.setdefault(st["stage_id"], {})[f] = st.pop(f)
         out.append(st)
@@ -921,39 +921,51 @@ def unknown(fail):
 
 
 class UnknownResult(unittest.TestCase):
-    """A step that checks something declares an unknown (or unreadable) result with its own route: a source it could
-    not read is never changed, passed or verified."""
+    """A step that checks something (a live check, or one procedure-steps.json marks held) declares an unknown (or
+    unreadable) result with its own route: a source it could not read is never changed, passed or verified."""
+
+    NONE = ("unknown: check: checks something and declares no unknown (or unreadable) result; a source it could not "
+            "read is never a verdict")
 
     def check_(self, result, routes=None, **more):
         return ai("check", result=list(result), routes=routes or {}, **more)
 
     def test_a_verdict_without_unknown_is_refused(self):
-        self.assertEqual(unknown(brain(self.check_(["same", "changed"]), ai("go"))[0]),
-                         ["unknown: check: checks something and declares no unknown (or unreadable) result; a source "
-                          "it could not read is never a verdict"])
-        self.assertTrue(unknown(brain(self.check_(["proven", "not_proven"]))[0]))
+        for result, held in ((["same", "changed"], "same"), (["ok", "bad"], "ok"), (["valid", "invalid"], "valid"),
+                             (["fixed", "still_failing"], "fixed"), (["proven", "not_proven"], "proven")):
+            with self.subTest(result=result):
+                self.assertEqual(unknown(brain(self.check_(result, held=held), ai("go"))[0]), [self.NONE])
 
     def test_an_unknown_routed_on_its_own_way_passes(self):
-        st = self.check_(["same", "changed", "unknown"], {"changed": "halt", "unknown": {"goto": "ask_person"}})
+        st = self.check_(["same", "changed", "unknown"], {"changed": "halt", "unknown": {"goto": "ask_person"}}, held="same")
         self.assertEqual(unknown(brain(st, ai("go"), ai("ask_person"))[0]), [])
-        st = self.check_(["ready", "rollout_unknown"], {"rollout_unknown": "escalate"})
+        st = self.check_(["ready", "rollout_unknown"], {"rollout_unknown": "escalate"}, held="ready")
+        self.assertEqual(unknown(brain(st, ai("go"))[0]), [])
+        st = self.check_(["ok", "bad", "source_unreadable"], {"bad": "halt", "source_unreadable": "escalate"}, held="ok")
         self.assertEqual(unknown(brain(st, ai("go"))[0]), [])
 
     def test_an_unknown_left_unrouted_or_routed_as_held_is_refused(self):
-        self.assertEqual(unknown(brain(self.check_(["passed", "failing", "unreadable"], {"failing": "halt"}), ai("go"))[0]),
+        self.assertEqual(unknown(brain(self.check_(["passed", "failing", "unreadable"], {"failing": "halt"}, held="passed"),
+                                       ai("go"))[0]),
                          ["unknown: check: does not route unreadable itself"])
-        st = self.check_(["passed", "failing", "unknown"], {"passed": "next", "failing": "halt", "unknown": "next"})
+        st = self.check_(["passed", "failing", "unknown"], {"passed": "next", "failing": "halt", "unknown": "next"}, held="passed")
+        self.assertEqual(unknown(brain(st, ai("go"))[0]),
+                         ["unknown: check: routes unknown as it routes a verdict that the check held"])
+        # Where the routes go counts, not how they are written.
+        st = self.check_(["passed", "failing", "unknown"], {"passed": "next", "failing": "halt", "unknown": {"goto": "go"}},
+                         held="passed")
         self.assertEqual(unknown(brain(st, ai("go"))[0]),
                          ["unknown: check: routes unknown as it routes a verdict that the check held"])
 
     def test_a_live_check_named_by_confirms_is_a_checking_step(self):
         fail, _ = brain(*Procedures.steps())
-        self.assertEqual(unknown(fail), [f"unknown: {sid}: checks something and declares no unknown (or unreadable) "
-                                         "result; a source it could not read is never a verdict"
-                                         for sid in ("check", "checked")])
+        self.assertEqual(unknown(fail), [self.NONE.replace("check:", f"{sid}:", 1) for sid in ("check", "checked")])
 
-    def test_a_step_whose_results_are_no_verdict_is_not_held_to_it(self):
-        self.assertEqual(unknown(brain(self.check_(["some", "none"]), ai("go"))[0]), [])
+    def test_only_a_marked_step_is_held_to_it(self):
+        # A planner, a picker and a result that starts with not_ are no check unless marked.
+        for result in (["same", "changed"], ["some", "none"], ["small", "large"], ["not_needed", "needed"]):
+            with self.subTest(result=result):
+                self.assertEqual(unknown(brain(self.check_(result), ai("go"))[0]), [])
         self.assertEqual(unknown(brain(ai("plan"), ai("go"))[0]), [])
 
 
@@ -1081,7 +1093,7 @@ class OrchestratorChoices(unittest.TestCase):
                                   ("restore_branch", "Put the branch back as it was", ["read", "bash"]),
                                   ("reset_branch", "Tidy", ["read", "edit"])):
             with self.subTest(sid=sid):
-                limit = {"ask": {**ORC, "reason": "loop_limit", "choices": {"abandon": {"goto": sid}, "abort": "escalate"}}}
+                limit = {"ask": {**ORC, "reason": "loop_limit", "choices": {"abandon": {"goto": sid}, "abort": "halt"}}}
                 stages = (ai("resolve", ["read", "edit"]),
                           ai("run_checks", routes={"revise": {"goto": "resolve", "loop": "rounds", "else": limit}}),
                           self.report_(), ai(sid, tools, title=title, routes={"pass": "complete"}))
@@ -1155,6 +1167,20 @@ class OrchestratorChoices(unittest.TestCase):
         chosen = ai("check", result=["ok", "bad"], routes={"bad": {"ask": {**ORC, "choices": {"again": "retry", "stop": "halt"}}}})
         self.assertEqual(picks(brain(chosen, ai("work", ["read", "edit"]), self.report_())[0]), [])
 
+    def test_a_choice_that_ends_or_escalates_is_refused(self):
+        for raw, kind in (("escalate", "escalate"), ("complete", "end"), ({"end": "completed"}, "end"),
+                          ({"end": "unfinished"}, "end")):
+            with self.subTest(raw=raw):
+                check = ai("check", result=["ok", "bad"], routes={"bad": {"ask": {**ORC, "choices": {"again": "retry", "give_up": raw}}}})
+                fail, _ = brain(check, ai("work", ["read", "edit"]), self.report_(), outcomes={"unfinished": "escalate"})
+                self.assertEqual(picks(fail), [f"orchestrator: check: the Orchestrator may pick give_up (routes.bad), "
+                                               f"which ends the run ({kind}); only a person may"])
+
+    def test_a_choice_that_halts_passes(self):
+        # Whether the Orchestrator may stop a run (halt) is still open: until then it may.
+        check = ai("check", result=["ok", "bad"], routes={"bad": {"ask": {**ORC, "choices": {"again": "retry", "stop": "halt"}}}})
+        self.assertEqual(picks(brain(check, ai("work", ["read", "edit"]), self.report_())[0]), [])
+
     def callers_delivery(self, verify, deliver_routes, extra=()):
         """The tail of revert, dependency-updates and toolchain-upgrade: deliver through the shared sub-flow, fix
         its checks, verify on the default branch, fix what it lacks, report."""
@@ -1196,7 +1222,7 @@ class OrchestratorChoices(unittest.TestCase):
         person = ai("check", routes={"changed": {"ask": {"timeout": "none", "choices": {"stop": {"goto": "report"}}}}},
                     result=["ok", "changed"])
         self.assertEqual(picks(brain(person, ai("work", ["read", "edit"]), self.report_())[0]), [])
-        going = ai("check", routes={"changed": {"ask": {**ORC, "choices": {"skip": {"goto": "work"}, "stop": "escalate"}}}},
+        going = ai("check", routes={"changed": {"ask": {**ORC, "choices": {"skip": {"goto": "work"}, "stop": "halt"}}}},
                    result=["ok", "changed"])
         self.assertEqual(picks(brain(going, ai("other", ["read", "edit"]), ai("work", ["read", "edit"]), self.report_())[0]), [])
 
@@ -1211,7 +1237,7 @@ class OrchestratorChoices(unittest.TestCase):
     def test_a_choice_back_round_or_to_a_child_flow_passes(self):
         person = {"ask": {"timeout": "none", "choices": {"stop": "halt"}}}
         child = ai("verify", routes={"completed": "next", "halted": {"ask": {**ORC, "choices": {
-            "retry": {"goto": "verify", "loop": "again", "else": person}, "stop": "escalate"}}}},
+            "retry": {"goto": "verify", "loop": "again", "else": person}, "stop": "halt"}}}},
                    sub_flow={"workflow_id": "verify-citations", "version": "=1.0.0"}, done=False)
         report_ = self.report_()
         self.assertEqual(picks(brain(ai("work", ["read", "edit"]), child, report_, loops={"again": {"max": 2}})[0]), [])

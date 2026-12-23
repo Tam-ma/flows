@@ -941,40 +941,34 @@ def nothing_findings(stages: list[dict], m: Matrix, outcomes=None) -> list[str]:
     return list(dict.fromkeys(out))
 
 
-# A step that checks something: a live check (its confirms names the step it confirms, procedure-steps.json), or an
-# AI step whose declared results give a verdict (VERDICTS, or a not_ result).
-VERDICTS = frozenset({"passed", "verified", "proven", "same", "changed", "healthy", "unhealthy", "recovered",
-                      "reproduced", "published", "missing", "merged", "matches", "differs", "ready", "failing", "all",
-                      "some_missing", "flaky", "deterministic", "clean", "as_left", "landed", "confirmed", "holds",
-                      "broken", "behaviour_changed"})
-# The verdicts that say the check held: an unknown never shares their route.
-HELD = frozenset({"passed", "verified", "proven", "same", "healthy", "recovered", "reproduced", "published", "merged",
-                  "matches", "ready", "all", "clean", "as_left", "landed", "confirmed", "holds"})
+# The results of a step that did not get to a verdict: it could not read, ran into an error, skipped or did not check.
 UNKNOWN = re.compile(r"(?:^|_)(?:unknown|unreadable|error|skipped|not_checked|not_run|unsure)$")
 
 
 def unknown_findings(stages: list[dict]) -> list[str]:
-    """A step that checks something declares an unknown (or unreadable) result and routes it itself, on another
-    way than a verdict that says the check held: a source it could not read is never same, passed or verified."""
-    out = []
-    for st in stages:
+    """A step that checks something (a live check: its confirms names the step it confirms; or one marked held in
+    procedure-steps.json, naming the results that say the check held) declares an unknown (or unreadable) result and
+    routes it itself, to somewhere a held verdict does not lead alone: a source it could not read is never same,
+    passed or verified. Where routes go (tools/walk.py) counts, not how they are written."""
+    w, out = walk.Walk(stages), []
+    for n, st in enumerate(w.stages):
         sid = name(st.get("stage_id"))
         if st.get("kind") not in AI or calls_only(st) or "sub_flow" in st:
             continue
-        results = [x for x in st.get("result") or [] if isinstance(x, str)] if isinstance(st.get("result"), list) else []
-        if not (_field(st, "confirms") or any(x in VERDICTS or x.startswith("not_") for x in results)):
+        if not (_field(st, "confirms") or _field(st, "held")):
             continue
+        results = [x for x in st.get("result") or [] if isinstance(x, str)] if isinstance(st.get("result"), list) else []
         rs = st.get("routes") if isinstance(st.get("routes"), dict) else {}
         unknown = [x for x in results if UNKNOWN.search(x)]
         if not unknown:
             out.append(f"unknown: {sid}: checks something and declares no unknown (or unreadable) result; a source "
                        "it could not read is never a verdict")
             continue
-        held = [rs.get(x, "next") for x in results if x in HELD]
+        held = set().union(set(), *(w.targets(n, rs.get(x, "next"), x) for x in procedure_steps.held(st) if x in results))
         for x in unknown:
             if x not in rs:
                 out.append(f"unknown: {sid}: does not route {x} itself")
-            elif rs[x] in held:
+            elif (t := w.targets(n, rs[x], x)) and t <= held:
                 out.append(f"unknown: {sid}: routes {x} as it routes a verdict that the check held")
     return out
 
@@ -1056,7 +1050,9 @@ def orchestrator_choice_findings(spec: dict, stages: list[dict]) -> list[str]:
       - a goto that resets a loop, or that goes by a loop with no max;
       - a goto by a capped loop whose else, once that loop runs out, is not an ask only a person answers;
       - a forward choice to a stage that only winds the run up (winding_stages);
-      - abort, on an ask with no choices: it offers retry and abort, and abort ends the run."""
+      - a choice that ends the run (end, complete) or escalates it, and abort on an ask with no choices: it offers
+        retry and abort, and abort ends the run. KeepsGoing already keeps these from the Orchestrator; the flow
+        offers them to a person alone. A halt is left to the Orchestrator for now."""
     try:
         rstages = [routes.Stage(s) for s in stages]
     except (ValueError, TypeError, KeyError, AttributeError):
@@ -1079,6 +1075,9 @@ def orchestrator_choice_findings(spec: dict, stages: list[dict]) -> list[str]:
                                "only a person may")
                     continue
                 for choice, r in ask.choices.items():
+                    if r.kind in ("end", "escalate"):
+                        out.append(f"{head(choice)}, which ends the run ({r.kind}); only a person may")
+                        continue
                     if not routes.keeps_going(spec, rstages, i, r):
                         continue
                     if limit is not None and _loop_capped(loops, limit):
