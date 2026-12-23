@@ -1,5 +1,5 @@
 ---
-version: 1
+version: 2
 variables: escalationId, issueId, outcome, lineage
 enableTools: true
 maxTokens: 4096
@@ -74,5 +74,6 @@ Field rules:
 - `roleWire` is the lowest role that may decide. Every member at or above that role who can reach the repository receives it. The initiator receives it without repository access, but only when their own role is at least that role.
 - `basis` records why that role was chosen. It does not change who receives it.
 - `reasoningSummary` says what you read and why you chose this routing.
-- Give one shape only: a disposition carries no `roleWire` or `basis`, and a handover carries no `disposition` or `note`. The server closes the escalation whenever a reply carries a known `disposition`, whatever its `routing`.
-- The server reads a reply it cannot interpret, with no known `disposition` and no known role, as a handover to `admin` on `repo-access`.
+- Give one shape only: a disposition carries no `roleWire` or `basis`, and a handover carries no `disposition` or `note`.
+- The server closes the escalation only when the reply is a disposition in full: `routing` exactly `disposition`, a `disposition` of `resolved`, `overridden` or `abandoned`, a `reasoningSummary`, and no `roleWire` or `basis`. It hands the escalation over only when the reply is a handover in full, as the handover shape above gives it: its exact routing, a role and a basis from its lists, a `reasoningSummary`, and no `disposition` or `note`.
+- The server refuses any other reply, such as one with no `reasoningSummary`, another `routing`, or fields of both shapes. A refused reply closes nothing, and the escalation goes to the admins.

@@ -122,14 +122,19 @@ class DecideEscalation(unittest.TestCase):
                 "Close an escalation yourself only when what you read settles it:",
                 "`overridden` only when you read a person's decision that overrides the escalated outcome",
                 "The server refuses a role that nobody holds for this task and gives it to `admin` instead",
-                "The server reads a reply it cannot interpret, with no known `disposition` and no known role, as a "
-                "handover to `admin`",
-                # OrchestratorTurnOutcome.cs:134-145: a known disposition closes it whatever the routing says.
-                "The server closes the escalation whenever a reply carries a known `disposition`, whatever its `routing`.",
+                # tamma #831, OrchestratorTurnOutcome.cs:107-154: only a whole disposition closes it; any other
+                # reply is refused and goes to the admins.
+                "The server closes the escalation only when the reply is a disposition in full: `routing` exactly "
+                "`disposition`, a `disposition` of `resolved`, `overridden` or `abandoned`, a `reasoningSummary`, "
+                "and no `roleWire` or `basis`.",
+                "A refused reply closes nothing, and the escalation goes to the admins.",
                 # TaskAudienceResolver.cs:86-87,106-108: the initiator skips the repository check, not the role check.
                 "The initiator receives it without repository access, but only when their own role is at least that role."):
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, self.p.text)
+        for wrong in ("whatever its `routing`", "whenever a reply carries a known `disposition`"):
+            with self.subTest(wrong=wrong):
+                self.assertNotIn(wrong, self.p.text, "a known disposition alone does not close it")
         for block in ("escalation_id", "issue_id", "outcome", "lineage"):
             with self.subTest(block=block):
                 self.assertRegex(self.p.text, rf"`\[{block}\]`[^.]* (?:is )?empty", "it says what an empty block means")
