@@ -2,7 +2,7 @@
   "$schema": "../../schema/brain-flow.schema.json",
   "definitionId": "load-test",
   "name": "Load and soak testing",
-  "description": "Load test. States the service and the question, gathers the repository facts and identifies the environment, writes a reviewed plan with the tool and its reason, the scenario, the limits from the project's records and abort rules, asks the person to approve that exact plan, checks the service is healthy and inside the window, runs only the approved scenario, checks the service recovered, analyses latency, errors, throughput, saturation and soak drift against the SLOs, and reports.",
+  "description": "Load test. States the service and the question, gathers the repository facts and identifies the environment, writes a reviewed plan with the tool and its reason, the scenario, the limits from the project's records and abort rules, asks the person to approve that exact plan, checks the service is healthy and inside the window, runs only the approved scenario, checks the service recovered, analyses latency, errors, throughput, saturation and soak drift against the SLOs, and reports. When the run fails, it stops any load still running before checking recovery. A plan the person holds ends the run declined, with no load run.",
   "version": 2,
   "requires": {
     "engine": ">=15",
@@ -30,6 +30,7 @@
         }
       },
       "outcomes": {
+        "declined": "complete",
         "stopped_by_person": "escalate"
       },
       "hashes": [
@@ -625,7 +626,7 @@
           "routes": {
             "run": "next",
             "hold": {
-              "goto": "report"
+              "end": "declined"
             }
           },
           "timeout": "none",
@@ -647,7 +648,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Read the service's health checks and the monitoring the plan names for the last 15 minutes, and check the time is inside the plan's window. Report healthy only when every health check passes and the error rate and latency are normal for the service; change nothing. Reads from `design_scenario`: `environment`, `limits`, `monitoring`, `open_questions`. Reply data: `preflight_result` (string): healthy when every health check passes and the error rate and latency are within the stated limits; unhealthy when a health check fails or the error rate or latency is past its limit; outside_window when now is outside the approved run window; unknown when a source could not be read or a check could not run, so nothing is confirmed either way; always present; `health` (list of (check, passed, evidence)): always present; `baseline` (object (p50, p95, p99, error_rate, rps, resources: list of (name, value))): over the last 15 minutes; always present; `in_window` (bool): always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the monitoring the plan names cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Read the service's health checks and the monitoring the plan names for the last 15 minutes, and check the time is inside the plan's window. Report healthy only when every health check passes and the error rate and latency are normal for the service; report unknown when the health checks or the monitoring cannot be read. Change nothing. Reads from `design_scenario`: `environment`, `limits`, `monitoring`, `open_questions`. Reply data: `preflight_result` (string): healthy when every health check passes and the error rate and latency are within the stated limits; unhealthy when a health check fails or the error rate or latency is past its limit; outside_window when now is outside the approved run window; unknown when a source could not be read or a check could not run, so nothing is confirmed either way; always present; `health` (list of (check, passed, evidence)): always present; `baseline` (object (p50, p95, p99, error_rate, rps, resources: list of (name, value))): over the last 15 minutes; always present; `in_window` (bool): always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
@@ -788,7 +789,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 0,
-          "brief": "Run exactly the approved scenario with its tool, at no more than its peak load and inside its window. Set the abort rules in the tool where it supports thresholds, and watch the monitoring for the others; stop at the first abort rule hit. Save the tool's raw results under 'load' in the run's folder. Run nothing else against the environment. Reads from `design_scenario`: `scenario`, `tool`, `limits`, `monitoring`, `open_questions` and its files; from `preflight`: `baseline`, `open_questions`. Open the files with read. Reply data: `run_result` (string): completed when the scenario ran to its end; aborted when an abort threshold stopped it; always present; `run` (object (command, started, ended, stages_run, aborted, abort_rule, raw_results)): always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "brief": "Run exactly the approved scenario with the plan's load tool, from this machine with bash, at no more than its peak load and inside its window: the person's answer at approve_run is what lets this step run, and nothing else generates load. Set the abort rules in the tool where it supports thresholds, and watch the monitoring for the others; stop at the first abort rule hit. Save the tool's raw results under 'load' in the run's folder, and the tool's process ids. Run nothing else against the environment. Reads from `design_scenario`: `scenario`, `tool`, `limits`, `monitoring`, `open_questions` and its files; from `preflight`: `baseline`, `open_questions`. Open the files with read. Reply data: `run_result` (string): completed when the scenario ran to its end; aborted when an abort threshold stopped it; always present; `run` (object (command, started, ended, stages_run, aborted, abort_rule, raw_results, processes)): always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
           "acceptance_checks": [
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
@@ -803,13 +804,17 @@
           ],
           "routes": {
             "failed": {
-              "goto": "check_recovery"
+              "goto": "stop_load"
             },
             "denied": {
               "goto": "report"
             },
-            "completed": "next",
-            "aborted": "next",
+            "completed": {
+              "goto": "check_recovery"
+            },
+            "aborted": {
+              "goto": "check_recovery"
+            },
             "hash_changed": {
               "goto": "report"
             }
@@ -827,6 +832,131 @@
               }
             },
             "result_from": "run_result"
+          }
+        },
+        {
+          "stage_id": "stop_load",
+          "title": "Make sure no load is running",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "The run failed, so load may still be running. Stop every process of the load tool that run_load started, with the tool's own stop first, then end the processes; then check with the tool and the monitoring that no load from this run reaches the environment. Start nothing. Reads from `run_load`: `run`, `open_questions`; from `design_scenario`: `tool`, `monitoring`, `way_back`, `open_questions`. Reply data: `stop_result` (string): stopped when no load from this run is running; still_running when load from this run still reaches the environment; unknown when a source could not be read or a check could not run, so nothing is confirmed either way; always present; `stopped` (list of (process, how, ended)): each process of the run; empty when none was found; `load_seen` (object (signal, value, at)): the monitoring read after stopping; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "run_load",
+            "design_scenario"
+          ],
+          "result": [
+            "stopped",
+            "still_running",
+            "unknown"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "stop_load",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "stop_load",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "report"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            },
+            "stopped": "next",
+            "still_running": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "stop_again": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            },
+            "unknown": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "check_again": "retry",
+                  "leave": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          },
+          "output": {
+            "report": {
+              "stop_result": {
+                "enum": [
+                  "stopped",
+                  "still_running",
+                  "unknown"
+                ]
+              }
+            },
+            "result_from": "stop_result"
           }
         },
         {
@@ -934,9 +1064,7 @@
                 "timeout": "none",
                 "choices": {
                   "check_again": "retry",
-                  "leave": {
-                    "goto": "report"
-                  }
+                  "leave": "next"
                 }
               }
             }
@@ -1051,7 +1179,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report the run. Give the environment, what ran and whether it was aborted, the results against the SLOs, the recovery, and the 'Load test results' document. When the run was held or not approved, say so and what was prepared. When the service did not recover, left names the owners to tell. A step the run did not reach gives nothing: say so in not_done. Add nothing the steps read do not say. Reads from `design_scenario`: `environment`, `limits`, `open_questions`; from `preflight`: `health`, `baseline`, `open_questions`; from `run_load`: `run`, `open_questions`; from `check_recovery`: `after`, `open_questions`; from `analyze_results`: `stages`, `saturation`, `soak`, `against_slos`, `open_questions` and its files. Open the files with read. Reply data: `done` (list of string): what changed or was found, one line each, with the files or evidence; always present; `not_done` (list of (item, why)): what was out of scope, failed, was skipped or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave anything it can use.",
+          "brief": "Report the run. Give the environment, what ran and whether it was aborted, the results against the SLOs, the recovery, and the 'Load test results' document. When run_load gave no result, the plan was no longer the approved one (the approval did not match) or the run was refused: say which, and that no load ran. When the preflight was not healthy, say so and that no load ran. When the run failed, give what stop_load found. When the service did not recover, left names the owners to tell. A step the run did not reach, or that failed, gives nothing: say so in not_done; that is never a reason to fail. Add nothing the steps read do not say. Reads from `state_request`: `asked`, `targets`, `constraints`, `open_questions`; from `design_scenario`: `environment`, `limits`, `unknowns`, `open_questions`; from `preflight`: `preflight_result`, `health`, `baseline`, `open_questions`; from `run_load`: `run_result`, `run`, `open_questions`; from `stop_load`: `stop_result`, `stopped`, `load_seen`, `open_questions`; from `check_recovery`: `recovery_result`, `after`, `open_questions`; from `analyze_results`: `stages`, `saturation`, `soak`, `against_slos`, `open_questions` and its files. Open the files with read. Reply data: `done` (list of string): what changed or was found, one line each, with the files or evidence; always present; `not_done` (list of (item, why)): what was out of scope, failed, was skipped or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including whom to tell; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result of this run can be read at all.",
           "acceptance_checks": [
             "Every unknown and open question of the run is in left",
             "Every item of not_done says why",
@@ -1059,9 +1187,11 @@
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
+            "state_request",
             "design_scenario",
             "preflight",
             "run_load",
+            "stop_load",
             "check_recovery",
             "analyze_results"
           ],
