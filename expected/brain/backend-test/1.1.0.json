@@ -295,7 +295,7 @@
     "stage_id": "plan_tests",
     "role": "tester",
     "recommended_tier": "balanced",
-    "brief": "Plan the cases for every present surface, in the project's test folders and naming. Default: contracts: each operation in scope gets one case per response status its API description documents, checking the status and the body against the description's schema, and one request the description rejects, answered with its documented error; each consumer contract file is verified against the provider with the project's verifier. Database: on a clean database apply every migration up, then each down in reverse order to the start, then every up again, checking the schema matches after each full up; a row written before the latest migration's down and up is still there when the migration says data is kept; each query or repository function in scope gets a normal, a boundary and an error case. Queues: for each consumer in scope, a message handled once has one effect; the same message delivered twice has one effect; a handler that fails every time is retried up to the configured maximum and then goes to the configured dead-letter place; a malformed message goes there without a retry. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of state_request. Each case names the code it covers, what it asserts, the test file and the command that runs it; the environment says how the tests get their clean database, broker or stub, the project's way. Reads from `state_request`: `targets`, `constraints`, `out_of_scope`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `discover_surfaces`: `surfaces`, `suite`, `unknowns`, `open_questions`. Open the files with read. Reply data: `test_plan` (list of (case_id, target, code_paths: list of path, case_kind, behaviour, setup, assertion, test_file, command)): the cases to write, for the shared test-writing part, ids C1, C2, ...; empty when there is nothing to test; `environment` (object (how, commands, isolation)): how the tests get what they run against (a clean database, a started server, a booted device); always present; `skipped` (list of (surface, item, why)): what in scope gets no case and why; empty when nothing is skipped; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Plan the cases for every present surface, in the project's test folders and naming. Default: contracts: each operation in scope gets one case per response status its API description documents, checking the status and the body against the description's schema, and one request the description rejects, answered with its documented error; each consumer contract file is verified against the provider with the project's verifier. Database: on a clean database apply every migration up, then each down in reverse order to the start, then every up again, checking the schema matches after each full up; a row written before the latest migration's down and up is still there when the migration says data is kept; each query or repository function in scope gets a normal, a boundary and an error case. Queues: for each consumer in scope, a message handled once has one effect; the same message delivered twice has one effect; a handler that fails every time is retried up to the configured maximum and then goes to the configured dead-letter place; a malformed message goes there without a retry. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of state_request. Each case names the code it covers, what it asserts, the test file and the command that runs it; the environment says how the tests get their clean database, broker or stub, the project's way. When run_suite sent the run back with regressions, keep the plan, add any case a regression shows is missing, and hand the regressions on. Reads from `state_request`: `targets`, `constraints`, `out_of_scope`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `discover_surfaces`: `surfaces`, `suite`, `unknowns`, `open_questions`; from `run_suite`: `regressions`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `test_plan` (list of (case_id, target, code_paths: list of path, case_kind, behaviour, setup, assertion, test_file, command)): the cases to write, for the shared test-writing part, ids C1, C2, ...; empty when there is nothing to test; `environment` (object (how, commands, isolation)): how the tests get what they run against (a clean database, a started server, a booted device); always present; `skipped` (list of (surface, item, why)): what in scope gets no case and why; empty when nothing is skipped; `regressions` (list of (check, test, output)): run_suite's regressions, as it gave them, for the test part, which changes the new tests that cause them; empty on the first pass; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "Every present surface has cases or a skipped entry",
      "Every case names a test file and a command",
@@ -430,10 +430,11 @@
     "stage_id": "write_tests",
     "role": "tester",
     "recommended_tier": "balanced",
-    "brief": "Write a test for each case of the plan, in the test file it names, with the project's framework and its conventions for the kind of tests the caller's `kind` input names (in from_caller), and run them with the commands the plan names, in the environment it gives. Tests are deterministic: no sleep, no outside network and no order dependence; anything they start they stop. Change no code under test. A case whose test fails on today's code while its assertion matches the behaviour the plan states is a defect, not a test to fix: keep that test out of the suite, and return it in defects with its text and the failing output, so the suite stays green. When prove_faults returned not_proven, add or strengthen a test for each of its survivors whose disposition is test_needed, and record each in changes_made with the survivor it answers. Stay inside the request's constraints and out_of_scope: a change they rule out is not made, and no test is deleted, skipped or weakened unless an approval names it. Change only the managed worktree; make no commit and leave the remote untouched. Act on the issues of `review_tests` whose owner is `write_tests`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `receive_plan`: `test_plan`, `environment`, `from_caller`, `open_questions`; from `review_tests`: `issues`, `open_questions` (absent on the first pass); from `prove_faults`: `fault_proof`, `survivors`, `open_questions` (absent on the first pass). Reply data: `tests` (list of (case_id, test_id, path, command, passes)): each test written; always present; `defects` (list of (case_id, test_text, command, output, why)): cases whose behaviour today differs from the plan; empty when there are none; `clean_run` (object (command, passed, counts)): the new tests run once; always present; `files_changed` (list of (path, why)): every file this step changed in the worktree; empty when it changed none; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established, including each the review found unsupported; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the environment the plan gives cannot be started here and only the person can provide it. Return `failed` when receive_plan gave no case.",
+    "brief": "Write a test for each case of the plan, in the test file it names, with the project's framework and its conventions for the kind of tests the caller's `kind` input names (in from_caller), and run them with the commands the plan names, in the environment it gives. Tests are deterministic: no sleep, no outside network and no order dependence; anything they start they stop. Change no code under test. A case whose test fails on today's code while its assertion matches the behaviour the plan states is a defect, not a test to fix: keep that test out of the suite, and return it in defects with its text and the failing output, so the suite stays green. When prove_faults returned not_proven, add or strengthen a test for each of its survivors whose disposition is test_needed, and record each in changes_made with the survivor it answers. When a caller step in from_caller has `regressions` (existing tests that fail once these tests are in the suite), change the new tests so that none of them causes such a failure, and record each in changes_made with the regression it answers. Stay inside the request's constraints and out_of_scope: a change they rule out is not made, and no test is deleted, skipped or weakened unless an approval names it. Change only the managed worktree; make no commit and leave the remote untouched. Act on the issues of `review_tests` whose owner is `write_tests`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `receive_plan`: `test_plan`, `environment`, `from_caller`, `open_questions`; from `review_tests`: `issues`, `open_questions` (absent on the first pass); from `prove_faults`: `fault_proof`, `survivors`, `open_questions` (absent on the first pass). Reply data: `tests` (list of (case_id, test_id, path, command, passes)): each test written; always present; `defects` (list of (case_id, test_text, command, output, why)): cases whose behaviour today differs from the plan; empty when there are none; `clean_run` (object (command, passed, counts)): the new tests run once; always present; `files_changed` (list of (path, why)): every file this step changed in the worktree; empty when it changed none; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established, including each the review found unsupported; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the environment the plan gives cannot be started here and only the person can provide it. Return `failed` when receive_plan gave no case.",
     "acceptance_checks": [
      "Every review issue owned by write_tests is answered in changes_made",
      "Every survivor with disposition test_needed is answered in changes_made",
+     "Every regression a caller step hands over is answered in changes_made",
      "Every case of the plan is in tests or in defects",
      "Every test in tests passes",
      "No code under test is changed",
@@ -553,7 +554,7 @@
     "stage_id": "return_tests",
     "role": "tester",
     "recommended_tier": "balanced",
-    "brief": "Return the result to the caller, by the definitions below, from the last result of each step read: take fault_left first, when restore_code ran and did not restore; then missing_input, nothing_to_test or all_invalid from receive_plan; then unknown or not_proven from prove_faults (not_proven too when prove_faults failed); then defects_only when fault_proof is none_provable; then not_approved unless the review approved; tested only when fault_proof is proven and the review approved. Add nothing the steps read do not say. Reads from `receive_plan`: `plan_result`, `invalid`, `open_questions`; from `write_tests`: `tests`, `defects`, `unknowns`, `open_questions` (absent on the first pass); from `prove_faults`: `fault_proof`, `mutants`, `survivors`, `not_provable`, `manifest`, `unknowns`, `open_questions` (absent on the first pass); from `restore_code`: `restore_result`, `restored`, `still_changed`, `open_questions` (absent on the first pass); from `review_tests`: `approved`, `issues`, `open_questions` (absent on the first pass). Reply data: `tests_result` (string): tested when fault_proof is proven and the review approved the tests; defects_only when no target could be proven, because every target's cases are defects or its faults cannot be reached; the defects are returned; nothing_to_test when the caller handed no target; all_invalid when every case the caller handed failed receive_plan's checks; missing_input when a caller step this flow needs is missing (named in open_questions); not_proven when the last fault proof is not_proven, or it did not finish; not_approved when the review did not approve the tests; unknown when the last fault proof could not run or a source could not be read, so nothing is confirmed either way; fault_left when a seeded fault could not be restored, and the code under test still differs from base.commit; always present; `tests` (list of (case_id, test_id, path, command, passes)): as write_tests gave them; empty when none were written; `defects` (list): as write_tests gave them; empty when there are none; `fault_proof` (string): the last fault_proof of prove_faults, or not_run when it did not report one; always present; `approved` (true, false or null): the review's last verdict; null when the review did not run; always present; `faults` (object (killed, survived, survivors, not_provable)): from prove_faults; empty when it did not run; `still_changed` (list of (path, why)): from restore_code; empty when it did not run or restored everything; `invalid` (list of (case_id, problem)): as receive_plan gave them; empty when none; `manifest` (list): the last prove_faults manifest, as it is; empty when it did not run; `unknowns` (list of (item, source, reason)): those of every step read; empty when there are none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Tests' with the sections 'Result', 'Tests written', 'Defects found', 'Faults seeded', 'Left out'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result it reads can be used.",
+    "brief": "Return the result to the caller, by the definitions below, from the last result of each step read: take fault_left first, when the last result of restore_code is not_restored or unknown; then missing_input, nothing_to_test or all_invalid from receive_plan; then unknown or not_proven from prove_faults (not_proven too when prove_faults failed or did not report a fault_proof); then defects_only when fault_proof is none_provable; then not_approved when the review ran and did not approve; tested only when fault_proof is proven and the review approved. Add nothing the steps read do not say. Reads from `receive_plan`: `plan_result`, `invalid`, `open_questions`; from `write_tests`: `tests`, `defects`, `unknowns`, `open_questions` (absent on the first pass); from `prove_faults`: `fault_proof`, `mutants`, `survivors`, `not_provable`, `manifest`, `unknowns`, `open_questions` (absent on the first pass); from `restore_code`: `restore_result`, `restored`, `still_changed`, `open_questions` (absent on the first pass); from `review_tests`: `approved`, `issues`, `open_questions` (absent on the first pass). Reply data: `tests_result` (string): tested when fault_proof is proven and the review approved the tests; defects_only when no target could be proven, because every target's cases are defects or its faults cannot be reached; the defects are returned; nothing_to_test when the caller handed no target; all_invalid when every case the caller handed failed receive_plan's checks; missing_input when a caller step this flow needs is missing (named in open_questions); not_proven when the last fault proof is not_proven, or prove_faults failed or did not run; not_approved when the review ran and did not approve the tests, or gave no verdict; unknown when the last fault proof could not run or a source could not be read, so nothing is confirmed either way; fault_left when a seeded fault could not be restored, or restore_code could not confirm it was, so the code under test may still differ from base.commit; still_changed names each file and the fault in it; always present; `tests` (list of (case_id, test_id, path, command, passes)): as write_tests gave them; empty when none were written; `defects` (list): as write_tests gave them; empty when there are none; `fault_proof` (string): the last fault_proof of prove_faults, or not_run when it did not report one; always present; `approved` (true, false or null): the review's last verdict; null when the review did not run; always present; `faults` (object (killed, survived, survivors, not_provable)): from prove_faults; empty when it did not run; `still_changed` (list of (path, fault, why)): from restore_code; empty when it did not run or restored everything; `invalid` (list of (case_id, problem)): as receive_plan gave them; empty when none; `manifest` (list): the last prove_faults manifest, as it is; empty when it did not run; `unknowns` (list of (item, source, reason)): those of every step read; empty when there are none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Tests' with the sections 'Result', 'Tests written', 'Defects found', 'Faults seeded', 'Left out'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result it reads can be used.",
     "acceptance_checks": [
      "Every case of the plan is in tests, defects or invalid",
      "tests_result is tested only when fault_proof is proven and approved is true",
@@ -604,7 +605,7 @@
     "stage_id": "run_suite",
     "role": "tester",
     "recommended_tier": "balanced",
-    "brief": "Run every check the repository facts name for this code, the new tests included, and compare with the run of discover_surfaces: a test that passed then and fails now is a regression of this run, with its output. Change no file. Report clean when no check regressed, regressed otherwise. Reads from `discover_surfaces`: `suite`, `open_questions`; from `write_and_prove`: `tests_result`, `tests`, `defects`, `fault_proof`, `approved`, `faults`, `still_changed`, `invalid`, `manifest`, `unknowns`, `open_questions` and its files; from `state_request`: `commit`, `worktree_before`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `suite_result` (string): clean when no check regressed; regressed when a check that passed before fails now; unknown when a source could not be read or a check could not run, so nothing is confirmed either way; always present; `suite` (list of (check, command, passed, counts, failing_tests)): each check the repository facts name for this code (tests, lint, type check, build), run once; always present; `not_run` (list of (check, command, reason)): checks the repository facts name that could not run; empty when every check ran; `regressions` (list of (check, test, output)): tests that passed before and fail now; empty when none; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from state_request.commit, untracked files included; made_by is before_run for a file of state_request.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when no check can run at all.",
+    "brief": "Run every check the repository facts name for this code, the new tests included, and compare with the run of discover_surfaces: a test that fails now and is not among the failing tests of that run is a regression of this run, with its output; a new test that passed in the test part and fails in the full suite is one too, even when the suite was already red. Change no file. Report clean when no check regressed, regressed otherwise. Reads from `discover_surfaces`: `suite`, `open_questions`; from `write_and_prove`: `tests_result`, `tests`, `defects`, `fault_proof`, `approved`, `faults`, `still_changed`, `invalid`, `manifest`, `unknowns`, `open_questions` and its files; from `state_request`: `commit`, `worktree_before`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `suite_result` (string): clean when no check regressed; regressed when a check that passed before fails now; unknown when a source could not be read or a check could not run, so nothing is confirmed either way; always present; `suite` (list of (check, command, passed, counts, failing_tests)): each check the repository facts name for this code (tests, lint, type check, build), run once; always present; `not_run` (list of (check, command, reason)): checks the repository facts name that could not run; empty when every check ran; `regressions` (list of (check, test, output)): tests that fail now and were not among the failing tests of discover_surfaces' run; empty when none; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from state_request.commit, untracked files included; made_by is before_run for a file of state_request.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when no check can run at all.",
     "acceptance_checks": [
      "Every check of discover_surfaces' suite was run again, or is in not_run",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -651,7 +652,7 @@
     "stage_id": "report",
     "role": "tech_writer",
     "recommended_tier": "balanced",
-    "brief": "Report the run. The tests stay in the worktree: nothing was committed and the remote is untouched. Give, per surface, what was tested or why it was not; the cases written; the defects found with their output; and the faults killed and survived. A step the run did not reach, or that failed, gives nothing: say so in not_done; that is never a reason to fail. Add nothing the steps read do not say. Reads from `discover_surfaces`: `surfaces`, `open_questions`; from `plan_tests`: `skipped`, `policy_used`, `open_questions`; from `write_and_prove`: `tests_result`, `tests`, `defects`, `fault_proof`, `approved`, `faults`, `still_changed`, `invalid`, `manifest`, `unknowns`, `open_questions` and its files; from `run_suite`: `suite`, `not_run`, `regressions`, `manifest`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what changed or was found, one line each, with the files or evidence; always present; `not_done` (list of (item, why)): what was out of scope, failed, was skipped or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `files` (list of (path, status, made_by)): the latest manifest it reads, as it is; empty when no step it reads gives one, or nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left', 'Files'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result of this run can be read at all.",
+    "brief": "Report the run. The tests stay in the worktree: nothing was committed and the remote is untouched. Give, per surface, what was tested or why it was not; the cases written; the defects found with their output; and the faults killed and survived. Say what suite_result is: when it is unknown, the run did not confirm that no check regressed. When a seeded fault may be left (tests_result fault_left, and restore_faults did not restore it), say so first, with each file. A step the run did not reach, or that failed, gives nothing: say so in not_done; that is never a reason to fail. Add nothing the steps read do not say. Reads from `discover_surfaces`: `surfaces`, `open_questions`; from `plan_tests`: `skipped`, `policy_used`, `open_questions`; from `write_and_prove`: `tests_result`, `tests`, `defects`, `fault_proof`, `approved`, `faults`, `still_changed`, `invalid`, `manifest`, `unknowns`, `open_questions` and its files; from `run_suite`: `suite_result`, `suite`, `not_run`, `regressions`, `manifest`, `open_questions`; from `restore_faults`: `restore_result`, `restored`, `still_changed`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what changed or was found, one line each, with the files or evidence; always present; `not_done` (list of (item, why)): what was out of scope, failed, was skipped or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `files` (list of (path, status, made_by)): the latest manifest it reads, as it is; empty when no step it reads gives one, or nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left', 'Files'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result of this run can be read at all.",
     "acceptance_checks": [
      "files is the latest manifest it reads, with files made before the run marked so",
      "Every unknown and open question of the run is in left",
@@ -888,7 +889,7 @@
     "stage_id": "restore_code",
     "role": "developer",
     "recommended_tier": "balanced",
-    "brief": "Fault seeding stopped with the code under test possibly changed. Restore every file a mutant of prove_faults touched, and every other file of the plan's code_paths that differs from base.commit, to its exact bytes at base.commit (read them with git_read at that commit); leave the test files write_tests wrote. Show each restored file's git blob id matches base.commit's. Change nothing else. Change only the managed worktree; make no commit and leave the remote untouched. Reads from `receive_plan`: `test_plan`, `base`, `open_questions`; from `prove_faults`: `mutants`, `manifest`, `open_questions`; from `write_tests`: `files_changed`, `open_questions`. Reply data: `restore_result` (string): restored when every file of the code under test matches base.commit again; not_restored when a file of the code under test still differs from base.commit; unknown when a source could not be read or a check could not run, so nothing is confirmed either way; always present; `restored` (list of (path, blob_before, blob_after, matches)): each file restored; always present; `still_changed` (list of (path, why)): code under test that still differs from base.commit; empty when restored; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Fault seeding stopped with the code under test possibly changed. Restore every file a mutant of prove_faults touched, and every other file of the plan's code_paths that differs from base.commit, to its exact bytes at base.commit (read them with git_read at that commit); leave the test files write_tests wrote. Show each restored file's git blob id matches base.commit's. Change nothing else. Change only the managed worktree; make no commit and leave the remote untouched. Reads from `receive_plan`: `test_plan`, `base`, `open_questions`; from `prove_faults`: `mutants`, `manifest`, `open_questions`; from `write_tests`: `files_changed`, `open_questions`. Reply data: `restore_result` (string): restored when every file of the code under test matches base.commit again; not_restored when a file of the code under test still differs from base.commit; unknown when a source could not be read or a check could not run, so nothing is confirmed either way; always present; `restored` (list of (path, blob_before, blob_after, matches)): each file restored; always present; `still_changed` (list of (path, fault, why)): code under test that still differs from base.commit, or that could not be confirmed to match it, with the seeded fault in it (line and change, from the mutants); empty when restored; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "restored is returned only when still_changed is empty and every restored file matches",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -967,12 +968,37 @@
     "message": "The run ended as 'stopped_by_person'."
    }
   },
+  "restore_code #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-restore_code-1",
+    "stage_id": "restore_code",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Restore the code under test' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "restore_again",
+      "label": "Restore again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
   "return_tests #2": {
    "kind": "escalate",
    "body": {
     "stage_id": "return_tests",
-    "reason_code": "not_approved",
-    "message": "The run ended as 'not_approved'."
+    "reason_code": "missing_input",
+    "message": "The run ended as 'missing_input'."
    }
   },
   "write_and_prove #3": {
@@ -1006,90 +1032,11 @@
     "stage_id": "write_tests",
     "role": "tester",
     "recommended_tier": "balanced",
-    "brief": "Write a test for each case of the plan, in the test file it names, with the project's framework and its conventions for the kind of tests the caller's `kind` input names (in from_caller), and run them with the commands the plan names, in the environment it gives. Tests are deterministic: no sleep, no outside network and no order dependence; anything they start they stop. Change no code under test. A case whose test fails on today's code while its assertion matches the behaviour the plan states is a defect, not a test to fix: keep that test out of the suite, and return it in defects with its text and the failing output, so the suite stays green. When prove_faults returned not_proven, add or strengthen a test for each of its survivors whose disposition is test_needed, and record each in changes_made with the survivor it answers. Stay inside the request's constraints and out_of_scope: a change they rule out is not made, and no test is deleted, skipped or weakened unless an approval names it. Change only the managed worktree; make no commit and leave the remote untouched. Act on the issues of `review_tests` whose owner is `write_tests`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `receive_plan`: `test_plan`, `environment`, `from_caller`, `open_questions`; from `review_tests`: `issues`, `open_questions` (absent on the first pass); from `prove_faults`: `fault_proof`, `survivors`, `open_questions` (absent on the first pass). Reply data: `tests` (list of (case_id, test_id, path, command, passes)): each test written; always present; `defects` (list of (case_id, test_text, command, output, why)): cases whose behaviour today differs from the plan; empty when there are none; `clean_run` (object (command, passed, counts)): the new tests run once; always present; `files_changed` (list of (path, why)): every file this step changed in the worktree; empty when it changed none; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established, including each the review found unsupported; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the environment the plan gives cannot be started here and only the person can provide it. Return `failed` when receive_plan gave no case.",
+    "brief": "Write a test for each case of the plan, in the test file it names, with the project's framework and its conventions for the kind of tests the caller's `kind` input names (in from_caller), and run them with the commands the plan names, in the environment it gives. Tests are deterministic: no sleep, no outside network and no order dependence; anything they start they stop. Change no code under test. A case whose test fails on today's code while its assertion matches the behaviour the plan states is a defect, not a test to fix: keep that test out of the suite, and return it in defects with its text and the failing output, so the suite stays green. When prove_faults returned not_proven, add or strengthen a test for each of its survivors whose disposition is test_needed, and record each in changes_made with the survivor it answers. When a caller step in from_caller has `regressions` (existing tests that fail once these tests are in the suite), change the new tests so that none of them causes such a failure, and record each in changes_made with the regression it answers. Stay inside the request's constraints and out_of_scope: a change they rule out is not made, and no test is deleted, skipped or weakened unless an approval names it. Change only the managed worktree; make no commit and leave the remote untouched. Act on the issues of `review_tests` whose owner is `write_tests`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `receive_plan`: `test_plan`, `environment`, `from_caller`, `open_questions`; from `review_tests`: `issues`, `open_questions` (absent on the first pass); from `prove_faults`: `fault_proof`, `survivors`, `open_questions` (absent on the first pass). Reply data: `tests` (list of (case_id, test_id, path, command, passes)): each test written; always present; `defects` (list of (case_id, test_text, command, output, why)): cases whose behaviour today differs from the plan; empty when there are none; `clean_run` (object (command, passed, counts)): the new tests run once; always present; `files_changed` (list of (path, why)): every file this step changed in the worktree; empty when it changed none; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established, including each the review found unsupported; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the environment the plan gives cannot be started here and only the person can provide it. Return `failed` when receive_plan gave no case.",
     "acceptance_checks": [
      "Every review issue owned by write_tests is answered in changes_made",
      "Every survivor with disposition test_needed is answered in changes_made",
-     "Every case of the plan is in tests or in defects",
-     "Every test in tests passes",
-     "No code under test is changed",
-     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
-     "Every open question of the steps it reads is in its own open_questions"
-    ],
-    "exact_calls": [
-     {
-      "type": "provider_turn",
-      "role": "tester",
-      "tier": "balanced",
-      "allowed_tools": [
-       "read",
-       "grep",
-       "glob",
-       "write",
-       "test_run",
-       "git_read"
-      ]
-     }
-    ],
-    "max_retries": 2,
-    "reads_stages": [
-     "receive_plan",
-     "prove_faults"
-    ]
-   }
-  },
-  "run_suite #2": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-run_suite-1",
-    "stage_id": "run_suite",
-    "kind": "escalation",
-    "reason_code": "asked_by_flow",
-    "question": "'Run every backend check' needs a decision (asked_by_flow). What should happen next?",
-    "options": [
-     {
-      "id": "check_again",
-      "label": "Check again"
-     },
-     {
-      "id": "leave",
-      "label": "Leave"
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "prove_faults #2": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-prove_faults-1",
-    "stage_id": "prove_faults",
-    "kind": "escalation",
-    "reason_code": "asked_by_flow",
-    "question": "'Prove the tests catch faults' needs a decision (asked_by_flow). What should happen next?",
-    "options": [
-     {
-      "id": "check_again",
-      "label": "Check again"
-     },
-     {
-      "id": "leave",
-      "label": "Leave"
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "write_tests #3": {
-   "kind": "execute",
-   "body": {
-    "stage_id": "write_tests",
-    "role": "tester",
-    "recommended_tier": "balanced",
-    "brief": "Write a test for each case of the plan, in the test file it names, with the project's framework and its conventions for the kind of tests the caller's `kind` input names (in from_caller), and run them with the commands the plan names, in the environment it gives. Tests are deterministic: no sleep, no outside network and no order dependence; anything they start they stop. Change no code under test. A case whose test fails on today's code while its assertion matches the behaviour the plan states is a defect, not a test to fix: keep that test out of the suite, and return it in defects with its text and the failing output, so the suite stays green. When prove_faults returned not_proven, add or strengthen a test for each of its survivors whose disposition is test_needed, and record each in changes_made with the survivor it answers. Stay inside the request's constraints and out_of_scope: a change they rule out is not made, and no test is deleted, skipped or weakened unless an approval names it. Change only the managed worktree; make no commit and leave the remote untouched. Act on the issues of `review_tests` whose owner is `write_tests`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `receive_plan`: `test_plan`, `environment`, `from_caller`, `open_questions`; from `review_tests`: `issues`, `open_questions` (absent on the first pass); from `prove_faults`: `fault_proof`, `survivors`, `open_questions` (absent on the first pass). Reply data: `tests` (list of (case_id, test_id, path, command, passes)): each test written; always present; `defects` (list of (case_id, test_text, command, output, why)): cases whose behaviour today differs from the plan; empty when there are none; `clean_run` (object (command, passed, counts)): the new tests run once; always present; `files_changed` (list of (path, why)): every file this step changed in the worktree; empty when it changed none; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established, including each the review found unsupported; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the environment the plan gives cannot be started here and only the person can provide it. Return `failed` when receive_plan gave no case.",
-    "acceptance_checks": [
-     "Every review issue owned by write_tests is answered in changes_made",
-     "Every survivor with disposition test_needed is answered in changes_made",
+     "Every regression a caller step hands over is answered in changes_made",
      "Every case of the plan is in tests or in defects",
      "Every test in tests passes",
      "No code under test is changed",
@@ -1119,7 +1066,7 @@
     ]
    }
   },
-  "prove_faults #3": {
+  "prove_faults #2": {
    "kind": "execute",
    "body": {
     "stage_id": "prove_faults",
@@ -1167,6 +1114,163 @@
      },
      "result_from": "fault_proof"
     }
+   }
+  },
+  "review_tests #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-review_tests-1",
+    "stage_id": "review_tests",
+    "kind": "escalation",
+    "reason_code": "needs_revision",
+    "question": "'Review the tests' needs a decision (needs_revision). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "review_tests #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "review_tests",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
+   }
+  },
+  "write_tests #3": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "write_tests",
+    "role": "tester",
+    "recommended_tier": "balanced",
+    "brief": "Write a test for each case of the plan, in the test file it names, with the project's framework and its conventions for the kind of tests the caller's `kind` input names (in from_caller), and run them with the commands the plan names, in the environment it gives. Tests are deterministic: no sleep, no outside network and no order dependence; anything they start they stop. Change no code under test. A case whose test fails on today's code while its assertion matches the behaviour the plan states is a defect, not a test to fix: keep that test out of the suite, and return it in defects with its text and the failing output, so the suite stays green. When prove_faults returned not_proven, add or strengthen a test for each of its survivors whose disposition is test_needed, and record each in changes_made with the survivor it answers. When a caller step in from_caller has `regressions` (existing tests that fail once these tests are in the suite), change the new tests so that none of them causes such a failure, and record each in changes_made with the regression it answers. Stay inside the request's constraints and out_of_scope: a change they rule out is not made, and no test is deleted, skipped or weakened unless an approval names it. Change only the managed worktree; make no commit and leave the remote untouched. Act on the issues of `review_tests` whose owner is `write_tests`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `receive_plan`: `test_plan`, `environment`, `from_caller`, `open_questions`; from `review_tests`: `issues`, `open_questions` (absent on the first pass); from `prove_faults`: `fault_proof`, `survivors`, `open_questions` (absent on the first pass). Reply data: `tests` (list of (case_id, test_id, path, command, passes)): each test written; always present; `defects` (list of (case_id, test_text, command, output, why)): cases whose behaviour today differs from the plan; empty when there are none; `clean_run` (object (command, passed, counts)): the new tests run once; always present; `files_changed` (list of (path, why)): every file this step changed in the worktree; empty when it changed none; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established, including each the review found unsupported; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the environment the plan gives cannot be started here and only the person can provide it. Return `failed` when receive_plan gave no case.",
+    "acceptance_checks": [
+     "Every review issue owned by write_tests is answered in changes_made",
+     "Every survivor with disposition test_needed is answered in changes_made",
+     "Every regression a caller step hands over is answered in changes_made",
+     "Every case of the plan is in tests or in defects",
+     "Every test in tests passes",
+     "No code under test is changed",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tester",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob",
+       "write",
+       "test_run",
+       "git_read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "receive_plan",
+     "prove_faults"
+    ]
+   }
+  },
+  "plan_tests #2": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "plan_tests",
+    "role": "tester",
+    "recommended_tier": "balanced",
+    "brief": "Plan the cases for every present surface, in the project's test folders and naming. Default: contracts: each operation in scope gets one case per response status its API description documents, checking the status and the body against the description's schema, and one request the description rejects, answered with its documented error; each consumer contract file is verified against the provider with the project's verifier. Database: on a clean database apply every migration up, then each down in reverse order to the start, then every up again, checking the schema matches after each full up; a row written before the latest migration's down and up is still there when the migration says data is kept; each query or repository function in scope gets a normal, a boundary and an error case. Queues: for each consumer in scope, a message handled once has one effect; the same message delivered twice has one effect; a handler that fails every time is retried up to the configured maximum and then goes to the configured dead-letter place; a malformed message goes there without a retry. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of state_request. Each case names the code it covers, what it asserts, the test file and the command that runs it; the environment says how the tests get their clean database, broker or stub, the project's way. When run_suite sent the run back with regressions, keep the plan, add any case a regression shows is missing, and hand the regressions on. Reads from `state_request`: `targets`, `constraints`, `out_of_scope`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `discover_surfaces`: `surfaces`, `suite`, `unknowns`, `open_questions`; from `run_suite`: `regressions`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `test_plan` (list of (case_id, target, code_paths: list of path, case_kind, behaviour, setup, assertion, test_file, command)): the cases to write, for the shared test-writing part, ids C1, C2, ...; empty when there is nothing to test; `environment` (object (how, commands, isolation)): how the tests get what they run against (a clean database, a started server, a booted device); always present; `skipped` (list of (surface, item, why)): what in scope gets no case and why; empty when nothing is skipped; `regressions` (list of (check, test, output)): run_suite's regressions, as it gave them, for the test part, which changes the new tests that cause them; empty on the first pass; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "acceptance_checks": [
+     "Every present surface has cases or a skipped entry",
+     "Every case names a test file and a command",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tester",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob",
+       "git_read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "state_request",
+     "gather_repo_facts",
+     "discover_surfaces",
+     "run_suite"
+    ]
+   }
+  },
+  "run_suite #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-run_suite-1",
+    "stage_id": "run_suite",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Run every backend check' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "check_again",
+      "label": "Check again"
+     },
+     {
+      "id": "leave",
+      "label": "Leave"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "prove_faults #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-prove_faults-1",
+    "stage_id": "prove_faults",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Prove the tests catch faults' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "check_again",
+      "label": "Check again"
+     },
+     {
+      "id": "leave",
+      "label": "Leave"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "return_tests #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "return_tests",
+    "reason_code": "unknown",
+    "message": "The run ended as 'unknown'."
    }
   },
   "inventory_repository #2": {
@@ -1321,7 +1425,7 @@
     "message": "The run ended as 'stopped_by_person'."
    }
   },
-  "plan_tests #2": {
+  "plan_tests #3": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-plan_tests-1",
@@ -1344,7 +1448,7 @@
     "expires": "never"
    }
   },
-  "plan_tests #3": {
+  "plan_tests #4": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-plan_tests-2",
@@ -1369,7 +1473,7 @@
     "expires": "never"
    }
   },
-  "plan_tests #4": {
+  "plan_tests #5": {
    "kind": "escalate",
    "body": {
     "stage_id": "plan_tests",
@@ -1489,7 +1593,7 @@
     "message": "The run ended as 'stopped_by_person'."
    }
   },
-  "review_tests #2": {
+  "review_tests #4": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-review_tests-1",
@@ -1512,7 +1616,7 @@
     "expires": "never"
    }
   },
-  "review_tests #3": {
+  "review_tests #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-review_tests-2",
@@ -1537,15 +1641,7 @@
     "expires": "never"
    }
   },
-  "review_tests #4": {
-   "kind": "escalate",
-   "body": {
-    "stage_id": "review_tests",
-    "reason_code": "stopped_by_person",
-    "message": "The run ended as 'stopped_by_person'."
-   }
-  },
-  "return_tests #3": {
+  "return_tests #4": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-return_tests-1",
@@ -1568,7 +1664,7 @@
     "expires": "never"
    }
   },
-  "return_tests #4": {
+  "return_tests #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-return_tests-2",
@@ -1589,7 +1685,7 @@
     "expires": "never"
    }
   },
-  "return_tests #5": {
+  "return_tests #6": {
    "kind": "escalate",
    "body": {
     "stage_id": "return_tests",
@@ -1782,31 +1878,6 @@
     "message": "Stage 'review_repo_facts' exceeded max revise rounds (2)."
    }
   },
-  "review_tests #5": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-review_tests-1",
-    "stage_id": "review_tests",
-    "kind": "escalation",
-    "reason_code": "needs_revision",
-    "question": "'Review the tests' needs a decision (needs_revision). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again"
-     },
-     {
-      "id": "report",
-      "label": "Report"
-     },
-     {
-      "id": "abort",
-      "label": "Stop the run"
-     }
-    ],
-    "expires": "never"
-   }
-  },
   "state_request #8": {
    "kind": "await_human",
    "body": {
@@ -1996,7 +2067,7 @@
     "expires": "never"
    }
   },
-  "restore_code #4": {
+  "restore_code #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-restore_code-2",
@@ -2021,7 +2092,65 @@
     "expires": "never"
    }
   },
+  "restore_code #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-restore_code-2",
+    "stage_id": "restore_code",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Restore the code under test' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "restore_again",
+      "label": "Restore again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "return_tests #7": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "return_tests",
+    "reason_code": "fault_left",
+    "message": "The run ended as 'fault_left'."
+   }
+  },
   "write_and_prove #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-write_and_prove-1",
+    "stage_id": "write_and_prove",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Write the tests and prove they catch faults' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "restore",
+      "label": "Restore"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "write_and_prove #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-write_and_prove-2",
@@ -2046,6 +2175,39 @@
     "expires": "never"
    }
   },
+  "review_tests #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-review_tests-2",
+    "stage_id": "review_tests",
+    "kind": "escalation",
+    "reason_code": "needs_revision",
+    "question": "'Review the tests' needs a decision (needs_revision). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "return_tests #8": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "return_tests",
+    "reason_code": "not_approved",
+    "message": "The run ended as 'not_approved'."
+   }
+  },
   "run_suite #6": {
    "kind": "await_human",
    "body": {
@@ -2054,6 +2216,27 @@
     "kind": "escalation",
     "reason_code": "asked_by_flow",
     "question": "'Run every backend check' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "check_again",
+      "label": "Check again"
+     },
+     {
+      "id": "leave",
+      "label": "Leave"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "prove_faults #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-prove_faults-2",
+    "stage_id": "prove_faults",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Prove the tests catch faults' needs a decision (asked_by_flow). What should happen next?",
     "options": [
      {
       "id": "check_again",
@@ -2259,7 +2442,7 @@
     "expires": "never"
    }
   },
-  "plan_tests #5": {
+  "plan_tests #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-plan_tests-2",
@@ -2282,7 +2465,7 @@
     "expires": "never"
    }
   },
-  "plan_tests #6": {
+  "plan_tests #7": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-plan_tests-3",
@@ -2307,7 +2490,7 @@
     "expires": "never"
    }
   },
-  "plan_tests #7": {
+  "plan_tests #8": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-plan_tests-3",
@@ -2330,7 +2513,7 @@
     "expires": "never"
    }
   },
-  "plan_tests #8": {
+  "plan_tests #9": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-plan_tests-4",
@@ -2547,7 +2730,7 @@
     "expires": "never"
    }
   },
-  "review_tests #6": {
+  "review_tests #7": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-review_tests-2",
@@ -2570,7 +2753,7 @@
     "expires": "never"
    }
   },
-  "review_tests #7": {
+  "review_tests #8": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-review_tests-3",
@@ -2595,7 +2778,7 @@
     "expires": "never"
    }
   },
-  "review_tests #8": {
+  "review_tests #9": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-review_tests-3",
@@ -2618,7 +2801,7 @@
     "expires": "never"
    }
   },
-  "review_tests #9": {
+  "review_tests #10": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-review_tests-4",
@@ -2643,7 +2826,7 @@
     "expires": "never"
    }
   },
-  "return_tests #6": {
+  "return_tests #9": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-return_tests-2",
@@ -2666,7 +2849,7 @@
     "expires": "never"
    }
   },
-  "return_tests #7": {
+  "return_tests #10": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-return_tests-3",
@@ -2687,7 +2870,7 @@
     "expires": "never"
    }
   },
-  "return_tests #8": {
+  "return_tests #11": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-return_tests-3",
@@ -2710,7 +2893,7 @@
     "expires": "never"
    }
   },
-  "return_tests #9": {
+  "return_tests #12": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-return_tests-4",
@@ -2866,31 +3049,6 @@
      {
       "id": "stop",
       "label": "Stop"
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "review_tests #10": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-review_tests-2",
-    "stage_id": "review_tests",
-    "kind": "escalation",
-    "reason_code": "needs_revision",
-    "question": "'Review the tests' needs a decision (needs_revision). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again"
-     },
-     {
-      "id": "report",
-      "label": "Report"
-     },
-     {
-      "id": "abort",
-      "label": "Stop the run"
      }
     ],
     "expires": "never"
@@ -3729,6 +3887,66 @@
    },
    "executed_role": "tester"
   },
+  "prove_faults failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "seeding stopped: a seeded fault could not be restored"
+    }
+   ],
+   "report": {
+    "fault_proof": "proven"
+   },
+   "executed_role": "tester"
+  },
+  "restore_code succeeded #2": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "one file of the code under test still differs"
+    }
+   ],
+   "report": {
+    "restore_result": "not_restored"
+   },
+   "executed_role": "developer"
+  },
+  "receive_plan succeeded #4": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "the caller handed no state_request"
+    }
+   ],
+   "report": {
+    "plan_result": "missing_input"
+   },
+   "executed_role": "orchestrator"
+  },
+  "return_tests succeeded #4": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "a caller step is missing"
+    }
+   ],
+   "report": {
+    "tests_result": "missing_input"
+   },
+   "executed_role": "tester"
+  },
   "prove_faults succeeded #2": {
    "status": "succeeded",
    "documents": [
@@ -3744,7 +3962,7 @@
    },
    "executed_role": "tester"
   },
-  "return_tests succeeded #4": {
+  "return_tests succeeded #5": {
    "status": "succeeded",
    "documents": [
     {
@@ -3759,20 +3977,18 @@
    },
    "executed_role": "tester"
   },
-  "return_tests succeeded #5": {
+  "review_tests succeeded #2": {
    "status": "succeeded",
    "documents": [
     {
-     "kind": "summary",
+     "kind": "review",
      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
      "byte_len": 1,
-     "summary": "the review did not approve the tests"
+     "summary": "review with one issue per required change, each with its owner"
     }
    ],
-   "report": {
-    "tests_result": "not_approved"
-   },
-   "executed_role": "tester"
+   "review_approved": false,
+   "executed_role": "reviewer"
   },
   "prove_faults succeeded #3": {
    "status": "succeeded",
@@ -3834,20 +4050,22 @@
    },
    "executed_role": "tester"
   },
-  "review_tests succeeded #2": {
+  "return_tests succeeded #6": {
    "status": "succeeded",
    "documents": [
     {
-     "kind": "review",
+     "kind": "summary",
      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
      "byte_len": 1,
-     "summary": "review with one issue per required change, each with its owner"
+     "summary": "the fault proof could not run"
     }
    ],
-   "review_approved": false,
-   "executed_role": "reviewer"
+   "report": {
+    "tests_result": "unknown"
+   },
+   "executed_role": "tester"
   },
-  "prove_faults failed #1": {
+  "prove_faults failed #2": {
    "status": "failed",
    "documents": [
     {
@@ -4042,6 +4260,36 @@
     "untested": 0
    },
    "executed_role": "tech_writer"
+  },
+  "return_tests succeeded #7": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "a seeded fault is still in the code under test"
+    }
+   ],
+   "report": {
+    "tests_result": "fault_left"
+   },
+   "executed_role": "tester"
+  },
+  "return_tests succeeded #8": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "the review did not approve the tests"
+    }
+   ],
+   "report": {
+    "tests_result": "not_approved"
+   },
+   "executed_role": "tester"
   }
  },
  "runs": {
@@ -7992,7 +8240,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v1, no case passes the test part's checks": [
+  "v1, the test part is handed no target": [
    "started as v1",
    "state_request #1",
    "  -> state_request succeeded #1",
@@ -8082,6 +8330,100 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, a seeded fault is left in the code": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #1",
+   "write-and-prove-tests@1.0.0: write_tests #1",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #1",
+   "  -> prove_faults failed #1",
+   "write-and-prove-tests@1.0.0: restore_code #1",
+   "  -> restore_code succeeded #2",
+   "write-and-prove-tests@1.0.0: restore_code #4",
+   "  -> stop",
+   "write-and-prove-tests@1.0.0: restore_code #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v1, the test part is missing a caller step": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #4",
+   "write-and-prove-tests@1.0.0: return_tests #1",
+   "  -> return_tests succeeded #4",
+   "write-and-prove-tests@1.0.0: return_tests #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #3",
+   "  -> stop",
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
+  ],
   "v1, every target's cases are defects": [
    "started as v1",
    "state_request #1",
@@ -8118,7 +8460,7 @@
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #1",
    "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #4",
+   "  -> return_tests succeeded #5",
    "write-and-prove-tests@1.0.0: complete #1",
    {
     "sub-flows ended": [
@@ -8167,10 +8509,22 @@
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
-   "  -> review_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #5",
-   "write-and-prove-tests@1.0.0: return_tests #2",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: review_tests #2",
+   "  -> abort",
+   "write-and-prove-tests@1.0.0: review_tests #3",
    {
     "sub-flows ended": [
      {
@@ -8179,8 +8533,6 @@
      }
     ]
    },
-   "write_and_prove #3",
-   "  -> stop",
    "write_and_prove #2",
    "finished: escalate:stopped_by_person"
   ],
@@ -8217,7 +8569,7 @@
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #3",
-   "write-and-prove-tests@1.0.0: write_tests #2",
+   "write-and-prove-tests@1.0.0: write_tests #3",
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #1",
@@ -8289,6 +8641,8 @@
    },
    "run_suite #1",
    "  -> run_suite succeeded #2",
+   "plan_tests #2",
+   "  -> plan_tests succeeded #1",
    "write_and_prove #1",
    "  -> receive_plan succeeded #1",
    "write-and-prove-tests@1.0.0: write_tests #1",
@@ -8403,25 +8757,23 @@
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #4",
-   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "write-and-prove-tests@1.0.0: prove_faults #3",
    "  -> leave",
    "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: complete #1",
+   "  -> return_tests succeeded #6",
+   "write-and-prove-tests@1.0.0: return_tests #3",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 2>",
-      "outcome": "completed"
+      "outcome": "escalated"
      }
     ]
    },
-   "run_suite #1",
-   "  -> run_suite succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "write_and_prove #3",
+   "  -> stop",
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, routing only: the test review asks for changes once": [
    "started as v1",
@@ -8458,9 +8810,9 @@
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #2",
-   "write-and-prove-tests@1.0.0: write_tests #3",
+   "write-and-prove-tests@1.0.0: write_tests #2",
    "  -> write_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: prove_faults #3",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #1",
@@ -8512,7 +8864,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, no case passes the test part's checks": [
+  "v3, the test part is handed no target": [
    "started as v3",
    "state_request #1",
    "  -> state_request succeeded #1",
@@ -8602,6 +8954,100 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, a seeded fault is left in the code": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #1",
+   "write-and-prove-tests@1.0.0: write_tests #1",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #1",
+   "  -> prove_faults failed #1",
+   "write-and-prove-tests@1.0.0: restore_code #1",
+   "  -> restore_code succeeded #2",
+   "write-and-prove-tests@1.0.0: restore_code #4",
+   "  -> stop",
+   "write-and-prove-tests@1.0.0: restore_code #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the test part is missing a caller step": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #4",
+   "write-and-prove-tests@1.0.0: return_tests #1",
+   "  -> return_tests succeeded #4",
+   "write-and-prove-tests@1.0.0: return_tests #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #3",
+   "  -> stop",
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
+  ],
   "v3, every target's cases are defects": [
    "started as v3",
    "state_request #1",
@@ -8638,7 +9084,7 @@
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #1",
    "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #4",
+   "  -> return_tests succeeded #5",
    "write-and-prove-tests@1.0.0: complete #1",
    {
     "sub-flows ended": [
@@ -8687,10 +9133,22 @@
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
-   "  -> review_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #5",
-   "write-and-prove-tests@1.0.0: return_tests #2",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: review_tests #2",
+   "  -> abort",
+   "write-and-prove-tests@1.0.0: review_tests #3",
    {
     "sub-flows ended": [
      {
@@ -8699,8 +9157,6 @@
      }
     ]
    },
-   "write_and_prove #3",
-   "  -> stop",
    "write_and_prove #2",
    "finished: escalate:stopped_by_person"
   ],
@@ -8737,7 +9193,7 @@
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #3",
-   "write-and-prove-tests@1.0.0: write_tests #2",
+   "write-and-prove-tests@1.0.0: write_tests #3",
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #1",
@@ -8809,6 +9265,8 @@
    },
    "run_suite #1",
    "  -> run_suite succeeded #2",
+   "plan_tests #2",
+   "  -> plan_tests succeeded #1",
    "write_and_prove #1",
    "  -> receive_plan succeeded #1",
    "write-and-prove-tests@1.0.0: write_tests #1",
@@ -8923,25 +9381,23 @@
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #4",
-   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "write-and-prove-tests@1.0.0: prove_faults #3",
    "  -> leave",
    "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: complete #1",
+   "  -> return_tests succeeded #6",
+   "write-and-prove-tests@1.0.0: return_tests #3",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 2>",
-      "outcome": "completed"
+      "outcome": "escalated"
      }
     ]
    },
-   "run_suite #1",
-   "  -> run_suite succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "write_and_prove #3",
+   "  -> stop",
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, routing only: the test review asks for changes once": [
    "started as v3",
@@ -8978,9 +9434,9 @@
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #2",
-   "write-and-prove-tests@1.0.0: write_tests #3",
+   "write-and-prove-tests@1.0.0: write_tests #2",
    "  -> write_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: prove_faults #3",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #1",
@@ -9032,7 +9488,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v1, no case passes the test part's checks, sub-flows": [
+  "v1, the test part is handed no target, sub-flows": [
    "started as v1",
    "state_request #1",
    "  -> state_request succeeded #1",
@@ -9122,6 +9578,100 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, a seeded fault is left in the code, sub-flows": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #1",
+   "write-and-prove-tests@1.0.0: write_tests #1",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #1",
+   "  -> prove_faults failed #1",
+   "write-and-prove-tests@1.0.0: restore_code #1",
+   "  -> restore_code succeeded #2",
+   "write-and-prove-tests@1.0.0: restore_code #4",
+   "  -> stop",
+   "write-and-prove-tests@1.0.0: restore_code #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v1, the test part is missing a caller step, sub-flows": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #4",
+   "write-and-prove-tests@1.0.0: return_tests #1",
+   "  -> return_tests succeeded #4",
+   "write-and-prove-tests@1.0.0: return_tests #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #3",
+   "  -> stop",
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
+  ],
   "v1, every target's cases are defects, sub-flows": [
    "started as v1",
    "state_request #1",
@@ -9158,7 +9708,7 @@
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #1",
    "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #4",
+   "  -> return_tests succeeded #5",
    "write-and-prove-tests@1.0.0: complete #1",
    {
     "sub-flows ended": [
@@ -9207,10 +9757,22 @@
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
-   "  -> review_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #5",
-   "write-and-prove-tests@1.0.0: return_tests #2",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: review_tests #2",
+   "  -> abort",
+   "write-and-prove-tests@1.0.0: review_tests #3",
    {
     "sub-flows ended": [
      {
@@ -9219,8 +9781,6 @@
      }
     ]
    },
-   "write_and_prove #3",
-   "  -> stop",
    "write_and_prove #2",
    "finished: escalate:stopped_by_person"
   ],
@@ -9257,7 +9817,7 @@
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #3",
-   "write-and-prove-tests@1.0.0: write_tests #2",
+   "write-and-prove-tests@1.0.0: write_tests #3",
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #1",
@@ -9329,6 +9889,8 @@
    },
    "run_suite #1",
    "  -> run_suite succeeded #2",
+   "plan_tests #2",
+   "  -> plan_tests succeeded #1",
    "write_and_prove #1",
    "  -> receive_plan succeeded #1",
    "write-and-prove-tests@1.0.0: write_tests #1",
@@ -9443,25 +10005,23 @@
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #4",
-   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "write-and-prove-tests@1.0.0: prove_faults #3",
    "  -> leave",
    "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: complete #1",
+   "  -> return_tests succeeded #6",
+   "write-and-prove-tests@1.0.0: return_tests #3",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 2>",
-      "outcome": "completed"
+      "outcome": "escalated"
      }
     ]
    },
-   "run_suite #1",
-   "  -> run_suite succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "write_and_prove #3",
+   "  -> stop",
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, routing only: the test review asks for changes once, sub-flows": [
    "started as v1",
@@ -9498,9 +10058,9 @@
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #2",
-   "write-and-prove-tests@1.0.0: write_tests #3",
+   "write-and-prove-tests@1.0.0: write_tests #2",
    "  -> write_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: prove_faults #3",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #1",
@@ -9552,7 +10112,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v1, no case passes the test part's checks, sub-flows, docs": [
+  "v1, the test part is handed no target, sub-flows, docs": [
    "started as v1",
    "state_request #1",
    "  -> state_request succeeded #1",
@@ -9642,6 +10202,100 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, a seeded fault is left in the code, sub-flows, docs": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #1",
+   "write-and-prove-tests@1.0.0: write_tests #1",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #1",
+   "  -> prove_faults failed #1",
+   "write-and-prove-tests@1.0.0: restore_code #1",
+   "  -> restore_code succeeded #2",
+   "write-and-prove-tests@1.0.0: restore_code #4",
+   "  -> stop",
+   "write-and-prove-tests@1.0.0: restore_code #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v1, the test part is missing a caller step, sub-flows, docs": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #4",
+   "write-and-prove-tests@1.0.0: return_tests #1",
+   "  -> return_tests succeeded #4",
+   "write-and-prove-tests@1.0.0: return_tests #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #3",
+   "  -> stop",
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
+  ],
   "v1, every target's cases are defects, sub-flows, docs": [
    "started as v1",
    "state_request #1",
@@ -9678,7 +10332,7 @@
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #1",
    "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #4",
+   "  -> return_tests succeeded #5",
    "write-and-prove-tests@1.0.0: complete #1",
    {
     "sub-flows ended": [
@@ -9727,10 +10381,22 @@
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
-   "  -> review_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #5",
-   "write-and-prove-tests@1.0.0: return_tests #2",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: review_tests #2",
+   "  -> abort",
+   "write-and-prove-tests@1.0.0: review_tests #3",
    {
     "sub-flows ended": [
      {
@@ -9739,8 +10405,6 @@
      }
     ]
    },
-   "write_and_prove #3",
-   "  -> stop",
    "write_and_prove #2",
    "finished: escalate:stopped_by_person"
   ],
@@ -9777,7 +10441,7 @@
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #3",
-   "write-and-prove-tests@1.0.0: write_tests #2",
+   "write-and-prove-tests@1.0.0: write_tests #3",
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #1",
@@ -9849,6 +10513,8 @@
    },
    "run_suite #1",
    "  -> run_suite succeeded #2",
+   "plan_tests #2",
+   "  -> plan_tests succeeded #1",
    "write_and_prove #1",
    "  -> receive_plan succeeded #1",
    "write-and-prove-tests@1.0.0: write_tests #1",
@@ -9963,25 +10629,23 @@
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #4",
-   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "write-and-prove-tests@1.0.0: prove_faults #3",
    "  -> leave",
    "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: complete #1",
+   "  -> return_tests succeeded #6",
+   "write-and-prove-tests@1.0.0: return_tests #3",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 2>",
-      "outcome": "completed"
+      "outcome": "escalated"
      }
     ]
    },
-   "run_suite #1",
-   "  -> run_suite succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "write_and_prove #3",
+   "  -> stop",
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v1, routing only: the test review asks for changes once, sub-flows, docs": [
    "started as v1",
@@ -10018,9 +10682,9 @@
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #2",
-   "write-and-prove-tests@1.0.0: write_tests #3",
+   "write-and-prove-tests@1.0.0: write_tests #2",
    "  -> write_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: prove_faults #3",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #1",
@@ -10072,7 +10736,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, no case passes the test part's checks, sub-flows": [
+  "v3, the test part is handed no target, sub-flows": [
    "started as v3",
    "state_request #1",
    "  -> state_request succeeded #1",
@@ -10162,6 +10826,100 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, a seeded fault is left in the code, sub-flows": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #1",
+   "write-and-prove-tests@1.0.0: write_tests #1",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #1",
+   "  -> prove_faults failed #1",
+   "write-and-prove-tests@1.0.0: restore_code #1",
+   "  -> restore_code succeeded #2",
+   "write-and-prove-tests@1.0.0: restore_code #4",
+   "  -> stop",
+   "write-and-prove-tests@1.0.0: restore_code #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the test part is missing a caller step, sub-flows": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #4",
+   "write-and-prove-tests@1.0.0: return_tests #1",
+   "  -> return_tests succeeded #4",
+   "write-and-prove-tests@1.0.0: return_tests #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #3",
+   "  -> stop",
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
+  ],
   "v3, every target's cases are defects, sub-flows": [
    "started as v3",
    "state_request #1",
@@ -10198,7 +10956,7 @@
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #1",
    "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #4",
+   "  -> return_tests succeeded #5",
    "write-and-prove-tests@1.0.0: complete #1",
    {
     "sub-flows ended": [
@@ -10247,10 +11005,22 @@
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
-   "  -> review_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #5",
-   "write-and-prove-tests@1.0.0: return_tests #2",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: review_tests #2",
+   "  -> abort",
+   "write-and-prove-tests@1.0.0: review_tests #3",
    {
     "sub-flows ended": [
      {
@@ -10259,8 +11029,6 @@
      }
     ]
    },
-   "write_and_prove #3",
-   "  -> stop",
    "write_and_prove #2",
    "finished: escalate:stopped_by_person"
   ],
@@ -10297,7 +11065,7 @@
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #3",
-   "write-and-prove-tests@1.0.0: write_tests #2",
+   "write-and-prove-tests@1.0.0: write_tests #3",
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #1",
@@ -10369,6 +11137,8 @@
    },
    "run_suite #1",
    "  -> run_suite succeeded #2",
+   "plan_tests #2",
+   "  -> plan_tests succeeded #1",
    "write_and_prove #1",
    "  -> receive_plan succeeded #1",
    "write-and-prove-tests@1.0.0: write_tests #1",
@@ -10483,25 +11253,23 @@
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #4",
-   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "write-and-prove-tests@1.0.0: prove_faults #3",
    "  -> leave",
    "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: complete #1",
+   "  -> return_tests succeeded #6",
+   "write-and-prove-tests@1.0.0: return_tests #3",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 2>",
-      "outcome": "completed"
+      "outcome": "escalated"
      }
     ]
    },
-   "run_suite #1",
-   "  -> run_suite succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "write_and_prove #3",
+   "  -> stop",
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, routing only: the test review asks for changes once, sub-flows": [
    "started as v3",
@@ -10538,9 +11306,9 @@
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #2",
-   "write-and-prove-tests@1.0.0: write_tests #3",
+   "write-and-prove-tests@1.0.0: write_tests #2",
    "  -> write_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: prove_faults #3",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #1",
@@ -10592,7 +11360,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, no case passes the test part's checks, sub-flows, docs": [
+  "v3, the test part is handed no target, sub-flows, docs": [
    "started as v3",
    "state_request #1",
    "  -> state_request succeeded #1",
@@ -10682,6 +11450,100 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, a seeded fault is left in the code, sub-flows, docs": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #1",
+   "write-and-prove-tests@1.0.0: write_tests #1",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #1",
+   "  -> prove_faults failed #1",
+   "write-and-prove-tests@1.0.0: restore_code #1",
+   "  -> restore_code succeeded #2",
+   "write-and-prove-tests@1.0.0: restore_code #4",
+   "  -> stop",
+   "write-and-prove-tests@1.0.0: restore_code #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the test part is missing a caller step, sub-flows, docs": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #4",
+   "write-and-prove-tests@1.0.0: return_tests #1",
+   "  -> return_tests succeeded #4",
+   "write-and-prove-tests@1.0.0: return_tests #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #3",
+   "  -> stop",
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
+  ],
   "v3, every target's cases are defects, sub-flows, docs": [
    "started as v3",
    "state_request #1",
@@ -10718,7 +11580,7 @@
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #1",
    "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #4",
+   "  -> return_tests succeeded #5",
    "write-and-prove-tests@1.0.0: complete #1",
    {
     "sub-flows ended": [
@@ -10767,10 +11629,22 @@
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
-   "  -> review_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #5",
-   "write-and-prove-tests@1.0.0: return_tests #2",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: review_tests #2",
+   "  -> abort",
+   "write-and-prove-tests@1.0.0: review_tests #3",
    {
     "sub-flows ended": [
      {
@@ -10779,8 +11653,6 @@
      }
     ]
    },
-   "write_and_prove #3",
-   "  -> stop",
    "write_and_prove #2",
    "finished: escalate:stopped_by_person"
   ],
@@ -10817,7 +11689,7 @@
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #3",
-   "write-and-prove-tests@1.0.0: write_tests #2",
+   "write-and-prove-tests@1.0.0: write_tests #3",
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #1",
@@ -10889,6 +11761,8 @@
    },
    "run_suite #1",
    "  -> run_suite succeeded #2",
+   "plan_tests #2",
+   "  -> plan_tests succeeded #1",
    "write_and_prove #1",
    "  -> receive_plan succeeded #1",
    "write-and-prove-tests@1.0.0: write_tests #1",
@@ -11003,25 +11877,23 @@
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #4",
-   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "write-and-prove-tests@1.0.0: prove_faults #3",
    "  -> leave",
    "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: complete #1",
+   "  -> return_tests succeeded #6",
+   "write-and-prove-tests@1.0.0: return_tests #3",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 2>",
-      "outcome": "completed"
+      "outcome": "escalated"
      }
     ]
    },
-   "run_suite #1",
-   "  -> run_suite succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "write_and_prove #3",
+   "  -> stop",
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, routing only: the test review asks for changes once, sub-flows, docs": [
    "started as v3",
@@ -11058,9 +11930,9 @@
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #2",
-   "write-and-prove-tests@1.0.0: write_tests #3",
+   "write-and-prove-tests@1.0.0: write_tests #2",
    "  -> write_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: prove_faults #3",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #1",
@@ -11314,11 +12186,11 @@
    "  -> plan_tests failed #1",
    "plan_tests #1",
    "  -> plan_tests failed #1",
-   "plan_tests #2",
-   "  -> ask_person",
    "plan_tests #3",
-   "  -> stop",
+   "  -> ask_person",
    "plan_tests #4",
+   "  -> stop",
+   "plan_tests #5",
    "finished: escalate:stopped_by_person"
   ],
   "v3, receive_plan fails": [
@@ -11453,7 +12325,7 @@
    "write-and-prove-tests@1.0.0: write_tests #1",
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
-   "  -> prove_faults failed #1",
+   "  -> prove_faults failed #2",
    "write-and-prove-tests@1.0.0: restore_code #1",
    "  -> restore_code succeeded #1",
    "write-and-prove-tests@1.0.0: restore_code #2",
@@ -11509,11 +12381,11 @@
    "  -> review_tests failed #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests failed #1",
-   "write-and-prove-tests@1.0.0: review_tests #2",
-   "  -> ask_person",
-   "write-and-prove-tests@1.0.0: review_tests #3",
-   "  -> stop",
    "write-and-prove-tests@1.0.0: review_tests #4",
+   "  -> ask_person",
+   "write-and-prove-tests@1.0.0: review_tests #5",
+   "  -> stop",
+   "write-and-prove-tests@1.0.0: review_tests #3",
    {
     "sub-flows ended": [
      {
@@ -11566,11 +12438,11 @@
    "  -> return_tests failed #1",
    "write-and-prove-tests@1.0.0: return_tests #1",
    "  -> return_tests failed #1",
-   "write-and-prove-tests@1.0.0: return_tests #3",
-   "  -> ask_person",
    "write-and-prove-tests@1.0.0: return_tests #4",
-   "  -> stop",
+   "  -> ask_person",
    "write-and-prove-tests@1.0.0: return_tests #5",
+   "  -> stop",
+   "write-and-prove-tests@1.0.0: return_tests #6",
    {
     "sub-flows ended": [
      {
@@ -11773,21 +12645,21 @@
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #3",
-   "write-and-prove-tests@1.0.0: write_tests #3",
+   "write-and-prove-tests@1.0.0: write_tests #2",
    "  -> write_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: prove_faults #3",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #3",
-   "write-and-prove-tests@1.0.0: write_tests #3",
+   "write-and-prove-tests@1.0.0: write_tests #2",
    "  -> write_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: prove_faults #3",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #3",
-   "write-and-prove-tests@1.0.0: review_tests #5",
+   "write-and-prove-tests@1.0.0: review_tests #2",
    "  -> abort",
-   "write-and-prove-tests@1.0.0: review_tests #4",
+   "write-and-prove-tests@1.0.0: review_tests #3",
    {
     "sub-flows ended": [
      {
@@ -11987,10 +12859,10 @@
    "write-and-prove-tests@1.0.0: restore_code #2",
    "  -> prove_again",
    "write-and-prove-tests@1.0.0: prove_faults #1",
-   "  -> prove_faults failed #1",
+   "  -> prove_faults failed #2",
    "write-and-prove-tests@1.0.0: restore_code #1",
    "  -> restore_code succeeded #1",
-   "write-and-prove-tests@1.0.0: restore_code #4",
+   "write-and-prove-tests@1.0.0: restore_code #5",
    "  -> stop",
    "write-and-prove-tests@1.0.0: restore_code #3",
    {
@@ -12305,10 +13177,10 @@
    "write-and-prove-tests@1.0.0: restore_code #2",
    "  -> prove_again",
    "write-and-prove-tests@1.0.0: prove_faults #1",
-   "  -> prove_faults failed #1",
+   "  -> prove_faults failed #2",
    "write-and-prove-tests@1.0.0: restore_code #1",
    "  -> restore_code succeeded #1",
-   "write-and-prove-tests@1.0.0: restore_code #4",
+   "write-and-prove-tests@1.0.0: restore_code #5",
    "  -> stop",
    "write-and-prove-tests@1.0.0: restore_code #3",
    {
@@ -12623,10 +13495,10 @@
    "write-and-prove-tests@1.0.0: restore_code #2",
    "  -> prove_again",
    "write-and-prove-tests@1.0.0: prove_faults #1",
-   "  -> prove_faults failed #1",
+   "  -> prove_faults failed #2",
    "write-and-prove-tests@1.0.0: restore_code #1",
    "  -> restore_code succeeded #1",
-   "write-and-prove-tests@1.0.0: restore_code #4",
+   "write-and-prove-tests@1.0.0: restore_code #5",
    "  -> stop",
    "write-and-prove-tests@1.0.0: restore_code #3",
    {
@@ -12753,7 +13625,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, the test part returns its tests not approved, write_and_prove answered retry": [
+  "v3, a seeded fault is left in the code, restore_code answered restore_again": [
    "started as v3",
    "state_request #1",
    "  -> state_request succeeded #1",
@@ -12785,11 +13657,111 @@
    "write-and-prove-tests@1.0.0: write_tests #1",
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
-   "  -> prove_faults succeeded #1",
-   "write-and-prove-tests@1.0.0: review_tests #1",
-   "  -> review_tests succeeded #1",
+   "  -> prove_faults failed #1",
+   "write-and-prove-tests@1.0.0: restore_code #1",
+   "  -> restore_code succeeded #2",
+   "write-and-prove-tests@1.0.0: restore_code #4",
+   "  -> restore_again",
+   "write-and-prove-tests@1.0.0: restore_code #1",
+   "  -> restore_code succeeded #2",
+   "write-and-prove-tests@1.0.0: restore_code #6",
+   "  -> stop",
+   "write-and-prove-tests@1.0.0: restore_code #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, a seeded fault is left in the code, restore_code answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #1",
+   "write-and-prove-tests@1.0.0: write_tests #1",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #1",
+   "  -> prove_faults failed #1",
+   "write-and-prove-tests@1.0.0: restore_code #1",
+   "  -> restore_code succeeded #2",
+   "write-and-prove-tests@1.0.0: restore_code #4",
+   "  -> report",
    "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #5",
+   "  -> return_tests succeeded #7",
+   "write-and-prove-tests@1.0.0: return_tests #7",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #4",
+   "  -> stop",
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the test part is missing a caller step, write_and_prove answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #4",
+   "write-and-prove-tests@1.0.0: return_tests #1",
+   "  -> return_tests succeeded #4",
    "write-and-prove-tests@1.0.0: return_tests #2",
    {
     "sub-flows ended": [
@@ -12802,15 +13774,9 @@
    "write_and_prove #3",
    "  -> retry",
    "write_and_prove #1",
-   "  -> receive_plan succeeded #1",
-   "write-and-prove-tests@1.0.0: write_tests #1",
-   "  -> write_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: prove_faults #1",
-   "  -> prove_faults succeeded #1",
-   "write-and-prove-tests@1.0.0: review_tests #1",
-   "  -> review_tests succeeded #1",
+   "  -> receive_plan succeeded #4",
    "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #5",
+   "  -> return_tests succeeded #4",
    "write-and-prove-tests@1.0.0: return_tests #2",
    {
     "sub-flows ended": [
@@ -12820,12 +13786,12 @@
      }
     ]
    },
-   "write_and_prove #4",
+   "write_and_prove #5",
    "  -> stop",
    "write_and_prove #2",
    "finished: escalate:stopped_by_person"
   ],
-  "v3, the test part returns its tests not approved, write_and_prove answered report": [
+  "v3, the test part is missing a caller step, write_and_prove answered report": [
    "started as v3",
    "state_request #1",
    "  -> state_request succeeded #1",
@@ -12853,15 +13819,9 @@
    "plan_tests #1",
    "  -> plan_tests succeeded #1",
    "write_and_prove #1",
-   "  -> receive_plan succeeded #1",
-   "write-and-prove-tests@1.0.0: write_tests #1",
-   "  -> write_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: prove_faults #1",
-   "  -> prove_faults succeeded #1",
-   "write-and-prove-tests@1.0.0: review_tests #1",
-   "  -> review_tests succeeded #1",
+   "  -> receive_plan succeeded #4",
    "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #5",
+   "  -> return_tests succeeded #4",
    "write-and-prove-tests@1.0.0: return_tests #2",
    {
     "sub-flows ended": [
@@ -12877,6 +13837,146 @@
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
+  ],
+  "v3, the test part returns its tests not approved, review_tests answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #1",
+   "write-and-prove-tests@1.0.0: write_tests #1",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #1",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: review_tests #2",
+   "  -> retry",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: review_tests #6",
+   "  -> abort",
+   "write-and-prove-tests@1.0.0: review_tests #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the test part returns its tests not approved, review_tests answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #1",
+   "write-and-prove-tests@1.0.0: write_tests #1",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #1",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: review_tests #2",
+   "  -> report",
+   "write-and-prove-tests@1.0.0: return_tests #1",
+   "  -> return_tests succeeded #8",
+   "write-and-prove-tests@1.0.0: return_tests #8",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #3",
+   "  -> stop",
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, the suite cannot run, so a regression is unknown, run_suite answered check_again": [
    "started as v3",
@@ -12970,27 +14070,29 @@
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #4",
-   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "write-and-prove-tests@1.0.0: prove_faults #3",
+   "  -> check_again",
+   "write-and-prove-tests@1.0.0: prove_faults #1",
+   "  -> prove_faults succeeded #4",
+   "write-and-prove-tests@1.0.0: prove_faults #4",
    "  -> leave",
    "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: complete #1",
+   "  -> return_tests succeeded #6",
+   "write-and-prove-tests@1.0.0: return_tests #3",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 2>",
-      "outcome": "completed"
+      "outcome": "escalated"
      }
     ]
    },
-   "run_suite #1",
-   "  -> run_suite succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "write_and_prove #3",
+   "  -> stop",
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
   ],
-  "v3, the test part returns its tests not approved, sub-flows, write_and_prove answered retry": [
+  "v3, the seeded-fault runs cannot run, write_and_prove answered retry": [
    "started as v3",
    "state_request #1",
    "  -> state_request succeeded #1",
@@ -13022,12 +14124,12 @@
    "write-and-prove-tests@1.0.0: write_tests #1",
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
-   "  -> prove_faults succeeded #1",
-   "write-and-prove-tests@1.0.0: review_tests #1",
-   "  -> review_tests succeeded #1",
+   "  -> prove_faults succeeded #4",
+   "write-and-prove-tests@1.0.0: prove_faults #3",
+   "  -> leave",
    "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #5",
-   "write-and-prove-tests@1.0.0: return_tests #2",
+   "  -> return_tests succeeded #6",
+   "write-and-prove-tests@1.0.0: return_tests #3",
    {
     "sub-flows ended": [
      {
@@ -13043,16 +14145,175 @@
    "write-and-prove-tests@1.0.0: write_tests #1",
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
-   "  -> prove_faults succeeded #1",
-   "write-and-prove-tests@1.0.0: review_tests #1",
-   "  -> review_tests succeeded #1",
+   "  -> prove_faults succeeded #4",
+   "write-and-prove-tests@1.0.0: prove_faults #3",
+   "  -> leave",
    "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #5",
-   "write-and-prove-tests@1.0.0: return_tests #2",
+   "  -> return_tests succeeded #6",
+   "write-and-prove-tests@1.0.0: return_tests #3",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 3>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #5",
+   "  -> stop",
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the seeded-fault runs cannot run, write_and_prove answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #1",
+   "write-and-prove-tests@1.0.0: write_tests #1",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #1",
+   "  -> prove_faults succeeded #4",
+   "write-and-prove-tests@1.0.0: prove_faults #3",
+   "  -> leave",
+   "write-and-prove-tests@1.0.0: return_tests #1",
+   "  -> return_tests succeeded #6",
+   "write-and-prove-tests@1.0.0: return_tests #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, a seeded fault is left in the code, sub-flows, restore_code answered restore_again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #1",
+   "write-and-prove-tests@1.0.0: write_tests #1",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #1",
+   "  -> prove_faults failed #1",
+   "write-and-prove-tests@1.0.0: restore_code #1",
+   "  -> restore_code succeeded #2",
+   "write-and-prove-tests@1.0.0: restore_code #4",
+   "  -> restore_again",
+   "write-and-prove-tests@1.0.0: restore_code #1",
+   "  -> restore_code succeeded #2",
+   "write-and-prove-tests@1.0.0: restore_code #6",
+   "  -> stop",
+   "write-and-prove-tests@1.0.0: restore_code #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, a seeded fault is left in the code, sub-flows, restore_code answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #1",
+   "write-and-prove-tests@1.0.0: write_tests #1",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #1",
+   "  -> prove_faults failed #1",
+   "write-and-prove-tests@1.0.0: restore_code #1",
+   "  -> restore_code succeeded #2",
+   "write-and-prove-tests@1.0.0: restore_code #4",
+   "  -> report",
+   "write-and-prove-tests@1.0.0: return_tests #1",
+   "  -> return_tests succeeded #7",
+   "write-and-prove-tests@1.0.0: return_tests #7",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
       "outcome": "escalated"
      }
     ]
@@ -13062,7 +14323,114 @@
    "write_and_prove #2",
    "finished: escalate:stopped_by_person"
   ],
-  "v3, the test part returns its tests not approved, sub-flows, write_and_prove answered report": [
+  "v3, the test part is missing a caller step, sub-flows, write_and_prove answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #4",
+   "write-and-prove-tests@1.0.0: return_tests #1",
+   "  -> return_tests succeeded #4",
+   "write-and-prove-tests@1.0.0: return_tests #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #3",
+   "  -> retry",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #4",
+   "write-and-prove-tests@1.0.0: return_tests #1",
+   "  -> return_tests succeeded #4",
+   "write-and-prove-tests@1.0.0: return_tests #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #5",
+   "  -> stop",
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the test part is missing a caller step, sub-flows, write_and_prove answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #4",
+   "write-and-prove-tests@1.0.0: return_tests #1",
+   "  -> return_tests succeeded #4",
+   "write-and-prove-tests@1.0.0: return_tests #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the test part returns its tests not approved, sub-flows, review_tests answered retry": [
    "started as v3",
    "state_request #1",
    "  -> state_request succeeded #1",
@@ -13096,10 +14464,99 @@
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
-   "  -> review_tests succeeded #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: review_tests #2",
+   "  -> retry",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: review_tests #6",
+   "  -> abort",
+   "write-and-prove-tests@1.0.0: review_tests #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the test part returns its tests not approved, sub-flows, review_tests answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #1",
+   "write-and-prove-tests@1.0.0: write_tests #1",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #1",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: review_tests #2",
+   "  -> report",
    "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #5",
-   "write-and-prove-tests@1.0.0: return_tests #2",
+   "  -> return_tests succeeded #8",
+   "write-and-prove-tests@1.0.0: return_tests #8",
    {
     "sub-flows ended": [
      {
@@ -13109,11 +14566,9 @@
     ]
    },
    "write_and_prove #3",
-   "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "  -> stop",
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, the suite cannot run, so a regression is unknown, sub-flows, run_suite answered check_again": [
    "started as v3",
@@ -13207,27 +14662,29 @@
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #4",
-   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "write-and-prove-tests@1.0.0: prove_faults #3",
+   "  -> check_again",
+   "write-and-prove-tests@1.0.0: prove_faults #1",
+   "  -> prove_faults succeeded #4",
+   "write-and-prove-tests@1.0.0: prove_faults #4",
    "  -> leave",
    "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: complete #1",
+   "  -> return_tests succeeded #6",
+   "write-and-prove-tests@1.0.0: return_tests #3",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 2>",
-      "outcome": "completed"
+      "outcome": "escalated"
      }
     ]
    },
-   "run_suite #1",
-   "  -> run_suite succeeded #1",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "write_and_prove #3",
+   "  -> stop",
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
   ],
-  "v3, the test part returns its tests not approved, sub-flows, docs, write_and_prove answered retry": [
+  "v3, the seeded-fault runs cannot run, sub-flows, write_and_prove answered retry": [
    "started as v3",
    "state_request #1",
    "  -> state_request succeeded #1",
@@ -13259,12 +14716,12 @@
    "write-and-prove-tests@1.0.0: write_tests #1",
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
-   "  -> prove_faults succeeded #1",
-   "write-and-prove-tests@1.0.0: review_tests #1",
-   "  -> review_tests succeeded #1",
+   "  -> prove_faults succeeded #4",
+   "write-and-prove-tests@1.0.0: prove_faults #3",
+   "  -> leave",
    "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #5",
-   "write-and-prove-tests@1.0.0: return_tests #2",
+   "  -> return_tests succeeded #6",
+   "write-and-prove-tests@1.0.0: return_tests #3",
    {
     "sub-flows ended": [
      {
@@ -13280,16 +14737,175 @@
    "write-and-prove-tests@1.0.0: write_tests #1",
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
-   "  -> prove_faults succeeded #1",
-   "write-and-prove-tests@1.0.0: review_tests #1",
-   "  -> review_tests succeeded #1",
+   "  -> prove_faults succeeded #4",
+   "write-and-prove-tests@1.0.0: prove_faults #3",
+   "  -> leave",
    "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #5",
-   "write-and-prove-tests@1.0.0: return_tests #2",
+   "  -> return_tests succeeded #6",
+   "write-and-prove-tests@1.0.0: return_tests #3",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 3>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #5",
+   "  -> stop",
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the seeded-fault runs cannot run, sub-flows, write_and_prove answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #1",
+   "write-and-prove-tests@1.0.0: write_tests #1",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #1",
+   "  -> prove_faults succeeded #4",
+   "write-and-prove-tests@1.0.0: prove_faults #3",
+   "  -> leave",
+   "write-and-prove-tests@1.0.0: return_tests #1",
+   "  -> return_tests succeeded #6",
+   "write-and-prove-tests@1.0.0: return_tests #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, a seeded fault is left in the code, sub-flows, docs, restore_code answered restore_again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #1",
+   "write-and-prove-tests@1.0.0: write_tests #1",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #1",
+   "  -> prove_faults failed #1",
+   "write-and-prove-tests@1.0.0: restore_code #1",
+   "  -> restore_code succeeded #2",
+   "write-and-prove-tests@1.0.0: restore_code #4",
+   "  -> restore_again",
+   "write-and-prove-tests@1.0.0: restore_code #1",
+   "  -> restore_code succeeded #2",
+   "write-and-prove-tests@1.0.0: restore_code #6",
+   "  -> stop",
+   "write-and-prove-tests@1.0.0: restore_code #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, a seeded fault is left in the code, sub-flows, docs, restore_code answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #1",
+   "write-and-prove-tests@1.0.0: write_tests #1",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #1",
+   "  -> prove_faults failed #1",
+   "write-and-prove-tests@1.0.0: restore_code #1",
+   "  -> restore_code succeeded #2",
+   "write-and-prove-tests@1.0.0: restore_code #4",
+   "  -> report",
+   "write-and-prove-tests@1.0.0: return_tests #1",
+   "  -> return_tests succeeded #7",
+   "write-and-prove-tests@1.0.0: return_tests #7",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
       "outcome": "escalated"
      }
     ]
@@ -13299,7 +14915,114 @@
    "write_and_prove #2",
    "finished: escalate:stopped_by_person"
   ],
-  "v3, the test part returns its tests not approved, sub-flows, docs, write_and_prove answered report": [
+  "v3, the test part is missing a caller step, sub-flows, docs, write_and_prove answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #4",
+   "write-and-prove-tests@1.0.0: return_tests #1",
+   "  -> return_tests succeeded #4",
+   "write-and-prove-tests@1.0.0: return_tests #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #3",
+   "  -> retry",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #4",
+   "write-and-prove-tests@1.0.0: return_tests #1",
+   "  -> return_tests succeeded #4",
+   "write-and-prove-tests@1.0.0: return_tests #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #5",
+   "  -> stop",
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the test part is missing a caller step, sub-flows, docs, write_and_prove answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #4",
+   "write-and-prove-tests@1.0.0: return_tests #1",
+   "  -> return_tests succeeded #4",
+   "write-and-prove-tests@1.0.0: return_tests #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the test part returns its tests not approved, sub-flows, docs, review_tests answered retry": [
    "started as v3",
    "state_request #1",
    "  -> state_request succeeded #1",
@@ -13333,10 +15056,99 @@
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
-   "  -> review_tests succeeded #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: review_tests #2",
+   "  -> retry",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: review_tests #6",
+   "  -> abort",
+   "write-and-prove-tests@1.0.0: review_tests #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the test part returns its tests not approved, sub-flows, docs, review_tests answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #1",
+   "write-and-prove-tests@1.0.0: write_tests #1",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #1",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: write_tests #2",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "  -> prove_faults succeeded #1",
+   "write-and-prove-tests@1.0.0: review_tests #1",
+   "  -> review_tests succeeded #2",
+   "write-and-prove-tests@1.0.0: review_tests #2",
+   "  -> report",
    "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #5",
-   "write-and-prove-tests@1.0.0: return_tests #2",
+   "  -> return_tests succeeded #8",
+   "write-and-prove-tests@1.0.0: return_tests #8",
    {
     "sub-flows ended": [
      {
@@ -13346,11 +15158,9 @@
     ]
    },
    "write_and_prove #3",
-   "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
+   "  -> stop",
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, the suite cannot run, so a regression is unknown, sub-flows, docs, run_suite answered check_again": [
    "started as v3",
@@ -13444,21 +15254,148 @@
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
    "  -> prove_faults succeeded #4",
-   "write-and-prove-tests@1.0.0: prove_faults #2",
+   "write-and-prove-tests@1.0.0: prove_faults #3",
+   "  -> check_again",
+   "write-and-prove-tests@1.0.0: prove_faults #1",
+   "  -> prove_faults succeeded #4",
+   "write-and-prove-tests@1.0.0: prove_faults #4",
    "  -> leave",
    "write-and-prove-tests@1.0.0: return_tests #1",
-   "  -> return_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: complete #1",
+   "  -> return_tests succeeded #6",
+   "write-and-prove-tests@1.0.0: return_tests #3",
    {
     "sub-flows ended": [
      {
       "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #3",
+   "  -> stop",
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the seeded-fault runs cannot run, sub-flows, docs, write_and_prove answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
       "outcome": "completed"
      }
     ]
    },
-   "run_suite #1",
-   "  -> run_suite succeeded #1",
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #1",
+   "write-and-prove-tests@1.0.0: write_tests #1",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #1",
+   "  -> prove_faults succeeded #4",
+   "write-and-prove-tests@1.0.0: prove_faults #3",
+   "  -> leave",
+   "write-and-prove-tests@1.0.0: return_tests #1",
+   "  -> return_tests succeeded #6",
+   "write-and-prove-tests@1.0.0: return_tests #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #3",
+   "  -> retry",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #1",
+   "write-and-prove-tests@1.0.0: write_tests #1",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #1",
+   "  -> prove_faults succeeded #4",
+   "write-and-prove-tests@1.0.0: prove_faults #3",
+   "  -> leave",
+   "write-and-prove-tests@1.0.0: return_tests #1",
+   "  -> return_tests succeeded #6",
+   "write-and-prove-tests@1.0.0: return_tests #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #5",
+   "  -> stop",
+   "write_and_prove #2",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, the seeded-fault runs cannot run, sub-flows, docs, write_and_prove answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "discover_surfaces #1",
+   "  -> discover_surfaces succeeded #1",
+   "plan_tests #1",
+   "  -> plan_tests succeeded #1",
+   "write_and_prove #1",
+   "  -> receive_plan succeeded #1",
+   "write-and-prove-tests@1.0.0: write_tests #1",
+   "  -> write_tests succeeded #1",
+   "write-and-prove-tests@1.0.0: prove_faults #1",
+   "  -> prove_faults succeeded #4",
+   "write-and-prove-tests@1.0.0: prove_faults #3",
+   "  -> leave",
+   "write-and-prove-tests@1.0.0: return_tests #1",
+   "  -> return_tests succeeded #6",
+   "write-and-prove-tests@1.0.0: return_tests #3",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "escalated"
+     }
+    ]
+   },
+   "write_and_prove #3",
+   "  -> report",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -14360,15 +16297,15 @@
    "  -> plan_tests failed #1",
    "plan_tests #1",
    "  -> plan_tests failed #1",
-   "plan_tests #2",
+   "plan_tests #3",
    "  -> retry",
    "plan_tests #1",
    "  -> plan_tests failed #1",
-   "plan_tests #5",
-   "  -> ask_person",
    "plan_tests #6",
+   "  -> ask_person",
+   "plan_tests #7",
    "  -> stop",
-   "plan_tests #4",
+   "plan_tests #5",
    "finished: escalate:stopped_by_person"
   ],
   "v3, plan_tests fails, plan_tests (time 2) answered retry": [
@@ -14402,9 +16339,9 @@
    "  -> plan_tests failed #1",
    "plan_tests #1",
    "  -> plan_tests failed #1",
-   "plan_tests #2",
-   "  -> ask_person",
    "plan_tests #3",
+   "  -> ask_person",
+   "plan_tests #4",
    "  -> retry",
    "plan_tests #1",
    "  -> plan_tests failed #1",
@@ -14412,11 +16349,11 @@
    "  -> plan_tests failed #1",
    "plan_tests #1",
    "  -> plan_tests failed #1",
-   "plan_tests #7",
-   "  -> ask_person",
    "plan_tests #8",
+   "  -> ask_person",
+   "plan_tests #9",
    "  -> stop",
-   "plan_tests #4",
+   "plan_tests #5",
    "finished: escalate:stopped_by_person"
   ],
   "v3, plan_tests fails, plan_tests (time 2) answered report": [
@@ -14450,9 +16387,9 @@
    "  -> plan_tests failed #1",
    "plan_tests #1",
    "  -> plan_tests failed #1",
-   "plan_tests #2",
-   "  -> ask_person",
    "plan_tests #3",
+   "  -> ask_person",
+   "plan_tests #4",
    "  -> report",
    "report #1",
    "  -> report succeeded #1",
@@ -14831,16 +16768,16 @@
    "write-and-prove-tests@1.0.0: write_tests #1",
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
-   "  -> prove_faults failed #1",
+   "  -> prove_faults failed #2",
    "write-and-prove-tests@1.0.0: restore_code #1",
    "  -> restore_code succeeded #1",
    "write-and-prove-tests@1.0.0: restore_code #2",
    "  -> prove_again",
    "write-and-prove-tests@1.0.0: prove_faults #1",
-   "  -> prove_faults failed #1",
+   "  -> prove_faults failed #2",
    "write-and-prove-tests@1.0.0: restore_code #1",
    "  -> restore_code succeeded #1",
-   "write-and-prove-tests@1.0.0: restore_code #4",
+   "write-and-prove-tests@1.0.0: restore_code #5",
    "  -> stop",
    "write-and-prove-tests@1.0.0: restore_code #3",
    {
@@ -14886,7 +16823,7 @@
    "write-and-prove-tests@1.0.0: write_tests #1",
    "  -> write_tests succeeded #1",
    "write-and-prove-tests@1.0.0: prove_faults #1",
-   "  -> prove_faults failed #1",
+   "  -> prove_faults failed #2",
    "write-and-prove-tests@1.0.0: restore_code #1",
    "  -> restore_code succeeded #1",
    "write-and-prove-tests@1.0.0: restore_code #2",
@@ -14948,15 +16885,15 @@
    "  -> review_tests failed #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests failed #1",
-   "write-and-prove-tests@1.0.0: review_tests #2",
+   "write-and-prove-tests@1.0.0: review_tests #4",
    "  -> retry",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests failed #1",
-   "write-and-prove-tests@1.0.0: review_tests #6",
-   "  -> ask_person",
    "write-and-prove-tests@1.0.0: review_tests #7",
+   "  -> ask_person",
+   "write-and-prove-tests@1.0.0: review_tests #8",
    "  -> stop",
-   "write-and-prove-tests@1.0.0: review_tests #4",
+   "write-and-prove-tests@1.0.0: review_tests #3",
    {
     "sub-flows ended": [
      {
@@ -15007,9 +16944,9 @@
    "  -> review_tests failed #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests failed #1",
-   "write-and-prove-tests@1.0.0: review_tests #2",
+   "write-and-prove-tests@1.0.0: review_tests #4",
    "  -> ask_person",
-   "write-and-prove-tests@1.0.0: review_tests #3",
+   "write-and-prove-tests@1.0.0: review_tests #5",
    "  -> retry",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests failed #1",
@@ -15017,11 +16954,11 @@
    "  -> review_tests failed #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests failed #1",
-   "write-and-prove-tests@1.0.0: review_tests #8",
-   "  -> ask_person",
    "write-and-prove-tests@1.0.0: review_tests #9",
+   "  -> ask_person",
+   "write-and-prove-tests@1.0.0: review_tests #10",
    "  -> stop",
-   "write-and-prove-tests@1.0.0: review_tests #4",
+   "write-and-prove-tests@1.0.0: review_tests #3",
    {
     "sub-flows ended": [
      {
@@ -15072,9 +17009,9 @@
    "  -> review_tests failed #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests failed #1",
-   "write-and-prove-tests@1.0.0: review_tests #2",
+   "write-and-prove-tests@1.0.0: review_tests #4",
    "  -> ask_person",
-   "write-and-prove-tests@1.0.0: review_tests #3",
+   "write-and-prove-tests@1.0.0: review_tests #5",
    "  -> report",
    "write-and-prove-tests@1.0.0: return_tests #1",
    "  -> return_tests succeeded #1",
@@ -15135,15 +17072,15 @@
    "  -> return_tests failed #1",
    "write-and-prove-tests@1.0.0: return_tests #1",
    "  -> return_tests failed #1",
-   "write-and-prove-tests@1.0.0: return_tests #3",
+   "write-and-prove-tests@1.0.0: return_tests #4",
    "  -> retry",
    "write-and-prove-tests@1.0.0: return_tests #1",
    "  -> return_tests failed #1",
-   "write-and-prove-tests@1.0.0: return_tests #6",
+   "write-and-prove-tests@1.0.0: return_tests #9",
    "  -> ask_person",
-   "write-and-prove-tests@1.0.0: return_tests #7",
+   "write-and-prove-tests@1.0.0: return_tests #10",
    "  -> stop",
-   "write-and-prove-tests@1.0.0: return_tests #5",
+   "write-and-prove-tests@1.0.0: return_tests #6",
    {
     "sub-flows ended": [
      {
@@ -15196,9 +17133,9 @@
    "  -> return_tests failed #1",
    "write-and-prove-tests@1.0.0: return_tests #1",
    "  -> return_tests failed #1",
-   "write-and-prove-tests@1.0.0: return_tests #3",
-   "  -> ask_person",
    "write-and-prove-tests@1.0.0: return_tests #4",
+   "  -> ask_person",
+   "write-and-prove-tests@1.0.0: return_tests #5",
    "  -> retry",
    "write-and-prove-tests@1.0.0: return_tests #1",
    "  -> return_tests failed #1",
@@ -15206,11 +17143,11 @@
    "  -> return_tests failed #1",
    "write-and-prove-tests@1.0.0: return_tests #1",
    "  -> return_tests failed #1",
-   "write-and-prove-tests@1.0.0: return_tests #8",
+   "write-and-prove-tests@1.0.0: return_tests #11",
    "  -> ask_person",
-   "write-and-prove-tests@1.0.0: return_tests #9",
+   "write-and-prove-tests@1.0.0: return_tests #12",
    "  -> stop",
-   "write-and-prove-tests@1.0.0: return_tests #5",
+   "write-and-prove-tests@1.0.0: return_tests #6",
    {
     "sub-flows ended": [
      {
@@ -15752,35 +17689,35 @@
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #3",
-   "write-and-prove-tests@1.0.0: write_tests #3",
+   "write-and-prove-tests@1.0.0: write_tests #2",
    "  -> write_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: prove_faults #3",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #3",
-   "write-and-prove-tests@1.0.0: write_tests #3",
+   "write-and-prove-tests@1.0.0: write_tests #2",
    "  -> write_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: prove_faults #3",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #3",
-   "write-and-prove-tests@1.0.0: review_tests #5",
+   "write-and-prove-tests@1.0.0: review_tests #2",
    "  -> retry",
-   "write-and-prove-tests@1.0.0: write_tests #3",
+   "write-and-prove-tests@1.0.0: write_tests #2",
    "  -> write_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: prove_faults #3",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #3",
-   "write-and-prove-tests@1.0.0: write_tests #3",
+   "write-and-prove-tests@1.0.0: write_tests #2",
    "  -> write_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: prove_faults #3",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #3",
-   "write-and-prove-tests@1.0.0: review_tests #10",
+   "write-and-prove-tests@1.0.0: review_tests #6",
    "  -> abort",
-   "write-and-prove-tests@1.0.0: review_tests #4",
+   "write-and-prove-tests@1.0.0: review_tests #3",
    {
     "sub-flows ended": [
      {
@@ -15827,19 +17764,19 @@
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #3",
-   "write-and-prove-tests@1.0.0: write_tests #3",
+   "write-and-prove-tests@1.0.0: write_tests #2",
    "  -> write_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: prove_faults #3",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #3",
-   "write-and-prove-tests@1.0.0: write_tests #3",
+   "write-and-prove-tests@1.0.0: write_tests #2",
    "  -> write_tests succeeded #1",
-   "write-and-prove-tests@1.0.0: prove_faults #3",
+   "write-and-prove-tests@1.0.0: prove_faults #2",
    "  -> prove_faults succeeded #1",
    "write-and-prove-tests@1.0.0: review_tests #1",
    "  -> review_tests succeeded #3",
-   "write-and-prove-tests@1.0.0: review_tests #5",
+   "write-and-prove-tests@1.0.0: review_tests #2",
    "  -> report",
    "write-and-prove-tests@1.0.0: return_tests #1",
    "  -> return_tests succeeded #1",
