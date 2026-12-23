@@ -1,0 +1,1535 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "pr-review",
+  "name": "External PR panel review",
+  "description": "Pull request review: reads the pull request and checks out its head, gathers the repository's contributing guide and conventions at that commit, reviews design, tests and security with findings on exact lines, composes one review with its verdict and checks it against the code, posts it on the forge once the person approves it, confirms it is there, and reports. It posts where the project's forge allows it; otherwise it keeps a draft in the report.",
+  "version": 3,
+  "requires": {
+    "engine": ">=15",
+    "flows": {
+      "gather-repo-facts": "1.0.0"
+    }
+  },
+  "customProperties": {
+    "tamma:flowVersion": "1.2.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "pr-review",
+      "max_steps": 500,
+      "hashes": [
+        "review"
+      ],
+      "loops": {
+        "review_rounds": {
+          "max": 2
+        },
+        "head_rounds": {
+          "max": 2
+        },
+        "person": {},
+        "step_retries": {
+          "max": 2
+        }
+      },
+      "stages": [
+        {
+          "stage_id": "read_pr",
+          "title": "Read the pull request and check out its head",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "forge_read",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read the pull request the request names, from the forge: its number, link, title and description, base and head branches, head commit, author, whether it is a draft, its state, the linked issues and their acceptance criteria, the changed files with each hunk's line range at the head, the status of every check, and the reviews and unresolved threads already on it. Then fetch the head commit and check it out, detached, in the run's worktree, so that every later step reads the code as the pull request has it and not the local branch. Change no file. Report `state`: open when the pull request is open, not_open when it is closed or merged. Reply data: `pr` (object (number, url, title, body, base, head, head_sha, author, draft)): the pull request as the forge gives it; always present; `state` (open | not_open): the reported result; always present; `linked_issues` (list of (ref, url, title, acceptance_criteria: list of string)): the issues it closes or names; empty when it names none; `files` (list of (path, status, additions, deletions, hunks: list of (start, end))): every changed file; hunks are line ranges at the head; always present; `checks` (list of (name, state: passed | failed | pending | skipped, url)): every check on the head commit; empty when the forge reports none; `existing_reviews` (list of (author, state, url)): reviews already given; empty when there are none; `open_threads` (list of (path, line, author, body, url)): unresolved review threads; empty when there are none; `checkout` (object (head_sha, worktree)): the commit checked out and the folder; empty object when state is not_open; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the request names no pull request and the run's branch has none. Return `failed` when the pull request cannot be read from the forge, or its head commit cannot be fetched.",
+          "acceptance_checks": [
+            "pr.head_sha is the commit checked out, and checkout.head_sha equals it",
+            "Every changed file is listed with its hunks",
+            "Every check on the head commit is listed with its state and link",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "result": [
+            "open",
+            "not_open"
+          ],
+          "output": {
+            "report": {
+              "state": {
+                "enum": [
+                  "open",
+                  "not_open"
+                ]
+              }
+            },
+            "result_from": "state"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "open": "next",
+            "not_open": {
+              "goto": "report"
+            }
+          }
+        },
+        {
+          "stage_id": "gather_repo_facts",
+          "title": "Gather the repository facts at the pull request's head",
+          "role": "researcher",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "gather-repo-facts",
+            "version": "1.0.0",
+            "inputs": {
+              "focus": "the contributing guide, review guidelines and code owners, the build and test commands, and the conventions of the modules the pull request changes, at its head"
+            },
+            "reads_stages": [
+              "read_pr"
+            ]
+          },
+          "routes": {
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "timeout": "none",
+                "reason": "child_not_completed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "halted": {
+              "ask": {
+                "timeout": "none",
+                "reason": "child_not_completed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "review_design",
+          "title": "Review the design of the change",
+          "role": "architect",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Review the change for design: does it do what its description and linked issues ask, does it follow the project's conventions and the design principles the repository records, does it keep the module boundaries, and is it as simple as the job allows. Work on the checkout `read_pr` made: first confirm that `git rev-parse HEAD` is `head_sha`; when it is not, return `failed`. Judge only lines the pull request changes, and what those lines break elsewhere. Default: severity is one of blocking (wrong behaviour, data loss, a security hole, a broken build, test or public contract), major (a defect or a missing test that will cost later but breaks nothing now), minor (clarity, naming, small duplication) or nit (style the linter does not catch). A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Reads from `read_pr`: `pr`, `linked_issues`, `files`, `open_threads`, `checkout`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `findings` (list of (id, path, line, severity: blocking | major | minor | nit, category, problem, suggestion, evidence)): every finding names a file and a line of the head commit that its evidence shows; ids start with the step's initials (D1, T1, S1, ...); empty when the design raises nothing; `checked` (list of (area, verdict: holds | finding, finding_ids)): each area checked: intent, conventions, boundaries, simplicity, error handling, compatibility; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the checkout is not at head_sha, or a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "Every finding has a file and a line inside the pull request's hunks or a line they break",
+            "checked covers intent, conventions, boundaries, simplicity, error handling and compatibility",
+            "policy_used names the severity scale applied",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "read_pr",
+            "gather_repo_facts"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "review_design",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "review_design",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "review_tests",
+          "title": "Review the tests of the change",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "forge_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Check that the tests prove the changed behaviour: each changed behaviour has a test that fails without the change, edge cases and error paths are covered, and no test was weakened or deleted without a reason. Do not run the pull request's code: it can come from anyone, and running it here would give it this machine and its credentials. Judge the tests by reading them, and take their results from the checks the forge ran on head_sha (read_pr's `checks`, and their logs with forge_read). When no check ran the tests on head_sha, say so in `ci_tests` and list it in `unknowns`. Work on the checkout `read_pr` made: first confirm that `git rev-parse HEAD` is `head_sha`; when it is not, return `failed`. Judge only lines the pull request changes, and what those lines break elsewhere. Default: severity is one of blocking (wrong behaviour, data loss, a security hole, a broken build, test or public contract), major (a defect or a missing test that will cost later but breaks nothing now), minor (clarity, naming, small duplication) or nit (style the linter does not catch). A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Reads from `read_pr`: `pr`, `linked_issues`, `files`, `checks`, `checkout`; from `gather_repo_facts`: `commit`, `facts`, `open_questions` and its files. Open the files with read. Reply data: `findings` (list of (id, path, line, severity: blocking | major | minor | nit, category, problem, suggestion, evidence)): every finding names a file and a line of the head commit that its evidence shows; ids start with the step's initials (D1, T1, S1, ...); empty when the tests raise nothing; `coverage` (list of (behaviour, tests: list of (path, line), verdict: covered | partial | missing)): one per changed behaviour; always present; `ci_tests` (list of (check, state: passed | failed | pending | skipped | none, url, failing_tests: list of string)): each forge check that ran the tests on head_sha; one entry with state none when no check did; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the checkout is not at head_sha, or a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "Every changed behaviour has a coverage entry",
+            "ci_tests gives each check that ran the tests on head_sha, or one none entry with the gap in unknowns",
+            "No command of the pull request's code was run",
+            "Every finding has a file and a line",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "read_pr",
+            "gather_repo_facts"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "review_tests",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "review_tests",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "review_security",
+          "title": "Review the change for security",
+          "role": "pentester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Check the changed lines for injection, broken authentication or authorisation, secrets or personal data in code, logs or tests, unsafe deserialisation, path traversal, and new or upgraded dependencies with known advisories. Cite the line and the input that reaches it. Work on the checkout `read_pr` made: first confirm that `git rev-parse HEAD` is `head_sha`; when it is not, return `failed`. Judge only lines the pull request changes, and what those lines break elsewhere. Default: severity is one of blocking (wrong behaviour, data loss, a security hole, a broken build, test or public contract), major (a defect or a missing test that will cost later but breaks nothing now), minor (clarity, naming, small duplication) or nit (style the linter does not catch). A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Reads from `read_pr`: `pr`, `files`, `checkout`; from `gather_repo_facts`: `commit`, `facts`, `open_questions` and its files. Open the files with read. Reply data: `findings` (list of (id, path, line, severity: blocking | major | minor | nit, category, problem, suggestion, evidence)): every finding names a file and a line of the head commit that its evidence shows; ids start with the step's initials (D1, T1, S1, ...); empty when nothing is found; `checked` (list of (class, verdict: clear | finding | not_applicable, finding_ids)): one per class named above; always present; `dependencies` (list of (name, from, to, advisories: list of (id, url))): each dependency the change adds or upgrades; empty when it changes none; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the checkout is not at head_sha, or a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "checked has one entry per class named in the brief",
+            "Every finding cites the line and the input that reaches it",
+            "Every added or upgraded dependency is listed",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "read_pr",
+            "gather_repo_facts"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "review_security",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "review_security",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "compose_review",
+          "title": "Compose the review",
+          "role": "reviewer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Combine the three reviews into one, at the head commit. Every unknown of the three review steps goes in the body's 'Not checked' section, and counts for the verdict rule below. Drop a finding only when another states it, and keep its id. Every inline comment sits on a line inside a hunk of `files`; a finding outside the hunks goes in the body. Act on the issues of `check_review`: record each in changes_made. Default: the first rule that holds gives the verdict. 1: comment when the pull request's author is the person this review is posted for, since a forge does not let an author approve or request changes on their own pull request; the body then says which verdict the findings call for. 2: request_changes when a blocking finding stands, or a check fails because of the change. 3: comment when a major finding stands, a check is pending, skipped or failing for a reason outside the change, a check that should test the change did not run, or a review step left an unknown about the changed lines. 4: approve otherwise, when only minor or nit findings, or none, stand. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). The body begins by naming the head commit reviewed (head_sha). The review is posted under the person's account only after they approve it. When the person sent the review back from approve_review, act on the note they gave with their answer and record it in changes_made; when they gave none, keep the review as it is and ask in open_questions what to change. Reads from `read_pr`: `pr`, `files`, `checks`, `existing_reviews`, `open_threads`; from `review_design`: `findings`, `checked`, `unknowns`, `open_questions`; from `review_tests`: `findings`, `coverage`, `ci_tests`, `unknowns`, `open_questions`; from `review_security`: `findings`, `checked`, `dependencies`, `unknowns`, `open_questions`; from `check_review`: `issues`, `open_questions` (absent on the first pass). Reply data: `reviews` (list of (pr, verdict: approve | request_changes | comment, body, comments: list of (path, line, body))): exactly one item, the review to post: pr is pr.number, body states the verdict, its reason and every finding not placed inline; always present; `verdict` (approve | request_changes | comment): the same verdict, reported; always present; `findings` (list of (id, path, line, severity: blocking | major | minor | nit, category, problem, suggestion, evidence)): every finding kept, with its original id; always present; `changes_made` (list of (issue_id, change)): one per issue of check_review, and one for the person's note; empty on the first pass; `not_checked` (list of (step, item, reason)): every unknown of the three review steps; empty when they left none; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Pull request review' with the sections 'Verdict', 'Findings', 'Inline comments', 'Checks', 'Not checked'. Return `blocked` when something only the person can supply is missing. Return `failed` when no review step gave a result.",
+          "acceptance_checks": [
+            "reviews has exactly one item whose fields are pr, verdict, body and comments",
+            "Every inline comment's path and line fall inside a hunk of read_pr's files",
+            "The verdict follows the rule in policy_used, counting every unknown of the three review steps",
+            "not_checked holds every unknown of review_design, review_tests and review_security",
+            "Every issue of check_review is answered in changes_made",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "read_pr",
+            "review_design",
+            "review_tests",
+            "review_security",
+            "check_review"
+          ],
+          "result": [
+            "approve",
+            "request_changes",
+            "comment"
+          ],
+          "output": {
+            "report": {
+              "verdict": {
+                "enum": [
+                  "approve",
+                  "request_changes",
+                  "comment"
+                ]
+              }
+            },
+            "result_from": "verdict"
+          },
+          "hash": {
+            "lock": "review"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "compose_review",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "compose_review",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "approve": "next",
+            "request_changes": "next",
+            "comment": "next"
+          }
+        },
+        {
+          "stage_id": "check_review",
+          "title": "Check the review against the code",
+          "role": "reviewer",
+          "kind": "review_vote",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "review_approved",
+          "max_retries": 2,
+          "brief": "Check the composed review before anyone sees it. Open the cited line of every blocking and major finding at head_sha, and of a sample of the others. Default: sample at least 5 of the other findings, or all of them when there are fewer. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Approve only when every opened finding holds, every inline comment is inside a hunk, the verdict follows its rule given every unknown of review_design, review_tests and review_security (an approve with any of them left is wrong), and no reviewer's finding or unknown was lost. Each issue's owner is `compose_review`. Reads from `read_pr`: `pr`, `files`, `checkout`; from `review_design`: `findings`, `unknowns`; from `review_tests`: `findings`, `ci_tests`, `unknowns`; from `review_security`: `findings`, `checked`, `unknowns`; from `compose_review`: `reviews`, `verdict`, `findings`, `not_checked`, `policy_used`, `open_questions` and its files. Open the files with read. Reply data: `approved` (true, false or null): true only when every opened finding holds and every rule above is met; false otherwise, each failure with an issue; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change, ids R1, R2, ...; owner is compose_review; empty when approved is true; `sampled` (list of (finding_id, outcome: holds | wrong | could_not_open, reason)): each finding opened; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: a line that cannot be opened is a could_not_open outcome and an issue. Return `failed` when a step it reads gave nothing to check, or a tool error stopped the check; that is an execution failure, never the verdict.",
+          "acceptance_checks": [
+            "Every blocking and major finding is in sampled",
+            "approved is true only when every sampled outcome is holds",
+            "approved is false when the verdict is approve and any review step left an unknown",
+            "When approved is false, issues has one entry per required change",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "read_pr",
+            "review_design",
+            "review_tests",
+            "review_security",
+            "compose_review"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "check_review",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "check_review",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "pass": "next",
+            "revise": {
+              "goto": "compose_review",
+              "loop": "review_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "reason": "loop_limit",
+                  "choices": {
+                    "retry": {
+                      "goto": "compose_review",
+                      "loop": "person",
+                      "reset": [
+                        "review_rounds"
+                      ]
+                    },
+                    "report": {
+                      "goto": "report"
+                    },
+                    "abort": "escalate"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "approve_review",
+          "title": "Approve posting the review",
+          "role": "orchestrator",
+          "kind": "gate",
+          "human_approval_action": "forge.pr.review.comment",
+          "human_approval_question": "Post the review in 'Pull request review' on this pull request, under your account, with the verdict and the inline comments it shows? Change sends it back to be composed again; Don't post ends the run with the review kept in the run's folder. Tamma posts it where the project's forge allows it; otherwise it keeps it as a draft in the report and posts nothing.",
+          "timeout": "none",
+          "choices": {
+            "post": "Post the review",
+            "change": "Change the review",
+            "stop": "Don't post it"
+          },
+          "routes": {
+            "post": "next",
+            "change": {
+              "goto": "compose_review",
+              "loop": "person"
+            },
+            "stop": {
+              "goto": "report"
+            }
+          },
+          "max_retries": 0,
+          "binds": "review"
+        },
+        {
+          "stage_id": "check_head",
+          "title": "Check the pull request has not moved",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "forge_read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read the pull request's head commit from the forge again, just before the review is posted. Report `head`: unchanged when it is still head_sha and the pull request is open; moved when a new commit was pushed, so the review would land on code nobody reviewed; closed when it was closed or merged. Change nothing. Reads from `read_pr`: `pr`. Reply data: `head` (unchanged | moved | closed): the reported result; always present; `forge_head_sha` (string): the head commit the forge gives now; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the pull request cannot be read from the forge.",
+          "acceptance_checks": [
+            "forge_head_sha is the forge's head commit as read now",
+            "head is unchanged only when forge_head_sha equals pr.head_sha",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "read_pr"
+          ],
+          "result": [
+            "unchanged",
+            "moved",
+            "closed"
+          ],
+          "output": {
+            "report": {
+              "head": {
+                "enum": [
+                  "unchanged",
+                  "moved",
+                  "closed"
+                ]
+              }
+            },
+            "result_from": "head"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "check_head",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "check_head",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "unchanged": "next",
+            "moved": {
+              "goto": "read_pr",
+              "loop": "head_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "reason": "loop_limit",
+                  "choices": {
+                    "retry": {
+                      "goto": "read_pr",
+                      "loop": "person",
+                      "reset": [
+                        "head_rounds"
+                      ]
+                    },
+                    "report": {
+                      "goto": "report"
+                    },
+                    "abort": "escalate"
+                  }
+                }
+              }
+            },
+            "closed": {
+              "goto": "report"
+            }
+          }
+        },
+        {
+          "stage_id": "post_review",
+          "title": "Post the review on the pull request",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "call": {
+            "type": "tracker_action",
+            "key": "forge.pr.review.comment",
+            "params": {
+              "items": {
+                "from": "compose_review.reviews"
+              }
+            }
+          },
+          "reads_stages": [
+            "compose_review"
+          ],
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "goto": "confirm_review"
+            },
+            "blocked": {
+              "goto": "report"
+            },
+            "hash_changed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "review_changed_after_approval",
+                "choices": {
+                  "compose_again": {
+                    "goto": "compose_review",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "goto": "report"
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "skip": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          },
+          "hash": {
+            "match": "review"
+          }
+        },
+        {
+          "stage_id": "confirm_review",
+          "title": "Confirm the review is on the pull request",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "forge_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read the pull request's reviews from the forge again and find the one this run posted. It is by the person's account, on head_sha, and not one of read_pr's `existing_reviews`. Its body must equal the approved review's body, and its inline comments must be the approved ones, each with the same path, line and body. This step also runs when posting failed, to find out what reached the forge: report `outcome` posted when exactly the approved review is there, not_posted when no review of this run is there, and partial when one is there that differs from the approved one. Change nothing. Reads from `read_pr`: `pr`, `existing_reviews`; from `compose_review`: `reviews`, `verdict`, `open_questions`. Reply data: `outcome` (posted | not_posted | partial): the reported result; always present; `posted` (object (url, verdict, commit)): the review of this run found on the forge; empty object when not_posted; `differences` (list of (where, approved, on_forge)): each body or inline comment that differs or is missing; empty when posted; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the pull request's reviews cannot be read from the forge.",
+          "acceptance_checks": [
+            "outcome is posted only when the body and every inline comment equal the approved ones",
+            "posted is not one of read_pr's existing_reviews",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "read_pr",
+            "compose_review"
+          ],
+          "result": [
+            "posted",
+            "not_posted",
+            "partial"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "posted",
+                  "not_posted",
+                  "partial"
+                ]
+              }
+            },
+            "result_from": "outcome"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "confirm_review",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "confirm_review",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "posted": "next",
+            "not_posted": {
+              "ask": {
+                "timeout": "none",
+                "reason": "not_posted",
+                "choices": {
+                  "post_again": {
+                    "goto": "check_head",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report"
+                  }
+                }
+              }
+            },
+            "partial": {
+              "ask": {
+                "timeout": "none",
+                "reason": "posted_differs",
+                "choices": {
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "report",
+          "title": "Report what was done and what is left",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report the run from the earlier steps' results alone. Say whether the review was posted, with its link, or every reason it was not: the pull request was not open when read; it was closed or merged before posting (check_head); the person chose not to post it; the post was refused and the person skipped it; the review changed after approval and the person stopped; or confirm_review found it missing or different. List every unknown of the review steps as not checked. Tell these apart from post_review's saved result: blocked, refused, or the review changed after approval. When posting the review was blocked, write the file 'Not posted (draft)': the review exactly as compose_review wrote it (its verdict, its body, and each line comment with its file and line), the pull request it is for, and the reason post_review gave; and say plainly that Tamma did not post it. Reads from `read_pr`: `pr`, `state`, `checks`, `open_questions`; from `review_design`: `unknowns` (absent when the pull request was not open); from `review_tests`: `unknowns`, `ci_tests` (absent when the pull request was not open); from `review_security`: `unknowns` (absent when the pull request was not open); from `compose_review`: `verdict`, `findings`, `not_checked`, `open_questions`, `reviews` and its files (absent when the pull request was not open); from `check_head`: `head`, `forge_head_sha` (absent when the run stopped before posting); from `confirm_review`: `outcome`, `posted`, `differences`, `open_questions` (absent when nothing was posted); from `post_review`: `status`, `summary` (the call's saved result: its status and the reason it gave; absent when it did not run). Open the files with read. Reply data: `done` (list of string): what the run did, each with its link or commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown, pending check and follow-up, with who should act where the evidence names them; empty when nothing is left; `review_url` (string): the posted review's link; empty when no review was posted; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'; and, only when posting was blocked, a document titled 'Not posted (draft)' with the sections 'Why', 'Pull request', 'Review'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
+          "acceptance_checks": [
+            "review_url is the link confirm_review found, or empty with the reason in not_done",
+            "When posting was blocked, 'Not posted (draft)' holds the review exactly, with its pull request and the reason post_review gave",
+            "Every unknown and open question of the steps it reads is in left or open_questions",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "read_pr",
+            "review_design",
+            "review_tests",
+            "review_security",
+            "compose_review",
+            "check_head",
+            "confirm_review",
+            "post_review"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "report",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "report",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "pass": "complete"
+          }
+        }
+      ]
+    },
+    "tamma:needsEngine": [
+      "calls-and-fill",
+      "hash-lock",
+      "open-wait",
+      "orchestrator-asks",
+      "routes",
+      "step-outputs",
+      "step-report",
+      "subflow-call"
+    ]
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}
