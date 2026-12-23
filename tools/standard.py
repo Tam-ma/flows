@@ -966,7 +966,19 @@ ELSEWHERE = "cause_elsewhere"  # a declared end for a run whose cause lies outsi
 # The ways on of a step that did not look: it failed, could not run, could not read, or is not sure.
 NOT_LOOKED = walk.FAILURES | {"unknown", "unreadable", "not_run", "unsure"}
 WRITES = frozenset({"write", "edit", "multi_edit", "bash"})
+DENIED = "denied"  # the route a step takes when a person refused its action
 READ_GROUPS = frozenset({"source-control-read", "code-read", "ci-and-test"})
+
+
+def denial_ran_nothing(stage: dict) -> bool:
+    """A step whose denied route means nothing of it ran: a step that is no AI turn and does one action (one
+    action_key, one call, or an approved action), with no for_each and no sub_flow. An AI step that writes may be
+    refused after its edits, a for_each stage after earlier items, and a sub-flow after its own stages."""
+    if stage.get("kind") in AI or stage.get("for_each") is not None or stage.get("sub_flow") is not None:
+        return False
+    after = stage.get("after") if isinstance(stage.get("after"), list) else []
+    acts = len([c for c in [stage.get("call"), *after] if isinstance(c, dict)]) + bool(_field(stage, "action_key"))
+    return acts == 1 or (acts == 0 and bool(_field(stage, "human_approval_action")))
 
 
 def changes(stage: dict, m: Matrix, subs: dict | None = None) -> bool:
@@ -1052,7 +1064,8 @@ def acceptance_findings(stages: list[dict], m: Matrix, outcomes=None, subs: dict
     start to a successful end (tools/walk.py) passes none of them. A gate's way on when it is not approved (any key
     that does not approve it) has not passed it; a gate with `when` may be skipped. A run that ends as stopped or
     escalated did not end well. One that ends as declined did not either, when a person turned the gate down; on any
-    other way it is held to what nothing_to_do is: no step on the way changed anything."""
+    other way it is held to what nothing_to_do is: no step on the way changed anything. Unlike nothing_findings, a
+    declined end still counts a step's own denied route as a way after its change."""
     w, out = walk.Walk(stages, outcomes, {NOTHING}, marks={o: DECLINED_END for o in DECLINED}), []
     start = w.first()
     escapes = acceptance_gates(w.stages, m)
@@ -1140,12 +1153,36 @@ def nothing_findings(stages: list[dict], m: Matrix, outcomes=None, subs: dict | 
             out.append(f"nothing: {name(w.ids[k])}: a run can end as {NOTHING} with no step on the way that decided it "
                        f"(declared results): {shown([*way, (k, ek)])}")
     changing = [c for c in range(len(w.stages)) if changes(w.stages[c], m, subs) and w.reaches([start], c, "all")]
+
+    def changed_way(c: int, k: int):
+        """A way from step c, after it changed something, to k ending as nothing_to_do, with the key k ends by. A
+        step whose denial ran nothing (denial_ran_nothing) leaves by its other keys the first time only: once the run
+        comes back to it, by a loop or a retry, its denied route follows a change too."""
+        exempt = denial_ran_nothing(w.stages[c])
+        # A key other than denied first, so the finding names a key that counts.
+        raws = sorted(w.raws(c, "all"), key=lambda kr: kr[0] == DENIED)
+        best = None
+        for key, raw in raws:
+            if exempt and key == DENIED:
+                continue
+            if k == c and _ends_as(raw, NOTHING):
+                return [], key
+            for t in w.targets(c, raw, key):
+                rest = [] if t == k else w.way([t], k, "all") if isinstance(t, int) else None
+                if rest is not None and (best is None or len(rest) + 1 < len(best)):
+                    best = [(c, key), *rest]
+        if best is None:
+            return None
+        ending = sorted((kk for kk, raw in w.raws(k, "all") if _ends_as(raw, NOTHING)), key=lambda kk: kk == DENIED)
+        return best, ending[0] if ending else end_key(k)
+
     for k in ends:
         for c in changing:
-            way = w.way([c], k, "all") if c != k else []
-            if way is not None:
+            found = changed_way(c, k)
+            if found is not None:
+                way, ek = found
                 out.append(f"nothing: {name(w.ids[k])}: a run can end as {NOTHING} after a step that changed "
-                           f"something: {shown([*way, (k, end_key(k))])}")
+                           f"something: {shown([*way, (k, ek)])}")
                 break
     return list(dict.fromkeys(out))
 
