@@ -1261,6 +1261,93 @@
     "expires": "never"
    }
   },
+  "find_duplicates #3": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "find_duplicates",
+    "role": "researcher",
+    "recommended_tier": "balanced",
+    "brief": "Search the tracker for each draft and leave out every duplicate, naming the issue it duplicates. Default: an existing issue is a duplicate when it is open, or was closed in the last 90 days, and its title or body describes the same work as the draft; search by the draft's key terms and by its source link. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the duplicate_rule input in from_caller, then the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Then fix the links: a parent or blocked_by naming a draft left out as a duplicate now names the existing issue it duplicates; one naming a draft left out as invalid is removed and listed in link_changes and unknowns; then every parent and blocked_by names a ref of issues or an existing issue, and blocked_by has no cycle. Keep only labels the tracker has and assignees it knows; move any other to unknowns. End each body with the line 'Filed from: ' followed by the draft's source and ref, so the issue can be found again. When the person asked for a change at approve_issues, the client hands it over: apply exactly that change and list it in changes_made. On a pass after verify_issues, keep only the refs it lists as missing: an issue it found created or mismatched is already filed, never a duplicate and never filed again, and links to it name that issue. Write the list the person will approve, with the filing notes. Reads from `receive_drafts`: `from_caller`, `drafts`, `invalid`, `filing_notes`, `open_questions`; from `verify_issues`: `created`, `missing`, `mismatched`, `open_questions` (absent on the first pass). Reply data: `issues` (list of (ref, title, body, labels, assignees, parent, blocked_by)): the issues to create, in tracker.issue.create's item fields exactly; empty when nothing is left; `duplicates` (list of (ref, issue, link, why)): each draft left out as a duplicate; empty when there is none; `link_changes` (list of (ref, field, was, now)): each parent or blocked_by rewritten or removed; empty when none was; `already_filed` (list of (ref, issue, link, state: created | mismatched)): on a pass after verify_issues, the refs it found created or mismatched; empty otherwise; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `changes_made` (list of (change, applied)): each change the person asked for; empty on the first pass; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Issues to create' with the sections 'To create', 'Links', 'Duplicates left out', 'Filing notes', 'Unknowns'. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+    "acceptance_checks": [
+     "Every duplicate names an existing issue with a link",
+     "issues holds only tracker.issue.create's item fields, and every body ends with its 'Filed from' line",
+     "Every parent and blocked_by names a ref of issues or an existing issue, with no cycle",
+     "Every draft of receive_drafts is in issues, duplicates or already_filed",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "researcher",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "tracker_read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "receive_drafts",
+     "verify_issues"
+    ],
+    "hash": {
+     "lock": "issues"
+    }
+   }
+  },
+  "approve_issues #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve_issues-3",
+    "stage_id": "approve_issues",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Create exactly the issues in 'Issues to create', with the titles, labels, assignees and links it shows?",
+    "options": [
+     {
+      "id": "create",
+      "label": "Create them"
+     },
+     {
+      "id": "change",
+      "label": "Change the list"
+     },
+     {
+      "id": "none",
+      "label": "Create none"
+     }
+    ],
+    "action_key": "tracker.issue.create",
+    "expires": "never",
+    "binds": {
+     "name": "issues",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "verify_issues #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_issues-4",
+    "stage_id": "verify_issues",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the created issues back' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "file_missing",
+      "label": "File missing"
+     },
+     {
+      "id": "leave",
+      "label": "Leave"
+     }
+    ],
+    "expires": "never"
+   }
+  },
   "gather_repo_facts #3": {
    "kind": "await_human",
    "body": {
@@ -1349,7 +1436,7 @@
     "expires": "never"
    }
   },
-  "find_duplicates #3": {
+  "find_duplicates #4": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-find_duplicates-2",
@@ -1371,7 +1458,7 @@
     "expires": "never"
    }
   },
-  "verify_issues #5": {
+  "verify_issues #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-verify_issues-3",
@@ -9488,6 +9575,16 @@
    "file-tracker-issues@1.0.0: verify_issues #1",
    "  -> verify_issues succeeded #2",
    "file-tracker-issues@1.0.0: verify_issues #2",
+   "  -> file_missing",
+   "file-tracker-issues@1.0.0: find_duplicates #3",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.0.0: approve_issues #3",
+   "  -> create",
+   "file-tracker-issues@1.0.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.0.0: verify_issues #1",
+   "  -> verify_issues succeeded #2",
+   "file-tracker-issues@1.0.0: verify_issues #5",
    "  -> leave",
    "file-tracker-issues@1.0.0: return_issues #1",
    "  -> return_issues succeeded #1",
@@ -9765,6 +9862,16 @@
    "file-tracker-issues@1.0.0: verify_issues #1",
    "  -> verify_issues succeeded #2",
    "file-tracker-issues@1.0.0: verify_issues #2",
+   "  -> file_missing",
+   "file-tracker-issues@1.0.0: find_duplicates #3",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.0.0: approve_issues #3",
+   "  -> create",
+   "file-tracker-issues@1.0.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.0.0: verify_issues #1",
+   "  -> verify_issues succeeded #2",
+   "file-tracker-issues@1.0.0: verify_issues #5",
    "  -> leave",
    "file-tracker-issues@1.0.0: return_issues #1",
    "  -> return_issues succeeded #1",
@@ -10042,6 +10149,16 @@
    "file-tracker-issues@1.0.0: verify_issues #1",
    "  -> verify_issues succeeded #2",
    "file-tracker-issues@1.0.0: verify_issues #2",
+   "  -> file_missing",
+   "file-tracker-issues@1.0.0: find_duplicates #3",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.0.0: approve_issues #3",
+   "  -> create",
+   "file-tracker-issues@1.0.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.0.0: verify_issues #1",
+   "  -> verify_issues succeeded #2",
+   "file-tracker-issues@1.0.0: verify_issues #5",
    "  -> leave",
    "file-tracker-issues@1.0.0: return_issues #1",
    "  -> return_issues succeeded #1",
@@ -10623,7 +10740,7 @@
    "  -> find_duplicates failed #1",
    "file-tracker-issues@1.0.0: find_duplicates #1",
    "  -> find_duplicates failed #1",
-   "file-tracker-issues@1.0.0: find_duplicates #3",
+   "file-tracker-issues@1.0.0: find_duplicates #4",
    "  -> stop",
    "file-tracker-issues@1.0.0: halt #7",
    {
@@ -10788,7 +10905,7 @@
    "  -> verify_issues failed #1",
    "file-tracker-issues@1.0.0: verify_issues #1",
    "  -> verify_issues failed #1",
-   "file-tracker-issues@1.0.0: verify_issues #5",
+   "file-tracker-issues@1.0.0: verify_issues #6",
    "  -> stop",
    "file-tracker-issues@1.0.0: halt #8",
    {
@@ -10900,7 +11017,7 @@
    "  -> verify_issues failed #1",
    "file-tracker-issues@1.0.0: verify_issues #1",
    "  -> verify_issues failed #1",
-   "file-tracker-issues@1.0.0: verify_issues #5",
+   "file-tracker-issues@1.0.0: verify_issues #6",
    "  -> stop",
    "file-tracker-issues@1.0.0: halt #8",
    {
