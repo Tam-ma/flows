@@ -84,6 +84,7 @@ import deploy  # noqa: E402
 import features  # noqa: E402
 import steps  # noqa: E402
 import procedure_steps  # noqa: E402
+import known_findings  # noqa: E402
 import stage_fields  # noqa: E402
 import enabled  # noqa: E402
 import subflows  # noqa: E402
@@ -191,6 +192,12 @@ def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple
     """(failures of new versions, notes): the notes are warnings of new versions, and what the newest published
     version of each flow that has no new one breaks."""
     out, notes, newest = [], [], {}
+    try:
+        known = known_findings.read(head)
+    except known_findings.Invalid as e:
+        known = {}
+        out.append(str(e))
+    found: dict[str, set] = {}
     for path in head:
         p = parts(path)
         if p and ((p[0], p[1]) not in newest or p[2] > parts(newest[p[0], p[1]])[2]):
@@ -208,12 +215,19 @@ def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple
             continue  # not JSON: problems() says so
         except (AttributeError, TypeError, KeyError):
             fail, warn = ["its shape is not one this check can read"], []
+        found[path] = {known_findings.rule(f) for f in fail}
         if path in base:
             notes += [f"{path} (published): {f}" for f in fail]
             notes += [f"{path} (published): warning: {w}" for w in warn]
         else:
-            out += [f"{path}: {f}" for f in fail]
+            excused = known.get(path, frozenset())
+            out += [f"{path}: {f}" for f in fail if known_findings.rule(f) not in excused]
+            notes += [f"{path}: known ({known_findings.FILE}): {f}" for f in fail if known_findings.rule(f) in excused]
             notes += [f"{path}: warning: {w}" for w in warn]
+    for path, rules in sorted(known.items()):
+        if path in found:
+            for r in sorted(rules - found[path]):
+                out.append(f"{known_findings.FILE}: {path} has no {r} finding any more: take it out")
     return out, notes
 
 
@@ -294,7 +308,8 @@ CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tool
            "review/step-reads.json", features.REQUIRED, "tools/review_status.py", "tools/prompts.py", "tools/reply_fields.py",
            "tools/bump.py", "tools/action_keys.py", action_keys.FILE, action_keys.COPY, "tools/steps.py",
            "tools/brain_tools.py", brain_tools.FILE, brain_tools.COPY, "tools/stage_fields.py", stage_fields.FILE,
-           "tools/procedure_steps.py", procedure_steps.FILE, "tools/walk.py")
+           "tools/procedure_steps.py", procedure_steps.FILE, "tools/walk.py",
+           "tools/known_findings.py", known_findings.FILE)
 
 
 def changed(base: Tree, head: Tree) -> set[str]:
