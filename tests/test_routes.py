@@ -211,10 +211,10 @@ class ReadsThatCanBeSkippedAsTammaRefusesThem(Base):
     def test_a_sub_flow_or_a_changing_call_changes_something(self):
         branch = S("a", ' "result": ["x", "y"], "routes": {"x": "next", "y": {"goto": "c"}} ')
         for name, fields in (("a sub-flow", ' "sub_flow": {"workflow_id": "child", "version": "1.0.0", "reads_stages": ["b"]} '),
-                             ("a changing call", ' "call": {"type": "git_action", "key": "push"} '),
-                             ("an unknown call", ' "call": {"type": "tracker_action", "key": "made.up"} ')):
+                             ("a changing call", ' "reads_stages": ["b"], "call": {"type": "git_action", "key": "push"} '),
+                             ("an unknown call", ' "reads_stages": ["b"], "call": {"type": "tracker_action", "key": "made.up"} ')):
             with self.subTest(name):
-                self.assertTrue(any(self.SKIPPED in e for e in problems("", branch, S("b"), S("c", ' "reads_stages": ["b"], ' + fields.strip()))))
+                self.assertTrue(any(self.SKIPPED in e for e in problems("", branch, S("b"), S("c", fields))))
 
     def test_a_call_that_changes_nothing_may_read_it(self):
         branch = S("a", ' "result": ["x", "y"], "routes": {"x": "next", "y": {"goto": "c"}} ')
@@ -229,6 +229,49 @@ class ReadsThatCanBeSkippedAsTammaRefusesThem(Base):
         self.refused("stage 3: " + self.SKIPPED + ", and a text of this stage needs it", "", branch, S("b"),
                      Gate("c", ' "reads_stages": ["b"], "questions_from": {"stage": "b", "field": "q"}, "routes": {"pass": "next"} '))
         self.accepted("", branch, S("b"), Gate("c", ' "reads_stages": ["a"], "questions_from": {"stage": "a", "field": "q"}, "routes": {"pass": "next"} '))
+
+    def test_the_structure_check_applies_it_to_a_spec_with_later_fields(self):
+        # findings() is what tools/check.py runs; a spec with `when` (a later field) still gets the reach rule.
+        when = ' "when": [{"stage": "a", "in": ["x"]}] '
+        a = S("a", ' "result": ["x", "y"], "routes": {"x": "next", "y": "next"} ')
+        found = routes.findings(brain_file(Flow("", a, S("b", when), S("c", ' "reads_stages": ["b"] ' + EDITS)), ">=15"))
+        self.assertTrue(any(self.SKIPPED in f for f in found), found)
+        self.assertEqual(routes.findings(brain_file(Flow("", a, S("b", when), S("c", ' "reads_stages": ["b"] ')), ">=15")), [])
+
+    def test_a_sub_flow_reads_what_its_own_reads_stages_names(self):
+        # CatalogStageSpec.Reads (CatalogFlowPolicy.cs:244): a sub-flow's reads are sub_flow.reads_stages, and
+        # CatalogFlowPolicy.SubFlows.cs:76 refuses reads_stages next to sub_flow.
+        branch = S("a", ' "result": ["x", "y"], "routes": {"x": "next", "y": {"goto": "c"}} ')
+        child = S("c", ' "sub_flow": {"workflow_id": "child", "version": "1.0.0", "reads_stages": ["b"]} ')
+        self.refused("stage 3: " + self.SKIPPED + ", and this stage changes something", "", branch, S("b"), child)
+        found = routes.findings(brain_file(Flow("", branch, S("b"), child), ">=15"))
+        self.assertTrue(any(self.SKIPPED in f for f in found), found)
+        mixed = S("c", ' "reads_stages": ["a"], "sub_flow": {"workflow_id": "child", "version": "1.0.0", "reads_stages": ["a"]} ')
+        why = "reads_stages cannot be used with sub_flow; use sub_flow.reads_stages"
+        self.refused("stage 3: " + why, "", branch, S("b"), mixed)
+        self.assertIn("routes: stage 3: " + why, routes.findings(brain_file(Flow("", branch, S("b"), mixed), ">=15")))
+
+    def test_an_unknown_probe_counts_as_one_that_changes_something(self):
+        # CatalogCall.Changes (CatalogCalls.cs:35): a key nobody knows changes something; project_probe knows only
+        # the ProjectProbeKind values (BrainCellDtos.cs:252-260, CatalogCalls.cs:156).
+        branch = S("a", ' "result": ["x", "y"], "routes": {"x": "next", "y": {"goto": "c"}} ')
+        found = problems("", branch, S("b"), S("c", ' "reads_stages": ["b"], "call": {"type": "project_probe", "key": "made.up"} '))
+        self.assertTrue(any(self.SKIPPED in e for e in found), found)
+
+    def test_questions_need_their_stage_without_reading_it(self):
+        # :799: a stage that changes nothing is checked against all of NeededBy, not only against what it reads.
+        branch = S("a", ' "result": ["x", "y"], "routes": {"x": "next", "y": {"goto": "c"}} ')
+        gate = Gate("c", ' "questions_from": {"stage": "b", "field": "q"}, "routes": {"pass": "next"} ')
+        self.refused("stage 3: a text of this stage needs stage 2, which can be skipped on the way here", "", branch, S("b"), gate)
+
+    def test_a_filled_brief_goes_through_the_whole_check(self):
+        # CatalogText (CatalogFill.cs:17-38): a text is a string or exactly {"fill": "..."}.
+        branch = S("a", ' "result": ["x", "y"], "routes": {"x": "next", "y": {"goto": "c"}} ')
+        fill = ' "reads_stages": ["%s"], "brief": {"fill": "Use {%s.items}"} '
+        self.assertEqual(routes.findings(brain_file(Flow("", branch, S("b"), S("c", fill % ("a", "a"))), ">=15")), [])
+        found = routes.findings(brain_file(Flow("", branch, S("b"), S("c", fill % ("b", "b"))), ">=15"))
+        self.assertTrue(any("a text of this stage needs it" in f for f in found), found)
+        self.refused("catalog spec JSON is invalid", "", S("a", ' "brief": {"fill": "x", "more": 1} '))
 
     def test_what_a_filled_text_needs(self):
         # validate() leaves a filled text to tamma (read() refuses it), so NeededBy is checked on its own here.
@@ -261,10 +304,12 @@ class AStepThatEditsReadsWhyItWasSentBack(Base):
 
     def test_the_strict_rule_stays_for_what_cannot_do_without_it(self):
         for name, fix in (("a changing call", ', "after": [{"type": "git_action", "key": "push"}] '),
-                          ("a sub-flow", ', "sub_flow": "child" '),
                           ("a loop over items", ', "for_each": {"items": "x"} ')):
             with self.subTest(name):
                 self.refused("stage 1: " + self.SKIPPED, self.REDO, *self.sent_back(fix))
+        # A sub-flow's reads are its own sub_flow.reads_stages (CatalogFlowPolicy.cs:244).
+        child = S("fix", ' "sub_flow": {"workflow_id": "child", "version": "1.0.0", "reads_stages": ["checks", "review"]} ')
+        self.refused("stage 1: " + self.SKIPPED, self.REDO, child, *self.sent_back()[1:])
 
     def test_questions_or_a_fill_from_the_later_stage_keep_it_strict(self):
         # Engine 9 fields: findings() leaves such a spec to tamma's checker, and validate() reads no ask of them.

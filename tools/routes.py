@@ -52,7 +52,11 @@ READ_ONLY_TOOLS = ("read", "grep", "glob")  # s_defaultAiTools
 # The calls that change nothing (CatalogCalls.cs at Tam-ma/tamma b36f4da7, `Changes: false`, exported as
 # changes_something in the activity catalog): a verify_gate, these keys, and every project_probe. Any other call,
 # a key nobody knows included, changes something (CatalogCall.Changes: Known?.Changes ?? true).
-CALLS_THAT_CHANGE_NOTHING = {"git_action": {"hygiene-check", "propose"}, "hygiene_action": {"propose", "scan"}}
+CALLS_THAT_CHANGE_NOTHING = {"git_action": {"hygiene-check", "propose"}, "hygiene_action": {"propose", "scan"},
+                             # ProjectProbeKind (BrainCellDtos.cs:252-260), snake_case (CatalogCalls.cs:156, :178)
+                             "project_probe": {"git_status", "git_remote", "project_type", "agent_instructions",
+                                               "check_discovery", "hygiene_scan"}}
+CHILD_ENDINGS = (COMPLETED, "escalated", HALTED)  # s_childEndings (CatalogFlowPolicy.SubFlows.cs:21)
 PLACEHOLDER = re.compile(r"\{([^{}]*)\}")  # CatalogPlaceholders.Pattern (CatalogFill.cs:86)
 REPLACED_STAGE_FIELDS = ("on_revise_stage", "on_pass", "on_revise", "on_exhausted", "on_denied", "on_depth_limit")
 INIT_CATALOG_FLOW = "Tamma.BrainCell.InitCatalogFlow"
@@ -84,10 +88,16 @@ def _strings(v) -> bool:
     return v is None or (isinstance(v, list) and all(_str(x) for x in v))
 
 
+def _flow_text(v) -> bool:
+    """CatalogTextConverter (CatalogFill.cs:24-31): a string, or exactly {"fill": "..."} (CatalogFill disallows
+    other fields, and fill is a required string)."""
+    return v is None or isinstance(v, str) or (isinstance(v, dict) and set(v) == {"fill"} and isinstance(v["fill"], str))
+
+
 STAGE_SHAPE = {
     **{k: _str for k in ("stage_id", "title", "role", "kind", "skill", "recommended_tier", "proof_kind",
-                         "human_approval_action", "human_approval_question", "on_revise_stage", "brief",
-                         "output_schema", "action_key")},
+                         "human_approval_action", "on_revise_stage", "output_schema", "action_key")},
+    **{k: _flow_text for k in ("brief", "human_approval_question")},
     **{k: _strings for k in ("allowed_tools", "reads_stages", "acceptance_checks", "result")},
     "on_fail": lambda v: v is None or (isinstance(v, dict) and "goto" in v and _str(v["goto"])),
     "only_on_fail": lambda v: type(v) is bool,
@@ -239,11 +249,12 @@ class Route:
     """kind: next, goto, end, escalate, halt, ask, retry or invalid."""
 
     def __init__(self, kind, target=None, loop=None, other=None, reset=None, ask=None, choices=None,
-                 reason=None, attempts=None, problem=None, orchestrator=False, questions_from=None):
+                 reason=None, attempts=None, problem=None, orchestrator=False, questions_from=None, no_timeout=False):
         self.kind, self.target, self.loop, self.other, self.reset = kind, target, loop, other, reset
         self.ask, self.choices, self.reason, self.attempts, self.problem = ask, choices, reason, attempts, problem
         # "answers": "orchestrator" (engine 15): the client's Orchestrator may pick a choice that keeps the run going.
         self.orchestrator, self.questions_from = orchestrator, questions_from
+        self.no_timeout = no_timeout  # CatalogAsk.NoTimeout: "timeout": "none"
 
 
 WORDS = {"next": ("next", None), "complete": ("end", COMPLETED), "escalate": ("escalate", None), "halt": ("halt", None),
@@ -319,7 +330,7 @@ def _parse_object(e: dict) -> Route:
         choices = {k: parse(v) for k, v in _fields(ask["choices"]).items()} if "choices" in ask else None
         reason = _text(ask, "reason") if "reason" in ask else None
         return Route("ask", ask=True, choices=choices, reason=reason, orchestrator="answers" in ask,
-                     questions_from=ask.get("questions_from"))
+                     questions_from=ask.get("questions_from"), no_timeout=ask.get("timeout") == NO_TIMEOUT)
     if "retry" in fields:
         _only(fields, "retry")
         inner = _fields(fields["retry"])
@@ -363,7 +374,9 @@ class Stage:
         self.has_on_fail = isinstance(raw.get("on_fail"), dict)
         self.on_fail = raw["on_fail"]["goto"] if self.has_on_fail else None
         self.max_retries = raw.get("max_retries", DEFAULT_MAX_RETRIES)
-        self.reads = raw.get("reads_stages")
+        # CatalogStageSpec.Reads (CatalogFlowPolicy.cs:244): a sub-flow's own reads_stages, else the stage's.
+        self.reads = (raw["sub_flow"].get("reads_stages") if isinstance(raw.get("sub_flow"), dict)
+                      else None if raw.get("sub_flow") is not None else raw.get("reads_stages"))
         self.requires_approval = self.gate or not _blank(raw.get("human_approval_action"))
         self.sub_flow = raw.get("sub_flow") is not None
         self.calls_change = any(_call_changes(c) for c in _calls_of(raw))
@@ -374,6 +387,10 @@ class Stage:
         self.when = raw.get("when") is not None
         self.hash_match = isinstance(raw.get("hash"), dict) and raw["hash"].get("match") is not None
         self.for_each = raw.get("for_each") is not None
+        self.per_target = self.sub_flow and self.for_each  # RunsFlowPerTarget (CatalogFlowPolicy.EachChild.cs:32)
+        self.timeout = raw.get("timeout")
+        # AsksLocalText (CatalogFlowPolicy.Fill.cs:18)
+        self.asks_local_text = isinstance(raw.get("human_approval_question"), dict) or raw.get("questions_from") is not None
         # Engine 9's calls and filled texts are tamma's to read (findings() leaves such a spec to it). Here any call
         # counts as one that changes something, and any filled text as one that needs every stage it reads.
         self.calls = raw.get("call") is not None or raw.get("after") is not None
@@ -406,8 +423,10 @@ def _calls_of(raw: dict) -> list:
 
 
 def _call_changes(call: dict) -> bool:
+    """CatalogCall.Changes (CatalogCalls.cs:32-35): a verify_gate changes nothing (Verify, :104); a known key says
+    whether it does; a key nobody knows does."""
     kind, key = call.get("type"), call.get("key")
-    if kind in ("verify_gate", "project_probe"):
+    if kind == "verify_gate":
         return False
     return key not in CALLS_THAT_CHANGE_NOTHING.get(kind, ())
 
@@ -486,8 +505,32 @@ def validate(spec) -> list[str]:
     for n, s in enumerate(raw["stages"], 1):
         if not _blank(s.get("on_revise_stage")) and s["on_revise_stage"] not in ids:
             errors.append(f"stage {n}: on_revise_stage does not match any stage_id")
+    errors += _mixed_reads(raw)
     if uses_routes(raw):
         _validate_routes(raw, errors)
+    return errors
+
+
+def _mixed_reads(raw: dict) -> list[str]:
+    """CatalogFlowPolicy.SubFlows.cs:76 at b36f4da7: a sub-flow names what it reads in sub_flow.reads_stages."""
+    return [f"stage {n}: reads_stages cannot be used with sub_flow; use sub_flow.reads_stages"
+            for n, s in enumerate(raw["stages"] or [], 1) if s.get("sub_flow") is not None and s.get("reads_stages") is not None]
+
+
+def reach_problems(spec) -> list[str]:
+    """For a spec with later fields (later_fields), whose other rules only tamma's checker applies: the reach rule
+    (CatalogFlowPolicy.Routes.cs:795-809 at b36f4da7) and the sub-flow reads rule (SubFlows.cs:76). [] for a spec
+    without routes, or one this module cannot read (tamma's checker reports that)."""
+    try:
+        raw = read(spec)
+    except Invalid:
+        return []
+    if not raw.get("stages") or not uses_routes(raw):
+        return []
+    errors = _mixed_reads(raw)
+    stages = [Stage(s) for s in raw["stages"]]
+    if len({s.id for s in stages}) == len(stages):
+        _validate_graph(raw, stages, [], errors)
     return errors
 
 
@@ -765,8 +808,35 @@ def undo_of(stages: list[Stage], stage: Stage) -> int:
     return find(stage.route_for(FAILED))
 
 
+def graph_keys(stage: Stage) -> list:
+    """ReservedKeysOf then DeclaredKeysOf (CatalogFlowPolicy.Routes.cs:564-590 at b36f4da7), with the keys of the
+    later fields: a sub-flow's depth_limit and its child's endings, a gate without a timeout, and hash_changed."""
+    keys = [FAILED]
+    if stage.sub_flow:
+        keys.append(DEPTH_LIMIT)
+    elif stage.gate:
+        if stage.timeout != NO_TIMEOUT:
+            keys.append(TIMED_OUT)
+        if stage.choices is None:
+            keys += [PASS, DENIED]
+    else:
+        if stage.result is None:
+            keys.append(PASS)
+        keys += [REVISE, BLOCKED, DENIED, NEEDS_APPROVAL]
+        if stage.requires_approval:
+            keys.append(TIMED_OUT)
+        if stage.hash_match:
+            keys.append(HASH_CHANGED)
+    if stage.per_target:
+        return keys + list(CHILD_ENDINGS)
+    if stage.sub_flow:
+        return keys + list(dict.fromkeys([*CHILD_ENDINGS, *(k for k in (stage.raw.get("routes") or {}) if k not in RESERVED)]))
+    return keys + declared_keys(stage)
+
+
 def edges_of(stages: list[Stage], index: int) -> tuple[set, set]:
-    """(after a step that ran, after an approval that kept it from starting): every stage the run can go to, and END."""
+    """EdgesOf (CatalogFlowPolicy.Routes.cs:914-1009 at b36f4da7), its Ran and NotRan: every stage the run can go
+    to after a step that ran, and after one that did not start, and END."""
     stage = stages[index]
     ran_edges: set = set()
     not_ran: set = set()
@@ -775,10 +845,13 @@ def edges_of(stages: list[Stage], index: int) -> tuple[set, set]:
     fired: set = set()
 
     def to(target: int, ran: bool) -> None:
+        # Without a start, an undo is entered only for earlier work (:958).
+        if stage.per_target and target != END and stages[target].only_on_fail:
+            ran = True
         (ran_edges if ran else not_ran).add(target)
 
     def falls_back_on_failed(key: str) -> bool:
-        return key == REVISE or (stage.gate and (key == TIMED_OUT or (key == DENIED and stage.route_for(FAILED) is not None)))
+        return key in (REVISE, HASH_CHANGED) or (stage.gate and (key == TIMED_OUT or (key == DENIED and stage.route_for(FAILED) is not None)))
 
     def fire(key: str, ran: bool) -> None:
         if (key, ran) in fired:
@@ -816,19 +889,33 @@ def edges_of(stages: list[Stage], index: int) -> tuple[set, set]:
             else:
                 to(END, ran)
             undo = undo_of(stages, stage)
-            if ran and undo != END:  # unanswered, it leads to the undo of the failed route
+            # Unanswered, it leads to the undo of the failed route (:999-1000).
+            if ran and (not route.no_timeout or route.questions_from is not None) and undo != END:
                 to(undo, ran)
+            elif route.questions_from is not None:
+                to(END, ran)
         elif route.kind == "retry":
             pass
         else:
             to(END, ran)
 
-    for key in reserved_keys(stage) + declared_keys(stage):
-        if stage.gate and key == FAILED:  # a gate fails only where another key falls back on failed
+    for key in graph_keys(stage):
+        # A gate fails only where another key falls back on failed, or when it cannot show its question (:931).
+        if stage.gate and key == FAILED and not stage.asks_local_text:
             continue
-        fire(key, True)
+        # A sub-flow per target fails only when it could not start (:936).
+        fire(key, key != DEPTH_LIMIT and not (key == FAILED and stage.per_target))
+        if key == HASH_CHANGED:  # noticed before the step starts: only a route of its own goes anywhere (:938-942)
+            if stage.route_for(key) is None:
+                to(END, False)
+            else:
+                fire(key, False)
         if not stage.gate and stage.requires_approval and key in (DENIED, TIMED_OUT):
             fire(key, False)
+    if not stage.gate and stage.asks_local_text:  # the question before the step could not be shown (:949)
+        to(END, False)
+    if stage.only_on_fail and stage.for_each:  # :950
+        fire(PASS, False)
     return ran_edges, not_ran
 
 
@@ -846,7 +933,9 @@ def _walk(start: int, nxt) -> set:
     return seen
 
 
-def _validate_graph(raw: dict, stages: list[Stage], errors: list[str]) -> None:
+def _validate_graph(raw: dict, stages: list[Stage], errors: list[str], reach_errors: list[str] | None = None) -> None:
+    """The graph rules; the reach rule's errors go to `reach_errors` when it is given."""
+    reach_errors = errors if reach_errors is None else reach_errors
     split = [edges_of(stages, i) for i in range(len(stages))]
     edges = [ran | not_ran for ran, not_ran in split]
     entry = next_normal(stages, -1)
@@ -886,19 +975,21 @@ def _validate_graph(raw: dict, stages: list[Stage], errors: list[str]) -> None:
             return any(at == END or (at != read and not stages[at].gate) for at in seen)
         return reader in seen
 
-    # CatalogFlowPolicy.Routes.cs:795-809 at b36f4da7: what a stage that changes something reads, and what any stage's
-    # texts or questions need, must not be skippable on the way to it.
+    # CatalogFlowPolicy.Routes.cs:795-809 at b36f4da7: what a stage that changes something reads, and what a stage
+    # that changes nothing needs in its texts or questions (NeededBy, whether or not it reads it), must not be
+    # skippable on the way to it.
     for i, s in enumerate(stages):
         reads = s.reads if isinstance(s.reads, list) else []
-        for k, r in enumerate(reads, 1):
-            if not (s.changes or r in s.needed):
-                continue
+        for r in reads if s.changes else sorted(s.needed):
             j = _index(stages, r)
             if r not in s.needed and s.reads_when_sent_back(i, j, r):
                 continue
             if j >= 0 and j != i and can_skip(j, i):
+                what = (f"reads_stages {reads.index(r) + 1} names stage {j + 1}" if s.changes or r in reads
+                        else f"a text of this stage needs stage {j + 1}")
                 why = "this stage changes something" if s.changes else "a text of this stage needs it"
-                errors.append(f"stage {i + 1}: reads_stages {k} names stage {j + 1}, which can be skipped on the way here, and {why}")
+                reach_errors.append(f"stage {i + 1}: {what}, which can be skipped on the way here"
+                                    + ("" if what.startswith("a text") else f", and {why}"))
 
 
 def _validate_reads(stages: list[Stage], errors: list[str], can_run_before) -> None:
@@ -1103,7 +1194,9 @@ def findings(doc: dict, table: dict[str, int] | None = None) -> list[str]:
         if not isinstance(spec, (dict, str)):
             continue
         if later_fields(spec):
-            continue  # fields of engine 6 to 8: only tamma's checker, in the product check
+            # Fields of engine 6 and later: tamma's checker, in the product check, applies the other rules.
+            out += [f"routes: {e}" for e in reach_problems(spec)]
+            continue
         try:
             parsed = read(spec)
         except Invalid as e:
