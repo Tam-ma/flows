@@ -117,7 +117,15 @@ The source is `prompts/<role>/_system.md` and `prompts/<role>/<action>.md` in th
 included, and `sha256` and `size` are of those bytes.
 
 In the index, `prompts` maps `"<role>/<action>"`, or `"<role>/_system"` for the system text, to the current text:
-- `path`, relative to `<channel>/`. Read it; don't build it.
+- `path`, relative to `<channel>/`. Read it; don't build it. Its form is a setting of each target (`prompt_path` in
+  flows.json and tools/layout.py), because each product takes only one:
+  - `lite` and `brain`: `prompts/<role>/<action>/<sha256>.md` ("content"). Lite refuses its whole index for any other
+    (tamma-brain flow_store.rs `prompt_entry_ok`).
+  - `desktop`: `prompts/<role>/<action>.md` ("named"), the only path Desktop 0.1.70 takes (tamma-desktop flow_store.rs
+    `prompt_entry`). That object is written over when the prompt changes, before the index that names its new
+    bytes, and served `no-cache`. An app still holding the older index refuses the new bytes (their sha256 is not the
+    one it lists) and reads them again after its next index. The sha256 object is uploaded too and listed in
+    `versioned_path`, which Desktop 0.1.70 leaves alone.
 - `sha256` and `size` of the object.
 - `version`, the file's front matter `version`.
 - `variables`, the front matter's list, left out when it is empty.
@@ -131,8 +139,11 @@ the index. Readers differ:
 So no prompt lists `required` until every tamma that reads the store has #827. The Brain check refuses one when the
 tamma it checks would drop it, and a change to such a prompt runs that check.
 
-An entry always names the current text. When a prompt changes, the deploy writes exactly one new object and new
-indexes; the earlier text stays in the store under its own hash, and no index lists it any more. **Nothing ever
+An entry always names the current text. When a prompt changes, the deploy writes exactly one new object (and, for
+`desktop`, writes the named object over) and new indexes; the earlier text stays in the store under its own hash,
+and no index lists it any more. Before any write the deploy reads the index as its product would (tools/deploy.py
+`store_problems`, from each product's own reader at the release flows.json pins), and the check does the same for
+every change. **Nothing ever
 deletes an object that any published index has listed**, because a paused run may need it.
 
 A prompt's method part is the text above the line `## Standalone input and reply`, or all of it without that line.

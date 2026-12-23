@@ -1174,6 +1174,79 @@ class OnMain(unittest.TestCase):
         self.assertEqual(found, self.FIVE)
 
 
+def post(sid="post", key="tracker.issue.comment", **routes):
+    return {"stage_id": sid, "title": "Post the note", "role": "orchestrator", "kind": "bookkeeping",
+            "call": {"type": "tracker_action", "key": key}, "routes": routes}
+
+
+class TrackerDraft(unittest.TestCase):
+    """Desktop 0.1.70 runs only file_issue of tracker_action: a post it cannot make ends at the report, as a draft."""
+
+    def head(self, sid="post", key="tracker.issue.comment"):
+        return f"draft: {sid}: posts {key}, which Desktop cannot do yet, and its blocked result "
+
+    def test_blocked_goes_straight_to_the_report(self):
+        self.assertEqual(s.draft_findings([ai("write"), post(blocked={"goto": "report"}), ai("report")]), [])
+
+    def test_an_unrouted_blocked_post_is_named(self):
+        self.assertEqual(s.draft_findings([ai("write"), post(denied="halt"), ai("report")]),
+                         [self.head() + "has no route: route it to the report, which keeps the text as a draft"])
+
+    def test_no_ask_retry_or_loop_on_it(self):
+        plain = self.head() + "must go straight to the report by a plain goto, with no ask, retry or loop"
+        for route in ("halt", "retry", "ask", {"retry": {"attempts": 1}}, {"ask": {"choices": {"again": {"goto": "post"}}}},
+                      {"goto": "report", "loop": "rounds"}, {"goto": "report", "else": "halt"}, "next"):
+            with self.subTest(route=route):
+                self.assertEqual(s.draft_findings([ai("write"), post(blocked=route), ai("report")]), [plain])
+        self.assertEqual(s.draft_findings([ai("write"), post(blocked={"goto": 3}), ai("report")]),
+                         [self.head() + "has a route this rule cannot read"])
+
+    def test_it_goes_forward_to_a_stage_that_neither_reads_back_nor_posts(self):
+        self.assertEqual(s.draft_findings([ai("write"), post(blocked={"goto": "write"}), ai("report")]),
+                         [self.head() + "must go to a later stage, the report"])
+        may = "which may post, read back or run a sub-flow; it goes to the report"
+        self.assertEqual(s.draft_findings([post(blocked={"goto": "verify"}), ai("verify", ["read", "tracker_read"]), ai("report")]),
+                         [self.head() + f"goes to verify {may}"])
+        two = [post(blocked={"goto": "again"}), post("again", blocked={"goto": "report"}), ai("report")]
+        self.assertEqual(s.draft_findings(two), [self.head() + f"goes to again {may}"])
+
+    def test_nothing_after_the_report_posts_or_reads_back_either(self):
+        may = "which may post, read back or run a sub-flow; it goes to the report"
+        # backlog-refinement 1.1.0's shape: a gate with no call of its own, then another post and a read-back.
+        gate_ = {"stage_id": "approve", "title": "Approve", "role": "orchestrator", "kind": "gate"}
+        stages = [post(blocked={"goto": "approve"}), gate_, post("post_more", blocked={"goto": "report"}), ai("report")]
+        self.assertEqual(s.draft_findings(stages)[0], self.head() + f"goes to approve, from which a way reaches post_more, {may}")
+        later = [post(blocked={"goto": "report"}), ai("report"), ai("check", ["read", "forge_read"])]
+        self.assertEqual(s.draft_findings(later), [self.head() + f"goes to report, from which a way reaches check, {may}"])
+        for target in ({"stage_id": "report", "sub_flow": {"flow": "file-tracker-issues"}},
+                       ai("report", after=[{"type": "tracker_action", "key": "tracker.issue.comment"}]),
+                       {"stage_id": "report", "kind": "bookkeeping", "action_key": "forge.pr.comment"},
+                       ai("report", ["read", "tracker_doc_publish"])):
+            with self.subTest(target=target):
+                self.assertEqual(s.draft_findings([post(blocked={"goto": "report"}), target]), [self.head() + f"goes to report {may}"])
+        self.assertEqual(s.draft_findings([post(blocked={"goto": "report"}), ai("report", ["read", "git_read"])]), [])
+
+    def test_no_way_from_the_report_leads_back_to_the_post(self):
+        report = ai("report", routes={"pass": {"ask": {"choices": {"repost": {"goto": "post"}, "stop": "halt"}}}})
+        self.assertEqual(s.draft_findings([post(blocked={"goto": "report"}), report]),
+                         [self.head() + "goes to report, from which a way leads back to the post"])
+
+    def test_which_calls_it_covers(self):
+        for key in ("tracker.issue.create", "tracker.issue.label", "tracker.doc.publish", "tracker.iteration.create",
+                    "forge.pr.comment", "forge.pr.review.comment", "labels.write", "triage.mark", "split.create"):
+            with self.subTest(key=key):
+                self.assertEqual(len(s.draft_findings([post(key=key), ai("report")])), 1)
+        for key in ("file_issue", "forge.pr.checks.wait", "git.release.publish"):
+            with self.subTest(key=key):
+                self.assertEqual(s.draft_findings([post(key=key), ai("report")]), [])
+        git = {**post(), "call": {"type": "git_action", "key": "tracker.issue.comment"}}
+        self.assertEqual(s.draft_findings([git, ai("report")]), [], "only a tracker_action call is Desktop's tracker")
+
+    def test_it_is_a_walker_rule_of_every_brain_flow(self):
+        fail, _ = brain_all(ai("write"), post(denied="halt"), ai("report"))
+        self.assertIn(self.head() + "has no route: route it to the report, which keeps the text as a draft", fail)
+
+
 def unknown(fail):
     return rule(fail, "unknown")
 
@@ -1801,7 +1874,7 @@ class NoLeaks(unittest.TestCase):
                 stages = [ai("a", ["read", "write"]), {**gate("g", "doc.accept.plan"), f: v}, ai("c", **{f: v})]
                 fail, _ = brain_all(*stages)
                 self.assertFalse([x for x in fail if s.WALKER_UNREADABLE in x], fail)
-        for rule_ in ("stops", "acceptance", "question", "nothing", "unknown", "orchestrator", "merge"):
+        for rule_ in ("stops", "acceptance", "question", "nothing", "unknown", "orchestrator", "merge", "draft"):
             with self.subTest(rule=rule_):
                 self.assertEqual(s.walker_rule(rule_, lambda: [][0]), [f"{rule_}: spec: {s.WALKER_UNREADABLE}"])
         real = s.merge_findings
