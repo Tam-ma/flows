@@ -1094,7 +1094,7 @@ class EnginesTenAndElevenNeedDesktopFeatures(TheRoutesFeatureIsSeenOnlyOnStages)
 
 
 class EngineFifteenNeedsADesktopFeature(TheRoutesFeatureIsSeenOnlyOnStages):
-    """An ask the Orchestrator may answer (tamma#826) needs a Desktop that reads `options[].orchestrator`. No
+    """An ask the Orchestrator may answer (tamma#826) needs a Desktop that reads `options[].orchestrator`.
     Desktop 0.1.70 (343b46f) does: client/src/protocol.rs:2384-2391, driver.rs:1135-1150. The field sits under a route
     key, so features.py finds it through routes.py."""
 
