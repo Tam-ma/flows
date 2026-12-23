@@ -170,7 +170,7 @@ def said(stage: dict) -> str | None:
     return None
 
 
-def brain_findings(doc: dict, matrix: Matrix) -> tuple[list[str], list[str]]:
+def brain_findings(doc: dict, matrix: Matrix, steps: dict | None = None) -> tuple[list[str], list[str]]:
     """(failures, warnings)"""
     try:
         spec = catalog_spec(doc)
@@ -182,21 +182,28 @@ def brain_findings(doc: dict, matrix: Matrix) -> tuple[list[str], list[str]]:
     if not isinstance(stages, list) or not all(isinstance(s, dict) for s in stages):
         return ["its catalog spec has no list of stages"], []
     out, warn = [], []
+    from standard import marked, procedure_gap, procedure_names, procedure_runs, repository_steps  # standard.py imports this module
+    stages = marked(stages, repository_steps(doc) if steps is None else steps)  # procedure-steps.json, never a stage
+    runs = procedure_runs(stages, matrix)  # what a step does by the recorded procedure (standard.py)
     approved: set[str] = set()  # by a gate so far
     for i, st in enumerate(stages):
         sid, kind, later = name(st.get("stage_id")), st.get("kind"), stages[i + 1:]
         asks = matrix.canon(st.get("human_approval_action"))
         alts = call_alternatives(st, matrix)
-        done = does(st, matrix) | set(alts[:1])
+        done = does(st, matrix) | set(alts[:1]) | runs.get(i, set())
         for key in dict.fromkeys(filter(None, (st.get("human_approval_action"), st.get("action_key"), *alts))):
             if key not in matrix:
                 out.append(f"{sid}: {name(key)} is not an action in Desktop's action matrix")
         if (kind in ("work", "review_vote") and asks in matrix and not matrix.decision(asks)
-                and not can_do(st, asks, matrix)):
+                and not can_do(st, asks, matrix) and asks not in runs.get(i, set())):
             out.append(f"{sid}: asks to approve {name(asks)}, but none of its tools does it")
         if kind == "gate" and asks and not matrix.decision(asks):
-            if asks in matrix and not any(asks in does(s, matrix) | called(s, matrix) for s in later):
-                out.append(f"{sid}: approves {name(asks)}, and no later step does it")
+            if asks in matrix and not any(asks in does(s, matrix) | called(s, matrix) | runs.get(j, set())
+                                          for j, s in enumerate(stages) if j > i):
+                # A later step that names the action, and why it does not do it: never its text.
+                named = [j for j in range(i + 1, len(stages)) if asks in procedure_names(stages[j], matrix)]
+                why = f": stage {named[0] + 1} names it but {procedure_gap(stages, named[0], asks, matrix)}" if named else ""
+                out.append(f"{sid}: approves {name(asks)}, and no later step does it{why}")
         mine = approved | ({asks} if asks else set())
         if mine & set(alts):  # the call is one of these, and one of them is approved
             done -= set(alts)
@@ -226,10 +233,10 @@ def lite_findings(doc: dict) -> list[str]:
     return out
 
 
-def findings(tier: str, doc: dict, matrix: Matrix) -> tuple[list[str], list[str]]:
-    """(failures, warnings) of one flow file of a tier."""
+def findings(tier: str, doc: dict, matrix: Matrix, steps: dict | None = None) -> tuple[list[str], list[str]]:
+    """(failures, warnings) of one flow file of a tier; a Brain version's with its procedure facts."""
     if tier == "brain":
-        return brain_findings(doc, matrix)
+        return brain_findings(doc, matrix, steps)
     if tier == "lite":
         return lite_findings(doc), []
     return [], []
