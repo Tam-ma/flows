@@ -92,6 +92,63 @@ class Unknown(unittest.TestCase):
         self.assertNotIn("confirms", here["fields"])
 
 
+LATER = {"commit": "f61e0c2de40e880e357d937f67a714820740bfd4", "fields": {"read_only": 17}}
+
+
+def versioned(engine, *stages) -> bytes:
+    return json.dumps({"requires": {"engine": engine}, "customProperties": {"tamma:catalogSpec": {"stages": list(stages)}}}).encode()
+
+
+class Later(unittest.TestCase):
+    """A field a later tamma adds may be on a version only when its requires.engine is at least that field's engine:
+    the pinned engine then holds the version."""
+
+    def test_a_later_field_on_a_version_that_requires_its_engine_passes(self):
+        head = tree(copy(later=LATER), **{"brain/x/1.0.0.json": versioned(">=17", stage(read_only=True))})
+        self.assertEqual(sf.problems({}, head), [])
+
+    def test_a_later_field_on_a_lower_version_is_refused(self):
+        for engine in (">=16", None):
+            with self.subTest(engine=engine):
+                doc = versioned(engine, stage(read_only=True)) if engine else flow(stage(read_only=True))
+                head = tree(copy(later=LATER), **{"brain/x/1.0.0.json": doc})
+                self.assertEqual(sf.problems({}, head),
+                                 ["brain/x/1.0.0.json: stage look: read_only is a stage field from engine 17; its "
+                                  "requires.engine has to be at least >=17, so the pinned engine holds it"])
+
+    def test_without_later_the_field_is_unknown(self):
+        head = tree(**{"brain/x/1.0.0.json": versioned(">=17", stage(read_only=True))})
+        self.assertIn("is no stage field of the pinned tamma", sf.problems({}, head)[0])
+
+    def test_a_later_field_the_pin_already_has_is_refused(self):
+        head = tree(copy(fields=FIELDS + ["read_only"], later=LATER))
+        self.assertEqual(sf.problems({}, head), [f"{sf.FILE}: later names read_only, which the pinned tamma already has: "
+                                                 "take it out of later"])
+
+    def test_its_shape(self):
+        for bad in ({"commit": "x", "fields": {}}, {"commit": "a" * 40, "fields": {"read_only": "17"}},
+                    {"commit": "a" * 40}, []):
+            with self.subTest(bad=bad):
+                got = sf.problems({}, tree(copy(later=bad)))
+                self.assertEqual(len(got), 1)
+                self.assertTrue(got[0].startswith(sf.FILE), got)
+
+    def test_at_tammas_main_each_later_field_is_there(self):
+        d = Path(tempfile.mkdtemp())
+        (d / sf.PATH).parent.mkdir(parents=True)
+        (d / sf.PATH).write_text(AtTamma.SOURCE, "utf-8")
+        self.assertEqual(sf.later_problems(tree(copy(later=LATER)), d),
+                         [f"{sf.FILE}: later names read_only, which tamma's main has no stage field of"])
+        (d / sf.PATH).write_text(AtTamma.SOURCE.replace('[JsonPropertyName("title")]',
+                                                        '[JsonPropertyName("read_only")] public bool? R { get; init; }\n    [JsonPropertyName("title")]'), "utf-8")
+        self.assertEqual(sf.later_problems(tree(copy(later=LATER)), d), [])
+        self.assertEqual(sf.later_problems(tree(), d), [])
+
+    def test_the_repository_file_names_read_only_from_engine_17(self):
+        here = json.loads((ROOT / sf.FILE).read_text("utf-8"))
+        self.assertEqual(here.get("later"), LATER)
+
+
 class AtTamma(unittest.TestCase):
     """At the pinned commit, the list is the JSON names of tamma's CatalogStageSpec."""
 
