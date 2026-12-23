@@ -888,6 +888,73 @@ class NothingToDo(unittest.TestCase):
                          ["nothing: push: a run can end as nothing_to_do after a step that changed something: "
                           "push (pass)"])
 
+    def changed(self, *stages, subs=None):
+        """The nothing rule's "changed something" findings."""
+        fail, _ = s.brain_findings(flow(*stages, outcomes={"nothing_to_do": "complete"}), MATRIX, steps={}, subs=subs)
+        return [f for f in nothing(fail) if "changed something" in f]
+
+    def look(self):
+        return ai("look", ["read"], result=["found", "none"], routes={"found": "next", "none": {"goto": "report"}})
+
+    def report(self):
+        return ai("report", result=["done", "nothing_to_do"], routes={"done": "complete", "nothing_to_do": {"end": "nothing_to_do"}})
+
+    def test_a_step_run_again_after_its_change_counts_on_its_denied_route(self):
+        """Only the first way out of a step is exempt: when the run comes back to it after it changed something, by a
+        loop or a retry, its denied route then follows a change."""
+        check = ai("check", ["read"], result=["ok", "again"], routes={"ok": "complete", "again": {"goto": "push", "loop": "again"}})
+        push = bk("push", "git.push", routes={"pass": "next", "denied": {"goto": "report"}})
+        self.assertEqual(self.changed(self.look(), push, check, self.report()),
+                         ["nothing: report: a run can end as nothing_to_do after a step that changed something: "
+                          "push (pass) → check (again) → push (denied) → report (nothing_to_do)"])
+        retry = bk("push", "git.push", routes={"failed": "retry", "denied": {"goto": "report"}})
+        self.assertEqual(self.changed(self.look(), retry, ai("ship", routes={"pass": "complete"}), self.report()),
+                         ["nothing: report: a run can end as nothing_to_do after a step that changed something: "
+                          "push (failed) → push (denied) → report (nothing_to_do)"])
+        ends = bk("push", "git.push", routes={"pass": "next", "denied": {"end": "nothing_to_do"}})
+        self.assertEqual(self.changed(self.look(), ends, check, self.report()),
+                         ["nothing: push: a run can end as nothing_to_do after a step that changed something: "
+                          "push (pass) → check (again) → push (denied)"])
+
+    def test_a_denied_ask_with_choices_is_exempt(self):
+        push = bk("push", "git.push", routes={"pass": "next", "denied": {"ask": {"choices": {"report": {"goto": "report"}, "stop": "halt"}}}})
+        self.assertEqual(self.changed(self.look(), push, ai("ship", routes={"pass": "complete"}), self.report()), [])
+
+    def test_a_failed_route_beside_the_denied_one_still_counts(self):
+        push = bk("push", "git.push", routes={"pass": "next", "failed": {"goto": "report"}, "denied": {"goto": "report"}})
+        self.assertEqual(self.changed(self.look(), push, ai("ship", routes={"pass": "complete"}), self.report()),
+                         ["nothing: report: a run can end as nothing_to_do after a step that changed something: "
+                          "push (failed) → report (nothing_to_do)"])
+
+    def test_only_a_single_action_step_is_exempt(self):
+        """A denial means nothing ran only for a step that is one action: an AI step that writes may be refused after
+        its edits, a for_each stage after earlier items, and a sub-flow after its own stages changed something."""
+        ship = ai("ship", routes={"pass": "complete"})
+        denied = {"pass": "next", "denied": {"goto": "report"}}
+        for st, subs in ((ai("edit", ["read", "write"], routes=denied), None),
+                         (bk("push", "git.push", routes=denied, for_each={"items": "look.found"}), None),
+                         (ai("deliver", sub_flow={"workflow_id": "writer", "version": "=1.0.0"}, done=False,
+                             routes={"completed": "next", "denied": {"goto": "report"}}), {"writer": True})):
+            with self.subTest(stage=st["stage_id"]):
+                got = self.changed(self.look(), st, ship, self.report(), subs=subs)
+                self.assertEqual(len(got), 1, got)
+                self.assertIn(f"{st['stage_id']} (denied) → report (nothing_to_do)", got[0])
+        for st in (bk("push", "git.push", routes=denied),
+                   {"stage_id": "book", "title": "Book", "role": "orchestrator", "kind": "bookkeeping",
+                    "call": {"type": "git_action", "key": "push"}, "routes": denied},
+                   bk("approved", "git.push", routes=denied, human_approval_action="git.push")):
+            with self.subTest(exempt=st["stage_id"]):
+                self.assertEqual(self.changed(self.look(), st, ship, self.report()), [])
+
+    def test_the_finding_names_the_key_that_counts(self):
+        """When a step's pass and denied routes both end as nothing_to_do, the finding names pass."""
+        push = bk("push", "git.push", routes={"pass": {"end": "nothing_to_do"}, "denied": {"end": "nothing_to_do"}})
+        self.assertEqual(self.changed(self.look(), push, self.report()),
+                         ["nothing: push: a run can end as nothing_to_do after a step that changed something: push (pass)"])
+        edit = ai("edit", ["read", "write"], routes={"pass": {"end": "nothing_to_do"}, "denied": {"end": "nothing_to_do"}})
+        self.assertEqual(self.changed(self.look(), edit, self.report()),
+                         ["nothing: edit: a run can end as nothing_to_do after a step that changed something: edit (pass)"])
+
     def test_an_earlier_change_before_a_denied_step_is_still_refused(self):
         """Only the denied step itself changed nothing: a step before it on the way that changed something counts."""
         self.assertEqual(self.denied_flow({"pass": "next", "denied": {"goto": "report"}}, before=ai("edit", ["read", "write"])),

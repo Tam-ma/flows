@@ -578,8 +578,11 @@ The rules read structure, not words, with these limits:
   nothing), and reads its tools by the matrix: a tool whose action only reads changes nothing. A sub-flow call
   changes something only when the version `subflows/lock.json` pins for the caller has a stage that does, through
   the sub-flows that version calls; a pin it cannot read counts as a change, as the engine counts every sub-flow.
-- On its own `denied` route a step changed nothing: a person refused its action, so it never ran. A step earlier on
-  the way that changed something still counts, and so does a step's `failed` route, which may come partway.
+- On its own `denied` route a step that is one action (not an AI turn, with one `action_key`, call or approved
+  action, and no `for_each` or `sub_flow`) changed nothing: a person refused its action, so it never ran. This holds
+  only the first time the run leaves it: once the run comes back to it by a loop or a retry, its denied route follows
+  a change. A step earlier on the way that changed something still counts, and so does a `failed` route, which may
+  come partway. The `acceptance` rule's declined ends do not use this exemption.
 - The `orchestrator` rule holds only the choices the engine lets the Orchestrator pick: tamma's AskWaitOf and
   KeepsGoing (CatalogFlowPolicy.Routes.cs:451-455 and :463-474 at 74cb1fb) offer halt, end, escalate, a goto to an
   undo stage or to one that may run nothing, and a capped goto whose else does not keep going to a person only.
