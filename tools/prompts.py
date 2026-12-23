@@ -519,12 +519,12 @@ def longest_brief(spec: dict, stage: dict) -> int:
     return len((text + (suffix(rounds) if stage.get("kind") in features.AI_KINDS else "")).encode())
 
 
-# --- what Lite's gateway would refuse (tamma-brain 0b1e191, engine 6) -----------------------------------------
-# Paths are tamma-brain's at Tam-ma/tamma-brain 0b1e1916cea9566529ce0ca0fa33043e47b19541. A Lite stage's step carries
+# --- what Lite's gateway would refuse (tamma-brain e4a2f4a, engine 6) -----------------------------------------
+# Paths are tamma-brain's at Tam-ma/tamma-brain e4a2f4a51d04c65a8d073d4f460b71a2c82be836. A Lite stage's step carries
 # the role's text, the action's and the stage's compiled brief as three parts; a workflow is offered only when every
 # stage it can reach, its spawned children's included, fits with the least brief it can have
-# (crates/tamma-brain-core/src/engine.rs:511, stage_prompt.rs:132-146). The bounds are the protocol's
-# (crates/tamma-brain-protocol/src/v1.rs:182, 185, 1182-1201): each part 1 byte to 64 KiB, all of them at most 128 KiB.
+# (crates/tamma-brain-core/src/engine.rs:548, stage_prompt.rs:132-146). The bounds are the protocol's
+# (crates/tamma-brain-protocol/src/v1.rs:182, 185, 1192-1211): each part 1 byte to 64 KiB, all of them at most 128 KiB.
 # The total is held to MAX_STEP, 127 KiB, here as for Brain.
 # Lite reads a file otherwise than a cell (stage_prompt.rs:45-71): front matter is optional, a byte order mark goes,
 # leading space and \r stay, and only the end is trimmed.

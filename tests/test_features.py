@@ -191,12 +191,12 @@ class Activation(unittest.TestCase):
                          {"waiting_for": ["stage-prompts"], "requires": {}})
 
     def test_lite_engine_6(self):
-        """tamma-brain 0b1e191 is Lite engine 6 (stage prompts), gateway 0.6.0. Its catalog says a stage's prompt needs
+        """tamma-brain e4a2f4a is Lite engine 6 (stage prompts), gateway 0.6.0. Its catalog says a stage's prompt needs
         engine 6; a Lite pack holds no Desktop feature, so it waits on nothing else."""
         tree = layout.work_tree(ROOT)
         r = json.loads(tree[ft.REGISTRY])
         self.assertEqual(r["targets"]["lite"], {"engine": "6", "gateway": "0.6.0"})
-        self.assertEqual(layout.load_layout()["sources"]["lite"]["tooling"]["released"], "0b1e1916cea9566529ce0ca0fa33043e47b19541")
+        self.assertEqual(layout.load_layout()["sources"]["lite"]["tooling"]["released"], "e4a2f4a51d04c65a8d073d4f460b71a2c82be836")
         catalog = {"engine": {"current": 6, "features": {"field:StageDef.prompt": 6, "field:StageDef.reads_stages": 5}}}
         named = lite(engine="5", prompt={"role": "r", "action": "a"})
         self.assertEqual([p.split(": ", 1)[1] for p in ft.catalog_problems("lite", catalog, {"lite/pack/1.0.0.json": named})],
