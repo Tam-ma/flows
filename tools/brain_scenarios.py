@@ -142,40 +142,72 @@ def one_bad_step(passing: list[dict]) -> list[tuple[str, list[str], dict]]:
     return [(f"v3, {step} {what}", PROTOCOLS["v3"], {step: answer}) for step, what, answer in kinds]
 
 
-def questions(events: list[dict]) -> list[tuple[str, int, dict, str | None]]:
-    """(stage, how many times it asked before, the question, the answer it got) for each question of a run."""
-    out, count = [], {}
+def questions(events: list[dict]) -> list[tuple[str, int, dict, str | None, str | None, int]]:
+    """(stage, how many times it asked before, the question, the answer it got, the flow that asked, how many times that
+    flow's stage asked before) for each question of a run. The answer is "expired" when its deadline passed."""
+    out, count, per = [], {}, {}
     for e in events:
         decision = e.get("decision") or {}
         if e["type"] == "bridge.directive" and decision.get("kind") == "await_human":
-            stage = decision["body"]["stage_id"]
+            stage, flow = decision["body"]["stage_id"], e.get("run_flow_id")
             count[stage] = count.get(stage, -1) + 1
-            out.append([stage, count[stage], decision["body"], None])
+            per[flow, stage] = per.get((flow, stage), -1) + 1
+            out.append([stage, count[stage], decision["body"], None, flow, per[flow, stage]])
         elif e["type"] == "client.reply" and e["kind"] == "answer" and out:
-            out[-1][3] = e.get("choice")
+            out[-1][3] = "expired" if e.get("expired") else e.get("choice")
     return [tuple(q) for q in out]
 
 
 def follow_ups(name: str, args: list[str], steps: dict, events: list[dict]):
     """The same run again for each other answer to each question it met, and for the expiry of a question that has
     a deadline. A question without one never expires, so its expiry is no run of the flow."""
-    for stage, n, question, given in questions(events):
+    for stage, n, question, given, flow, m in questions(events):
         again = f"{name}, {stage}" + (f" (time {n + 1})" if n else "")
         for option in question.get("options") or []:
             if option["id"] != given:
-                yield f"{again} answered {option['id']}", args, with_answer(steps, stage, n, {"choice": option["id"]})
+                yield f"{again} answered {option['id']}", args, with_answer(steps, stage, n, {"choice": option["id"]}, flow, m)
         if question.get("expires_at_ms"):
-            yield f"{again} expired", args, with_answer(steps, stage, n, {"expired": True})
+            yield f"{again} expired", args, with_answer(steps, stage, n, {"expired": True}, flow, m)
 
 
-def with_answer(steps: dict, stage: str, n: int, answer: dict) -> dict:
-    """The same steps, with `answer` to the question `stage` asks after `n` others."""
-    entry = steps.get(stage, steps.get("*", {"receipt": {}}))  # a named step no longer gets "*"
+def answer_key(steps: dict, stage: str, flow: str | None) -> str:
+    """The key of `steps` the runner answers this flow's stage by: `<flow>/<stage>` wins over the stage id (tamma's
+    FlowRunner README, "Stub overrides")."""
+    return f"{flow}/{stage}" if flow and f"{flow}/{stage}" in steps else stage
+
+
+def with_answer(steps: dict, stage: str, n: int, answer: dict, flow: str | None = None, m: int | None = None) -> dict:
+    """The same steps, with `answer` to the question `stage` asks after `n` others: under the key the runner reads for
+    `flow`'s stage, where it is the question after `m` others of that flow's stage."""
+    key = answer_key(steps, stage, flow)
+    if key != stage:
+        n = m if m is not None else n
+    entry = steps.get(key, steps.get("*", {"receipt": {}}))  # a named step no longer gets "*"
     entries = list(entry) if isinstance(entry, list) else [entry] * 50
     entries += [{"receipt": {}}] * (n + 1 - len(entries))
     given = {k: v for k, v in entries[n].items() if k not in ("choice", "answer", "expired")}  # the answer replaces the case's
     entries[n] = {**given, **answer}
-    return {**steps, stage: entries}
+    return {**steps, key: entries}
+
+
+def unanswered(steps: dict, events: list[dict]) -> list[str]:
+    """Each answer `steps` gives a question the run asked that is not the answer the run recorded: a stub the runner
+    never read, so the run's name or its case would say what did not happen."""
+    asked = questions(events)
+    stages = {q[0] for q in asked}
+    wrong = []
+    for key, entry in steps.items():
+        flow, _, stage = key.rpartition("/")
+        if key == "*" or stage not in stages:
+            continue
+        mine = [q for q in asked if q[0] == stage and (q[4] == flow if flow else answer_key(steps, stage, q[4]) == stage)]
+        for i, q in enumerate(mine):
+            e = (entry[i] if i < len(entry) else None) if isinstance(entry, list) else entry
+            want = None if not isinstance(e, dict) else "expired" if e.get("expired") else e.get("choice")
+            if want is not None and q[3] != want:
+                where = f"{q[4]}/{stage}" if q[4] and flow else stage
+                wrong.append(f"{where} (question {i + 1}) was to be answered {want}, but the run answered {q[3] or 'nothing'}")
+    return wrong
 
 
 class Trace:
@@ -289,7 +321,8 @@ def step_findings(events: list[dict], flow: str, version: str, readings: dict) -
 
 def run_code() -> str:
     """The code that decides which runs a version gets and how they are started; not what is made of their events."""
-    code = [inspect.getsource(f) for f in (scenarios, one_bad_step, questions, follow_ups, with_answer, runs_of, started)]
+    code = [inspect.getsource(f) for f in (scenarios, one_bad_step, questions, follow_ups, answer_key, with_answer,
+                                                       unanswered, runs_of, started)]
     # In the order they are written: the scenarios follow it, and so do the names and numbers in their results.
     return json.dumps([code, TROUBLE, PROFILES, PROTOCOLS, SUB_FLOWS, REFUSED, INPUTS])
 
@@ -396,20 +429,23 @@ def runs_of(runner: list[str], definitions: Path, flow: str, version: str, cases
             f.write_text(json.dumps({"steps": steps}), "utf-8")
             return ["dry-run", "--definition", str(definitions / flow / f"{version}.json"), "--views", "--stubs", str(f), *args]
 
-        def judge(name: str, code: int, out: bytes, err: str) -> list[dict]:
+        def judge(name: str, code: int, out: bytes, err: str, steps: dict) -> list[dict]:
             events = [json.loads(x) for x in out.splitlines() if x.startswith(b"{")]
             end = events[-1] if events else {}
             worked = (end.get("status"), code) == ("finished", 0) or (
                 name.startswith("v1") and (end.get("status"), end.get("detail"), code) == (*REFUSED, 4))
             if end.get("type") != "run.finished" or not worked or any(e["type"] == "stub.undeclared" for e in events):
                 raise Broken(redact(f"{name}: exit {code}, {end.get('status')} ({end.get('detail')}): {err}")[-1500:])
+            wrong = unanswered(steps, events)
+            if wrong:  # names and stage ids only: no runner output
+                raise Broken(f"{name}: " + "; ".join(wrong))
             return events
 
         def run(job: tuple[int, tuple[str, list[str], dict]]) -> list[dict]:
             n, (name, args, steps) = job
             r = subprocess.run([*runner, *args_of(n, name, args, steps)],
                                cwd=tmp, env=clean_env(), capture_output=True, timeout=300)  # it leaves lock files where it runs
-            return judge(name, r.returncode, r.stdout, r.stderr.decode(errors="replace"))
+            return judge(name, r.returncode, r.stdout, r.stderr.decode(errors="replace"), steps)
 
         def run_batch(jobs: list[tuple[int, tuple[str, list[str], dict]]]) -> list[list[dict] | Broken]:
             """The runs in one runner process (its batch command), which starts the engine once for all of them."""
@@ -426,12 +462,12 @@ def runs_of(runner: list[str], definitions: Path, flow: str, version: str, cases
                     raise Broken(redact(f"batch: a line for {e.get('id')!r}, which is not one run of this batch or has one already")[:300])
                 ends[e["id"]] = e
             results: list[list[dict] | Broken] = []
-            for n, (name, _, _) in jobs:
+            for n, (name, _, steps) in jobs:
                 end, f = ends.get(f"r{n}"), out / f"r{n}.jsonl"
                 try:
                     if end is None or not f.is_file():
                         raise Broken(f"{name}: the batch says nothing of this run")
-                    results.append(judge(name, end["exit"], f.read_bytes(), end.get("stderr") or ""))
+                    results.append(judge(name, end["exit"], f.read_bytes(), end.get("stderr") or "", steps))
                 except Broken as e:
                     results.append(e)
             return results
