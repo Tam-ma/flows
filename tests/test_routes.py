@@ -1202,10 +1202,22 @@ class ASpecRoutedOnlyByNewerFieldsKeepsTheReadsRules(Base):
 
     def test_a_route_nested_past_the_json_depth_is_refused(self):
         # JsonSerializer's default MaxDepth is 64 (CatalogFlowPolicy.cs:516 deserializes with default options).
+        # 30 rounds nest 90 levels: past MaxDepth, and well inside the C recursion limit of Python on Windows, which the
+        # test's own json.loads in S() runs into at a few thousand levels.
         route = '"next"'
-        for _ in range(3000):
+        for _ in range(30):
             route = '{"ask": {"choices": {"a": ' + route + "}}}"
         deep = Flow("", S("a", f' "routes": {{"pass": {route}}} '))
+        self.assertTrue(routes.validate(deep)[0].startswith("catalog spec JSON is invalid"))
+        found = routes.findings({"definitionId": "x", "requires": {"engine": ">=15"},
+                                 "customProperties": {"tamma:flowVersion": "1.0.0", "tamma:catalogSpec": deep}})
+        self.assertTrue(found and found[0].startswith("routes: catalog spec JSON is invalid"), found)
+        self.assertEqual(routes.later_fields(deep), [])
+
+    def test_a_spec_too_deep_for_the_json_parser_is_refused_not_a_crash(self):
+        # Built as text, never parsed by the test: routes' own loads may raise RecursionError (Windows) or parse it
+        # and find it too deep (elsewhere); either way it is refused.
+        deep = '{"stages": [' + '{"a": ' * 5000 + "1" + "}" * 5000 + "]}"
         self.assertTrue(routes.validate(deep)[0].startswith("catalog spec JSON is invalid"))
         found = routes.findings({"definitionId": "x", "requires": {"engine": ">=15"},
                                  "customProperties": {"tamma:flowVersion": "1.0.0", "tamma:catalogSpec": deep}})
