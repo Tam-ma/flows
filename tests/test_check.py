@@ -371,6 +371,46 @@ class CheckRepo(unittest.TestCase):
             self.assertEqual(cr.beyond_a_publish("flows-tooling", base, head, {}), [])
         self.assertEqual(len(cr.beyond_a_publish("flow/x", base, {k: v for k, v in good.items() if k != "README.md"}, {})), 1)
 
+    def test_a_flow_branch_keeps_its_own_known_findings_and_procedure_steps(self):
+        """A flow/* branch may take out the known-findings.json entries of the versions its new ones replace, and add
+        procedure-steps.json entries for its own new versions: #155's check asks for both in the same change. Nothing
+        else in either file."""
+        def kf(flows): return json.dumps({"schema": "flows.known-findings.v2", "flows": flows}).encode()
+        def ps(flows): return json.dumps({"schema": "flows.procedure-steps.v1", "flows": flows}).encode()
+        old = {"alpha": {"1.0.0": {"s": ["stops"]}}, "beta": {"1.0.0": {"t": ["acceptance"]}}}
+        steps = {"beta": {"1.0.0": {"t": {"held": "proven"}}}}
+        base = {"brain/alpha/1.0.0.json": brain(), "brain/beta/1.0.0.json": brain("beta"),
+                "known-findings.json": kf(old), "procedure-steps.json": ps(steps)}
+        new = {**base, "brain/alpha/1.0.1.json": brain(v="1.0.1"), "expected/brain/alpha/1.0.1.json": b"{}"}
+        mine = {"alpha": {"1.0.1": {"s": {"by_procedure": "deploy.dev"}}}}
+        for ok in ({"known-findings.json": kf({"beta": old["beta"]})},
+                   {"procedure-steps.json": ps({**steps, **mine})},
+                   {"known-findings.json": kf({"beta": old["beta"]}), "procedure-steps.json": ps({**steps, **mine})}):
+            with self.subTest(ok=sorted(ok)):
+                self.assertEqual(cr.beyond_a_publish("flow/brain-alpha-1.0.1", base, {**new, **ok}, {}), [])
+        for bad, why in (({"known-findings.json": kf({"alpha": old["alpha"]})}, "takes out a flow it adds no version of"),
+                         ({"known-findings.json": kf({**old, "gamma": {"1.0.0": {"u": ["stops"]}}})}, "adds an entry"),
+                         ({"known-findings.json": kf({"alpha": {"1.0.0": {"s": ["stops", "nothing"]}}, "beta": old["beta"]})}, "adds a rule"),
+                         ({"known-findings.json": b"not json"}, "not JSON"),
+                         ({"procedure-steps.json": ps({})}, "takes out an old version's entry"),
+                         ({"procedure-steps.json": ps({"beta": {"1.0.0": {"t": {"held": "all"}}}})}, "changes an old version's entry"),
+                         ({"procedure-steps.json": ps({**steps, "beta": {**steps["beta"], "1.0.1": {"t": {"held": "all"}}}})},
+                          "adds an entry for a version the branch does not add"),
+                         ({"procedure-steps.json": ps({**steps, **mine, "zzz": {}})}, "adds an empty flow key"),
+                         ({"procedure-steps.json": b"[]"}, "not the file's shape")):
+            with self.subTest(why):
+                self.assertEqual(len(cr.beyond_a_publish("flow/brain-alpha-1.0.1", base, {**new, **bad}, {})), 1, why)
+                self.assertEqual(cr.beyond_a_publish("t3/x", base, {**new, **bad}, {}), [])
+        # Both files are kept by Brain flow: a version added in another tier gives no say over a Brain flow's entries.
+        twin = {**base, "lite/beta/1.0.1.json": b"{}"}
+        for bad in ({"known-findings.json": kf({"alpha": old["alpha"]})},
+                    {"procedure-steps.json": ps({"beta": {**steps["beta"], "1.0.1": {"t": {"held": "all"}}}})}):
+            with self.subTest(twin=sorted(bad)):
+                self.assertEqual(len(cr.beyond_a_publish("flow/lite-beta-1.0.1", base, {**twin, **bad}, {})), 1)
+        # Taking out a replaced version's entries needs no new version of another flow: removing both is refused.
+        both = {"known-findings.json": kf({})}
+        self.assertEqual(len(cr.beyond_a_publish("flow/brain-alpha-1.0.1", base, {**new, **both}, {})), 1)
+
     def test_a_flow_branch_changes_no_modes_links_or_submodules(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
