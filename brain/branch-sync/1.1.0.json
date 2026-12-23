@@ -2,7 +2,7 @@
   "$schema": "../../schema/brain-flow.schema.json",
   "definitionId": "branch-sync",
   "name": "Branch sync and conflict resolution",
-  "description": "Branch sync: inspects the branch and its base, gathers the project's branch rules and checks, keeps a backup branch, brings the base's commits in with a merge commit (never a rebase or a force-push), resolves the conflicts that are not the person's, runs the checks, reviews that the result keeps both sides, commits and pushes it, confirms the push, and reports; an abandoned sync puts the branch back at its backup.",
+  "description": "Branch sync: inspects the branch and its base, gathers the project's branch rules and checks, plans the merge by the project's rule for approval, keeps a backup branch, brings the base's commits in with a merge commit (never a rebase or a force-push), resolves the conflicts that are not the person's, runs the checks, reviews that the result keeps both sides, commits and pushes it (a failed push merges the remote branch, runs the checks and pushes once more, then the person decides), checks the remote has it, and reports; an abandoned sync puts the branch back at its backup.",
   "version": 2,
   "requires": {
     "engine": ">=15",
@@ -19,6 +19,9 @@
     "tamma:catalogSpec": {
       "workflow_id": "branch-sync",
       "max_steps": 500,
+      "hashes": [
+        "sync"
+      ],
       "loops": {
         "merge_rounds": {
           "max": 3
@@ -39,10 +42,10 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Read the branch the request names, or the run's branch: its upstream, its base (the pull request's base when it has one, else the default branch), how many commits it is behind and ahead of the base after a fetch, whether it has commits not yet pushed, whether it is protected, and every file `git status` shows changed. Change nothing. Report `state`: behind when the base has commits the branch lacks; up_to_date when it has none; dirty when the worktree has any change, so a merge would mix it in; cannot_push when the branch is protected or lives where this account may not push. Reply data: `branch` (object (name, upstream, head_sha, unpushed: integer)): the branch as git gives it; always present; `base` (object (name, head_sha, from: pull_request | default)): the base and where it comes from; always present; `behind` (integer): commits the base has that the branch lacks; always present; `ahead` (integer): commits the branch has that the base lacks; always present; `changed` (list of (path, status)): every file git shows changed; empty when clean; `state` (behind | up_to_date | dirty | cannot_push): the reported result; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the request names no branch and the run has none. Return `failed` when the repository or the base cannot be read.",
+          "brief": "Read the branch the request names, or the run's branch: its upstream, its base (the pull request's base when it has one, else the default branch), how many commits it is behind and ahead of the base, whether it has commits not yet pushed, whether its upstream has commits it lacks, whether it is protected, and every file `git status` shows changed. This step only reads, and fetches nothing: the remote refs are as of the last fetch (`FETCH_HEAD`); say when that was. Change nothing. Report `state`: behind when the base has commits the branch lacks; up_to_date when it has none; dirty when the worktree has any change, so a merge would mix it in; behind_upstream when its upstream has commits the branch lacks, so a push of the merge would be refused; cannot_push when the branch is protected or lives where this account may not push. Reply data: `branch` (object (name, upstream, head_sha, unpushed: integer, upstream_ahead: integer)): the branch as git gives it; upstream_ahead counts the upstream's commits the branch lacks; always present; `fetched_at` (string or null): when the remote refs were last fetched; null when never; always present; `base` (object (name, head_sha, from: pull_request | default)): the base and where it comes from; always present; `behind` (integer): commits the base has that the branch lacks; always present; `ahead` (integer): commits the branch has that the base lacks; always present; `changed` (list of (path, status)): every file git shows changed; empty when clean; `state` (behind | up_to_date | dirty | behind_upstream | cannot_push): the reported result; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the request names no branch and the run has none. Return `failed` when the repository or the base cannot be read.",
           "acceptance_checks": [
-            "branch.head_sha and base.head_sha are the commits git gives after the fetch",
-            "state is behind only when behind is above 0 and changed is empty",
+            "branch.head_sha and base.head_sha are the commits git gives as of fetched_at",
+            "state is behind only when behind is above 0, changed is empty and upstream_ahead is 0",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
@@ -50,6 +53,7 @@
             "behind",
             "up_to_date",
             "dirty",
+            "behind_upstream",
             "cannot_push"
           ],
           "output": {
@@ -59,6 +63,7 @@
                   "behind",
                   "up_to_date",
                   "dirty",
+                  "behind_upstream",
                   "cannot_push"
                 ]
               }
@@ -72,19 +77,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -94,7 +95,34 @@
               "goto": "report"
             },
             "dirty": {
-              "goto": "report"
+              "ask": {
+                "timeout": "none",
+                "reason": "worktree_has_changes",
+                "choices": {
+                  "recheck": {
+                    "goto": "inspect_branch",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "goto": "report"
+                  }
+                }
+              }
+            },
+            "behind_upstream": {
+              "ask": {
+                "timeout": "none",
+                "reason": "upstream_has_commits",
+                "choices": {
+                  "recheck": {
+                    "goto": "inspect_branch",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "goto": "report"
+                  }
+                }
+              }
             },
             "cannot_push": {
               "goto": "report"
@@ -149,6 +177,102 @@
           }
         },
         {
+          "stage_id": "plan_sync",
+          "title": "Plan the merge for approval",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Plan the merge for the person to approve: the branch and its head, the base commit to merge (inspect_branch's base.head_sha), and the backup branch name backup/<branch>-<UTC time>. Default: the project's recorded rule decides: when it records rebase only, or no merge commits on branches, a merge is not allowed; with no rule recorded, a merge commit is allowed. A rebase is never done by this flow. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Report `merge`: allowed when a merge commit is allowed; not_allowed when the project's rule forbids it, citing the rule. Reads from `inspect_branch`: `branch`, `base`, `behind`, `fetched_at`; from `gather_repo_facts`: `facts`, `open_questions` and its files. Open the files with read. Reply data: `merge` (allowed | not_allowed): the reported result; always present; `plan` (object (branch, head_sha, base, base_commit, backup)): the merge to approve; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Merge plan' with the sections 'Branch', 'Base commit', 'Backup', 'Rule'. Return `blocked` when something only the person can supply is missing. Return `failed` when inspect_branch gave no base.",
+          "acceptance_checks": [
+            "plan.base_commit is inspect_branch's base.head_sha",
+            "policy_used names the merge rule applied",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "inspect_branch",
+            "gather_repo_facts"
+          ],
+          "result": [
+            "allowed",
+            "not_allowed"
+          ],
+          "output": {
+            "report": {
+              "merge": {
+                "enum": [
+                  "allowed",
+                  "not_allowed"
+                ]
+              }
+            },
+            "result_from": "merge"
+          },
+          "hash": {
+            "lock": "sync"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "allowed": "next",
+            "not_allowed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "merge_not_allowed",
+                "choices": {
+                  "merge_anyway": "next",
+                  "stop": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "approve_sync",
+          "title": "Approve the merge",
+          "role": "orchestrator",
+          "kind": "gate",
+          "human_approval_action": "doc.accept.plan",
+          "human_approval_question": "Merge the base commit in 'Merge plan' into the branch with a merge commit, after keeping the backup branch it names? Nothing is pushed before the checks and the review. Stop changes nothing.",
+          "timeout": "none",
+          "choices": {
+            "go": "Merge it",
+            "stop": "Stop"
+          },
+          "routes": {
+            "go": "next",
+            "stop": {
+              "goto": "report"
+            }
+          },
+          "max_retries": 0,
+          "binds": "sync"
+        },
+        {
           "stage_id": "sync_base",
           "title": "Bring the base's commits into the branch",
           "role": "developer",
@@ -163,7 +287,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 0,
-          "brief": "First keep a backup of the branch as it is: create the local branch tamma-backup/<branch>-<UTC time> at branch.head_sha, and never delete it in this run. Then merge the base into the branch with `git merge --no-ff --no-commit` of the fetched base: never rebase, never reset, never force-push, and never touch another branch. Check first that the checked-out branch (`git symbolic-ref HEAD`) is refs/heads/<branch.name>, that HEAD is still branch.head_sha, that no merge, rebase or cherry-pick is in progress, and that the worktree has no change; otherwise return `failed` and change nothing. Report `merge`: clean when the merge has no conflict (it is left staged, for the flow to commit); conflicts when git stops on conflicts, listing each file with its kind. Reads from `inspect_branch`: `branch`, `base`, `behind`; from `gather_repo_facts`: `facts`, `open_questions` and its files. Open the files with read. Reply data: `backup` (object (name, commit)): the backup branch and the commit it holds; always present; `merged` (object (base_commit, from_commit)): the base commit merged and the branch commit it was merged into; always present; `merge` (clean | conflicts): the reported result; always present; `conflicts` (list of (path, kind: content | add_add | modify_delete | rename | binary)): every file git left in conflict; empty when clean; `commands` (list of (command, exit_code)): every git command run; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when another branch is checked out, HEAD moved, an operation is in progress, the worktree has changes, or the backup branch cannot be created.",
+          "brief": "Run exactly the approved plan_sync plan. First keep a backup of the branch as it is: create the local branch the plan names as backup at plan.head_sha, and never delete it in this run. Then merge plan.base_commit into the branch with `git merge --no-ff --no-commit`, with no new fetch: never rebase, never reset, never force-push, and never touch another branch. Check first that the checked-out branch (`git symbolic-ref HEAD`) is refs/heads/<branch.name>, that HEAD is still branch.head_sha, that no merge, rebase or cherry-pick is in progress, and that the worktree has no change; otherwise return `failed` and change nothing. Report `merge`: clean when the merge has no conflict (it is left staged, for the flow to commit); conflicts when git stops on conflicts, listing each file with its kind. Reads from `inspect_branch`: `branch`, `base`, `behind`; from `plan_sync`: `plan`; from `gather_repo_facts`: `facts`, `open_questions` and its files. Open the files with read. Reply data: `backup` (object (name, commit)): the backup branch and the commit it holds; always present; `merged` (object (base_commit, from_commit)): the base commit merged and the branch commit it was merged into; always present; `merge` (clean | conflicts): the reported result; always present; `conflicts` (list of (path, kind: content | add_add | modify_delete | rename | binary)): every file git left in conflict; empty when clean; `commands` (list of (command, exit_code)): every git command run; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when another branch is checked out, HEAD moved, an operation is in progress, the worktree has changes, or the backup branch cannot be created.",
           "acceptance_checks": [
             "backup.commit is inspect_branch's branch.head_sha",
             "No command rebases, resets or force-pushes",
@@ -173,6 +297,7 @@
           ],
           "reads_stages": [
             "inspect_branch",
+            "plan_sync",
             "gather_repo_facts"
           ],
           "result": [
@@ -190,14 +315,11 @@
             },
             "result_from": "merge"
           },
+          "hash": {
+            "match": "sync"
+          },
           "routes": {
             "failed": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
               "ask": {
                 "timeout": "none",
                 "answers": "orchestrator"
@@ -206,16 +328,33 @@
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
             },
             "clean": "next",
-            "conflicts": "next"
+            "conflicts": "next",
+            "hash_changed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "sync_changed_after_approval",
+                "choices": {
+                  "again": {
+                    "goto": "inspect_branch",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
           }
         },
         {
@@ -270,19 +409,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -328,7 +463,6 @@
               "else": {
                 "ask": {
                   "timeout": "none",
-                  "answers": "orchestrator",
                   "reason": "loop_limit",
                   "choices": {
                     "retry": {
@@ -352,19 +486,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -404,19 +534,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -428,7 +554,6 @@
               "else": {
                 "ask": {
                   "timeout": "none",
-                  "answers": "orchestrator",
                   "reason": "loop_limit",
                   "choices": {
                     "retry": {
@@ -467,19 +592,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -498,17 +619,170 @@
             "key": "push"
           },
           "routes": {
-            "pass": "next",
+            "pass": {
+              "goto": "check_remote"
+            },
+            "failed": {
+              "goto": "merge_remote"
+            },
+            "denied": {
+              "goto": "report_not_delivered"
+            }
+          }
+        },
+        {
+          "stage_id": "merge_remote",
+          "title": "Merge the remote branch before pushing again",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read",
+            "bash"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 0,
+          "brief": "The push failed. Fetch the branch from its remote, and merge what the remote has that this branch does not with an ordinary merge commit. Never rebase, never reset, never force anything. Report `state`: merged when the remote had new commits and they merged without a conflict; up_to_date when the remote has nothing this branch lacks, so the push failed for another reason; conflicts when the merge conflicts: then run `git merge --abort`, so the branch is back at its own commit, and list the conflicted files. Reads from `inspect_branch`: `branch`. Reply data: `state` (merged | up_to_date | conflicts): the reported result; always present; `remote_commits` (list of (sha, subject)): the remote's commits merged in; empty unless merged; `conflicts` (list of string): each conflicted file; empty unless conflicts; `head` (string): the branch's commit after this step; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the remote branch cannot be fetched, or the merge cannot be aborted.",
+          "acceptance_checks": [
+            "state is conflicts only when conflicts is not empty",
+            "No command rebased, reset or forced anything",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "inspect_branch"
+          ],
+          "result": [
+            "merged",
+            "up_to_date",
+            "conflicts"
+          ],
+          "output": {
+            "report": {
+              "state": {
+                "enum": [
+                  "merged",
+                  "up_to_date",
+                  "conflicts"
+                ]
+              }
+            },
+            "result_from": "state"
+          },
+          "routes": {
             "failed": {
               "ask": {
                 "timeout": "none",
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
+            "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator"
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "merged": "next",
+            "up_to_date": {
+              "goto": "check_remote"
+            },
+            "conflicts": {
+              "ask": {
+                "timeout": "none",
+                "reason": "remote_conflicts",
+                "choices": {
+                  "resolved_it": {
+                    "goto": "push_again",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "check_remote"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "recheck_merge",
+          "title": "Run the checks again on the remote's commits",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "call": {
+            "type": "verify_gate",
+            "checks": [
+              "build",
+              "tests",
+              "lint"
+            ]
+          },
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "checks_fail_after_remote_merge",
+                "choices": {
+                  "report": {
+                    "goto": "check_remote"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "push_again",
+          "title": "Push the branch again",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "call": {
+            "type": "git_action",
+            "key": "push"
+          },
+          "routes": {
+            "pass": {
+              "goto": "check_remote"
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "push_failed_again",
+                "choices": {
+                  "merge_again": {
+                    "goto": "merge_remote",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "check_remote"
+                  }
+                }
               }
             },
             "denied": {
@@ -517,34 +791,43 @@
           }
         },
         {
-          "stage_id": "confirm_push",
-          "title": "Confirm the merge is on the remote branch",
+          "stage_id": "check_remote",
+          "title": "Check the remote branch has the commit",
           "role": "orchestrator",
           "kind": "work",
           "allowed_tools": [
-            "read"
+            "read",
+            "git_read"
           ],
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Check the result Desktop saved for the push. `commit` must be set, `branch` must be the branch synced, and `remote` must not be null; when `remote` is null, the merge was not pushed: say so and return `failed`. Change nothing. Reads from `inspect_branch`: `branch`; from `push_branch`: `commit`, `branch`, `remote` (the push's saved result). Reply data: `pushed` (object (commit, branch, remote)): the push's result as saved; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when commit is not set, remote is null, or branch is another one.",
+          "brief": "Read the push's saved result, then ask the remote itself (`git ls-remote`) for the branch's head. This step also runs when the push failed, to find out whether it reached the remote. Report `remote`: pushed when the remote branch's head is the local HEAD, the commit just made; not_pushed otherwise. Change nothing. Reads from `push_branch`: `commit`, `branch`, `remote` (the push's saved result; absent when it failed). Reply data: `remote` (pushed | not_pushed): the reported result; always present; `local_head` (string): the local HEAD; always present; `remote_head` (object (remote, branch, sha)): the remote branch's head as the remote gives it; empty object when it has none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the remote cannot be read.",
           "acceptance_checks": [
-            "pushed.commit is set and pushed.remote is not null",
+            "remote is pushed only when remote_head.sha equals local_head",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
-            "inspect_branch",
             "push_branch"
           ],
-          "routes": {
-            "failed": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
+          "result": [
+            "pushed",
+            "not_pushed"
+          ],
+          "output": {
+            "report": {
+              "remote": {
+                "enum": [
+                  "pushed",
+                  "not_pushed"
+                ]
               }
             },
-            "blocked": {
+            "result_from": "remote"
+          },
+          "routes": {
+            "failed": {
               "ask": {
                 "timeout": "none",
                 "answers": "orchestrator"
@@ -553,11 +836,29 @@
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
+                }
+              }
+            },
+            "pushed": "next",
+            "not_pushed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "not_pushed",
+                "choices": {
+                  "push_again": {
+                    "goto": "push_branch",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report"
+                  }
                 }
               }
             }
@@ -574,7 +875,7 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report the run from the earlier steps' results alone: the base merged, the conflicts and how each was resolved, the checks, the pushed commit and the backup branch to go back to; or why nothing was merged (already up to date, changes in the worktree, or a branch this account may not push to). Reads from `inspect_branch`: `state`, `branch`, `base`, `changed`, `open_questions`; from `sync_base`: `backup`, `merged`, `conflicts` (absent when nothing was merged); from `resolve_merge`: `resolved`, `for_person`, `open_questions` (absent when nothing was merged); from `confirm_push`: `pushed`, `open_questions` (absent when nothing was pushed). Reply data: `done` (list of string): what the run did, each with its commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `backup` (string): the backup branch, kept for the person to delete; empty when nothing was merged; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Conflicts', 'Backup', 'Not done'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
+          "brief": "Report the run from the earlier steps' results alone: the base merged, the conflicts and how each was resolved, the checks, the pushed commit and the backup branch to go back to; or why nothing was merged (already up to date, changes in the worktree, or a branch this account may not push to). Reads from `inspect_branch`: `state`, `branch`, `base`, `changed`, `open_questions`; from `sync_base`: `backup`, `merged`, `conflicts` (absent when nothing was merged); from `resolve_merge`: `resolved`, `for_person`, `open_questions` (absent when nothing was merged); from `plan_sync`: `merge`, `policy_used` (absent when nothing was planned); from `merge_remote`: `state`, `remote_commits`, `conflicts` (absent unless a push failed); from `check_remote`: `remote`, `remote_head` (absent when nothing was pushed). Reply data: `done` (list of string): what the run did, each with its commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `backup` (string): the backup branch, kept for the person to delete; empty when nothing was merged; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Conflicts', 'Backup', 'Not done'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
           "acceptance_checks": [
             "backup is sync_base's backup name whenever a merge started",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -584,7 +885,9 @@
             "inspect_branch",
             "sync_base",
             "resolve_merge",
-            "confirm_push"
+            "plan_sync",
+            "merge_remote",
+            "check_remote"
           ],
           "routes": {
             "failed": {
@@ -593,19 +896,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -645,19 +944,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -693,7 +988,9 @@
     "tamma:needsEngine": [
       "calls-and-fill",
       "delivery-result",
+      "hash-lock",
       "on-fail-route",
+      "open-wait",
       "orchestrator-asks",
       "routes",
       "step-outputs",

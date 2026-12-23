@@ -26,7 +26,10 @@
         "diagram_rounds": {
           "max": 3
         },
-        "person": {}
+        "person": {},
+        "orch_retries": {
+          "max": 2
+        }
       },
       "stages": [
         {
@@ -56,19 +59,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -163,19 +162,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -247,7 +242,71 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "update": {
+              "goto": "draft_diagram"
+            },
+            "create": {
+              "goto": "draft_diagram"
+            },
+            "up_to_date": {
+              "goto": "report"
+            }
+          }
+        },
+        {
+          "stage_id": "check_redraft",
+          "title": "Check the worktree is as the run left it",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "The diagram comes back for another draft. Before anything is rewritten, check with git that the branch and HEAD are still check_worktree's start_point, and that `git diff HEAD` and every new file are exactly snapshot_draft's diff and files, apart from the rendered images render_diagram lists in `written`; nothing else may differ. List each difference check_staged found too. Report `worktree`: as_left when that holds; changed otherwise, listing every other difference, which may be the person's own work. Change nothing. Reads from `check_worktree`: `start_point`; from `snapshot_draft`: `diff`, `files`; from `render_diagram`: `written` (absent before the first render); from `check_staged`: `differences` (absent unless the check before the commit sent it back). Reply data: `worktree` (as_left | changed): this step's result; always present; `differences` (list of (path, what)): every difference the run did not make; empty when as_left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be read is a difference. Return `failed` when git cannot be read in the worktree.",
+          "acceptance_checks": [
+            "worktree is as_left only when differences is empty",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "check_worktree",
+            "snapshot_draft",
+            "render_diagram",
+            "check_staged"
+          ],
+          "result": [
+            "as_left",
+            "changed"
+          ],
+          "output": {
+            "report": {
+              "worktree": {
+                "enum": [
+                  "as_left",
+                  "changed"
+                ]
+              }
+            },
+            "result_from": "worktree"
+          },
+          "routes": {
+            "failed": {
               "ask": {
                 "timeout": "none",
                 "answers": "orchestrator"
@@ -256,18 +315,33 @@
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
             },
-            "update": "next",
-            "create": "next",
-            "up_to_date": {
-              "goto": "report"
+            "as_left": {
+              "goto": "draft_diagram"
+            },
+            "changed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "worktree_changed",
+                "choices": {
+                  "resolved_it": {
+                    "goto": "check_redraft",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "goto": "report"
+                  }
+                }
+              }
             }
           }
         },
@@ -286,7 +360,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Write the diagram's source in its format, with every element and edge of locate_diagram and nothing the code does not show, labelled as the code names them. Default: Mermaid when the repository has no diagram format of its own; keep the source next to the docs that use it, and a rendered image only where the repository already keeps one. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Do not commit. When a check sends the diagram back, act on its issues and record each in changes_made. Reads from `state_request`: `subject`, `kind`, `audience`; from `locate_diagram`: `source`, `elements`, `edges`, `stale`; from `render_diagram`: `errors`, `open_questions` (absent on the first pass); from `review_diagram`: `issues`, `open_questions` (absent on the first pass). Reply data: `drawn` (list of string): the ids of the elements and edges drawn; always present; `changed_files` (list of string): every file written or edited; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Diagram' with the sections 'Source', 'Elements', 'What changed'. Return `blocked` when something only the person can supply is missing. Return `failed` when locate_diagram gave nothing to draw.",
+          "brief": "Write the diagram's source in its format, with every element and edge of locate_diagram and nothing the code does not show, labelled as the code names them. Default: Mermaid when the repository has no diagram format of its own; keep the source next to the docs that use it, and a rendered image only where the repository already keeps one. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Do not commit. When the work comes back, every file has already been checked to be as this run left it. When a check sends the diagram back, act on its issues and record each in changes_made. When the person sends it back, act on the person's notes, and record each in changes_made too. Reads from `state_request`: `subject`, `kind`, `audience`; from `locate_diagram`: `source`, `elements`, `edges`, `stale`; from `render_diagram`: `errors`, `open_questions` (absent on the first pass); from `review_diagram`: `issues`, `open_questions` (absent on the first pass). Reply data: `drawn` (list of string): the ids of the elements and edges drawn; always present; `changed_files` (list of string): every file written or edited; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Diagram' with the sections 'Source', 'Elements', 'What changed'. Return `blocked` when something only the person can supply is missing. Return `failed` when locate_diagram gave nothing to draw.",
           "acceptance_checks": [
             "Every element and edge of locate_diagram is drawn",
             "changed_files includes the source file",
@@ -307,7 +381,42 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "snapshot_draft",
+          "title": "Record the worktree as the draft left it",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Record from git the worktree exactly as the new draft leaves it: the full text of `git diff HEAD` for every changed tracked file, the full content of every new file, and for each binary file its path and the blob id git gives for it (`git hash-object`). Change nothing. Reply data: `diff` (string): the full diff and the content of every new file, as git gives them; always present; `files` (list of (path, status, binary: boolean, blob)): every changed or new file; blob only for binary files; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when git cannot be read in the worktree.",
+          "acceptance_checks": [
+            "files lists every file git shows changed or new",
+            "diff holds the full text, nothing summarised",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "routes": {
+            "failed": {
               "ask": {
                 "timeout": "none",
                 "answers": "orchestrator"
@@ -316,10 +425,12 @@
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -340,7 +451,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Render the source with the project's render command, as gather_repo_facts records it, or the format's own renderer when the project records none (mermaid-cli for Mermaid, plantuml for PlantUML), and keep the command, its exit code and its errors, with every secret, token, credential, and home or user path in them replaced by <redacted>. Write no file outside the run's folder unless the repository keeps rendered images. Report `render`: rendered when it exits 0, render_failed when it fails on the source, no_renderer when no renderer for the format can run here. Reads from `gather_repo_facts`: `facts`, `open_questions` and its files; from `draft_diagram`: `changed_files`, `open_questions`. Open the files with read. Reply data: `render` (rendered | render_failed | no_renderer): the reported result; always present; `command` (object (command, exit_code)): the render command run; empty object when no_renderer; `errors` (list of string): the renderer's errors; empty unless render_failed; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the source file cannot be read.",
+          "brief": "Render the source with the project's render command, as gather_repo_facts records it, or the format's own renderer when the project records none (mermaid-cli for Mermaid, plantuml for PlantUML), and keep the command, its exit code and its errors, with every secret, token, credential, and home or user path in them replaced by <redacted>. Write no file outside the run's folder unless the repository keeps rendered images. Report `render`: rendered when it exits 0, render_failed when it fails on the source, no_renderer when no renderer for the format can run here. Reads from `gather_repo_facts`: `facts`, `open_questions` and its files; from `draft_diagram`: `changed_files`, `open_questions`. Open the files with read. Reply data: `render` (rendered | render_failed | no_renderer): the reported result; always present; `command` (object (command, exit_code)): the render command run; empty object when no_renderer; `errors` (list of string): the renderer's errors; empty unless render_failed; `written` (list of string): each rendered image the renderer wrote in the repository; empty when none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the source file cannot be read.",
           "acceptance_checks": [
             "command gives the exit code, or render is no_renderer with the reason",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -374,26 +485,22 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
             },
             "rendered": "next",
             "render_failed": {
-              "goto": "draft_diagram",
+              "goto": "check_redraft",
               "loop": "diagram_rounds",
               "else": {
                 "ask": {
@@ -401,12 +508,26 @@
                   "answers": "orchestrator",
                   "reason": "loop_limit",
                   "choices": {
-                    "retry": {
-                      "goto": "draft_diagram",
-                      "loop": "person",
-                      "reset": [
-                        "diagram_rounds"
-                      ]
+                    "once_more": {
+                      "goto": "check_redraft",
+                      "loop": "orch_retries",
+                      "else": {
+                        "ask": {
+                          "timeout": "none",
+                          "reason": "loop_limit",
+                          "choices": {
+                            "retry": {
+                              "goto": "check_redraft",
+                              "loop": "person",
+                              "reset": [
+                                "diagram_rounds",
+                                "orch_retries"
+                              ]
+                            },
+                            "abort": "escalate"
+                          }
+                        }
+                      }
                     },
                     "abort": "escalate"
                   }
@@ -460,26 +581,22 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
             },
             "pass": "next",
             "revise": {
-              "goto": "draft_diagram",
+              "goto": "check_redraft",
               "loop": "diagram_rounds",
               "else": {
                 "ask": {
@@ -487,12 +604,26 @@
                   "answers": "orchestrator",
                   "reason": "loop_limit",
                   "choices": {
-                    "retry": {
-                      "goto": "draft_diagram",
-                      "loop": "person",
-                      "reset": [
-                        "diagram_rounds"
-                      ]
+                    "once_more": {
+                      "goto": "check_redraft",
+                      "loop": "orch_retries",
+                      "else": {
+                        "ask": {
+                          "timeout": "none",
+                          "reason": "loop_limit",
+                          "choices": {
+                            "retry": {
+                              "goto": "check_redraft",
+                              "loop": "person",
+                              "reset": [
+                                "diagram_rounds",
+                                "orch_retries"
+                              ]
+                            },
+                            "abort": "escalate"
+                          }
+                        }
+                      }
                     },
                     "abort": "escalate"
                   }
@@ -520,9 +651,6 @@
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
-          "reads_stages": [
-            "check_worktree"
-          ],
           "hash": {
             "lock": "diagram"
           },
@@ -533,19 +661,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -568,7 +692,7 @@
           "routes": {
             "accept": "next",
             "change": {
-              "goto": "draft_diagram",
+              "goto": "check_redraft",
               "loop": "person"
             },
             "stop": {
@@ -625,26 +749,22 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
             },
             "yes": "next",
             "no": {
-              "goto": "draft_diagram",
+              "goto": "check_redraft",
               "loop": "diagram_rounds",
               "else": {
                 "ask": {
@@ -652,12 +772,26 @@
                   "answers": "orchestrator",
                   "reason": "loop_limit",
                   "choices": {
-                    "retry": {
-                      "goto": "draft_diagram",
-                      "loop": "person",
-                      "reset": [
-                        "diagram_rounds"
-                      ]
+                    "once_more": {
+                      "goto": "check_redraft",
+                      "loop": "orch_retries",
+                      "else": {
+                        "ask": {
+                          "timeout": "none",
+                          "reason": "loop_limit",
+                          "choices": {
+                            "retry": {
+                              "goto": "check_redraft",
+                              "loop": "person",
+                              "reset": [
+                                "diagram_rounds",
+                                "orch_retries"
+                              ]
+                            },
+                            "abort": "escalate"
+                          }
+                        }
+                      }
                     },
                     "abort": "escalate"
                   }
@@ -670,7 +804,7 @@
                 "reason": "diagram_changed_after_approval",
                 "choices": {
                   "again": {
-                    "goto": "draft_diagram",
+                    "goto": "check_redraft",
                     "loop": "person"
                   },
                   "stop": {
@@ -700,19 +834,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -734,12 +864,6 @@
             "pass": "next",
             "failed": {
               "goto": "check_remote"
-            },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
             },
             "denied": {
               "goto": "report_not_delivered"
@@ -789,19 +913,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -840,12 +960,6 @@
             "failed": {
               "goto": "confirm_delivery"
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "goto": "report_not_delivered"
             }
@@ -864,7 +978,7 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Check the results Desktop saved for the push and the pull request: the push's `commit` must be set and its `remote` must not be null (when the push failed and its result is absent, check_remote's remote_head stands for it), and the pull request's `pull_request` must have its `number` and its `url`. Then ask the forge itself: the pull request is open, its head is this repository's branch that was pushed, and its head commit is the local HEAD. This step also runs when opening the pull request failed: then look on the forge for an open pull request from the branch. Report `pr`: open when one is there as described; missing when none is. Change nothing. Reads from `push_branch`: `commit`, `branch`, `remote` (the push's saved result; absent when it failed); from `check_remote`: `remote`, `local_head`, `remote_head`; from `open_pr`: `commit`, `remote`, `pull_request` (the pull request's saved result; absent when it failed). Reply data: `pr` (open | missing): the reported result; always present; `pushed` (object (commit, branch, remote)): the push's result as saved; always present; `pull_request` (object (number, url, head_repo, head_branch, head_sha, state)): the pull request as the forge gives it now; empty object when missing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the forge cannot be read.",
+          "brief": "Check the results Desktop saved for the push and the pull request: the push's `commit` must be set and its `remote` must not be null (when the push failed and its result is absent, check_remote's remote_head stands for it), and the pull request's `pull_request` must have its `number` and its `url`. Then ask the forge itself: the pull request is open, its head is this repository's branch that was pushed, and its head commit is the local HEAD. This step also runs when opening the pull request failed: then look on the forge for an open pull request from the branch. Report `pr`: open when one is there as described; missing when none is. Change nothing. Reads from `push_branch`: `commit`, `branch`, `remote` (the push's saved result; absent when it failed); from `check_remote`: `remote`, `local_head`, `remote_head`; from `open_pr`: `commit`, `remote`, `pull_request` (the pull request's saved result; absent when it failed). Reply data: `pr` (open | missing): the reported result; always present; `pushed` (object (commit, branch, remote)): the push's result as saved; empty object when the push's result is absent; `pull_request` (object (number, url, head_repo, head_branch, head_sha, state)): the pull request as the forge gives it now; empty object when missing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the forge cannot be read.",
           "acceptance_checks": [
             "pr is open only when the forge's head commit is the local HEAD and the pull request is open",
             "pull_request has its number and url when pr is open",
@@ -898,19 +1012,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -965,19 +1075,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }

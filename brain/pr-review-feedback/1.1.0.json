@@ -2,7 +2,7 @@
   "$schema": "../../schema/brain-flow.schema.json",
   "definitionId": "pr-review-feedback",
   "name": "PR review feedback resolution",
-  "description": "Pull request feedback: reads the unresolved review threads and checks out the pull request's branch, gathers the repository's conventions, decides a response to each comment, makes the approved fixes with their tests, runs the checks and a self-review, commits and pushes them, confirms the push, then drafts replies that cite the commit and posts them once the person approves, and reports.",
+  "description": "Pull request feedback: reads the unresolved review threads, checks out the pull request's branch, gathers the repository's conventions, decides a response to each comment, makes the approved fixes with their tests, runs the checks and a self-review, commits and pushes them, confirms the push, then drafts replies that cite the commit and posts them once the person approves, and reports.",
   "version": 2,
   "requires": {
     "engine": ">=15",
@@ -27,12 +27,15 @@
         "fix_rounds": {
           "max": 3
         },
-        "person": {}
+        "person": {},
+        "orch_retries": {
+          "max": 2
+        }
       },
       "stages": [
         {
           "stage_id": "read_feedback",
-          "title": "Read the review feedback and check out the pull request's branch",
+          "title": "Read the review feedback",
           "role": "orchestrator",
           "kind": "work",
           "allowed_tools": [
@@ -40,18 +43,15 @@
             "grep",
             "glob",
             "git_read",
-            "forge_read",
-            "bash"
+            "forge_read"
           ],
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Read the pull request the request names, from the forge: its number, link, title, description, base and head branches, the repository the head branch lives in, head commit, author and state, the issues it links, the reviews on it, and every unresolved review thread. List every piece of feedback to answer in `feedback`: each unresolved thread (kind thread, ids T1, T2, ..., with the id of its first comment, its file and line), and each review that requests changes and has no unresolved thread of its own (kind review, ids V1, V2, ..., with its review id; it is answered on the pull request itself). Before switching branches, check the run's worktree: when `git status` shows any change, return `blocked`, so that no earlier change enters this run's commit. Then switch it to the pull request's head branch, tracking the forge's copy, at its head commit, so that later commits land on that branch. Change no file. Report `state`: has_feedback when the pull request is open and feedback has at least one item; none when it is open with none; not_open when it is closed or merged; cannot_push when the head branch lives where this account may not push (a fork that does not allow edits by maintainers). Return `blocked` too when feedback would have more than 50 items, the most one run posts replies to. Reply data: `pr` (object (number, url, title, body, base, head, head_repo, head_sha, author)): the pull request as the forge gives it; head_repo is the owner and name of the repository its head branch lives in; always present; `linked_issues` (list of (ref, url, title, acceptance_criteria: list of string)): the issues it closes or names; empty when it names none; `state` (has_feedback | none | not_open | cannot_push): the reported result; always present; `feedback` (list of (id, kind: thread | review, comment_id, review_id, path, line, author, body, url)): every piece of feedback to answer, at most 50; comment_id is set for a thread (a reply goes to it), review_id for a review; empty when there is none; `reviews` (list of (id, author, state, body, url)): every review on the pull request; empty when there are none; `checkout` (object (branch, head_sha, worktree, was_clean: boolean)): the branch checked out, its commit, and whether the worktree had no change before; empty object unless state is has_feedback; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the request names no pull request and the run's branch has none, the worktree has changes, or feedback would have more than 50 items. Return `failed` when the pull request cannot be read from the forge, or its head branch cannot be checked out.",
+          "brief": "Read the pull request the request names, from the forge: its number, link, title, description, base and head branches, the repository the head branch lives in, head commit, author and state, the issues it links, the reviews on it, and every unresolved review thread. List every piece of feedback to answer in `feedback`: each unresolved thread (kind thread, ids T1, T2, ..., with the id of its first comment, its file and line), and each review that requests changes and has no unresolved thread of its own (kind review, ids V1, V2, ..., with its review id; it is answered on the pull request itself). Check the run's worktree too: when `git status` shows any change, return `blocked`, so that no earlier change enters this run's commit. This step only reads: it switches no branch and changes no file. Report `state`: has_feedback when the pull request is open and feedback has at least one item; none when it is open with none; not_open when it is closed or merged; cannot_push when the head branch lives where this account may not push (a fork that does not allow edits by maintainers). Return `blocked` too when feedback would have more than 50 items, the most one run posts replies to. Reply data: `pr` (object (number, url, title, body, base, head, head_repo, head_sha, author)): the pull request as the forge gives it; head_repo is the owner and name of the repository its head branch lives in; always present; `linked_issues` (list of (ref, url, title, acceptance_criteria: list of string)): the issues it closes or names; empty when it names none; `state` (has_feedback | none | not_open | cannot_push): the reported result; always present; `feedback` (list of (id, kind: thread | review, comment_id, review_id, path, line, author, body, url)): every piece of feedback to answer, at most 50; comment_id is set for a thread (a reply goes to it), review_id for a review; empty when there is none; `reviews` (list of (id, author, state, body, url)): every review on the pull request; empty when there are none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the request names no pull request and the run's branch has none, the worktree has changes, or feedback would have more than 50 items. Return `failed` when the pull request cannot be read from the forge.",
           "acceptance_checks": [
             "Every unresolved thread is in feedback with its comment_id, file, line and link",
             "Every review that requests changes without a thread of its own is in feedback with its review_id",
-            "checkout.was_clean is true",
-            "checkout.branch is the pull request's head branch and checkout.head_sha its head commit",
             "state follows the rule in the brief",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
@@ -82,19 +82,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -112,6 +108,63 @@
           }
         },
         {
+          "stage_id": "checkout_branch",
+          "title": "Check out the pull request's branch",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read",
+            "bash"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 0,
+          "brief": "Switch the run's worktree to the pull request's head branch, tracking the forge's copy, at read_feedback's pr.head_sha, so that later commits land on that branch. Check first that `git status` shows no change; when it shows any, return `blocked` and switch nothing. Change no file. Reads from `read_feedback`: `pr`. Reply data: `checkout` (object (branch, head_sha, worktree, was_clean: boolean)): the branch checked out, its commit, and whether the worktree had no change before; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the worktree has changes. Return `failed` when the head branch cannot be checked out.",
+          "acceptance_checks": [
+            "checkout.was_clean is true",
+            "checkout.branch is the pull request's head branch and checkout.head_sha its head commit",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "read_feedback"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "reason": "worktree_has_changes",
+                "choices": {
+                  "recheck": "retry",
+                  "stop": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
           "stage_id": "gather_repo_facts",
           "title": "Gather the repository facts on the pull request's branch",
           "role": "researcher",
@@ -123,7 +176,8 @@
               "focus": "the contributing guide, review guidelines, the build, test and lint commands, and the conventions of the files the review threads name, on the pull request's branch"
             },
             "reads_stages": [
-              "read_feedback"
+              "read_feedback",
+              "checkout_branch"
             ]
           },
           "routes": {
@@ -172,7 +226,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Decide, for every item of feedback, one response: fix (the comment is right and the change belongs in this pull request), reply (the comment is a question, or you disagree, with the reason from the code), already_done (the head already does it; say where), or needs_person (only the person can choose, such as a change of scope or of a public contract). For each fix, plan the change: the files, what changes and the test that shows it. Default: a requested change outside the pull request's linked issues and description is answered with reply and a suggested follow-up, not fixed here. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Report `next_step`: fixes when at least one response is fix, replies_only otherwise. Act on the person's notes when the plan comes back from approval. Reads from `read_feedback`: `pr`, `linked_issues`, `feedback`, `reviews`, `checkout`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `responses` (list of (feedback_id, decision: fix | reply | already_done | needs_person, reason, evidence: list of (path, line))): one per item of feedback; always present; `changes` (list of (id, feedback_ids: list of string, files: list of string, what, test)): one per planned fix, ids F1, F2, ...; empty when next_step is replies_only; `next_step` (fixes | replies_only): the reported result; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Feedback plan' with the sections 'Responses', 'Changes', 'Needs the person', 'Not checked'. Return `blocked` when something only the person can supply is missing. Return `failed` when read_feedback gave no feedback to answer.",
+          "brief": "Decide, for every item of feedback, one response: fix (the comment is right and the change belongs in this pull request), reply (the comment is a question, or you disagree, with the reason from the code), already_done (the head already does it; say where), or needs_person (only the person can choose, such as a change of scope or of a public contract). For each fix, plan the change: the files, what changes and the test that shows it. Default: a requested change outside the pull request's linked issues and description is answered with reply and a suggested follow-up, not fixed here. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Report `next_step`: fixes when at least one response is fix, replies_only otherwise. Act on the person's notes when the plan comes back from approval. Reads from `read_feedback`: `pr`, `linked_issues`, `feedback`, `reviews`; from `checkout_branch`: `checkout`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `responses` (list of (feedback_id, decision: fix | reply | already_done | needs_person, reason, evidence: list of (path, line))): one per item of feedback; always present; `changes` (list of (id, feedback_ids: list of string, files: list of string, what, test)): one per planned fix, ids F1, F2, ...; empty when next_step is replies_only; `next_step` (fixes | replies_only): the reported result; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Feedback plan' with the sections 'Responses', 'Changes', 'Needs the person', 'Not checked'. Return `blocked` when something only the person can supply is missing. Return `failed` when read_feedback gave no feedback to answer.",
           "acceptance_checks": [
             "Every item of feedback has one response",
             "Every fix response is covered by a change, and every change names its feedback, files and test",
@@ -182,6 +236,7 @@
           ],
           "reads_stages": [
             "read_feedback",
+            "checkout_branch",
             "gather_repo_facts"
           ],
           "result": [
@@ -209,19 +264,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -236,7 +287,7 @@
           "role": "orchestrator",
           "kind": "gate",
           "human_approval_action": "doc.accept.plan",
-          "human_approval_question": "Go ahead with the responses and changes in 'Feedback plan' on this pull request's branch? Change sends it back to be planned again with your notes; Stop ends the run with nothing changed.",
+          "human_approval_question": "Go ahead with the responses and changes in 'Feedback plan' on this pull request's branch? Change sends it back to be planned again with your notes; Stop ends the run with no file changed; the worktree stays on the pull request's branch.",
           "timeout": "none",
           "choices": {
             "go": "Go ahead",
@@ -272,7 +323,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "First check that HEAD is read_feedback's checkout.head_sha on its checkout.branch; when either moved, return `failed` and change nothing. Then, when check_scope sent the work back, undo the change of every file it found outside the plan, and only those whose content is still the blob check_scope saw; leave any other, and return `failed` once the rest is done, so no change made since is lost. Then check that every file `git status` shows changed is one the plan's changes name (none on the first pass); otherwise return `failed`. Make the changes of the approved plan on the checked-out branch, and nothing else: each change with the test it names. Run the project's test and lint commands as gather_repo_facts records them before you finish. Do not commit: the flow commits after the checks. When the self-review sends the work back, act on its issues and record each in changes_made. Reads from `read_feedback`: `checkout`; from `gather_repo_facts`: `commit`, `facts`, `open_questions` and its files; from `plan_responses`: `changes`, `responses`, `open_questions` and its files; from `self_review`: `issues`, `open_questions` (absent on the first pass); from `check_scope`: `scope`, `changed` (absent unless it sent the work back). Open the files with read. Reply data: `done` (list of (change_id, files: list of string, test)): one per planned change; always present; `changes_made` (list of (issue_id, change)): one per issue of self_review; empty on the first pass; `commands` (list of (command, exit_code)): the test and lint commands run; always present; `changed_files` (list of (path, status)): every file `git status` shows changed on the branch when you finish; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the checkout is not on read_feedback's branch, or a planned change cannot be made as planned.",
+          "brief": "First check that HEAD is checkout_branch's checkout.head_sha on its checkout.branch; when either moved, return `failed` and change nothing. Then, when check_scope sent the work back, undo the change of every file it found outside the plan, and only those whose content is still the blob check_scope saw; leave any other, and return `failed` once the rest is done, so no change made since is lost. Then check that every file `git status` shows changed is one the plan's changes name (none on the first pass); otherwise return `failed`. Make the changes of the approved plan on the checked-out branch, and nothing else: each change with the test it names. Run the project's test and lint commands as gather_repo_facts records them before you finish. Do not commit: the flow commits after the checks. When the self-review sends the work back, act on its issues and record each in changes_made. Reads from `checkout_branch`: `checkout`; from `gather_repo_facts`: `commit`, `facts`, `open_questions` and its files; from `plan_responses`: `changes`, `responses`, `open_questions` and its files; from `self_review`: `issues`, `open_questions` (absent on the first pass); from `check_scope`: `scope`, `changed` (absent unless it sent the work back). Open the files with read. Reply data: `done` (list of (change_id, files: list of string, test)): one per planned change; always present; `changes_made` (list of (issue_id, change)): one per issue of self_review; empty on the first pass; `commands` (list of (command, exit_code)): the test and lint commands run; always present; `changed_files` (list of (path, status)): every file `git status` shows changed on the branch when you finish; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the checkout is not on read_feedback's branch, or a planned change cannot be made as planned.",
           "acceptance_checks": [
             "Every planned change is in done with its test",
             "No file outside the plan's changes was edited, and changed_files lists every changed file",
@@ -282,6 +333,7 @@
           ],
           "reads_stages": [
             "read_feedback",
+            "checkout_branch",
             "gather_repo_facts",
             "plan_responses",
             "self_review",
@@ -302,19 +354,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -335,7 +383,6 @@
               }
             }
           },
-          "retries": 1,
           "hash": {
             "match": "plan"
           }
@@ -374,12 +421,26 @@
                   "answers": "orchestrator",
                   "reason": "loop_limit",
                   "choices": {
-                    "retry": {
+                    "once_more": {
                       "goto": "implement_fixes",
-                      "loop": "person",
-                      "reset": [
-                        "fix_rounds"
-                      ]
+                      "loop": "orch_retries",
+                      "else": {
+                        "ask": {
+                          "timeout": "none",
+                          "reason": "loop_limit",
+                          "choices": {
+                            "retry": {
+                              "goto": "implement_fixes",
+                              "loop": "person",
+                              "reset": [
+                                "fix_rounds",
+                                "orch_retries"
+                              ]
+                            },
+                            "abort": "escalate"
+                          }
+                        }
+                      }
                     },
                     "abort": "escalate"
                   }
@@ -392,19 +453,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -424,7 +481,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "review_approved",
           "max_retries": 2,
-          "brief": "Check the uncommitted change on the branch before it is committed: open every file in implement_fixes' changed_files. Every planned change is made with its test, every thread answered with fix is really addressed, no file outside the plan's changes is in changed_files, and the change adds no secret or personal data. Approve only when all of that holds. Each issue's owner is `implement_fixes`. Reads from `read_feedback`: `feedback`, `checkout`; from `plan_responses`: `changes`, `responses` and its files; from `implement_fixes`: `done`, `changes_made`, `commands`, `changed_files`, `open_questions`. Open the files with read. Reply data: `approved` (true, false or null): true only when every rule above holds; false otherwise, each failure with an issue; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change, ids R1, R2, ...; owner is implement_fixes; empty when approved is true; `checked` (list of (change_id, verdict: done | missing | wrong)): one per planned change; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be checked is an issue. Return `failed` when a changed file cannot be opened, or implement_fixes gave nothing to check; that is an execution failure, never the verdict.",
+          "brief": "Check the uncommitted change on the branch before it is committed: open every file in implement_fixes' changed_files. Every planned change is made with its test, every thread answered with fix is really addressed, no file outside the plan's changes is in changed_files, and the change adds no secret or personal data. Approve only when all of that holds. Each issue's owner is `implement_fixes`. Reads from `read_feedback`: `feedback`; from `checkout_branch`: `checkout`; from `plan_responses`: `changes`, `responses` and its files; from `implement_fixes`: `done`, `changes_made`, `commands`, `changed_files`, `open_questions`. Open the files with read. Reply data: `approved` (true, false or null): true only when every rule above holds; false otherwise, each failure with an issue; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change, ids R1, R2, ...; owner is implement_fixes; empty when approved is true; `checked` (list of (change_id, verdict: done | missing | wrong)): one per planned change; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be checked is an issue. Return `failed` when a changed file cannot be opened, or implement_fixes gave nothing to check; that is an execution failure, never the verdict.",
           "acceptance_checks": [
             "checked has one entry per planned change",
             "approved is true only when every entry is done and no file outside the plan changed",
@@ -434,6 +491,7 @@
           ],
           "reads_stages": [
             "read_feedback",
+            "checkout_branch",
             "plan_responses",
             "implement_fixes"
           ],
@@ -452,19 +510,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -479,12 +533,26 @@
                   "answers": "orchestrator",
                   "reason": "loop_limit",
                   "choices": {
-                    "retry": {
+                    "once_more": {
                       "goto": "implement_fixes",
-                      "loop": "person",
-                      "reset": [
-                        "fix_rounds"
-                      ]
+                      "loop": "orch_retries",
+                      "else": {
+                        "ask": {
+                          "timeout": "none",
+                          "reason": "loop_limit",
+                          "choices": {
+                            "retry": {
+                              "goto": "implement_fixes",
+                              "loop": "person",
+                              "reset": [
+                                "fix_rounds",
+                                "orch_retries"
+                              ]
+                            },
+                            "abort": "escalate"
+                          }
+                        }
+                      }
                     },
                     "abort": "escalate"
                   }
@@ -507,7 +575,7 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Read from git itself what the commit would take: the branch, HEAD, and every file `git status` shows changed or new. HEAD must still be read_feedback's checkout.head_sha on its checkout.branch, and every changed file must be one the approved plan's changes name. Report `scope`: in_scope when that holds; out_of_scope when a file outside the plan changed or HEAD or the branch moved. Change nothing. Reads from `read_feedback`: `checkout`; from `plan_responses`: `changes`. Reply data: `scope` (in_scope | out_of_scope): the reported result; always present; `head` (object (branch, commit)): the branch and HEAD as git gives them; always present; `changed` (list of (path, status, in_plan: boolean, blob)): every file git shows changed or new; blob is the id git gives its content now (`git hash-object`); always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be read is out_of_scope. Return `failed` when git cannot be read in the worktree.",
+          "brief": "Read from git itself what the commit would take: the branch, HEAD, and every file `git status` shows changed or new. HEAD must still be checkout_branch's checkout.head_sha on its checkout.branch, and every changed file must be one the approved plan's changes name. Report `scope`: in_scope when that holds; out_of_scope when a file outside the plan changed or HEAD or the branch moved. Change nothing. Reads from `checkout_branch`: `checkout`; from `plan_responses`: `changes`. Reply data: `scope` (in_scope | out_of_scope): the reported result; always present; `head` (object (branch, commit)): the branch and HEAD as git gives them; always present; `changed` (list of (path, status, in_plan: boolean, blob)): every file git shows changed or new; blob is the id git gives its content now (`git hash-object`); always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be read is out_of_scope. Return `failed` when git cannot be read in the worktree.",
           "acceptance_checks": [
             "changed lists every file git shows changed or new",
             "scope is in_scope only when every changed file is in the plan and HEAD has not moved",
@@ -516,6 +584,7 @@
           ],
           "reads_stages": [
             "read_feedback",
+            "checkout_branch",
             "plan_responses"
           ],
           "result": [
@@ -548,19 +617,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -575,12 +640,26 @@
                   "answers": "orchestrator",
                   "reason": "loop_limit",
                   "choices": {
-                    "retry": {
+                    "once_more": {
                       "goto": "implement_fixes",
-                      "loop": "person",
-                      "reset": [
-                        "fix_rounds"
-                      ]
+                      "loop": "orch_retries",
+                      "else": {
+                        "ask": {
+                          "timeout": "none",
+                          "reason": "loop_limit",
+                          "choices": {
+                            "retry": {
+                              "goto": "implement_fixes",
+                              "loop": "person",
+                              "reset": [
+                                "fix_rounds",
+                                "orch_retries"
+                              ]
+                            },
+                            "abort": "escalate"
+                          }
+                        }
+                      }
                     },
                     "abort": "escalate"
                   }
@@ -616,19 +695,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -662,12 +737,6 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "goto": "report_not_delivered"
             }
@@ -684,17 +753,32 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Check the result Desktop saved for the push. `commit` must be set, and `remote` must name the forge the pull request lives on, with `branch` its head branch. When `remote` is null, the work was not pushed: say so and return `failed`. Change nothing. Reads from `read_feedback`: `pr`, `checkout`; from `push`: `commit`, `branch`, `remote` (the push's saved result). Reply data: `pushed` (object (commit, branch, remote)): the push's result as saved; always present; `matches` (boolean): true when branch is the pull request's head branch and remote is set; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when commit is not set, remote is null, or branch is not the pull request's head branch.",
+          "brief": "Check the result Desktop saved for the push. `commit` must be set, and `remote` must name the forge the pull request lives on, with `branch` its head branch. Report `push`: matches when all of that holds; differs when `remote` is null, `commit` is not set, or `branch` is another one, saying which. Change nothing. Reads from `read_feedback`: `pr`; from `checkout_branch`: `checkout`; from `push`: `commit`, `branch`, `remote` (the push's saved result). Reply data: `push` (matches | differs): the reported result; always present; `pushed` (object (commit, branch, remote)): the push's result as saved; empty object when it is absent; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the push's saved result cannot be read.",
           "acceptance_checks": [
-            "pushed.commit is set and pushed.remote is not null",
-            "matches is true only when the branch is the pull request's head branch",
+            "push is matches only when pushed.commit is set, pushed.remote is not null and the branch is the pull request's head branch",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
             "read_feedback",
+            "checkout_branch",
             "push"
           ],
+          "result": [
+            "matches",
+            "differs"
+          ],
+          "output": {
+            "report": {
+              "push": {
+                "enum": [
+                  "matches",
+                  "differs"
+                ]
+              }
+            },
+            "result_from": "push"
+          },
           "when": [
             {
               "stage": "plan_responses",
@@ -710,20 +794,32 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
+                }
+              }
+            },
+            "matches": "next",
+            "differs": {
+              "ask": {
+                "timeout": "none",
+                "reason": "push_not_on_pull_request",
+                "choices": {
+                  "push_again": {
+                    "goto": "push",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report"
+                  }
                 }
               }
             }
@@ -742,15 +838,31 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Read the local HEAD with git, and the pull request's head commit and head repository from the forge. The forge's head commit must equal the local HEAD, and its head repository must be read_feedback's pr.head_repo: only then did the fixes reach this pull request, fork or not. Change nothing. Reads from `read_feedback`: `pr`, `checkout`. Reply data: `local_head` (string): the local HEAD commit; always present; `forge_head` (object (sha, repo)): the pull request's head as the forge gives it now; always present; `matches` (boolean): true when forge_head.sha equals local_head and forge_head.repo is pr.head_repo; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the forge's head commit is not the local HEAD, or its head repository is another one.",
+          "brief": "Read the local HEAD with git, and the pull request's head commit and head repository from the forge. The forge's head commit must equal the local HEAD, and its head repository must be read_feedback's pr.head_repo: only then did the fixes reach this pull request, fork or not. Report `head`: matches when both hold; differs otherwise, saying which. Change nothing. Reads from `read_feedback`: `pr`; from `checkout_branch`: `checkout`. Reply data: `local_head` (string): the local HEAD commit; always present; `forge_head` (object (sha, repo)): the pull request's head as the forge gives it now; always present; `head` (matches | differs): the reported result; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the forge cannot be read.",
           "acceptance_checks": [
-            "matches is true only when the forge's head commit and repository are the pushed ones",
+            "head is matches only when the forge's head commit and repository are the pushed ones",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
-            "read_feedback"
+            "read_feedback",
+            "checkout_branch"
           ],
+          "result": [
+            "matches",
+            "differs"
+          ],
+          "output": {
+            "report": {
+              "head": {
+                "enum": [
+                  "matches",
+                  "differs"
+                ]
+              }
+            },
+            "result_from": "head"
+          },
           "when": [
             {
               "stage": "plan_responses",
@@ -766,20 +878,32 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
+                }
+              }
+            },
+            "matches": "next",
+            "differs": {
+              "ask": {
+                "timeout": "none",
+                "reason": "pull_request_head_differs",
+                "choices": {
+                  "push_again": {
+                    "goto": "push",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report"
+                  }
                 }
               }
             }
@@ -820,19 +944,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -889,12 +1009,6 @@
             "failed": {
               "goto": "confirm_replies"
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "hash_changed": {
               "ask": {
                 "timeout": "none",
@@ -913,7 +1027,6 @@
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
@@ -976,19 +1089,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -1034,7 +1143,7 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report the run from the earlier steps' results alone: what was fixed, with the commit; what was answered; what waits for the person; and why the run stopped early when it did (no feedback, the pull request not open, a branch this account may not push to, or the person stopping it). Reads from `read_feedback`: `pr`, `state`, `open_questions`; from `plan_responses`: `responses`, `open_questions` and its files; from `confirm_push`: `pushed`, `open_questions` (absent when nothing was fixed); from `confirm_replies`: `outcome`, `found`, `missing`, `open_questions` (absent when no reply was posted). Open the files with read. Reply data: `done` (list of string): what the run did, each with its link or commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every needs_person response, unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
+          "brief": "Report the run from the earlier steps' results alone: what was fixed, with the commit; what was answered; what waits for the person; and why the run stopped early when it did (no feedback, the pull request not open, a branch this account may not push to, or the person stopping it). When posting the replies was refused, say that no reply was posted and list the replies left in the run's folder. Reads from `read_feedback`: `pr`, `state`, `open_questions`; from `plan_responses`: `responses`, `open_questions` and its files; from `confirm_push`: `push`, `pushed`, `open_questions` (absent when nothing was fixed); from `check_pr_head`: `head`, `forge_head` (absent when nothing was fixed); from `draft_replies`: `replies` (absent when no reply was drafted); from `confirm_replies`: `outcome`, `found`, `missing`, `open_questions` (absent when no reply was posted). Open the files with read. Reply data: `done` (list of string): what the run did, each with its link or commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every needs_person response, unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
           "acceptance_checks": [
             "Every needs_person response is in left",
             "Every unknown and open question of the steps it reads is in left or open_questions",
@@ -1045,6 +1154,8 @@
             "read_feedback",
             "plan_responses",
             "confirm_push",
+            "check_pr_head",
+            "draft_replies",
             "confirm_replies"
           ],
           "routes": {
@@ -1054,19 +1165,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -1085,15 +1192,16 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "The push was refused, so the fixes are committed on the local branch only and no reply was posted. Say what was committed, on which branch, and that nothing reached the pull request. Reads from `read_feedback`: `pr`, `checkout`; from `implement_fixes`: `done`, `open_questions`. Reply data: `committed` (list of (change_id, files: list of string)): the fixes left on the local branch; always present; `branch` (string): the local branch that holds them; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Not delivered' with the sections 'Committed locally', 'Not done'. Return `failed` when no earlier step gave a result.",
+          "brief": "The push was refused, so the fixes are committed on the local branch only and no reply was posted. Say what was committed, on which branch, and that nothing reached the pull request. Reads from `read_feedback`: `pr`; from `checkout_branch`: `checkout`; from `implement_fixes`: `done`, `open_questions`. Reply data: `committed` (list of (change_id, files: list of string)): the fixes left on the local branch; always present; `branch` (string): the local branch that holds them; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Not delivered' with the sections 'Committed locally', 'Not done'. Return `failed` when no earlier step gave a result.",
           "acceptance_checks": [
             "committed lists every change of implement_fixes",
-            "branch is read_feedback's checkout branch",
+            "branch is checkout_branch's checkout branch",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
             "read_feedback",
+            "checkout_branch",
             "implement_fixes"
           ],
           "only_on_fail": true

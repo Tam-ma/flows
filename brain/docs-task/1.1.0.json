@@ -27,7 +27,10 @@
         "doc_rounds": {
           "max": 3
         },
-        "person": {}
+        "person": {},
+        "orch_retries": {
+          "max": 2
+        }
       },
       "stages": [
         {
@@ -57,19 +60,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -164,19 +163,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -213,9 +208,10 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "First sort every example and command into safe or unsafe. Safe: it only reads, runs on this machine without the network, and writes nothing outside a temporary folder of the run. Unsafe: it writes anywhere else, removes anything, changes a running service, a database or a shared environment, reaches another machine over the network, needs a credential, or can cost money. Run only safe ones, in a temporary folder or a disposable copy, or with the project's own dry-run flag. Do not run an unsafe one: list it with run not_run and the reason, so the person sees it in the plan. For each target, collect from the code, and by running the safe commands, the facts each section needs: behaviour, commands with their output, flags, defaults, errors and versions, each with the file and line or the command and its exit code. Run each safe example the documents will show. Then outline each document: its sections, and the fact ids each section uses. Change no file. Act on the person's notes when the plan comes back from approval. Reads from `scope_docs`: `doc_type`, `audience`, `targets`, `done_when`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `facts` (list of (id, statement, source: (path, line) or (command, exit_code))): every fact the documents will state, ids C1, C2, ...; always present; `outline` (list of (target, sections: list of (title, fact_ids))): one per target; always present; `examples` (list of (id, command, safety: safe | unsafe, run: ran | not_run, output, exit_code, reason)): each example the documents will show; output and exit_code only when ran, reason only when not_run; empty when the documents show none; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Docs plan' with the sections 'Targets', 'Outline', 'Facts', 'Unknowns'. Return `blocked` when something only the person can supply is missing. Return `failed` when the code the documents describe cannot be found.",
+          "brief": "First sort every example and command into safe or unsafe. Safe: it only reads, runs on this machine without the network, and writes nothing outside a temporary folder of the run. Unsafe: it writes anywhere else, removes anything, changes a running service, a database or a shared environment, reaches another machine over the network, needs a credential, or can cost money. Run only safe ones, in a temporary folder or a disposable copy, or with the project's own dry-run flag. Do not run an unsafe one: list it with run not_run and the reason, so the person sees it in the plan. For each target, collect from the code, and by running the safe commands, the facts each section needs: behaviour, commands with their output, flags, defaults, errors and versions, each with the file and line or the command and its exit code. Run each safe example the documents will show. Then outline each document: its sections, and the fact ids each section uses, and list every file the change may touch: each target, and each supporting file it needs, such as the docs' navigation, index or redirects. Change no file. Act on the person's notes when the plan comes back from approval. Reads from `scope_docs`: `doc_type`, `audience`, `targets`, `done_when`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `facts` (list of (id, statement, source: (path, line) or (command, exit_code))): every fact the documents will state, ids C1, C2, ...; always present; `outline` (list of (target, sections: list of (title, fact_ids))): one per target; always present; `files` (list of (path, why: target | supporting, what)): every file the change may touch: each target and each supporting file; always present; `examples` (list of (id, command, safety: safe | unsafe, run: ran | not_run, output, exit_code, reason)): each example the documents will show; output and exit_code only when ran, reason only when not_run; empty when the documents show none; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Docs plan' with the sections 'Targets', 'Outline', 'Facts', 'Unknowns'. Return `blocked` when something only the person can supply is missing. Return `failed` when the code the documents describe cannot be found.",
           "acceptance_checks": [
             "Every fact has a source with a file and line or a command and exit code",
+            "files holds every target of scope_docs",
             "Every section of the outline names the facts it uses",
             "No unsafe example or command was run",
             "Every example that ran has its exit code",
@@ -236,19 +232,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -290,13 +282,14 @@
             "read",
             "grep",
             "glob",
+            "git_read",
             "edit",
             "write"
           ],
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Write or update each target as the approved outline lays it out, stating only the plan's facts and showing only its run examples. Default: write for the audience the request names, in the docs' existing structure and voice; every statement about behaviour, a command, a flag or a default cites the code or the command output it comes from; every example is one that was run, or is marked in the text as not run here (an unsafe one); and a page that is replaced keeps its address or leaves a redirect. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Do not commit: the flow commits after the checks. When a check sends the work back, act on its issues and record each in changes_made. Reads from `scope_docs`: `audience`, `targets`; from `gather_repo_facts`: `facts`, `open_questions` and its files; from `gather_code_facts`: `facts`, `outline`, `examples` and its files; from `check_docs`: `issues`, `open_questions` (absent on the first pass); from `review_docs`: `issues`, `open_questions` (absent on the first pass); from `check_citations`: `issues`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `written` (list of (target, sections: list of (title, fact_ids))): one per target; always present; `changed_files` (list of string): every file written or edited; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a target cannot be written where the plan puts it.",
+          "brief": "Write or update each target as the approved outline lays it out, stating only the plan's facts and showing only its run examples. Default: write for the audience the request names, in the docs' existing structure and voice; every statement about behaviour, a command, a flag or a default cites the code or the command output it comes from; every example is one that was run, or is marked in the text as not run here (an unsafe one); and a page that is replaced keeps its address or leaves a redirect. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Change only the files of the plan's `files`. Do not commit: the flow commits after the checks. When a check sends the work back, act on its issues and record each in changes_made. When the person sends it back after check_scope, every file check_scope lists with in_plan false is one this run must not change: put a changed one back to its content at HEAD (`git show HEAD:<path>`), and name each new one in `unplanned` for the person to remove. Reads from `scope_docs`: `audience`, `targets`; from `gather_repo_facts`: `facts`, `open_questions` and its files; from `gather_code_facts`: `facts`, `outline`, `examples`, `files` and its files; from `check_scope`: `changed` (absent unless a file outside the plan changed); from `check_docs`: `issues`, `open_questions` (absent on the first pass); from `review_docs`: `issues`, `open_questions` (absent on the first pass); from `check_citations`: `issues`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `written` (list of (target, sections: list of (title, fact_ids))): one per target; always present; `changed_files` (list of string): every file written or edited; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `unplanned` (list of string): each new file outside the plan, for the person to remove; empty when none; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a target cannot be written where the plan puts it.",
           "acceptance_checks": [
             "Every target is in written with the outline's sections",
             "Every statement of behaviour cites a fact id",
@@ -308,6 +301,7 @@
             "scope_docs",
             "gather_repo_facts",
             "gather_code_facts",
+            "check_scope",
             "check_docs",
             "review_docs",
             "check_citations"
@@ -322,19 +316,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -391,19 +381,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -418,12 +404,26 @@
                   "answers": "orchestrator",
                   "reason": "loop_limit",
                   "choices": {
-                    "retry": {
+                    "once_more": {
                       "goto": "write_docs",
-                      "loop": "person",
-                      "reset": [
-                        "doc_rounds"
-                      ]
+                      "loop": "orch_retries",
+                      "else": {
+                        "ask": {
+                          "timeout": "none",
+                          "reason": "loop_limit",
+                          "choices": {
+                            "retry": {
+                              "goto": "write_docs",
+                              "loop": "person",
+                              "reset": [
+                                "doc_rounds",
+                                "orch_retries"
+                              ]
+                            },
+                            "abort": "escalate"
+                          }
+                        }
+                      }
                     },
                     "abort": "escalate"
                   }
@@ -464,19 +464,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -491,12 +487,26 @@
                   "answers": "orchestrator",
                   "reason": "loop_limit",
                   "choices": {
-                    "retry": {
+                    "once_more": {
                       "goto": "write_docs",
-                      "loop": "person",
-                      "reset": [
-                        "doc_rounds"
-                      ]
+                      "loop": "orch_retries",
+                      "else": {
+                        "ask": {
+                          "timeout": "none",
+                          "reason": "loop_limit",
+                          "choices": {
+                            "retry": {
+                              "goto": "write_docs",
+                              "loop": "person",
+                              "reset": [
+                                "doc_rounds",
+                                "orch_retries"
+                              ]
+                            },
+                            "abort": "escalate"
+                          }
+                        }
+                      }
                     },
                     "abort": "escalate"
                   }
@@ -600,19 +610,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -627,12 +633,26 @@
                   "answers": "orchestrator",
                   "reason": "loop_limit",
                   "choices": {
-                    "retry": {
+                    "once_more": {
                       "goto": "write_docs",
-                      "loop": "person",
-                      "reset": [
-                        "doc_rounds"
-                      ]
+                      "loop": "orch_retries",
+                      "else": {
+                        "ask": {
+                          "timeout": "none",
+                          "reason": "loop_limit",
+                          "choices": {
+                            "retry": {
+                              "goto": "write_docs",
+                              "loop": "person",
+                              "reset": [
+                                "doc_rounds",
+                                "orch_retries"
+                              ]
+                            },
+                            "abort": "escalate"
+                          }
+                        }
+                      }
                     },
                     "abort": "escalate"
                   }
@@ -655,7 +675,7 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Read from git itself what the commit would take: the branch, HEAD, and every file `git status` shows changed or new. The branch and HEAD must still be check_worktree's start_point, and every changed file must be one a target of scope_docs names. Report `scope`: in_scope when that holds; out_of_scope when another file changed or the branch or HEAD moved. Change nothing. Reads from `check_worktree`: `start_point`; from `scope_docs`: `targets`. Reply data: `scope` (in_scope | out_of_scope): the reported result; always present; `head` (object (branch, commit)): the branch and HEAD as git gives them; always present; `changed` (list of (path, status, in_plan: boolean, blob)): every file git shows changed or new; blob is the id git gives its content now (`git hash-object`); always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be read is out_of_scope. Return `failed` when git cannot be read in the worktree.",
+          "brief": "Read from git itself what the commit would take: the branch, HEAD, and every file `git status` shows changed or new. The branch and HEAD must still be check_worktree's start_point, and every changed file must be one a file of gather_code_facts' files names. Report `scope`: in_scope when that holds; out_of_scope when another file changed or the branch or HEAD moved. Change nothing. Reads from `check_worktree`: `start_point`; from `gather_code_facts`: `files`. Reply data: `scope` (in_scope | out_of_scope): the reported result; always present; `head` (object (branch, commit)): the branch and HEAD as git gives them; always present; `changed` (list of (path, status, in_plan: boolean, blob)): every file git shows changed or new; blob is the id git gives its content now (`git hash-object`); always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be read is out_of_scope. Return `failed` when git cannot be read in the worktree.",
           "acceptance_checks": [
             "changed lists every file git shows changed or new",
             "scope is in_scope only when every changed file is in the plan and the branch and HEAD have not moved",
@@ -664,7 +684,7 @@
           ],
           "reads_stages": [
             "check_worktree",
-            "scope_docs"
+            "gather_code_facts"
           ],
           "result": [
             "in_scope",
@@ -688,41 +708,35 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
             },
             "in_scope": "next",
             "out_of_scope": {
-              "goto": "write_docs",
-              "loop": "doc_rounds",
-              "else": {
-                "ask": {
-                  "timeout": "none",
-                  "answers": "orchestrator",
-                  "reason": "loop_limit",
-                  "choices": {
-                    "retry": {
-                      "goto": "write_docs",
-                      "loop": "person",
-                      "reset": [
-                        "doc_rounds"
-                      ]
-                    },
-                    "abort": "escalate"
+              "ask": {
+                "timeout": "none",
+                "reason": "file_outside_the_plan",
+                "choices": {
+                  "write_again": {
+                    "goto": "write_docs",
+                    "loop": "person"
+                  },
+                  "recheck": {
+                    "goto": "check_scope",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "goto": "report"
                   }
                 }
               }
@@ -748,19 +762,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -782,12 +792,6 @@
             "pass": "next",
             "failed": {
               "goto": "check_remote"
-            },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
             },
             "denied": {
               "goto": "report_not_delivered"
@@ -837,19 +841,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -888,12 +888,6 @@
             "failed": {
               "goto": "confirm_delivery"
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "goto": "report_not_delivered"
             }
@@ -912,7 +906,7 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Check the results Desktop saved for the push and the pull request: the push's `commit` must be set and its `remote` must not be null (when the push failed and its result is absent, check_remote's remote_head stands for it), and the pull request's `pull_request` must have its `number` and its `url`. Then ask the forge itself: the pull request is open, its head is this repository's branch that was pushed, and its head commit is the local HEAD. This step also runs when opening the pull request failed: then look on the forge for an open pull request from the branch. Report `pr`: open when one is there as described; missing when none is. Change nothing. Reads from `push_branch`: `commit`, `branch`, `remote` (the push's saved result; absent when it failed); from `check_remote`: `remote`, `local_head`, `remote_head`; from `open_pr`: `commit`, `remote`, `pull_request` (the pull request's saved result; absent when it failed). Reply data: `pr` (open | missing): the reported result; always present; `pushed` (object (commit, branch, remote)): the push's result as saved; always present; `pull_request` (object (number, url, head_repo, head_branch, head_sha, state)): the pull request as the forge gives it now; empty object when missing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the forge cannot be read.",
+          "brief": "Check the results Desktop saved for the push and the pull request: the push's `commit` must be set and its `remote` must not be null (when the push failed and its result is absent, check_remote's remote_head stands for it), and the pull request's `pull_request` must have its `number` and its `url`. Then ask the forge itself: the pull request is open, its head is this repository's branch that was pushed, and its head commit is the local HEAD. This step also runs when opening the pull request failed: then look on the forge for an open pull request from the branch. Report `pr`: open when one is there as described; missing when none is. Change nothing. Reads from `push_branch`: `commit`, `branch`, `remote` (the push's saved result; absent when it failed); from `check_remote`: `remote`, `local_head`, `remote_head`; from `open_pr`: `commit`, `remote`, `pull_request` (the pull request's saved result; absent when it failed). Reply data: `pr` (open | missing): the reported result; always present; `pushed` (object (commit, branch, remote)): the push's result as saved; empty object when the push's result is absent; `pull_request` (object (number, url, head_repo, head_branch, head_sha, state)): the pull request as the forge gives it now; empty object when missing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the forge cannot be read.",
           "acceptance_checks": [
             "pr is open only when the forge's head commit is the local HEAD and the pull request is open",
             "pull_request has its number and url when pr is open",
@@ -946,19 +940,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -1013,19 +1003,15 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -1035,7 +1021,7 @@
         },
         {
           "stage_id": "report_not_delivered",
-          "title": "Report that the documents was not delivered",
+          "title": "Report that the documents were not delivered",
           "role": "tech_writer",
           "kind": "work",
           "allowed_tools": [
@@ -1044,7 +1030,7 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "The push or the pull request was refused, so no pull request was opened. Tell the two cases apart from the push's saved result: when it is absent, or its `remote` is null, the documents is committed on the local branch only; when it has a `remote`, the branch was pushed there and only the pull request is missing. Say which, what was committed, and on which branch. Reads from `write_docs`: `written`, `changed_files`, `open_questions`; from `push_branch`: `commit`, `branch`, `remote` (absent when the push was refused). Reply data: `committed` (list of string): the files of the commit; always present; `where` (local_only | pushed_without_pr): how far the commit got; always present; `branch` (object (name, remote)): the branch that holds the commit; remote is empty when local_only; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Not delivered' with the sections 'Committed', 'Where it is', 'Not done'. Return `failed` when no earlier step gave a result.",
+          "brief": "The push or the pull request was refused, so no pull request was opened. Tell the two cases apart from the push's saved result: when it is absent, or its `remote` is null, the documents are committed on the local branch only; when it has a `remote`, the branch was pushed there and only the pull request is missing. Say which, what was committed, and on which branch. Reads from `write_docs`: `written`, `changed_files`, `open_questions`; from `push_branch`: `commit`, `branch`, `remote` (absent when the push was refused). Reply data: `committed` (list of string): the files of the commit; always present; `where` (local_only | pushed_without_pr): how far the commit got; always present; `branch` (object (name, remote)): the branch that holds the commit; remote is empty when local_only; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Not delivered' with the sections 'Committed', 'Where it is', 'Not done'. Return `failed` when no earlier step gave a result.",
           "acceptance_checks": [
             "committed lists every file of write_docs' changed_files",
             "where is pushed_without_pr only when the push's saved result has a remote",
