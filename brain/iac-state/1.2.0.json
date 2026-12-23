@@ -660,6 +660,9 @@
             "match": "plan"
           },
           "routes": {
+            "pass": {
+              "goto": "check_state_production"
+            },
             "failed": {
               "goto": "report_failed"
             },
@@ -706,61 +709,6 @@
           ]
         },
         {
-          "stage_id": "check_state_production",
-          "title": "Check the plan after the operation (production)",
-          "role": "devops",
-          "kind": "work",
-          "allowed_tools": [
-            "read",
-            "grep",
-            "glob",
-            "bash"
-          ],
-          "recommended_tier": "balanced",
-          "proof_kind": "document",
-          "max_retries": 0,
-          "brief": "A command run here only reads: the project's recorded plan or state-listing command, run so that it changes no infrastructure and saves no state, with the read-only access the project records. Print no credential, and mask every value the tool marks sensitive. Run the stack's plan again, and list the addresses the operations touched. Compare with the plan's expected_plan: the touched addresses show no change, and nothing else differs from plan_before. Record each command with its exit code. Reads from `plan_state_op`: `expected_plan`; from `read_state`: `plan_before`. Reply data: `plan_after` (object (changes: list of (address, action), output_tail)): the plan now; always present; `state_after` (object (serial, lineage, resources: number, locked: boolean, read_at)): the state as read now; always present; `matches` (boolean): true when plan_after is expected_plan; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the plan is not the expected one.",
-          "acceptance_checks": [
-            "matches is true only when plan_after is expected_plan",
-            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
-            "Every open question of the steps it reads is in its own open_questions"
-          ],
-          "reads_stages": [
-            "plan_state_op",
-            "read_state"
-          ],
-          "routes": {
-            "failed": {
-              "goto": "report_failed"
-            },
-            "pass": {
-              "goto": "report"
-            },
-            "denied": {
-              "ask": {
-                "timeout": "none",
-                "reason": "action_denied",
-                "choices": {
-                  "retry": "retry",
-                  "report": {
-                    "goto": "report"
-                  },
-                  "abort": "escalate"
-                }
-              }
-            }
-          },
-          "when": [
-            {
-              "stage": "scope_state",
-              "in": [
-                "production",
-                "unknown"
-              ]
-            }
-          ]
-        },
-        {
           "stage_id": "run_state_op_other",
           "title": "Run the approved state operation (other environment)",
           "role": "devops",
@@ -785,6 +733,9 @@
             "match": "plan"
           },
           "routes": {
+            "pass": {
+              "goto": "check_state_other"
+            },
             "failed": {
               "goto": "report_failed"
             },
@@ -832,6 +783,52 @@
           "human_approval_question": "Run the planned state operation on the non-production stack, exactly as in 'State operation plan', from the verified backup?"
         },
         {
+          "stage_id": "check_state_production",
+          "title": "Check the plan after the operation (production)",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 0,
+          "brief": "A command run here only reads: the project's recorded plan or state-listing command, run so that it changes no infrastructure and saves no state, with the read-only access the project records. Print no credential, and mask every value the tool marks sensitive. Run the stack's plan again, and list the addresses the operations touched. Compare with the plan's expected_plan: the touched addresses show no change, and nothing else differs from plan_before. Record each command with its exit code. Reads from `plan_state_op`: `expected_plan`; from `read_state`: `plan_before`. Reply data: `plan_after` (object (changes: list of (address, action), output_tail)): the plan now; always present; `state_after` (object (serial, lineage, resources: number, locked: boolean, read_at)): the state as read now; always present; `matches` (boolean): true when plan_after is expected_plan; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the plan is not the expected one.",
+          "acceptance_checks": [
+            "matches is true only when plan_after is expected_plan",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_state_op",
+            "read_state"
+          ],
+          "routes": {
+            "failed": {
+              "goto": "report_failed"
+            },
+            "pass": {
+              "goto": "report"
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
           "stage_id": "check_state_other",
           "title": "Check the plan after the operation (other)",
           "role": "devops",
@@ -872,15 +869,7 @@
                 }
               }
             }
-          },
-          "when": [
-            {
-              "stage": "scope_state",
-              "in": [
-                "other"
-              ]
-            }
-          ]
+          }
         },
         {
           "stage_id": "report",

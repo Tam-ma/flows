@@ -1517,6 +1517,9 @@
             "match": "plan"
           },
           "routes": {
+            "pass": {
+              "goto": "check_production"
+            },
             "failed": {
               "goto": "report_failed"
             },
@@ -1563,61 +1566,6 @@
           ]
         },
         {
-          "stage_id": "check_production",
-          "title": "Check the environment after the apply (production)",
-          "role": "sre",
-          "kind": "work",
-          "allowed_tools": [
-            "read",
-            "bash",
-            "web_fetch"
-          ],
-          "recommended_tier": "balanced",
-          "proof_kind": "document",
-          "max_retries": 0,
-          "brief": "A command run here only reads: the project's recorded plan command, run so that it changes no infrastructure and saves no state, with the read-only access the project records for the environment. Print no credential, and mask every value the tool marks sensitive. Run the plan again: it must be empty. Then run the smoke checks the project records for the environment, and check each item of done_when, with every reading's source and time. A check that cannot run fails. Reads from `scope_hosting`: `done_when`; from `plan_change`: `plan`. Reply data: `plan_after` (object (empty: boolean, output_tail)): the plan after the apply; always present; `readings` (list of (check, passed: boolean, evidence, at)): each smoke check and item of done_when; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the plan is not empty, or a check fails.",
-          "acceptance_checks": [
-            "plan_after.empty is true",
-            "Every item of done_when has a reading",
-            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
-            "Every open question of the steps it reads is in its own open_questions"
-          ],
-          "reads_stages": [
-            "scope_hosting",
-            "plan_change"
-          ],
-          "routes": {
-            "failed": {
-              "goto": "report_failed"
-            },
-            "pass": {
-              "goto": "report"
-            },
-            "denied": {
-              "ask": {
-                "timeout": "none",
-                "reason": "action_denied",
-                "choices": {
-                  "retry": "retry",
-                  "report": {
-                    "goto": "report"
-                  },
-                  "abort": "escalate"
-                }
-              }
-            }
-          },
-          "when": [
-            {
-              "stage": "scope_hosting",
-              "in": [
-                "production",
-                "unknown"
-              ]
-            }
-          ]
-        },
-        {
           "stage_id": "apply_other",
           "title": "Apply the approved plan (other environment)",
           "role": "devops",
@@ -1643,6 +1591,9 @@
             "match": "plan"
           },
           "routes": {
+            "pass": {
+              "goto": "check_other"
+            },
             "failed": {
               "goto": "report_failed"
             },
@@ -1690,6 +1641,52 @@
           "human_approval_question": "Apply the saved, reviewed plan in 'Infrastructure plan' to its non-production environment? It removes nothing."
         },
         {
+          "stage_id": "check_production",
+          "title": "Check the environment after the apply (production)",
+          "role": "sre",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 0,
+          "brief": "A command run here only reads: the project's recorded plan command, run so that it changes no infrastructure and saves no state, with the read-only access the project records for the environment. Print no credential, and mask every value the tool marks sensitive. Run the plan again: it must be empty. Then run the smoke checks the project records for the environment, and check each item of done_when, with every reading's source and time. A check that cannot run fails. Reads from `scope_hosting`: `done_when`; from `plan_change`: `plan`. Reply data: `plan_after` (object (empty: boolean, output_tail)): the plan after the apply; always present; `readings` (list of (check, passed: boolean, evidence, at)): each smoke check and item of done_when; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the plan is not empty, or a check fails.",
+          "acceptance_checks": [
+            "plan_after.empty is true",
+            "Every item of done_when has a reading",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "scope_hosting",
+            "plan_change"
+          ],
+          "routes": {
+            "failed": {
+              "goto": "report_failed"
+            },
+            "pass": {
+              "goto": "report"
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
           "stage_id": "check_other",
           "title": "Check the environment after the apply (other)",
           "role": "sre",
@@ -1730,15 +1727,7 @@
                 }
               }
             }
-          },
-          "when": [
-            {
-              "stage": "scope_hosting",
-              "in": [
-                "other"
-              ]
-            }
-          ]
+          }
         },
         {
           "stage_id": "report",
