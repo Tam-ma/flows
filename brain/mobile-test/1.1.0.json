@@ -1,0 +1,1052 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "mobile-test",
+  "name": "Mobile simulator and emulator testing",
+  "description": "Mobile tests. States the app and change to test, gathers the repository facts, finds the platforms and the simulators and emulators installed and chooses a device matrix, builds each platform, boots, installs and launches on each device with screenshots and one cold retry, writes gesture, background, rotation and offline tests and proves they catch seeded faults, runs the suite on every device and reports per device.",
+  "version": 2,
+  "requires": {
+    "engine": ">=15",
+    "flows": {
+      "gather-repo-facts": "1.0.0",
+      "write-and-prove-tests": "1.0.0"
+    }
+  },
+  "customProperties": {
+    "tamma:flowVersion": "1.1.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "mobile-test",
+      "max_steps": 200,
+      "loops": {},
+      "stages": [
+        {
+          "stage_id": "state_request",
+          "title": "State the request",
+          "role": "product_owner",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "tracker_read",
+            "forge_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Before anything is changed, read the request (and its tracker issue or pull request, if it has one) and state it. Change nothing here. Reply data: `asked` (string): the app and the change to test on devices, in one sentence; always present; `targets` (list of string): the screens, flows or features named; always present; `constraints` (list of (text, source)): requirements and limits the request states, each quoted with where it came from; empty when it states none; `out_of_scope` (list of string): what this run will not do; empty when nothing is left out; `commit` (string): the full HEAD SHA; always present; `worktree_before` (list of (path, status)): files already changed or untracked when the run started, so the report can tell them from this run's work; empty when the worktree was clean; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the request names no app, screen or feature. Return `failed` when no request text can be read.",
+          "acceptance_checks": [
+            "Every constraint is quoted with where it came from",
+            "worktree_before matches git status at the start",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "gather_repo_facts",
+          "title": "Gather the repository facts",
+          "role": "researcher",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "gather-repo-facts",
+            "version": "1.0.0",
+            "inputs": {
+              "focus": "the mobile platforms the app builds for, its build system with its schemes, variants or flavours, its UI test framework, the simulators and emulators this machine has, and the project's device list"
+            },
+            "reads_stages": [
+              "state_request"
+            ]
+          },
+          "routes": {
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "halted": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "discover_matrix",
+          "title": "Find the platforms and the device matrix",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Find each platform the app builds for, with the command that builds it for a simulator or emulator, the command that runs its UI tests, and the app id. List the simulators and emulators installed here with each platform's own listing command, and choose the device matrix. Default: per platform, the oldest and the newest OS version the app supports that are installed here, each on one phone size, plus one tablet when the app declares tablet support; at most 6 devices. A version not installed here is listed as not_available and is not downloaded. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of state_request. Change nothing: boot, install and download nothing. Reads from `state_request`: `targets`, `constraints`, `out_of_scope`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `platforms` (list of (platform, build_command, test_command, app_id, evidence)): each platform; always present; `devices` (list of (device_id, platform, os, form_factor, available, reason)): the matrix; reason says why a device is not available; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when no simulator or emulator for any platform is installed here, and only the person can install one. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "The matrix follows the rule in policy_used",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "gather_repo_facts"
+          ],
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "build_app",
+          "title": "Build for simulators and emulators",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "bash",
+            "git_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Build each platform for its simulator or emulator target with the project's command, unchanged. Keep each build's log tail. Change no tracked file. Reads from `discover_matrix`: `platforms`, `open_questions`. Reply data: `builds` (list of (platform, command, passed, artifact, log_tail)): one per platform; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when no platform builds; give each log tail.",
+          "acceptance_checks": [
+            "Every platform has a build entry",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "discover_matrix"
+          ],
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "launch_devices",
+          "title": "Boot, install and launch",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash",
+            "write"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "For each available device of a built platform: boot it, install the build, launch the app, wait for its first screen and save a screenshot under 'screens/<device_id>/launch.png' in the run's folder. Default: a device that fails to boot or launch the app is shut down and booted cold once more; after a second failure it is not_run, with the reason and its log. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of state_request. Change no tracked file, and leave each device shut down at the end unless the next steps use it. Reads from `state_request`: `constraints`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `discover_matrix`: `devices`, `platforms`, `policy_used`, `open_questions`; from `build_app`: `builds`, `open_questions`. Open the files with read. Reply data: `launched` (list of (device_id, booted, launched, screenshot, attempts, reason)): one per device tried; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "Every available device of a built platform is in launched",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "gather_repo_facts",
+            "discover_matrix",
+            "build_app"
+          ],
+          "result": [
+            "some",
+            "none"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "some": "next",
+            "none": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "plan_tests",
+          "title": "Plan the device cases",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Plan UI test cases for the screens in scope, in the project's UI test framework and folders: the main path, each gesture the screens use (tap, swipe, long press, pinch where used), going to the background and back with state kept, rotation where the app supports it, and going offline and back online, where the app shows its offline state and recovers. The environment is the first launched device of the newest OS. Reads from `state_request`: `targets`, `constraints`, `out_of_scope`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `discover_matrix`: `platforms`, `open_questions`; from `launch_devices`: `launched`, `open_questions`. Open the files with read. Reply data: `test_plan` (list of (case_id, target, code_paths: list of path, case_kind, behaviour, setup, assertion, test_file, command)): the cases to write, for the shared test-writing part, ids C1, C2, ...; empty when there is nothing to test; `environment` (object (how, commands, isolation)): how the tests get what they run against (a clean database, a started server, a booted device); always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "Every screen in scope has a case for its main path",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "gather_repo_facts",
+            "discover_matrix",
+            "launch_devices"
+          ],
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "write_and_prove",
+          "title": "Write the tests and prove they catch faults",
+          "role": "tester",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "write-and-prove-tests",
+            "version": "1.0.0",
+            "inputs": {
+              "kind": "mobile UI tests on a simulator or emulator"
+            },
+            "reads_stages": [
+              "state_request",
+              "gather_repo_facts",
+              "plan_tests"
+            ]
+          },
+          "routes": {
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "halted": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "nothing_to_test": {
+              "goto": "report"
+            }
+          }
+        },
+        {
+          "stage_id": "run_matrix",
+          "title": "Run the UI suite on every device",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash",
+            "write",
+            "test_run"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Run the UI suite, the new tests included, on every launched device with each platform's test command, saving failure screenshots and logs under 'screens/<device_id>' in the run's folder. A test that fails on some devices only is listed with them. Change no tracked file; shut every device down at the end. Reads from `discover_matrix`: `platforms`, `open_questions`; from `launch_devices`: `launched`, `open_questions`; from `write_and_prove`: `tests`, `defects`, `faults`, `invalid`, `manifest`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `results` (list of (device_id, command, passed, counts, failing_tests, artifacts)): one per launched device; always present; `device_only` (list of (test, failed_on, passed_on)): tests that fail on some devices only; empty when none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "Every launched device has a result",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "discover_matrix",
+            "launch_devices",
+            "write_and_prove"
+          ],
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "report",
+          "title": "Report what was done and what is left",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report the run. The tests stay in the worktree: nothing was committed and the remote is untouched. Give per device the launch result and the suite's result, with the screenshots and logs as files; the devices not run and why; the tests written with the faults they caught; and the defects found. A step the run did not reach gives nothing: say so in not_done. Add nothing the steps read do not say. Reads from `discover_matrix`: `devices`, `policy_used`, `open_questions`; from `build_app`: `builds`, `open_questions`; from `launch_devices`: `launched`, `open_questions`; from `write_and_prove`: `tests`, `defects`, `faults`, `invalid`, `manifest`, `unknowns`, `open_questions` and its files; from `run_matrix`: `results`, `device_only`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what changed or was found, one line each, with the files or evidence; always present; `not_done` (list of (item, why)): what was out of scope, failed, was skipped or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `files` (list of (path, status, made_by)): the latest manifest it reads, as it is; empty when no step it reads gives one, or nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left', 'Files'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave anything it can use.",
+          "acceptance_checks": [
+            "files is the latest manifest it reads, with files made before the run marked so",
+            "Every unknown and open question of the run is in left",
+            "Every item of not_done says why",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "discover_matrix",
+            "build_app",
+            "launch_devices",
+            "write_and_prove",
+            "run_matrix"
+          ],
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": "halt"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "tamma:needsEngine": [
+      "orchestrator-asks",
+      "routes",
+      "step-outputs",
+      "subflow-call"
+    ]
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}
