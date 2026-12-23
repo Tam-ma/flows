@@ -247,10 +247,17 @@ impl ExactCall {
             self.assertEqual(runs[f"{p}, pass"][0], f"started as {p}")
             self.assertLessEqual({f"{p}, {x}" for x in b.PROFILES}, runs.keys())
         self.assertEqual(ends["v3, pass, approve answered no"], "finished: no")
-        self.assertEqual(ends["v3, pass, approve expired"], "finished: expired")  # the flow itself has no deadline
         self.assertEqual(sum("build #" in str(x) for x in runs["v3, build fails"]), 2)
-        self.assertIn("v3, build fails, approve expired", runs)  # every run's own question, not only the first
+        self.assertIn("v3, build fails, approve answered no", runs)  # every run's own question, not only the first
+        self.assertNotIn("v3, pass, approve expired", runs)  # the flow's question has no deadline, so it never expires
         self.assertIn({"bridge.active": {"runs": [{"state": "done"}]}}, runs["v3, pass"])
+
+    def test_only_a_question_with_a_deadline_expires(self):
+        self.put(flow(wait=deadline(7200)))
+        self.check(record=True)
+        runs = json.loads((self.expected / "alpha/1.0.0.json").read_text(encoding="utf-8"))["runs"]
+        self.assertEqual(runs["v3, pass, approve expired"][-1], "finished: expired")
+        self.assertIn("v3, build fails, approve expired", runs)
 
     def test_every_kind_of_change_is_found(self):
         self.check(record=True)
