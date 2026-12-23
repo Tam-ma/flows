@@ -34,7 +34,7 @@
       "outputs": [
         {
           "name": "result",
-          "meaning": "The final step's result: data.status, data.facts, data.stale_artifacts, data.stale_work, data.unknowns and the 'Live status' document"
+          "meaning": "The final step's result: data.status_result, data.approved, data.status, data.facts, data.stale_artifacts, data.stale_work, data.unknowns and the 'Live status' document"
         },
         {
           "name": "status",
@@ -58,6 +58,8 @@
         }
       },
       "outcomes": {
+        "not_approved": "escalate",
+        "incomplete": "escalate",
         "stopped_by_person": "escalate"
       },
       "stages": [
@@ -431,20 +433,26 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Return the approved status to the caller: this is the result the caller reads. Return only the facts that status, stale_artifacts, stale_work and conflicts cite; leave out every fact the review sampled as wrong. The document is the one reconcile_status wrote, unchanged. When a step's read was refused, say which in open_questions. Reads from `read_sources`: `read_at`, `facts`, `open_questions`; from `reconcile_status`: `status`, `stale_artifacts`, `stale_work`, `conflicts`, `unknowns`, `policy_used`, `open_questions` and its files; from `review_status`: `approved`, `sampled`, `open_questions`. Open the files with read. Reply data: `read_at` (string): as read_sources gave it; always present; `facts` (list of (id, entity_id, source_id, says, at, link)): the cited facts, as read_sources gave them; always present; `status`, `stale_artifacts`, `stale_work`, `conflicts`, `unknowns`, `policy_used` (lists): as reconcile_status gave them; each empty when it is; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Live status' with the sections 'Status', 'Stale artifacts', 'Stale work', 'Conflicts', 'Unknowns'. Return `blocked` when something only the person can supply is missing. Return `failed` when the review did not approve the status.",
+          "brief": "Return the status to the caller, with the review's verdict: this is the result the caller reads. Return only the facts that status, stale_artifacts, stale_work and conflicts cite; leave out every fact the review sampled as wrong. The document is the one reconcile_status wrote, unchanged. When the review did not approve, return the status as not_approved with the review's issues. When reconcile_status gave no result, return incomplete with what the steps that ran gave, and name each step that gave no result in open_questions. Reads from `scope_subject`: `subject`, `not_readable`, `open_questions` (absent on the first pass); from `read_sources`: `read_at`, `facts`, `not_reached`, `open_questions` (absent on the first pass); from `reconcile_status`: `status`, `stale_artifacts`, `stale_work`, `conflicts`, `unknowns`, `policy_used`, `open_questions` and its files (absent on the first pass); from `review_status`: `approved`, `issues`, `sampled`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `status_result` (string): approved when the review approved the status; not_approved when the review did not approve it; the status is returned with its issues; incomplete when reconcile_status gave no result, so there is no full status; always present; `read_at` (string): as read_sources gave it; always present; `facts` (list of (id, entity_id, source_id, says, at, link)): the cited facts, as read_sources gave them; always present; `status`, `stale_artifacts`, `stale_work`, `conflicts`, `unknowns`, `policy_used` (lists): as reconcile_status gave them; each empty when it is, or when it gave no result; `approved` (true, false or null): the review's verdict; null when the review did not run; always present; `review_issues` (list): the review's issues when it did not approve; empty otherwise; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Live status' with the sections 'Status', 'Stale artifacts', 'Stale work', 'Conflicts', 'Unknowns'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result it reads can be used.",
           "acceptance_checks": [
             "Every field is as the step it comes from gave it",
             "Every fact returned is cited, and none was sampled as wrong",
+            "approved is returned only when the review approved",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
+            "scope_subject",
             "read_sources",
             "reconcile_status",
             "review_status"
           ],
+          "result": [
+            "approved",
+            "not_approved",
+            "incomplete"
+          ],
           "routes": {
-            "pass": "next",
             "failed": {
               "ask": {
                 "answers": "orchestrator",
@@ -484,7 +492,26 @@
                   }
                 }
               }
+            },
+            "approved": "next",
+            "not_approved": {
+              "end": "not_approved"
+            },
+            "incomplete": {
+              "end": "incomplete"
             }
+          },
+          "output": {
+            "report": {
+              "status_result": {
+                "enum": [
+                  "approved",
+                  "not_approved",
+                  "incomplete"
+                ]
+              }
+            },
+            "result_from": "status_result"
           }
         }
       ]
@@ -492,7 +519,8 @@
     "tamma:needsEngine": [
       "orchestrator-asks",
       "routes",
-      "step-outputs"
+      "step-outputs",
+      "step-report"
     ]
   },
   "variables": [
