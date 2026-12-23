@@ -167,7 +167,7 @@ def said(stage: dict) -> str | None:
     return None
 
 
-def brain_findings(doc: dict, matrix: Matrix) -> tuple[list[str], list[str]]:
+def brain_findings(doc: dict, matrix: Matrix, steps: dict | None = None) -> tuple[list[str], list[str]]:
     """(failures, warnings)"""
     try:
         spec = catalog_spec(doc)
@@ -179,7 +179,8 @@ def brain_findings(doc: dict, matrix: Matrix) -> tuple[list[str], list[str]]:
     if not isinstance(stages, list) or not all(isinstance(s, dict) for s in stages):
         return ["its catalog spec has no list of stages"], []
     out, warn = [], []
-    from standard import procedure_gap, procedure_names, procedure_runs  # standard.py imports this module
+    from standard import marked, procedure_gap, procedure_names, procedure_runs, repository_steps  # standard.py imports this module
+    stages = marked(stages, repository_steps(doc) if steps is None else steps)  # procedure-steps.json, never a stage
     outcomes = spec.get("outcomes")
     runs = procedure_runs(stages, matrix, outcomes)  # what a step does by the recorded procedure (standard.py)
     approved: set[str] = set()  # by a gate so far
@@ -230,10 +231,10 @@ def lite_findings(doc: dict) -> list[str]:
     return out
 
 
-def findings(tier: str, doc: dict, matrix: Matrix) -> tuple[list[str], list[str]]:
-    """(failures, warnings) of one flow file of a tier."""
+def findings(tier: str, doc: dict, matrix: Matrix, steps: dict | None = None) -> tuple[list[str], list[str]]:
+    """(failures, warnings) of one flow file of a tier; a Brain version's with its procedure facts."""
     if tier == "brain":
-        return brain_findings(doc, matrix)
+        return brain_findings(doc, matrix, steps)
     if tier == "lite":
         return lite_findings(doc), []
     return [], []

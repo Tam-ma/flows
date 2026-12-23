@@ -83,6 +83,8 @@ import standard  # noqa: E402
 import deploy  # noqa: E402
 import features  # noqa: E402
 import steps  # noqa: E402
+import procedure_steps  # noqa: E402
+import stage_fields  # noqa: E402
 import enabled  # noqa: E402
 import subflows  # noqa: E402
 import prompts  # noqa: E402
@@ -181,7 +183,8 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
             out.append(f"{path}: bad requires: each one is \">=N\"")
     return (out + features.problems(base, head, parts) + prompts.problems(base, head)
             + reply_fields.problems(head) + bump.problems(base, head) + action_keys.problems(base, head)
-            + steps.problems(head) + brain_tools.problems(base, head))
+            + steps.problems(head) + brain_tools.problems(base, head) + stage_fields.problems(base, head)
+            + procedure_steps.problems(base, head))
 
 
 def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple[list[str], list[str]]:
@@ -197,8 +200,9 @@ def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple
             continue  # a new version of it is checked instead
         try:
             doc = json.loads(head[path])
-            fail, warn = approvals.findings(parts(path)[0], doc, matrix)
-            more, also = standard.findings(parts(path)[0], doc, matrix)
+            facts = procedure_steps.of(head, *FLOW_PATH.fullmatch(path).group(2, 3))
+            fail, warn = approvals.findings(parts(path)[0], doc, matrix, facts)
+            more, also = standard.findings(parts(path)[0], doc, matrix, facts)
             fail, warn = fail + more, warn + also
         except ValueError:
             continue  # not JSON: problems() says so
@@ -289,7 +293,8 @@ CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tool
            "tools/approvals.py", "tools/standard.py", "procedures.json", "tools/subflows.py", "tools/deploy.py", "tools/sign.mjs", "examples/keys.json",
            "review/step-reads.json", features.REQUIRED, "tools/review_status.py", "tools/prompts.py", "tools/reply_fields.py",
            "tools/bump.py", "tools/action_keys.py", action_keys.FILE, action_keys.COPY, "tools/steps.py",
-           "tools/brain_tools.py", brain_tools.FILE, brain_tools.COPY)
+           "tools/brain_tools.py", brain_tools.FILE, brain_tools.COPY, "tools/stage_fields.py", stage_fields.FILE,
+           "tools/procedure_steps.py", procedure_steps.FILE, "tools/walk.py")
 
 
 def changed(base: Tree, head: Tree) -> set[str]:
@@ -837,6 +842,8 @@ def engine_checks(tier: str, clone: Path, commit: str, base: Tree, head: Tree) -
             wrong += features.pin_problems(tier, features.registry(head), offer_of(tier, clone))
         if tier == "brain":
             wrong += action_keys.coded_problems(head, clone)
+            wrong += stage_fields.tamma_problems(head, clone)
+            wrong += features.release_table_problems(catalog)
     for w in wrong:
         print(w, file=sys.stderr)
     if wrong:
