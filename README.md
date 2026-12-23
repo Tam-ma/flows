@@ -150,7 +150,10 @@ step at a time failing or rejecting; with sub-flows; and with each other answer 
 question it asks on v3. It lists each directive once, with its texts, limits and options, and each receipt, and
 then each run up to the way it ended. Normal runs also have their run events and active-run view. `expected/brain/<id>/cases.json` adds
 runs that need particular answers, as the runner's stub steps; a case's `"$inputs"` are the flow inputs it starts with. `expected/brain/<id>/cases/<version>.json`, when there is
-one, takes its place for that version: a catalog version reports its results in `report`, which a coded version refuses. `expected/brain/pools.json` has the pools each
+one, takes its place for that version: a catalog version reports its results in `report`, which a coded version refuses. A case sets only receipt keys the
+engine reads for that stage (`receipt.result` only on a stage with `seats` or one with results but no declared output;
+with `output.result_from` it is `receipt.report.<result_from>`), and no run of a case ends its reply in `output_invalid`
+unless the case's name says it is for that (tools/cases.py). `expected/brain/pools.json` has the pools each
 version lists.
 
 Since tamma#817 a version's own `tamma:pools` decide where it may start, and the runner runs it in the desktop
