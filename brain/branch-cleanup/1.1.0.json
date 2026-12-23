@@ -1,0 +1,1117 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "branch-cleanup",
+  "name": "Merged branch and worktree cleanup",
+  "description": "Branch cleanup: lists the local branches and worktrees, gathers the project's branch rules, chooses only merged branches with nothing unpushed and finished worktrees with no change, asks the person to approve the plan with each branch's tip, removes the worktrees without force, deletes the merged local branches, confirms that exactly those are gone, and reports how to restore each. No remote branch is touched.",
+  "version": 2,
+  "requires": {
+    "engine": ">=15",
+    "flows": {
+      "gather-repo-facts": "1.0.0"
+    }
+  },
+  "customProperties": {
+    "tamma:flowVersion": "1.1.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "branch-cleanup",
+      "max_steps": 300,
+      "hashes": [
+        "cleanup"
+      ],
+      "loops": {
+        "person": {}
+      },
+      "stages": [
+        {
+          "stage_id": "inventory_branches",
+          "title": "List the local branches and worktrees",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read",
+            "forge_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "After a fetch, list every local branch and every worktree. For each branch: its tip commit and its date, its upstream and the commits the upstream lacks, whether the default branch contains its tip, its pull request and whether that was merged with this tip as its head, and whether it is the current, the default or a protected branch. For each worktree: its path, its branch, whether `git status` there shows any change, and whether it is locked. Change nothing. Reply data: `branches` (list of (name, tip, tip_date, upstream, unpushed: integer, merged_by_ancestry: boolean, pr: (number, url, merged_at_tip: boolean), current: boolean, default: boolean, protected: boolean)): every local branch; pr is an empty object when it has none; always present; `worktrees` (list of (path, branch, dirty: boolean, locked: boolean, main: boolean)): every worktree; main marks the main one; always present; `default_branch` (string): the default branch; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the repository cannot be read.",
+          "acceptance_checks": [
+            "Every local branch git lists is in branches",
+            "Every worktree git lists is in worktrees",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "gather_repo_facts",
+          "title": "Gather the project's branch rules",
+          "role": "researcher",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "gather-repo-facts",
+            "version": "1.0.0",
+            "inputs": {
+              "focus": "the branch rules the project records: protected branches, branch name prefixes kept on purpose, how long finished branches are kept, and where worktrees are made"
+            },
+            "reads_stages": [
+              "inventory_branches"
+            ]
+          },
+          "routes": {
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "child_not_completed",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "halted": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "child_not_completed",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "select_candidates",
+          "title": "Choose what may be removed",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Choose the branches and worktrees that may be removed. Default: a local branch is a candidate only when all of these hold: it is merged into the default branch by ancestry, or its pull request was merged with the branch's tip as its head; it is not the current branch, the default branch or a protected one; it has no commit its upstream lacks; and its tip is older than 7 days. A worktree is a candidate only when its branch is a candidate, it has no change, and it is not locked. An unmerged branch is never a candidate, and no remote branch is touched. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Say for every branch why it is or is not a candidate. At most 50 branches in one run: when more qualify, keep the 50 with the oldest tips and list the rest in `next_time`. Report `found`: some when at least one branch or worktree is a candidate, none otherwise. Reads from `inventory_branches`: `branches`, `worktrees`, `default_branch`; from `gather_repo_facts`: `facts`, `open_questions` and its files. Open the files with read. Reply data: `found` (some | none): the reported result; always present; `branches` (list of (branch)): one item per branch to delete, at most 50; empty when none; `worktrees` (list of (path, branch)): each worktree to remove; empty when none; `tips` (list of (branch, tip)): the tip of each branch to delete, to restore it with `git branch <name> <tip>`; empty when none; `kept` (list of (name, reason)): every other branch and why it stays; always present; `next_time` (list of string): candidates left for a later run by the limit; empty when none; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Cleanup plan' with the sections 'Branches to delete', 'Worktrees to remove', 'Kept', 'How to restore'. Return `blocked` when something only the person can supply is missing. Return `failed` when inventory_branches gave no branches.",
+          "acceptance_checks": [
+            "Every branch of inventory_branches is in branches, kept or next_time",
+            "No branch with unpushed commits, or not merged by either rule, is in branches",
+            "Every worktree to remove has no change and is not locked",
+            "policy_used names the candidate rule applied",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "inventory_branches",
+            "gather_repo_facts"
+          ],
+          "result": [
+            "some",
+            "none"
+          ],
+          "output": {
+            "report": {
+              "found": {
+                "enum": [
+                  "some",
+                  "none"
+                ]
+              }
+            },
+            "result_from": "found"
+          },
+          "hash": {
+            "lock": "cleanup"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "some": "next",
+            "none": {
+              "goto": "report"
+            }
+          }
+        },
+        {
+          "stage_id": "approve_cleanup",
+          "title": "Approve the cleanup",
+          "role": "orchestrator",
+          "kind": "gate",
+          "human_approval_action": "git.branch.delete.local",
+          "human_approval_question": "Remove the worktrees and delete the local branches in 'Cleanup plan'? Each can be restored from the tip it lists. No remote branch is touched. Stop removes nothing.",
+          "timeout": "none",
+          "choices": {
+            "go": "Remove them",
+            "stop": "Stop"
+          },
+          "routes": {
+            "go": "next",
+            "stop": {
+              "goto": "report"
+            }
+          },
+          "max_retries": 0,
+          "binds": "cleanup"
+        },
+        {
+          "stage_id": "remove_worktrees",
+          "title": "Remove the finished worktrees",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read",
+            "bash"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 0,
+          "brief": "For each worktree of the approved plan, check again that `git status` there shows no change and its branch's tip is still the plan's; then run `git worktree remove <path>` without --force, which refuses a worktree with changes. Skip one that fails a check and say why. Remove only the plan's worktrees: do not run `git worktree prune`. Delete no branch here. Reads from `select_candidates`: `worktrees`, `tips`. Reply data: `removed` (list of string): each worktree path removed; empty when none; `skipped` (list of (path, reason)): each worktree left in place; empty when none; `commands` (list of (command, exit_code)): every git command run; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when git cannot be run in the repository.",
+          "acceptance_checks": [
+            "Every worktree of the plan is in removed or skipped",
+            "No command used --force",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "select_candidates"
+          ],
+          "hash": {
+            "match": "cleanup"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "hash_changed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "cleanup_changed_after_approval",
+                "choices": {
+                  "again": {
+                    "goto": "select_candidates",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "recheck_branches",
+          "title": "Check each branch is still as approved",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read",
+            "forge_read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Just before the branches are deleted, check every branch of the approved plan again: its tip is still the plan's tip, it is still merged by the same rule the plan used (the default branch contains that tip, or, read again from the forge, its pull request was merged with that tip as its head), its upstream lacks none of its commits, and it is not checked out in any worktree. Report `branches`: unchanged when every one holds; changed when any does not, naming it. Change nothing. Reads from `select_candidates`: `branches`, `tips`; from `inventory_branches`: `default_branch`, `branches`. Reply data: `branches` (unchanged | changed): the reported result; always present; `changed` (list of (branch, what)): each branch that no longer holds; empty when unchanged; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: a branch that cannot be checked counts as changed. Return `failed` when git cannot be read.",
+          "acceptance_checks": [
+            "changed names every branch that fails a check",
+            "branches is unchanged only when changed is empty",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "select_candidates",
+            "inventory_branches"
+          ],
+          "result": [
+            "unchanged",
+            "changed"
+          ],
+          "output": {
+            "report": {
+              "branches": {
+                "enum": [
+                  "unchanged",
+                  "changed"
+                ]
+              }
+            },
+            "result_from": "branches"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "unchanged": "next",
+            "changed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "branch_changed_after_approval",
+                "choices": {
+                  "plan_again": {
+                    "goto": "inventory_branches",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "delete_branches",
+          "title": "Delete the merged local branches",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "call": {
+            "type": "tracker_action",
+            "key": "git.branch.delete.local",
+            "params": {
+              "items": {
+                "from": "select_candidates.branches"
+              }
+            }
+          },
+          "reads_stages": [
+            "select_candidates"
+          ],
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "goto": "confirm_cleanup"
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "hash_changed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "cleanup_changed_after_approval",
+                "choices": {
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          },
+          "hash": {
+            "match": "cleanup"
+          }
+        },
+        {
+          "stage_id": "confirm_cleanup",
+          "title": "Confirm what was removed and that nothing else was",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "List the local branches and worktrees again. Every branch of the plan should be gone and every other branch still there at its tip; every removed worktree gone. This step also runs when deleting failed, to find out what happened. Report `cleanup`: done when exactly the plan's branches are gone; partial when some of them are still there; wrong when a branch outside the plan is gone. Change nothing. Reads from `inventory_branches`: `branches`; from `select_candidates`: `branches`, `tips`; from `remove_worktrees`: `removed`, `skipped`. Reply data: `cleanup` (done | partial | wrong): the reported result; always present; `deleted` (list of (branch, tip)): each branch of the plan that is gone, with its tip; empty when none; `still_there` (list of string): each branch of the plan still there; empty when done; `missing_other` (list of (branch, tip)): each branch outside the plan that is gone, with its old tip; empty unless wrong; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when git cannot be read.",
+          "acceptance_checks": [
+            "Every branch of the plan is in deleted or still_there",
+            "cleanup is wrong whenever missing_other is not empty",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "inventory_branches",
+            "select_candidates",
+            "remove_worktrees"
+          ],
+          "result": [
+            "done",
+            "partial",
+            "wrong"
+          ],
+          "output": {
+            "report": {
+              "cleanup": {
+                "enum": [
+                  "done",
+                  "partial",
+                  "wrong"
+                ]
+              }
+            },
+            "result_from": "cleanup"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "done": "next",
+            "partial": {
+              "ask": {
+                "timeout": "none",
+                "reason": "cleanup_partly_done",
+                "choices": {
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "wrong": {
+              "ask": {
+                "timeout": "none",
+                "reason": "branch_outside_plan_gone",
+                "choices": {
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "report",
+          "title": "Report the cleanup",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report the run from the earlier steps' results alone: the branches deleted with the command to restore each (`git branch <name> <tip>`), the worktrees removed, what was kept and why, and what waits for a later run; or why nothing was removed. Reads from `select_candidates`: `found`, `kept`, `tips`, `next_time`, `open_questions` (absent when the run stopped before); from `remove_worktrees`: `removed`, `skipped` (absent when nothing was removed); from `confirm_cleanup`: `cleanup`, `deleted`, `still_there`, `missing_other`, `open_questions` (absent when nothing was deleted). Reply data: `done` (list of string): what the run removed, each with how to restore it; always present; `not_done` (list of (item, why)): what was kept or left and why; empty when nothing was; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Deleted', 'Removed worktrees', 'Kept', 'How to restore'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
+          "acceptance_checks": [
+            "Every deleted branch is listed with its restore command",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "select_candidates",
+            "remove_worktrees",
+            "confirm_cleanup"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "pass": "complete"
+          }
+        }
+      ]
+    },
+    "tamma:needsEngine": [
+      "calls-and-fill",
+      "hash-lock",
+      "open-wait",
+      "orchestrator-asks",
+      "routes",
+      "step-outputs",
+      "step-report",
+      "subflow-call"
+    ]
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}
