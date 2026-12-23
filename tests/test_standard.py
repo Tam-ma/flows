@@ -255,24 +255,64 @@ class Failure(unittest.TestCase):
         self.assertEqual(fail, ["failure: put_back: an undo stage no on_fail leads to"])
 
     def test_a_persons_choice_to_an_undo_stage_reaches_it(self):
-        """tamma's UndoOf (CatalogFlowPolicy.Routes.cs) looks through an ask's choices and a goto's else: a person's
-        choice under failed or denied that goes to the undo stage reaches it, however deep the ask sits."""
+        """tamma lets failed, denied and timed_out, and the choices of an ask under them, go to a later undo stage
+        (ValidateGoto, CatalogFlowPolicy.Routes.cs:731-741), and its graph walk counts an ask's choices as ways on
+        (:996), so the stage is reached (:774); UndoOf (:355) is the run-time twin for failed. A choice to the undo stage
+        reaches it, however deep the ask sits."""
         person = {"ask": {"timeout": "none", "choices": {"retry": "retry", "restore": {"goto": "put_back"}}}}
         for key, route in (("failed", person),
                            ("denied", person),
+                           ("timed_out", person),
                            ("failed", {"ask": {"answers": "orchestrator", "timeout": "none", "choices": {
                                "retry": {"goto": "write", "loop": "retries", "else": person}, "ask_person": person}}})):
             ok = brain(ai("write", routes={"pass": "next", key: route}), undo("put_back"))
             self.assertEqual(rule(ok[0] + ok[1], "failure"), [], (key, route))
-        # A goto that is not a stage name reaches nothing, and is no error.
-        for bad in ({"x": 1}, ["put_back"], 3, None):
-            fail, _ = brain(ai("write", routes={"pass": "next", "failed": {"ask": {"timeout": "none", "choices": {
-                "retry": "retry", "restore": {"goto": bad}}}}}), undo("put_back"))
-            self.assertIn("failure: put_back: an undo stage no on_fail leads to", fail, bad)
+        # Deeper than any fixed cap: 25 asks inside one another, and a long else chain.
+        deep = {"goto": "put_back"}
+        for _ in range(25):
+            deep = {"ask": {"timeout": "none", "choices": {"retry": "retry", "on": deep}}}
+        ok = brain(ai("write", routes={"pass": "next", "failed": deep}), undo("put_back"))
+        self.assertEqual(rule(ok[0] + ok[1], "failure"), [])
+        chain = {"goto": "put_back"}
+        for _ in range(30):
+            chain = {"goto": "write", "loop": "retries", "else": chain}
+        ok = brain(ai("write", routes={"pass": "next", "failed": chain}), undo("put_back"))
+        self.assertEqual(rule(ok[0] + ok[1], "failure"), [])
+        # A route with both an else and an ask: both are followed, as the engine's walk does.
+        both = {"ask": {"timeout": "none", "choices": {"retry": "retry"}}, "else": {"goto": "put_back"}}
+        ok = brain(ai("write", routes={"pass": "next", "failed": both}), undo("put_back"))
+        self.assertEqual(rule(ok[0] + ok[1], "failure"), [])
+        # A malformed goto reaches nothing and is no error, in a choice or in the route itself: a goto that is not a
+        # stage name, or one with a field a goto does not have.
+        for bad in ({"goto": {"x": 1}}, {"goto": ["put_back"]}, {"goto": 3}, {"goto": None}, {"goto": "put_back", "bogus": 1}):
+            for route in ({"ask": {"timeout": "none", "choices": {"retry": "retry", "restore": bad}}}, bad):
+                fail, _ = brain(ai("write", routes={"pass": "next", "failed": route}), undo("put_back"))
+                self.assertIn("failure: put_back: an undo stage no on_fail leads to", fail, route)
+        # An ask with no choices reaches nothing.
+        fail, _ = brain(ai("write", routes={"pass": "next", "failed": {"ask": {"timeout": "none"}}}), undo("put_back"))
+        self.assertIn("failure: put_back: an undo stage no on_fail leads to", fail)
+        # An undo stage before the stage whose choice names it is not reached by it (the engine: "must come later").
+        fail, _ = brain(ai("first"), undo("put_back"), ai("write", routes={"pass": "next", "failed": person}))
+        self.assertIn("failure: put_back: an undo stage no on_fail leads to", fail)
+        # The routes of an undo stage lead nowhere else (the engine allows only next, escalate or halt there).
+        fail, _ = brain(ai("write", routes={"pass": "next", "failed": {"goto": "put_back"}}),
+                        undo("put_back", routes={"pass": "next", "failed": {"ask": {"timeout": "none", "choices": {
+                            "retry": "retry", "more": {"goto": "tidy_more"}}}}}), ai("between"), undo("tidy_more"))
+        self.assertIn("failure: tidy_more: an undo stage no on_fail leads to", fail)
         # A choice that goes elsewhere still leaves the undo block unreached.
         fail, _ = brain(ai("write", routes={"pass": "next", "failed": {"ask": {"timeout": "none", "choices": {
             "retry": "retry", "on": {"goto": "tidy"}}}}}), ai("tidy"), undo("put_back"))
         self.assertEqual(fail, ["failure: put_back: an undo stage no on_fail leads to"])
+
+    def test_a_production_change_whose_failed_ask_reaches_undo_keeps_the_warning(self):
+        """The undo stage is reached (undo_routes), but the failed route is an ask, not a goto to it, so the stage has
+        no on_fail of its own (fail_route): the production warning stays."""
+        person = {"ask": {"timeout": "none", "choices": {"retry": "retry", "roll_back": {"goto": "roll_back"}}}}
+        fail, warn = brain(LOOK, gate("ok", "deploy.production"),
+                           ai("deploy", ["deploy_production"], routes={"pass": "next", "failed": person}),
+                           CHECK, undo("roll_back", ["deploy_production"]))
+        self.assertEqual(rule(fail, "failure"), [])
+        self.assertEqual(len(rule(warn, "failure")), 1)
 
     def test_only_a_routed_failed_is_the_on_fail_of_a_production_change(self):
         """tamma's RouteFor aliases only failed to on_fail: a denial routed to an undo stage leaves a failed one that
