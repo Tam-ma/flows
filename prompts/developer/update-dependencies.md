@@ -1,5 +1,6 @@
 ---
 variables: approvedUpdates, repository, conventions
+required: approvedUpdates
 enableTools: true
 maxTokens: 8192
 version: 3

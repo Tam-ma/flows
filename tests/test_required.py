@@ -34,13 +34,15 @@ class Required(unittest.TestCase):
         found = {name: front["required"] for name, (front, _) in fronts().items() if "required" in front}
         self.assertEqual(found, {name: e["required"] for name, e in FIXTURE["prompts"].items()})
 
-    def test_the_held_prompts_require_nothing(self):
-        # Their callers change in tamma first.
+    def test_the_prompts_checked_and_left_without_require_nothing(self):
+        # Checked against the same commit: each says why no variable is one the prompt cannot do without.
         all_fronts = fronts()
-        for name in FIXTURE["held"]:
+        self.assertFalse(set(FIXTURE["none"]) & set(FIXTURE["prompts"]))
+        for name, why in FIXTURE["none"].items():
             with self.subTest(prompt=name):
                 self.assertIn(name, all_fronts)
                 self.assertNotIn("required", all_fronts[name][0])
+                self.assertRegex(why[0], r"^src/\S+\.cs:\d+(?:-\d+)?(?:,\d+(?:-\d+)?)* \S")
 
     def test_each_required_variable_is_an_input_block(self):
         all_fronts = fronts()
