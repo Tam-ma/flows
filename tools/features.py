@@ -208,6 +208,18 @@ def has(obj: dict, path: str) -> bool:
 
 STAGES = "stages."
 ANSWERS = "stages.routes.ask.answers"
+DELIVERY_KEYS = ("push", "open_pull_request", "merge")
+DELIVERY = "stages.reads_stages names a push, open_pull_request or merge call"
+
+
+def reads_delivery(spec: dict) -> bool:
+    """A stage of `spec` lists in reads_stages a stage whose call is a git_action push, open_pull_request or merge:
+    Desktop gives it that call's result (delivery-result)."""
+    stages = [s for s in spec.get("stages") or [] if isinstance(s, dict)] if isinstance(spec.get("stages"), list) else []
+    delivers = {s.get("stage_id") for s in stages if isinstance(s.get("call"), dict)
+                and s["call"].get("type") == "git_action" and s["call"].get("key") in DELIVERY_KEYS}
+    return any(isinstance(s.get("reads_stages"), list) and delivers & {r for r in s["reads_stages"] if isinstance(r, str)}
+               for s in stages)
 
 
 def seen(shape: list[str], doc: dict) -> bool:
@@ -234,6 +246,8 @@ def used(tier: str, doc: dict, reg: dict, shared_ids=frozenset()) -> dict[str, s
     if tier == "brain" and "orchestrator-asks" in reg["features"] and any(
             ANSWERS in routes.fields_used(spec) for spec in catalog_specs(doc)):
         out["orchestrator-asks"] = ANSWERS
+    if tier == "brain" and "delivery-result" in reg["features"] and any(reads_delivery(spec) for spec in catalog_specs(doc)):
+        out["delivery-result"] = DELIVERY
     if tier == "brain" and "subflow-call" in reg["features"]:
         named = (doc.get("requires") or {}).get("flows") or {}
         if isinstance(named, dict) and set(named) & set(shared_ids):
@@ -321,6 +335,13 @@ def can_run_before(spec: dict, stages: list[dict], start: int, to: int) -> bool:
     return earliest <= to
 
 
+def reads_allowed(s: dict) -> bool:
+    """Which stages may have reads_stages (CatalogFlowPolicy.ValidateReadsStages, tamma 5444175a): work and review_vote
+    stages, a stage with a call or a sub-flow, and a gate that shows a filled text or questions (AsksLocalText)."""
+    return (s.get("kind") in AI_KINDS or s.get("sub_flow") is not None or s.get("call") is not None
+            or isinstance(s.get("human_approval_question"), dict) or s.get("questions_from") is not None)
+
+
 def reads_stages_problems(spec: dict) -> list[str]:
     """Stages are named by their place (1 = first): a message never holds a value from the file. A version that uses
     routes (engine 5) follows tools/routes.py instead: its graph decides which stage can run before which."""
@@ -337,8 +358,8 @@ def reads_stages_problems(spec: dict) -> list[str]:
         if not isinstance(reads, list):
             out.append(f"{at}: reads_stages is a list of stage ids")
             continue
-        if s.get("kind") not in AI_KINDS:
-            out.append(f"{at}: reads_stages is only allowed on work and review_vote stages")
+        if not reads_allowed(s):
+            out.append(f"{at}: reads_stages is only allowed on work and review_vote stages, a stage with call, and a gate that shows a filled text or questions")
         if len(reads) > MAX_READS:
             out.append(f"{at}: reads_stages names more than {MAX_READS} stages")
             continue
@@ -356,7 +377,7 @@ def reads_stages_problems(spec: dict) -> list[str]:
                 out.append(f"{at}: reads_stages names a stage the flow does not have")
             elif j == i:
                 out.append(f"{at}: reads_stages must not name the stage itself")
-            elif stages[j].get("kind") == "gate":
+            elif stages[j].get("kind") == "gate" and stages[j].get("questions_from") is None:  # its answers are its output
                 out.append(f"{at}: reads_stages names stage {j + 1}, a gate, which has no output")
             elif not can_run_before(spec, stages, j, i):
                 out.append(f"{at}: reads_stages names stage {j + 1}, which always runs later")
@@ -514,9 +535,12 @@ def required_problems(head, reg: dict, ids_problem, shared_ids) -> list[str]:
                 # A feature seen on stages counts only on the spec tamma runs: that is the one its start check reads.
                 spec = effective_spec(doc)
                 ran = {"customProperties": {"tamma:catalogSpec": spec}} if spec else {}
+                found = used(m[1], ran, reg, shared_ids)
                 for f in [f for f in have if f in reg["features"] and not have[f].startswith("requires.flows")]:
                     shapes = reg["features"][f]["detect"]["brain"]
-                    if not any(seen(sh, ran) if all(p.startswith(STAGES) for p in sh) else seen(sh, doc) for sh in shapes):
+                    if not shapes and f not in found:  # one found by code, not by a shape: on the spec tamma runs
+                        del have[f]
+                    elif shapes and not any(seen(sh, ran) if all(p.startswith(STAGES) for p in sh) else seen(sh, doc) for sh in shapes):
                         del have[f]
         except (ValueError, AttributeError, TypeError):
             continue  # problems() says what is wrong with the file
