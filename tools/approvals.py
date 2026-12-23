@@ -179,12 +179,15 @@ def brain_findings(doc: dict, matrix: Matrix, steps: dict | None = None) -> tupl
     if not isinstance(stages, list) or not all(isinstance(s, dict) for s in stages):
         return ["its catalog spec has no list of stages"], []
     out, warn = [], []
-    from standard import marked, procedure_gap, procedure_names, procedure_runs, repository_steps  # standard.py imports this module
+    from standard import marked, procedure_gap, procedure_names, procedure_runs, removal_gap, repository_steps  # standard.py imports this module
     stages = marked(stages, repository_steps(doc) if steps is None else steps)  # procedure-steps.json, never a stage
     runs = procedure_runs(stages, matrix)  # what a step does by the recorded procedure (standard.py)
     approved: set[str] = set()  # by a gate so far
     for i, st in enumerate(stages):
         sid, kind, later = name(st.get("stage_id")), st.get("kind"), stages[i + 1:]
+        removal = removal_gap(stages, i, matrix)
+        if removal:
+            out.append(f"{sid}: runs {name(removal[0])} by the recorded procedure, but {removal[1]}")
         asks = matrix.canon(st.get("human_approval_action"))
         alts = call_alternatives(st, matrix)
         done = does(st, matrix) | set(alts[:1]) | runs.get(i, set())

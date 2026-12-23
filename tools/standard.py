@@ -782,6 +782,71 @@ def procedure_gap(stages: list[dict], i: int, key: str, m: Matrix) -> str | None
     return None
 
 
+# What a recorded procedure can remove: infra.apply, infra.apply.production and dns.apply can delete or replace what
+# is live. The step that runs one is reachable only through a plan step that reads the machine-readable plan and
+# declares the result `removes` when anything would be deleted or replaced (a replacement and an unreadable plan
+# count), and whose removes route is a question for a person (no `answers`) that never leads on to the apply. While
+# infra.destroy is off, a yes there ends with the plan handed over. An undo step never runs one: it is reached by a
+# failure, not through that question.
+REMOVAL_GUARDED = frozenset({"infra.apply", "infra.apply.production", "dns.apply"})
+REMOVES = "removes"
+
+
+def _asks_person_on_removes(stage: dict) -> bool:
+    if stage.get("kind") not in AI or stage.get("only_on_fail") is True:
+        return False
+    results = stage.get("result") if isinstance(stage.get("result"), list) else []
+    rs = stage.get("routes") if isinstance(stage.get("routes"), dict) else {}
+    if REMOVES not in results or REMOVES not in rs:
+        return False
+    r = routes.parse(rs[REMOVES])
+    return r.kind == "ask" and not r.orchestrator
+
+
+def _any_next(stages: list[dict], k: int) -> set[int]:
+    """Where stage k can take the run, its failure routes included (an undo stage is never a target)."""
+    rs = stages[k].get("routes") if isinstance(stages[k].get("routes"), dict) else {}
+    out = _success_next(stages, k)
+    for key in rs:
+        if key in FAILURES:
+            out |= _targets(stages, k, rs[key])
+    return out
+
+
+def _reaches(stages: list[dict], starts: set[int], goal: int, blocks: set[int]) -> bool:
+    todo, seen = list(starts), set()
+    while todo:
+        n = todo.pop()
+        if n == goal:
+            return True
+        if n == END or n in seen or n in blocks:
+            continue
+        seen.add(n)
+        todo += list(_any_next(stages, n))
+    return False
+
+
+def removal_gap(stages: list[dict], i: int, m: Matrix) -> tuple[str, str] | None:
+    """(the action, why) when stage i runs an action that can remove what is live by the recorded procedure and is
+    not reachable only through a plan step's removes question for a person; None otherwise."""
+    key = m.canon(_field(stages[i], "by_procedure"))
+    if key not in REMOVAL_GUARDED:
+        return None
+    if stages[i].get("only_on_fail") is True:
+        return key, "an undo step runs only after a failure, never through a plan step's removes question"
+    plans = {p for p in range(i) if _asks_person_on_removes(stages[p])}
+    if not plans:
+        return key, "no earlier plan step declares result removes and asks a person about it"
+    if _reaches(stages, {0}, i, plans):
+        return key, "the run can reach it without passing a plan step that asks a person about removes"
+    if _reaches(stages, _any_next(stages, i), i, plans):
+        return key, "the run can come back to it without passing a plan step again"
+    for p in sorted(plans):
+        if _reaches(stages, _targets(stages, p, stages[p]["routes"][REMOVES]), i, plans):
+            return key, f"a person's answer to {_field(stages[p], 'stage_id')}'s removes question can lead on to it"
+    return None
+
+
 def procedure_runs(stages: list[dict], m: Matrix) -> dict[int, set[str]]:
     """The actions each stage does by the recorded procedure, by its index."""
     out = {}
