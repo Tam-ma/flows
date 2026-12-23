@@ -2,7 +2,7 @@
 variables: workItemJson, contextFindings, conventions
 enableTools: true
 maxTokens: 8192
-version: 4
+version: 5
 ---
 Write the acceptance criteria for the work item below: the testable conditions that define when the work is done. The criteria are checked before merge and again at final acceptance. This is not a task breakdown; say when the work is done, not how to do it.
 
@@ -54,5 +54,7 @@ Field rules, which the reply is validated against:
 - A `given-when-then` criterion has non-empty `given`, `when` and `then`. A `checklist` criterion has a non-empty `statement`.
 - Every criterion carries `"verifiable": true`. That is your statement that it can be checked on its own; rewrite a criterion until that is true.
 - `scopeRef` is optional. Include it only to name a planned subtask id that appears in the context; a `scopeRef` naming a subtask that is not there is rejected.
+
+Open points. When your reply lists open points (`openPoints`), each is a point only the person can settle and has not. A question already asked in an earlier round is settled by the person's answer, an answer that leaves it to Tamma included ("no preference", "use your judgment"): apply that answer, and for one left to Tamma state the concrete decision you take under `assumptions`. Never list a question already asked as an open point in new words without `restates`. An open point that still covers a question already asked, in whole or in part, must name that question's id in `restates` (the id the earlier questions carry, for example `r1q5`), so the person's answer settles it and they are not asked again. An open point without `restates` is one no earlier question covered.
 
 You are done when every behaviour the work item asks for, and every point the clarification settled, is covered by a criterion in `criteria` that someone can check on its own.
