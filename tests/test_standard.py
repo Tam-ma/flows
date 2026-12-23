@@ -1400,5 +1400,66 @@ class DeliveryCalls(unittest.TestCase):
         self.assertEqual(rule(brain(deliver("ship", "push"), later)[0], "verify"), [])
 
 
+def call_stage(sid, kind, key, result=None, routes=None, **params):
+    st = {"stage_id": sid, "title": "Send it", "role": "orchestrator", "kind": "bookkeeping",
+          "call": {"type": kind, "key": key, **({"params": params} if params else {})}}
+    if result:
+        st["result"] = list(result)
+    if routes:
+        st["routes"] = routes
+    return st
+
+
+def merges(*stages):
+    return rule(brain(*stages)[0], "merge")
+
+
+class MergeAfterChecks(unittest.TestCase):
+    """A merge is reached only by the passed route of a wait for the run's own pull request's checks, after the
+    pull request is opened, with nothing that can push or change files between the wait and the merge."""
+
+    WAIT_ROUTES = {"passed": "next", "checks_failed": {"goto": "fix"}, "still_running": "retry"}
+
+    def open_(self, **routes):
+        return call_stage("open", "git_action", "open_pull_request", routes=routes or None)
+
+    def wait(self, routes=None, **params):
+        return call_stage("wait", "tracker_action", "forge.pr.checks.wait", ["passed", "checks_failed", "still_running"],
+                          routes or self.WAIT_ROUTES, deadline_minutes=60, **params)
+
+    def tail(self):
+        return [call_stage("merge", "git_action", "merge_pull_request"), ai("done", routes={"pass": {"end": "completed"}}),
+                ai("fix", tools=("read", "edit", "bash")),
+                call_stage("push", "git_action", "push", routes={"pass": {"goto": "wait"}})]
+
+    def test_a_merge_after_a_passed_wait_with_a_fix_and_a_new_wait_passes(self):
+        self.assertEqual(merges(self.open_(), self.wait(), ai("check", tools=("read", "forge_read")), *self.tail()), [])
+
+    def test_a_merge_reached_from_checks_failed_is_refused(self):
+        wait = self.wait({**self.WAIT_ROUTES, "checks_failed": "next"})
+        self.assertEqual(merges(self.open_(), wait, ai("check", tools=("read", "forge_read")), *self.tail()),
+                         ["merge: merge: wait's checks_failed leads to it with no new wait for checks between: only passed may"])
+
+    def test_a_wait_that_names_a_pr_is_refused(self):
+        self.assertEqual(merges(self.open_(), self.wait(pr="{open.pr}"), *self.tail()),
+                         ["merge: merge: the wait at wait names a pr; only a wait for the run's own pull request (no pr) "
+                          "may lead to the merge"])
+
+    def test_a_push_between_the_wait_and_the_merge_is_refused(self):
+        self.assertEqual(merges(self.open_(), self.wait(), call_stage("again", "git_action", "push"), *self.tail()),
+                         ["merge: merge: again can push or change files after the wait for checks and before the merge"])
+        self.assertEqual(merges(self.open_(), self.wait(), ai("tidy", tools=("read", "edit")), *self.tail()),
+                         ["merge: merge: tidy can push or change files after the wait for checks and before the merge"])
+
+    def test_a_second_way_that_skips_the_wait_is_refused(self):
+        found = merges(self.open_(denied={"goto": "merge"}), self.wait(), *self.tail())
+        self.assertEqual(found, ["merge: merge: a way reaches it with no wait for the run's own pull request's checks before it"])
+
+    def test_a_wait_before_the_pull_request_is_opened_is_refused(self):
+        found = merges(self.wait(), self.open_(), *self.tail())
+        self.assertIn("merge: wait: waits for checks on a way that has not opened the pull request (open_pull_request) yet",
+                      found)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1048,6 +1048,92 @@ def question_findings(spec: dict, stages: list[dict]) -> list[str]:
     return out
 
 
+# A merge waits for the run's own pull request's checks to pass (the engine 18 delivery calls, Tam-ma/tamma#853):
+# Desktop holds a merge to this at run time; the cell does not.
+MERGE = ("git_action", "merge_pull_request")
+OPEN_PR = ("git_action", "open_pull_request")
+CHECKS_WAIT = ("tracker_action", "forge.pr.checks.wait")
+# The tools that only read, for a step without read_only: one that has any other tool may change files.
+READ_TOOLS = frozenset({"read", "grep", "glob", "git_read", "forge_read", "tracker_read", "web_fetch", "web_search"})
+
+
+def _sends(st: dict, call: tuple[str, str], own: bool = False) -> bool:
+    """The stage sends this call: as its call, or after its work unless own (the call alone counts)."""
+    calls = [st["call"]] if isinstance(st.get("call"), dict) else [] if own else routes._calls_of(st)
+    return any((c.get("type"), c.get("key")) == call for c in calls)
+
+
+def _may_change(st: dict) -> bool:
+    """The stage can push or change files: a sub-flow, an approved action, a call that changes something, or a
+    step with a tool that does more than read (read_only holds a step's own turn to reading)."""
+    if st.get("sub_flow") is not None or any(isinstance(st.get(f), str) and st[f].strip()
+                                             for f in ("action_key", "human_approval_action") if st.get("kind") != "gate"):
+        return True
+    if any(c.get("changes") is True or (c.get("changes") is not False and routes._call_changes(c))
+           for c in routes._calls_of(st)):
+        return True
+    tools = st.get("allowed_tools") if isinstance(st.get("allowed_tools"), list) else []
+    return st.get("kind") in AI and st.get("read_only") is not True and any(t not in READ_TOOLS for t in tools)
+
+
+def merge_findings(stages: list[dict]) -> list[str]:
+    """A merge (git_action merge_pull_request) is reached only by the passed route of a wait for checks
+    (tracker_action forge.pr.checks.wait) with no pr, the run's own pull request, which the run opened
+    (open_pull_request: the stage ran) before it; no stage on the way from that wait to the merge can push or change files. Every
+    way into the merge is held to it: checks_failed, failed and still_running lead to it only through a new wait."""
+    w = walk.Walk(stages)
+    merges = {n for n, st in enumerate(w.stages) if _sends(st, MERGE)}
+    start = w.first()
+    if not merges or start is None:
+        return []
+    out: list[str] = []
+    # A state: (stage, why the way so far may not merge, or None when a passed wait cleared it, opened).
+    first = (start, ("none",), False)
+    seen, todo = {first}, [first]
+    while todo:
+        n, why, opened = todo.pop()
+        st = w.stages[n]
+        wait = _sends(st, CHECKS_WAIT, own=True)
+        if wait and not opened:
+            out.append(f"merge: {name(st.get('stage_id'))}: waits for checks on a way that has not opened the pull "
+                       "request (open_pull_request) yet")
+        for key, raw in w.raws(n, "all"):
+            if wait:
+                call = st["call"]
+                params = call.get("params") if isinstance(call.get("params"), dict) else {}
+                after = None if key == "passed" and "pr" not in params else ("pr", n) if "pr" in params else ("key", n, key)
+            elif n in merges:
+                after = ("none",)
+            elif _may_change(st):
+                after = ("change", n) if why is None or why[0] == "change" else why
+            else:
+                after = why
+            now = opened or _sends(st, OPEN_PR)  # it ran: a pull request it could not open may be there already
+            for t in w.targets(n, raw):
+                if not isinstance(t, int):
+                    continue
+                if t in merges and after is not None:
+                    out.append(_merge_why(w, t, after))
+                state = (t, after, now)
+                if state not in seen:
+                    seen.add(state)
+                    todo.append(state)
+    return list(dict.fromkeys(out))
+
+
+def _merge_why(w: walk.Walk, m: int, why: tuple) -> str:
+    sid = lambda n: name(w.stages[n].get("stage_id"))  # noqa: E731
+    head = f"merge: {sid(m)}: "
+    if why[0] == "key":
+        return head + f"{sid(why[1])}'s {why[2]} leads to it with no new wait for checks between: only passed may"
+    if why[0] == "pr":
+        return head + (f"the wait at {sid(why[1])} names a pr; only a wait for the run's own pull request (no pr) "
+                       "may lead to the merge")
+    if why[0] == "change":
+        return head + f"{sid(why[1])} can push or change files after the wait for checks and before the merge"
+    return head + "a way reaches it with no wait for the run's own pull request's checks before it"
+
+
 def brain_route(stages: list[dict], i: int) -> str | None:
     """A stage's own Full on_fail, as #792 reads it: None when good, "none" when there is none, else why it is wrong.
     A routed version's failure route to an undo stage counts as its on_fail (fail_route)."""
@@ -1197,6 +1283,7 @@ def spec_findings(spec: dict, m: Matrix, steps: dict | None = None) -> tuple[lis
     out += stops_findings(stages, m) + acceptance_findings(stages, m, spec.get("outcomes")) + question_findings(spec, stages)
     out += nothing_findings(stages, m, spec.get("outcomes")) + unknown_findings(stages)
     out += orchestrator_choice_findings(spec, stages)
+    out += merge_findings(stages)
     for i, st in enumerate(stages):
         if st.get("kind") in AI and not calls_only(st):
             out += read_tool_findings(st.get("brief"), st.get("allowed_tools"), at(i), "brief", given=bool(st.get("reads_stages")))
