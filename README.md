@@ -88,8 +88,14 @@ to by its position, never by what the file wrote:
   database, the forge, the tracker or the messages), or a sub-flow `understand-*` or `preflight-*`. A step's name
   does not count, only what it can read.
 - `verify`: every acting step, merges, pushes and sends included, has a later step that reads the same target: a send
-  is read back. On the web only a fetch counts, never a search. Undo stages neither need nor give one. Lite is left
-  out until it has a tool that reads a remote.
+  is read back. On the web only a fetch counts, never a search. A `git_action` push, open_pull_request or merge
+  `call` is checked whatever its action's level: a later forge or git read, or a later step that lists the call's stage in `reads_stages`, names
+  the fields of the result Desktop saves for it (`commit`; `remote` after a push; `remote`, `pull_request`, `number` and
+  `url` after a pull request; `merged` after a merge) in its brief or checks, as whole names, and whose failed route
+  asks or goes to a stage (a `goto`, also with a `loop` and `else`). An explicit `routes.failed` wins over `on_fail`,
+  as in tamma's RouteFor: `on_fail` counts only when `routes.failed` is absent, so a `failed` that halts, ends or
+  escalates fails the rule whatever `on_fail` says (the `delivery-result` feature). Undo stages neither need nor give one. Lite is
+  left out until it has a tool that reads a remote.
 - `failure`: each step that changes production, data, access, money or releases has an `on_fail` to an undo stage.
   Full flows without one are a warning: they retry and escalate until they use the on-fail feature (engine 4). Every
   Full route is held to engine 4's rules (Tam-ma/tamma#792), on every stage: the goto names a later undo stage
@@ -296,6 +302,7 @@ shared and Local flows may use has to be in the released Desktop's flow schema.
 | `for-each-flows` | Full engine 11: a child flow per target (the client declares `for_each_flows`) | `for_each` and `sub_flow` on one catalog spec stage (Brain only) |
 | `file-issue` | Full engine 12: a step files deferred work as an issue (the client declares `file_issue`) | (no field: a `file_issue` call is a value, so declare it) |
 | `stage-prompts` | Full engine 13 and Lite engine 6: a stage names a stored prompt, `prompt` {role, action} (the client declares `stage_prompts`) | `prompt` on a catalog spec's stage (Brain), or a `prompt` field anywhere (shared and Local). Lite's own engine table (`field:StageDef.prompt`, engine 6) covers Lite |
+| `delivery-result` | Desktop saves a push, open_pull_request or merge call's result (`commit`, `branch`, `remote`, `pull_request`, `merged`) as its stage's result, for a later step that reads it (no Desktop release has it yet) | a stage whose `reads_stages` names such a call's stage (found by `tools/features.py`; Brain only) |
 | `calls-and-fill` | Full engine 9: exact calls without a model, texts the client fills, questions the client keeps (the client declares `calls_and_fill`) | `call`, `after`, `questions_from`, or a `fill` brief or question on a catalog spec's stage (Brain only); an ask's `questions_from` inside `routes` is not looked for |
 
 A version declares the ones it uses:
@@ -498,6 +505,17 @@ We chose this over a key list per coded flow kept here from tamma's code. Such a
 code, and no check could compare it with what the code sends. It would also drift as tamma's main moves ahead of
 the pin. Desktop is the one that has to run the keys, so its file is the right place to say what each flow may
 use, and refusing until it is pinned is the safe default.
+
+### The tools a Brain step may list
+
+Desktop resolves a Brain step's `allowed_tools` before the step runs (tamma-desktop `brain_tools.rs`,
+`resolve_step_tools`): a harness tool or an action of its action matrix. A name it marks `no_tool_yet`, or one it
+does not know, stops the step. It exports what it accepts as `crates/tamma-workflows/flows/brain-allowed-tools.v1.json`.
+[`brain-tools.json`](brain-tools.json) pins that file at the Desktop release `flows.json` releases shared and local
+flows against (repository, path, commit, sha256), and [`brain-tools.desktop.json`](brain-tools.desktop.json) is its
+copy. Every Brain version added may list only names in the copy's `accepted_names`. Versions published before are left
+as they are. A change of the Desktop pin brings the new release's copy with it, and at the released commit the product
+check compares the copy with Desktop's file (`tools/brain_tools.py`).
 
 ## Calling other flows
 

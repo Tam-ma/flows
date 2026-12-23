@@ -11,7 +11,11 @@ understand  A step that changes something outside the repository (an action that
             with understand or preflight. A step's id or title does not count: only what it can read.
 verify      Every acting step (one that acts on the world per tools/approvals.py, or pushes) has a later step that
             reads the same target: the cloud or the environment after a deploy, the database after a migration,
-            the forge after a merge or a push, the tracker, the forge or the messages after a send. Undo stages
+            the forge after a merge or a push, the tracker, the forge or the messages after a send. A git_action
+            push, open_pull_request or merge call is checked whatever its action's level; a later step that lists its stage in reads_stages,
+            names the result's fields Desktop saves for it in its brief or checks (commit, and remote, pull_request,
+            number and url, or merged) and whose failed route asks or goes on (routes.failed, or on_fail when it is
+            absent) reads that result, and counts as reading the forge. Undo stages
             (`only_on_fail`) neither count nor need it: a run that went well skips them, and an undo shows its
             own action done. Lite is left out: no Lite tool reads a remote, and a deliver stage's receipt says
             what landed.
@@ -69,8 +73,10 @@ wrote there.
 from __future__ import annotations
 
 import re
+import unicodedata
 
-from approvals import DIAL, GIT_ACTIONS, TRACKER_ACTIONS, Matrix, called, does, name, said
+from approvals import DIAL, GIT_ACTIONS, TRACKER_ACTIONS, Matrix, call_actions, called, does, name, said
+import routes
 from features import catalog_specs
 
 OUTSIDE_GROUPS = {"deploy-control", "secrets"}
@@ -176,12 +182,17 @@ def reads(stage: dict, m: Matrix) -> set[str]:
 
 # The action a bookkeeping stage's `call` does (engine 9): git_action keys by the matrix action they stand for; a
 # tracker_action key is the action itself. A verify_gate changes nothing. A call keeps the flow's promise of its action;
-# Desktop runs it itself, and it counts only when its receipt says done (tamma's "only done is done"), so it needs no
-# later step to verify it as an action a model says it did does.
+# Desktop runs it itself, and it counts only when its receipt says done (tamma's "only done is done"). A push, a pull
+# request or a merge (DELIVERY) still has a later step check what landed, as its action_key did: the forge, or the result Desktop
+# saves for the call.
 def all_actions(stage: dict, m: Matrix) -> set[str]:
-    """Every action a Brain stage can do, acting on the world or not."""
+    """Every action a Brain stage can do, acting on the world or not. A git_action push,
+    open_pull_request or merge call (DELIVERY) is its action: a later step checks it."""
     if stage.get("kind") == "bookkeeping":
-        return {m.canon(stage["action_key"])} if isinstance(stage.get("action_key"), str) else set()
+        if isinstance(stage.get("action_key"), str):
+            return {m.canon(stage["action_key"])}
+        # A merge is to the default branch or another; the first is the one named, as approvals.py reports it.
+        return {m.canon(call_actions(stage["call"])[0])} if delivery_key(stage) else set()
     if stage.get("kind") in AI:
         return {k for k in map(m.tool, stage.get("allowed_tools") or []) if k}
     return set()
@@ -380,9 +391,59 @@ def understood(before: list[dict], key: str, m: Matrix) -> bool:
                or any(isinstance(c, str) and SUBFLOW.fullmatch(c) for c in calls(st)) for st in before)
 
 
-def verified(after: list[dict], key: str, m: Matrix) -> bool:
+def verified(after: list[dict], key: str, m: Matrix, stage: dict | None = None) -> bool:
     kind = target(key, m)
-    return any(reads_target(kind, r, True) for st in after for r in reads(st, m))
+    return (any(reads_target(kind, r, True) for st in after for r in reads(st, m))
+            or any(reads_delivery_result(st, stage) for st in after))
+
+
+# The fields of a delivery call's result (delivery-result) a step that reads it checks: the commit always, where it
+# went after a push or a pull request (remote, null with none), the pull request, and whether a merge merged.
+DELIVERY = {"push": ("commit", "remote"), "open_pull_request": ("commit", "remote", "pull_request", "number", "url"),
+            "merge": ("commit", "merged")}
+
+
+def delivery_key(stage: dict) -> str | None:
+    c = stage.get("call")
+    return c["key"] if isinstance(c, dict) and c.get("type") == "git_action" and c.get("key") in DELIVERY else None
+
+
+def reads_delivery_result(reader: dict, stage: dict | None) -> bool:
+    """`reader` checks the result Desktop saves for a delivery call's stage: an AI step that lists the stage in
+    reads_stages, names the result's fields in its brief or acceptance checks, and has a failed route, so a result
+    with no commit stops it."""
+    key = delivery_key(stage) if isinstance(stage, dict) else None
+    if not key or reader.get("kind") not in AI or not isinstance(reader.get("reads_stages"), list) \
+            or stage.get("stage_id") not in reader["reads_stages"]:
+        return False
+    if failure_kind(reader) not in ("ask", "goto"):
+        return False
+    checks = reader.get("acceptance_checks") if isinstance(reader.get("acceptance_checks"), list) else []
+    brief = reader.get("brief")
+    brief = brief.get("fill") if isinstance(brief, dict) else brief  # a filled brief: its template
+    text = " ".join(x for x in [brief, *checks] if isinstance(x, str))
+    text = unicodedata.normalize("NFC", text)
+    return all(whole_name(f, text) for f in DELIVERY[key])
+
+
+def whole_name(name: str, text: str) -> bool:
+    """`name` appears in `text` as a whole name: no letter, digit, underscore or combining mark touches either end."""
+    for m in re.finditer(re.escape(name), text):
+        before, after = text[m.start() - 1:m.start()], text[m.end():m.end() + 1]
+        if not any(c and (re.match(r"\w", c) or unicodedata.category(c).startswith("M")) for c in (before, after)):
+            return True
+    return False
+
+
+def failure_kind(stage: dict) -> str | None:
+    """What a stage's failed route does, as tamma's RouteFor reads it (CatalogFlowPolicy.Routes.cs, b36f4da): an explicit
+    routes.failed wins, and on_fail is its other spelling, used only when routes.failed is absent. The kind is
+    tools/routes.py's (a goto with a loop and an else is a goto). None when there is neither."""
+    routes_ = stage.get("routes")
+    failed = routes_.get("failed") if isinstance(routes_, dict) else None
+    if failed is None and isinstance(stage.get("on_fail"), dict):
+        failed = {"goto": stage["on_fail"].get("goto")}
+    return routes.parse(failed).kind if failed is not None else None
 
 
 def clauses(text: str) -> list[str]:
@@ -521,14 +582,15 @@ def procedure_names(stage: dict, m: Matrix) -> set[str]:
     return {m.canon(k) for k in KEYISH.findall(stage["brief"].lower()) if m.canon(k) in m and m.acts(m.canon(k))}
 
 
-def _goes_on(r) -> bool:
-    """A failed route that does not end the run."""
-    if r == "next" or _gotos(r):
+def _goes_on(stage: dict) -> bool:
+    """A stage whose failed route does not end the run (failure_kind): it goes on (next, a goto, a retry), or asks with
+    a choice that is not halt or an end."""
+    kind = failure_kind(stage)
+    if kind in ("next", "goto", "retry"):
         return True
-    if isinstance(r, dict) and isinstance(r.get("ask"), dict):
-        choices = r["ask"].get("choices")
-        return isinstance(choices, dict) and any(c != "halt" and not (isinstance(c, dict) and "end" in c)
-                                                 for c in choices.values())
+    if kind == "ask":
+        r = routes.parse((stage.get("routes") or {}).get("failed"))
+        return any(c.kind not in ("halt", "end", "escalate", "invalid") for c in (r.choices or {}).values())
     return False
 
 
@@ -551,7 +613,7 @@ def procedure_gap(stages: list[dict], i: int, key: str, m: Matrix) -> str | None
               and sources & set(_reads(stages[j]))]
     if not checks:
         return "no later step reads it, or the plan it runs, to check the live result"
-    if not undo and not any(_goes_on(_route(stages, j, "failed") or stages[j].get("on_fail")) for j in checks):
+    if not undo and not any(_goes_on(stages[j]) for j in checks):
         return "every later step that checks it ends the run when the check fails"
     return None
 
@@ -692,8 +754,9 @@ def spec_findings(spec: dict, m: Matrix) -> tuple[list[str], list[str], set[str]
             if not understood(before, key, m):
                 out.append(f"understand: {sid}: does {name(key)} with no earlier step that reads its target ({target(key, m)})")
         if normal[i]:  # an undo stage's evidence is its own action done (see undo_findings)
-            for key in sorted(k for k in acts if acting(k, m)):
-                if not verified(later, key, m):
+            # A delivery call (push, pull request, merge) is checked whatever its action's level.
+            for key in sorted(k for k in acts if acting(k, m) or delivery_key(st)):
+                if not verified(later, key, m, st):
                     out.append(f"verify: {sid}: does {name(key)} with no later step that reads its target ({target(key, m)})")
         if normal[i] and any(prod(k, m) for k in does(st, m) if k in m) and brain_route(stages, i) == "none":
             warn.append(f"failure: {sid}: changes production, data, access, money or releases; with no on_fail "
